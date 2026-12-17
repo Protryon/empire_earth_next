@@ -228,13 +228,12 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<
 
 fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
     std::cell::RefCell::new(EeGfxEffectHead {
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         graphic_object: w.kept,
         unit_model: w.unit_model,
-        target: w.target,
-        target_id: None,
-        from_unit: w.none,
-        to_unit: w.none,
+        target: crate::gfx::effect_obj::EffectUnitSlot::held(w.target, None),
+        from_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
+        to_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
         model: ge(w.plane as u32),
         volcano_model: w.volcano,
         ..EeGfxEffectHead::default()
@@ -435,7 +434,10 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
         (&w.unit_handles[0], &w.unit_handles[0], [here, here]),
     ] {
         let r = refs(&w);
-        (r.borrow_mut().from_unit, r.borrow_mut().to_unit) = (*from, *to);
+        (r.borrow_mut().from_unit, r.borrow_mut().to_unit) = (
+            crate::gfx::effect_obj::EffectUnitSlot::held(*from, None),
+            crate::gfx::effect_obj::EffectUnitSlot::held(*to, None),
+        );
         assert_eq!(ask(&w, &r, 0).march_ends(&fixed, &fixed), expected);
     }
 }
@@ -445,7 +447,7 @@ fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let owner = TestArena::new();
     let w = world(&owner, 0x40);
     let r = refs(&w);
-    r.borrow_mut().target = w.unit_handles[0];
+    r.borrow_mut().target = crate::gfx::effect_obj::EffectUnitSlot::held(w.unit_handles[0], None);
     use ee_sim::world::effect_store::tracer::{BeamClock, ProjectileClock, Tracer, TracerTick};
     use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
 
@@ -494,7 +496,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let token = EffectScope { world: &w.token, session: &w.session };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::BetweenUnits,
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
         to_unit: target,
         ..Default::default()

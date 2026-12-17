@@ -25,12 +25,12 @@ fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&EeAppOptionsFields) -> R) -
     if o == 0 {
         return default;
     }
-    f(records::opt_mut(o))
+    records::with_options(o, f)
 }
 
 /// `gWorld.mLobbyOptions`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    f(crate::gamecpp::records::lobby_options())
+    crate::gamecpp::records::edit_lobby_options(f)
 }
 
 pub(crate) fn options_set_load_type(load_type: i32) {
@@ -48,7 +48,7 @@ pub(crate) fn world_lobby_single() {
 }
 /// `gGameState.mGameOptions.mIsMultiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
-    records::g_state_options().mIsMultiplayer = multiplayer;
+    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = multiplayer);
 }
 
 /// `(int64_t)mLoadType` and the other `unsigned long`s (zero-extended); `mEpochStart`, `mEpochEnd` are `long`s.
@@ -121,7 +121,7 @@ fn with_player<R>(p: usize, default: R, f: impl FnOnce(&mut EeAppOptionsPlayerFi
     if p == 0 {
         return default;
     }
-    f(records::opt_player_mut(p))
+    records::edit_options_player(p, f)
 }
 
 pub(crate) fn lp_kind(p: usize) -> u64 {

@@ -145,11 +145,8 @@ pub(crate) fn tile_terrain_type(t: P) -> i32 {
 /// Keep the visibility word and its player's override together when a caller
 /// needs both thresholds. A visibility of one is visible but not explored.
 pub(crate) fn player_tile_sight(tile: P, player: P) -> (u32, bool) {
-    let (id, all) = {
-        let r = super::records::pl_rts_mut(player);
-        (r.mPlayerID as usize, r.mSeesAll)
-    };
-    (tile_visibility(tile, id), all)
+    let r = super::records::presented_player(player).rts;
+    (tile_visibility(tile, r.mPlayerID as usize), r.mSeesAll)
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
@@ -161,8 +158,8 @@ pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
 
 /// `player->IsAlly(other)`: the same player, or not its enemy.
 pub(crate) fn player_is_ally(player: P, other: P) -> bool {
-    other == player
-        || super::records::pl_saved_mut(player).mEnemies[super::records::pl_rts_mut(other).mPlayerID as usize] == 0
+    use super::records::presented_player;
+    other == player || presented_player(player).saved.mEnemies[presented_player(other).rts.mPlayerID as usize] == 0
 }
 
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
@@ -223,7 +220,7 @@ fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
 fn terrain_mesh(render: &mut TerrainRender, id: i64, load: bool) {
-    super::db_media::terrain_mesh(db_media::terrain_get(id as i32) as *mut c_void, render, load);
+    super::db_media::terrain_mesh(db_media::terrain_get(id as i32), render, load);
 }
 
 /// The unit and effect region tables made again for the map's size.
@@ -254,7 +251,7 @@ fn dims(m: P) -> EeAppMapDims {
 /// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
 pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P) {
     if world_map() == m {
-        crate::rts::frame::clear_dynamic_meshes();
+        crate::rts::frame::release_map();
     }
     free_unit_regions(m);
     free_effect_regions(m);
@@ -374,7 +371,7 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainR
     map_register_terrain_sets(map, render);
     map.fields.mMapCharacteristics = 0;
     let water = render.global_water_set().0;
-    db_media::terrain_mesh(db_media::terrain_get(water as i32) as *mut c_void, render, true);
+    db_media::terrain_mesh(db_media::terrain_get(water as i32), render, true);
 }
 
 /// EEMap::SetTileTerrain: a tile's texture set, the new terrain's textures loaded (the old one's unloaded first).
@@ -457,7 +454,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
             if crate::gamecpp::records::terrain(terrain).mIsWater {
                 water_set = id;
             }
-            db_media::terrain_attach(terrain as *mut c_void, set);
+            db_media::terrain_attach(terrain, set);
             db_media::terrain_set_texture_set_id(terrain, id.0 as i32);
         }
     }

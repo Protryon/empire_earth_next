@@ -174,8 +174,6 @@ mod imp {
     use super::super::records as rec;
     use super::super::{map, P};
 
-    use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
     /// A pointer argument as the C++ cast it.
@@ -197,7 +195,7 @@ mod imp {
         if u == 0 {
             return 0;
         }
-        let kind = rec::rts(u).mObjectKind.mValue as usize;
+        let kind = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue) as usize;
         if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
             u
         } else {
@@ -218,21 +216,25 @@ mod imp {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
-        let r = rec::rts(u);
+        let r = rec::with_unit(u, |rec| rec.rts);
         Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::unit_tile(u)) }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
     pub(crate) fn unit_model_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
         let cx = complex_cast(u);
-        if cx != 0 && rec::cx(cx).mIsFoundation {
+        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation) {
             return rec::read_unit_in(owner, rec::UnitKey::Handle(u), |world, unit| {
                 let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
             })
             .unwrap_or_default();
         }
-        rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
+        crate::gamecpp::records::with_upgrade(
+            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats)),
+            |rec| rec.links.mModel,
+        )
+        .raw()
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
@@ -280,7 +282,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_sim::ids::TileNodeHandle::opt_raw(rec::rts(p).mTileNode) as i64
+        ee_sim::ids::TileNodeHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode)) as i64
     }
 
     /// `UnPosition`.
@@ -344,7 +346,7 @@ mod imp {
 
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
         let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
-        rec::cx(unit).mLauncherClass = id;
+        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id);
     }
 
     /// `CxSetVelocity`.
@@ -352,7 +354,9 @@ mod imp {
     pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_cu_set_velocity(rec::at_head_mut(rec::un_fields(p) as P, 0), rec::cx(p), f[0]);
+        let stats = rec::with_unit(p, |rec| rec.unit.mStats);
+        let bc = stats.map_or(0.0, |s| rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC));
+        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, f[0]));
         0
     }
 
@@ -360,10 +364,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mFlightTime = l(a[0]);
+                let value = l(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mFlightTime = value);
                 0
             }
         }

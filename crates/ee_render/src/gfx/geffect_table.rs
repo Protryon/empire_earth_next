@@ -12,6 +12,10 @@ impl TestEffect {
     ) -> Self {
         Self(table.fixture(fields, object), table.clone())
     }
+    /// The fixture's id.
+    pub(crate) fn id(&self) -> Option<crate::gfx::effect_reads::GraphicEffectId> {
+        crate::gfx::effect_reads::GraphicEffectId::from_handle(self.0)
+    }
 }
 impl Drop for TestEffect {
     fn drop(&mut self) {

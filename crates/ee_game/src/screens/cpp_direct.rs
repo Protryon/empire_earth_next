@@ -105,7 +105,7 @@ pub fn sc_cl_unpause() {
 
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
-    let max = crate::gamecpp::records::world(world() as usize).mMaxPlayers;
+    let max = crate::gamecpp::records::world_fields().mMaxPlayers;
     crate::gamecpp::world::ee_gamecpp_world_set_count(owner, world(), false, max as u32);
 }
 

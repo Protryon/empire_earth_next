@@ -42,17 +42,16 @@ impl OpacityHost for Opacity {
 }
 
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
-/// front of the near clipping plane); whether it is drawn translucent.
+/// front of the near clipping plane) and whether it is drawn translucent.
 pub(super) fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     unit: P,
     stats_scale: f32,
     show_hidden: i32,
-    opacity: &mut f32,
-) -> bool {
+) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
-    let cinematic = super::records::g_fields().mInCinematic;
+    let cinematic = crate::gamecpp::records::world_fields().mInCinematic;
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
     let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
         Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
@@ -65,7 +64,6 @@ pub(super) fn unit_opacity(
         orthographic,
         &viewport,
         &mut Opacity,
-        opacity,
     )
 }
 
@@ -73,7 +71,7 @@ pub(super) fn unit_opacity(
 fn ru_units_effects() {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
     #[cfg(not(test))]
-    crate::rts::frame::flush_world2d();
+    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(5);
 }
@@ -87,7 +85,7 @@ pub fn ee_gamecpp_ru_draw(session: &ee_sim::world::game_hooks::SharedWorld, labe
         viewport: &camera.frame,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
-        collision_spheres: super::records::g_fields().mShowCollisionSpheres,
+        collision_spheres: crate::gamecpp::records::world_fields().mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
         free_camera: camera.free(),
@@ -126,7 +124,7 @@ pub fn ee_gamecpp_ru_frame_done(session: &ee_sim::world::game_hooks::SharedWorld
     super::effect_queues_draw(3);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     #[cfg(not(test))]
-    crate::rts::frame::flush_world2d();
+    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).

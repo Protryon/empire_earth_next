@@ -129,6 +129,75 @@ the sim. Both need a stable identity, which is an index or a handle, not the add
 waits until the gamecpp FileHandle passes settle, because db_media, preload_media and records
 are being edited on other machines.
 
+#### P0 progress, 2026-12-16 (lane p0-gamecpp, slice 1: players, gWorld's records, units)
+
+Owners chosen, per record family:
+
+- Players (`RTSPlayer`/`EEPlayer` fields, saved fields): the World, through the game's
+  `WorldCell`. `records::with_player(pl, |p| ..)` / `with_player_mut` (and `try_` forms
+  returning `Option`) borrow `World::player_by_handle(_mut)` inside `cell().inspect/update`.
+  Copies for reads: `player_rts`, `player_saved`, `player_id`. A nested World access on the
+  same thread panics (the cell's `RefCell`), so two `&mut` to one player cannot coexist.
+  `pl_rts_mut`, `pl_saved_mut`, `pl_fields_mut`, `cp_fields_mut` and their read forms are gone.
+- Presentation reads of a player (map sight, minimap, picker, render views) can run in a draw
+  pass or inside a World borrow, so they go through one audited copy,
+  `records::presented_player(pl)`, which reads the fields by value without making a reference.
+- gWorld's two plain records (`RTSWorld` rts, `EEWorld` fields): their owner stays
+  global_objects. The settings lock was generalised to `RecordLock` (an `RwLock` plus a
+  per-thread mark: a nested access inside a writer panics), one per record:
+  `with_world_rts(_mut)`, `with_world_fields(_mut)`, copies `world_rts()`/`world_fields()`.
+  The two `unsafe` dereferences are `read_member`/`edit_member`. ee_sim's `WorldView` still
+  reads them by address outside the lock (documented there). **Into World later**: these are
+  sim state.
+- Units, classes, upgrades: the World's arenas, `with_unit(_mut)`, `with_class(_mut)`,
+  `with_upgrade`.
+- Handle parameters that only located gWorld were dropped (`num_players()`, `current()`,
+  `set_game_speed(speed)`, `ee_gamecpp_world_set_time_of_day(t)`, the influence and effect
+  manager `AppCmd`s, ...).
+
+Scan (the patterns of "Reproducing the review"; ee_game, in brackets its gamecpp):
+
+| revision | lifetimes | raw | blocks | `fn ee_` |
+| --- | --- | --- | --- | --- |
+| e3ca04faf5 (lane start) | 120 (110) | 962 (653) | 51 (29) | 498 (267) |
+| origin/rust 3d31eaf9f8 | 112 (102) | 811 (540) | 43 (22) | 496 (266) |
+| p0-gamecpp slice 1 (merged) | 80 (70) | 801 (532) | 48 (27) | 496 (266) |
+
+The unsafe census now counts the explicit World accesses (`world_hook`, `world_wrapped`): they
+were hidden behind `at_head_mut` before, not new. Passing `&World` down to them is world work.
+The added `unsafe` blocks are the two gWorld record accessors, the two option-member
+projections (which borrowed all of `WorldM` before) and `presented_player`.
+
+Left in gamecpp: `at_head`/`at_head_mut` themselves and their callers in calamity, environment,
+state, options, physics, terrain, persist helpers, weather, `rts/world.rs` through `WorldCpp`, and
+the render lanes' `uc`/`stats` readers.
+
+#### P0 progress, 2026-12-17 (slice 2: game options, calamities)
+
+- Game options (`GameOptions` and its player slots, in gWorld, the lobby and the settings): one
+  `OPTIONS` `RecordLock`. Copies `options(o)`, `options_player(slot)`, `world_options(w)`,
+  `state_options(st)`, `lobby_options()`; writes `edit_options`, `edit_options_player`,
+  `edit_world_options`, `edit_state_options`, `edit_lobby_options`. `opt_mut`,
+  `opt_player_mut`, `world_options_mut` and `g_state_options` are gone.
+- Calamities (an active calamity's head, a calamity class record): one `CALAMITIES`
+  `RecordLock`. Copies `calamity_fields`, `calamity_links`, `calamity_class`; `with_calamity`,
+  `edit_calamity`, `edit_calamity_class`. `cal_mut`, `kl_mut`, `cal_tail`, `cal_links` are gone.
+  The contagion runtime's `timers()` (two `&mut` out of the host) became `update_timers()`, so
+  the host borrows both records for the arithmetic alone. ee_sim's `Calamities` keeps its own
+  locks for the same heads; **into World later**, with the options.
+- Both families share one audited pair, `read_record`/`edit_record` in global_objects, with one
+  SAFETY note. Tests: `options_records_are_borrowed_one_writer_at_a_time`,
+  `calamity_records_are_borrowed_one_writer_at_a_time`.
+
+| revision | lifetimes | raw | blocks | `fn ee_` |
+| --- | --- | --- | --- | --- |
+| render-batch 4dd8be946a | 94 (87) | 723 (458) | 41 (21) | 474 (253) |
+| p0-gamecpp slice 2 6748d87a10 | 49 (42) | 718 (455) | 46 (26) | 474 (253) |
+
+Left: the contagion functors (`fobj`/`functor`), the raw option addresses handed to
+`app::game_options` (`opt_fields`, `world_options_at`), environment, state, physics, terrain,
+weather, `rts/world.rs` (`WorldCpp`) and the render lanes' `uc`/`stats`.
+
 ### P1 — Carry typed IDs through simulation callers
 
 [Group access](../crates/ee_sim/src/units/group_obj.rs#L65) exposes a packed generational key

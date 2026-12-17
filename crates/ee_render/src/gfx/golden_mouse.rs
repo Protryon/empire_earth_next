@@ -133,7 +133,7 @@ fn mouse_matches_the_cpp_golden() {
         check(&mut golden, "clamp", n, &mut log);
         n += 1;
     }
-    let (mut min_x, mut min_y) = (100i32, 100i32);
+    let mut smallest = SmallestMove::default();
     for i in 0..2500i64 {
         let mut r = random_bounds(&mut g);
         if g.b(70) {
@@ -177,12 +177,13 @@ fn mouse_matches_the_cpp_golden() {
                 move_x: ax,
                 move_y: ay,
             };
-            let m = update_move(&input, &mut min_x, &mut min_y);
+            let m = update_move(&input, smallest);
+            smallest = m.smallest;
             if m.min_x_changed {
-                log.t(&format!("D!MinXValue_now_{min_x}_"));
+                log.t(&format!("D!MinXValue_now_{}_", smallest.x));
             }
             if m.min_y_changed {
-                log.t(&format!("D!MinYValue_now_{min_y}_"));
+                log.t(&format!("D!MinYValue_now_{}_", smallest.y));
             }
             if m.moved {
                 position = m.position;

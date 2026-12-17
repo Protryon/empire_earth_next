@@ -4,6 +4,8 @@
 //! font qualities and styles, clip planes, image file types, terrain water and clip flags) went on 2026-12-16. Each
 //! enum's variants are the original's names without their `k` prefix.
 
+pub use ee_data::pixel::PixelFormatId;
+
 /// GERasterizer::SetBlending source / destination factors: DX7Rasterizer::SetBlending 0x1000b4ea maps each to the
 /// Direct3D 7 D3DBLEND_* value (the SDK names).
 /// The variants are the original's `kBlend...` names without the prefix.
@@ -75,76 +77,14 @@ pub enum CullMode {
     Ccw = 2,
 }
 
-/// The variants are the original's `kPixelFormat...` names without the prefix.
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PixelFormatId {
-    /// DX7Screen gPixelFormats[0] RGB|ALPHAPIXELS 32: 00ff0000/0000ff00/000000ff/ff000000 (provisional name)
-    #[default]
-    A8R8G8B8 = 0,
-    /// DX7Screen gPixelFormats[1] RGB 32: 00ff0000/0000ff00/000000ff (provisional name)
-    X8R8G8B8 = 1,
-    /// DX7Screen gPixelFormats[2] RGB|ALPHAPIXELS 16: 0f00/00f0/000f/f000 (provisional name)
-    A4R4G4B4 = 2,
-    /// DX7Screen gPixelFormats[3] RGB|ALPHAPIXELS 16: 7c00/03e0/001f/8000 (provisional name)
-    A1R5G5B5 = 3,
-    /// DX7Screen gPixelFormats[4] RGB|ALPHAPIXELS 16: f800/07c0/003e/0001 (provisional name)
-    R5G5B5A1 = 4,
-    /// DX7Screen gPixelFormats[5] RGB 16: 7c00/03e0/001f (provisional name)
-    X1R5G5B5 = 5,
-    /// DX7Screen gPixelFormats[6] RGB 16: f800/07c0/003e (provisional name)
-    R5G5B5X1 = 6,
-    /// DX7Screen gPixelFormats[7] RGB 16: f800/07e0/001f (provisional name)
-    R5G6B5 = 7,
-    /// DX7Screen gPixelFormats[8] FOURCC DXT1 (provisional name)
-    Dxt1 = 8,
-    /// DX7Screen gPixelFormats[9] ZBUFFER 32 (provisional name)
-    Z32 = 9,
-    /// DX7Screen gPixelFormats[10] ZBUFFER 24 (provisional name)
-    Z24 = 10,
-    /// DX7Screen gPixelFormats[11] ZBUFFER 16 (provisional name)
-    Z16 = 11,
-    /// CreateSurface type 3: tries 0xb (16), then 0xa (24), then 9 (32) (provisional name)
-    ZPrefer16 = 12,
-    /// CreateSurface type 3: tries 9 (32), then 0xa (24), then 0xb (16) (provisional name)
-    ZPrefer32 = 13,
-    /// EnumVideoModeCallback: default when no gPixelFormats entry matches the mode (provisional name)
-    Unknown = 14,
-}
-
-impl PixelFormatId {
-    /// Every format, by value (`ALL[n] as u32 == n`).
-    pub const ALL: [Self; 15] = [
-        Self::A8R8G8B8,
-        Self::X8R8G8B8,
-        Self::A4R4G4B4,
-        Self::A1R5G5B5,
-        Self::R5G5B5A1,
-        Self::X1R5G5B5,
-        Self::R5G5B5X1,
-        Self::R5G6B5,
-        Self::Dxt1,
-        Self::Z32,
-        Self::Z24,
-        Self::Z16,
-        Self::ZPrefer16,
-        Self::ZPrefer32,
-        Self::Unknown,
-    ];
-
-    /// The format numbered `value`, if there is one.
-    pub fn from_u32(value: u32) -> Option<Self> {
-        Self::ALL.get(value as usize).copied()
-    }
-}
-
 /// GETStage::mColorMode / mAlphaMode (GETexture::SetStageColorMode / SetStageAlphaMode): DX7Rasterizer::SetTexture
 /// 0x1000bec0 sets the stage-0 D3DTSS_COLOROP/ALPHAOP and arguments per mode. Names are provisional from the D3D setup.
 /// The variants are the original's `kStageOp...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StageOperation {
     /// DX7Rasterizer::SetTexture: 0 -> D3DTOP_SELECTARG2, arg2 D3DTA_DIFFUSE (provisional name)
+    #[default]
     Diffuse = 0,
     /// DX7Rasterizer::SetTexture: 1 -> D3DTOP_SELECTARG1, arg1 D3DTA_TEXTURE (provisional name)
     Texture = 1,
@@ -246,11 +186,6 @@ mod tests {
 
     #[test]
     fn from_u32_is_the_value() {
-        for (i, f) in PixelFormatId::ALL.iter().enumerate() {
-            assert_eq!(PixelFormatId::from_u32(i as u32), Some(*f));
-            assert_eq!(*f as u32, i as u32);
-        }
-        assert_eq!(PixelFormatId::from_u32(15), None);
         for (i, t) in SurfaceType::ALL.iter().enumerate() {
             assert_eq!(SurfaceType::from_u32(i as u32), Some(*t));
             assert_eq!(*t as u32, i as u32);

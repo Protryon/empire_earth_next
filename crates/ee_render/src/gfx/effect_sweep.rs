@@ -15,7 +15,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
@@ -207,8 +207,8 @@ pub fn sweep(world: &ee_sim::world::WorldRead) {
                 let count = token.session.graphic_effects.count();
                 let mut row = 0u32;
                 while row < count && rows < 2 {
-                    let g = token.session.graphic_effects.get(row) as u64;
-                    if g == 0 || token.graphic(g as usize).fields().mKind as i32 != source {
+                    let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(row));
+                    if g.is_none() || token.graphic(g).fields().mKind as i32 != source {
                         row += 1;
                         continue;
                     }
@@ -229,7 +229,7 @@ fn sweep_case(
     m: &EeGfxEffectManager,
     kind: i32,
     entry: Entry,
-    g: u64,
+    g: Option<GraphicEffectId>,
     row: u32,
     [a, b]: [Endpoint; 2],
 ) {
@@ -240,8 +240,8 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    let own_kind = token.graphic(g as usize).fields().mKind;
-    token.graphic(g as usize).set_kind(kind as _);
+    let own_kind = token.graphic(g).fields().mKind;
+    token.graphic(g).set_kind(kind as _);
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
@@ -280,7 +280,7 @@ fn sweep_case(
     if let Some(made) = made {
         handle = made;
     }
-    token.graphic(g as usize).set_kind(own_kind);
+    token.graphic(g).set_kind(own_kind);
     for _ in 0..3 {
         m.update(token.world, (obj::world().tick)());
     }

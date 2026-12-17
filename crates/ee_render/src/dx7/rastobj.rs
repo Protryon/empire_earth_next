@@ -98,9 +98,8 @@ mod objects {
         (result as i32, surface)
     }
 
-    /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
+    /// `manager->SetScreen(screen)` (the screen's `SetTextureManager` kept a pointer nothing read).
     pub(super) fn join_texture_manager(screen: ScreenShell, manager: ManagerShell) {
-        screen.get().texture_manager = core::ptr::with_exposed_provenance_mut(manager.handle());
         manager.get().expect("a texture manager").set_screen(screen.handle());
     }
 

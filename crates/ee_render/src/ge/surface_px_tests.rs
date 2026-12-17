@@ -3,9 +3,7 @@
 
 use super::*;
 
-const A8R8G8B8: u32 = 0;
-const R5G6B5: u32 = 7;
-const A4R4G4B4: u32 = 2;
+use crate::gestate::PixelFormatId::{A4R4G4B4, A8R8G8B8, R5G6B5};
 
 fn bytes_u32(px: &[u32]) -> Vec<u8> {
     px.iter().flat_map(|v| v.to_ne_bytes()).collect()

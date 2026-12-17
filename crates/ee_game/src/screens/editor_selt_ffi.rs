@@ -94,7 +94,7 @@ fn statement(
         }
         EE_SCREENS_SELTX_MAP_EXISTS => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            !crate::gamecpp::records::g_rts().mMap.is_null() as i64
+            !crate::gamecpp::records::world_rts().mMap.is_null() as i64
         }
         EE_SCREENS_SELTX_R_SLEEP => {
             ee_base::plat_core::time::sleep(1);
@@ -190,7 +190,7 @@ fn world(
             .or_else(|| super::editor_form_ffi::editor_owner(0))
             .expect("live editor session")
             .terrain_views
-            .write(records::g_rts().mMap as usize)
+            .write(crate::gamecpp::records::world_rts().mMap as usize)
     };
     match op {
         EE_SCREENS_SELTX_LEAVE_EDITOR => UiSignal::CloseEditor.post(),
@@ -223,11 +223,11 @@ fn world(
 
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::terrain_mesh(player, &mut mesh(), true);
+            crate::gamecpp::db_media::terrain_mesh(p[1], &mut mesh(), true);
         }
         EE_SCREENS_SELTX_TERRAIN_UNLOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::terrain_mesh(player, &mut mesh(), false);
+            crate::gamecpp::db_media::terrain_mesh(p[1], &mut mesh(), false);
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();

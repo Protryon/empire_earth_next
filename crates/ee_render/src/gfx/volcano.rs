@@ -10,6 +10,7 @@
 //! order.
 
 use crate::ge::pixel;
+use crate::gestate::PixelFormatId::A8R8G8B8;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um;
 
@@ -125,11 +126,11 @@ pub fn image(
                 continue;
             }
             colors[index] = EeGfxColor {
-                red: pixel::unpack_red(0, value) as i32 as f32 * PIXEL_SCALE,
-                green: pixel::unpack_green(0, value) as i32 as f32 * PIXEL_SCALE,
-                blue: pixel::unpack_blue(0, value) as i32 as f32 * PIXEL_SCALE,
+                red: pixel::unpack_red(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
+                green: pixel::unpack_green(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
+                blue: pixel::unpack_blue(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
             };
-            heights[index] = pixel::unpack_alpha(0, value) as i32 as f32 * height_scale * PIXEL_SCALE;
+            heights[index] = pixel::unpack_alpha(A8R8G8B8, value) as i32 as f32 * height_scale * PIXEL_SCALE;
         }
     }
     dropped
@@ -157,14 +158,8 @@ pub fn build(
     let top_point = Ge3DPoint { x: center.x, y: a.top + 1.0, z: 0.0 };
     let fade = 1.0 / center.distance_to(top_point) * 4.0;
     let fade2 = 1.0 / center.distance_to(top_point) * 4.0;
-    let color_at =
-        |colors: &[EeGfxColor], i: i32, dropped: &mut u32| match usize::try_from(i).ok().and_then(|i| colors.get(i)) {
-            Some(c) => *c,
-            None => {
-                *dropped += 1;
-                EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }
-            }
-        };
+    // a color past the array: dropped, white in its place
+    let color_at = |colors: &[EeGfxColor], i: i32| usize::try_from(i).ok().and_then(|i| colors.get(i)).copied();
     let mut cell_colors = [[EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }; 4]; 4];
     let mut cell_heights = [[0.0f32; 4]; 4];
     let mut y = um::floor(a.top);
@@ -281,12 +276,20 @@ pub fn build(
                     let b3 = clamp01(4.0 - center.distance_to(p3) * fade2 - 1.0);
                     center.z = p4.z;
                     let b4 = clamp01(4.0 - center.distance_to(p4) * fade2 - 1.0);
-                    let k0 = blended(b1, color_at(colors, color_next, &mut dropped), cell_colors[prev][next]);
-                    let k1 = blended(b2, color_at(colors, color_index, &mut dropped), cell_colors[prev][r]);
+                    let found = [
+                        color_at(colors, color_next),
+                        color_at(colors, color_index),
+                        color_at(colors, color_index.wrapping_add(1)),
+                        color_at(colors, color_next.wrapping_add(1)),
+                    ];
                     color_index = color_index.wrapping_add(1);
-                    let k2 = blended(b3, color_at(colors, color_index, &mut dropped), cell_colors[c][r]);
                     color_next = color_next.wrapping_add(1);
-                    let k3 = blended(b4, color_at(colors, color_next, &mut dropped), cell_colors[c][next]);
+                    dropped += found.iter().filter(|c| c.is_none()).count() as u32;
+                    let [s0, s1, s2, s3] = found.map(|c| c.unwrap_or(EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 }));
+                    let k0 = blended(b1, s0, cell_colors[prev][next]);
+                    let k1 = blended(b2, s1, cell_colors[prev][r]);
+                    let k2 = blended(b3, s2, cell_colors[c][r]);
+                    let k3 = blended(b4, s3, cell_colors[c][next]);
                     mesh.color(i1 as i64, k0);
                     mesh.color(i2 as i64, k1);
                     mesh.color(i3 as i64, k2);

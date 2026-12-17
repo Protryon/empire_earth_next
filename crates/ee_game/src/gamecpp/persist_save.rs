@@ -14,10 +14,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
-use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
-use super::state::EeGameStateTail;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use ee_base::fs::ResultCode as _;
@@ -63,11 +61,6 @@ const PS_NOT_LOADED: i64 = 9;
 static MASTER_VOLUME: AtomicU32 = AtomicU32::new(0);
 static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
 
-fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
-    // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    crate::gamecpp::records::state_mut(st)
-}
-
 fn major() -> i64 {
     super::global_objects::kSaveGameMajorVersion as i64
 }
@@ -88,14 +81,17 @@ pub fn build_chunks() -> Vec<P> {
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(ui.owner, &ui.session.camera).location(),
     ));
-    let scenario = super::persistent::borrowed_scenario(super::records::g_fields().mScenarioManager as P, ui.owner);
+    let scenario =
+        super::persistent::borrowed_scenario(crate::gamecpp::records::world_fields().mScenarioManager as P, ui.owner);
     list.push(scenario);
-    let manager = super::records::g_fields().mEffectManager as P;
+    let manager = crate::gamecpp::records::world_fields().mEffectManager as P;
     let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
-    let environment =
-        super::persistent::new_object_chunk(PS_TAG_ENVIRONMENT, super::records::g_fields().mEnvironmentManager as P);
+    let environment = super::persistent::new_object_chunk(
+        PS_TAG_ENVIRONMENT,
+        crate::gamecpp::records::world_fields().mEnvironmentManager as P,
+    );
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
@@ -112,7 +108,7 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     let f = super::records::ref_mut(super::persist_parts::hdr(header));
     let players = super::message::num_players();
     #[cfg(not(test))]
-    let scenario = super::records::g_fields().mScenarioManager as P;
+    let scenario = crate::gamecpp::records::world_fields().mScenarioManager as P;
     f.mName.assign_bytes(name);
     f.mDescription.assign_str("No game description provided.");
     f.mMajorVersion = major() as u32;
@@ -143,12 +139,12 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
             }
         });
     }
-    super::options::ee_gamecpp_options_assign(
+    super::options::assign(
         super::records::user_interface().owner,
-        super::persist_parts::hdr_options(header) as *mut c_void,
-        super::records::world_options_ptr(super::records::g_world()) as *const c_void,
+        super::persist_parts::hdr_options(header),
+        super::records::world_options_ptr(super::records::g_world()),
     );
-    f.mNumPlayers = super::records::g_fields().mMaxPlayers as u32;
+    f.mNumPlayers = crate::gamecpp::records::world_fields().mMaxPlayers as u32;
 }
 
 /// `&gGameState`.
@@ -199,8 +195,8 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
 pub(super) fn set_scenario(owner: &crate::sim_world::WorldCell, st: P, manager: P) {
-    super::app_direct_ops::st_delete_scenario(owner, tail(st).mScenarioManager as P);
-    tail(st).mScenarioManager = manager as *mut _;
+    super::app_direct_ops::st_delete_scenario(owner, crate::gamecpp::records::state_record(st).mScenarioManager as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = manager as *mut _);
 }
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
@@ -453,9 +449,11 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
         ee_sim::units::group_obj::show_selection_areas(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
             super::message::group(
-                crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
-                    .mActiveGroup
-                    .raw(),
+                super::records::with_player(
+                    crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize,
+                    |p| p.objects.mActiveGroup,
+                )
+                .raw(),
             ),
         );
     }
@@ -472,7 +470,7 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
 /// LoadIntoGame: a saved game file loaded into a game state, or for a reload into the world, while the saved-game flag
 /// is set; the "save game invalid" message set on failure.
 fn load_into_game(file: FileHandle, reload: bool, state: P) -> i64 {
-    super::records::g_fields().mLoadingSavedGame = true;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = true);
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
         verify(
@@ -481,7 +479,7 @@ fn load_into_game(file: FileHandle, reload: bool, state: P) -> i64 {
             c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
         );
     }
-    super::records::g_fields().mLoadingSavedGame = false;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = false);
     r
 }
 
@@ -525,7 +523,7 @@ fn reload_saved_game(file: FileHandle) -> i64 {
     let owner = crate::sim_world::cell();
     super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
     let Some(owner) = loader_load(st, file) else { return PS_NOT_LOADED };
-    if tail(st).mIsLoadedGame {
+    if crate::gamecpp::records::state_record(st).mIsLoadedGame {
         if !crate::screens::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection();
         }
@@ -615,7 +613,7 @@ pub fn ee_gamecpp_ps_check_saved_options(
     let n_computers = computers.len() as u32;
     let n_lobby = lobby.len() as u32;
     // SAFETY: the current options' plain members
-    let load_type = crate::gamecpp::records::opt_mut(current).mLoadType;
+    let load_type = crate::gamecpp::records::options(current).mLoadType;
     if load_type == 1 {
         if n_humans != 1 || open != 15 {
             out.push(string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO));
@@ -645,9 +643,8 @@ pub fn ee_gamecpp_ps_check_saved_options(
     none
 }
 
-fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
-    // SAFETY: an options' player slot's plain members
-    &*crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32))
+fn slot(options: P, i: i64) -> EeAppOptionsPlayerFields {
+    crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, i as u32))
 }
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
@@ -766,20 +763,20 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::ts_lock(tail(st).mLock as P).write_lock();
+    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_lock();
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() {
-        tail(st).mInScenarioEditor = true;
+        crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
     }
     if super::persist_parts::load_save_header(header.0, memory) == PF_OK {
         // SAFETY: the header's versions
         let (hmaj, hmin) = hdr_versions(header.0);
-        tail(st).mMajorVersion = hmaj as i32;
-        tail(st).mMinorVersion = hmin;
-        super::options::ee_gamecpp_options_assign(
+        crate::gamecpp::records::edit_state(st, |r| r.mMajorVersion = hmaj as i32);
+        crate::gamecpp::records::edit_state(st, |r| r.mMinorVersion = hmin);
+        super::options::assign(
             owner,
-            super::records::state_options_ptr(st) as *mut c_void,
-            super::persist_parts::hdr_options(header.0) as *const c_void,
+            super::records::state_options_ptr(st),
+            super::persist_parts::hdr_options(header.0),
         );
         let tags = header_tags(header.0);
         if restore_persistents(owner, st, &tags, memory.handle(), source) == PF_OK {
@@ -792,8 +789,11 @@ fn load_game(
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
-    tail(st).mIsLoadedGame = result.is_some();
-    super::ts_lock(tail(st).mLock as P).write_unlock();
+    {
+        let value = result.is_some();
+        crate::gamecpp::records::edit_state(st, |r| r.mIsLoadedGame = value)
+    };
+    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_unlock();
     result
 }
 
@@ -853,28 +853,37 @@ fn restore_persistents(
                         .clone_from(super::records::at_head_mut(src as P, 0));
                 }
             }
-            PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,
+            PS_TAG_SEED => {
+                let value = super::persistent::seed_value(c) as i32;
+                crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = value)
+            }
             PS_TAG_EFFECTS => {
                 let manager = super::persistent::chunk_object(c);
-                let old = tail(st).mEffectManager as P;
+                let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
                 if old != 0 {
                     session.restorables.unregister(Restorable::Effects(old));
                     super::app_direct_ops::st_delete_effects(old);
                 }
-                tail(st).mEffectManager = manager as *mut _;
+                crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager as *mut _);
                 session.restorables.push(Restorable::Effects(manager));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
-                if tail(st).mMinorVersion > 0x42 {
-                    tail(st).mMapCenter = super::persistent::camera_value(c);
+                if crate::gamecpp::records::state_record(st).mMinorVersion > 0x42 {
+                    {
+                        let value = super::persistent::camera_value(c);
+                        crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = value)
+                    };
                 } else {
                     ee_gamecpp_st_default_map_center(st as *mut c_void);
                 }
             }
             PS_TAG_MAP => {
-                super::app_direct_ops::st_delete_map(owner, tail(st).mMap as P);
-                tail(st).mMap = super::persistent::chunk_object(c) as *mut _;
+                super::app_direct_ops::st_delete_map(owner, crate::gamecpp::records::state_record(st).mMap as P);
+                {
+                    let value = super::persistent::chunk_object(c) as *mut _;
+                    crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
+                };
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_PLAYERS => {
@@ -886,7 +895,7 @@ fn restore_persistents(
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CALAMITIES => {
-                let old = tail(st).mCalamityHelper as P;
+                let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
                 if old != 0 {
                     session.restorables.unregister(Restorable::Calamities(old));
                 }
@@ -896,7 +905,7 @@ fn restore_persistents(
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
-                let old = tail(st).mEnvironmentManager as P;
+                let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
                 if old != 0 {
                     session.restorables.unregister(Restorable::Environment(old));
                 }
@@ -911,7 +920,7 @@ fn restore_persistents(
         i += 1;
     }
     if r == PF_OK {
-        let state = tail(st);
+        let state = crate::gamecpp::records::state_record(st);
         super::weather::restore_geometry(state.mEnvironmentManager as P, state.mEffectManager as P);
     }
     r
@@ -920,7 +929,7 @@ fn restore_persistents(
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
 pub fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     let st = state as P;
-    let map = tail(st).mMap as P;
+    let map = crate::gamecpp::records::state_record(st).mMap as P;
     if map == 0 {
         return;
     }
@@ -931,7 +940,10 @@ pub fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     } as f32
         * 0.5;
     center += 0.5;
-    tail(st).mMapCenter = Ge3DPoint::new(center, center, 0.0);
+    {
+        let value = Ge3DPoint::new(center, center, 0.0);
+        crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = value)
+    };
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
@@ -942,19 +954,19 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
     let mut players: Vec<P> = Vec::new();
     let r = super::persist_parts::pph_local_index(helper, &mut local) as i64;
     if r == PF_OK {
-        tail(st).mLocalPlayer = local;
+        crate::gamecpp::records::edit_state(st, |r| r.mLocalPlayer = local);
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
         players = super::persist_parts::players(helper).clone();
-        if tail(st).mInScenarioEditor == true {
+        if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
             super::state::players_resize(players.len());
-            tail(st).mNumPlayersMade = max as i32;
+            crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
         } else {
             super::state::players_resize(max as usize);
-            tail(st).mNumPlayersMade = max as i32;
+            crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
         }
         if r == PF_OK {
             for (i, &pl) in players.iter().enumerate() {
-                if tail(st).mInScenarioEditor == false && i as u32 >= max {
+                if crate::gamecpp::records::state_record(st).mInScenarioEditor == false && i as u32 >= max {
                     super::state::loaded_push(pl);
                     let retained: Vec<_> =
                         (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
@@ -962,8 +974,10 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
                         ee_sim::units::player_rest::remove_ally(world, &retained, pl as u64);
                     });
                     let options = crate::gamecpp::records::state_options_ptr(st);
-                    crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32 - 1))
-                        .mType = 4;
+                    crate::gamecpp::records::edit_options_player(
+                        super::global_objects::opt_slot(options, i as u32 - 1),
+                        |r| r.mType = 4,
+                    );
                 } else {
                     super::state::player_set(owner, i, pl);
                 }
@@ -973,18 +987,13 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
     // only with the players read: a failed read left the list empty and the local index unset
     if r == PF_OK && super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
-            prts(players[1]).mSlot = PS_SLOT_NONE;
+            super::records::with_player_mut(players[1], |p| p.rts.mSlot = PS_SLOT_NONE);
         }
         if (local as u32 as usize) < players.len() {
-            prts(players[local as usize]).mSlot = PS_SLOT_SERVER;
+            super::records::with_player_mut(players[local as usize], |p| p.rts.mSlot = PS_SLOT_SERVER);
         }
     }
     r
-}
-
-fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl)
 }
 
 /// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`

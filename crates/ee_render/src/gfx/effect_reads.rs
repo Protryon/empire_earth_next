@@ -207,23 +207,46 @@ impl Gobj {
     }
 }
 
-/// An `EEGraphicEffect*`'s record and object.
+/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl GraphicEffectId {
+    /// The id of a table handle (0: none).
+    pub fn from_handle(handle: usize) -> Option<Self> {
+        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
+    }
+    /// The table handle.
+    pub fn handle(self) -> usize {
+        self.0.get()
+    }
+}
+
+/// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
+pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
+    g.map_or(0, GraphicEffectId::handle)
+}
+
+/// An `EEGraphicEffect*`'s record and object (none: a record as constructed).
 #[derive(Clone, Copy, Debug)]
-pub struct GraphicEffect<'a>(pub usize, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
+pub struct GraphicEffect<'a>(pub Option<GraphicEffectId>, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
 
 impl GraphicEffect<'_> {
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        self.1.read(self.0, |record| record.fields).unwrap_or_default()
+        self.1.read(graphic_handle(self.0), |record| record.fields).unwrap_or_default()
     }
     pub fn object(self) -> Option<Gobj> {
-        Gobj::of(self.1.read(self.0, |record| record.object)?)
+        Gobj::of(self.1.read(graphic_handle(self.0), |record| record.object)?)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn set_kind(self, kind: i32) {
-        self.1.set_kind(self.0, ee_sim::world::graphic_effects::GraphicKind(kind));
+        self.1.set_kind(graphic_handle(self.0), ee_sim::world::graphic_effects::GraphicKind(kind));
     }
-    pub fn linked(self, i: usize) -> u64 {
-        self.1.read(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0) as u64
+    /// Linked effect `i` (none: unset).
+    pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(
+            self.1.read(graphic_handle(self.0), |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0),
+        )
     }
 }
 
@@ -315,8 +338,8 @@ pub struct EffectScope<'a> {
 }
 
 impl<'a> EffectScope<'a> {
-    pub fn graphic(self, handle: usize) -> GraphicEffect<'a> {
-        GraphicEffect(handle, &self.session.graphic_effects)
+    pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
+        GraphicEffect(id, &self.session.graphic_effects)
     }
 }
 
@@ -380,7 +403,7 @@ impl Ask<'_> {
         f(&self.refs.head.borrow())
     }
     fn graphic_effect(&self) -> GraphicEffect<'_> {
-        self.unit.token.graphic(self.head(|h| h.graphic_effect) as usize)
+        self.unit.token.graphic(self.head(|h| h.graphic_effect))
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Gobj {
@@ -391,7 +414,7 @@ impl Ask<'_> {
         Gobj(self.head(|h| h.unit_model) as usize)
     }
     fn target(&self) -> EffectUnit<'_> {
-        let (handle, id) = self.head(|h| (h.target, h.target_id));
+        let (handle, id) = self.head(|h| (h.target.handle(), h.target.id()));
         EffectUnit { handle, id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
@@ -429,14 +452,14 @@ impl Ask<'_> {
     }
     /// A marching line's end unit's id for a save (-1: none)
     pub fn march_unit_id(&self, which: u32) -> i32 {
-        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }) {
+        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }.handle()) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
-        let (a, b) = self.head(|h| (h.from_unit, h.to_unit));
+        let (a, b) = self.head(|h| (h.from_unit.handle(), h.to_unit.handle()));
         if a == 0 && b == 0 {
             return [*from, *to];
         }

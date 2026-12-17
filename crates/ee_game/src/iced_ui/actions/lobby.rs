@@ -37,7 +37,6 @@ impl LobbyAction {
                     | lobby_dialogs::Action::SetLanPort(_)
                     | lobby_dialogs::Action::SubmitPassword(_)
                     | lobby_dialogs::Action::AddFriend(_)
-                    | lobby_dialogs::Action::SelectNetworkAdapter(_)
                     | lobby_dialogs::Action::AbortLaunch
                     | lobby_dialogs::Action::LeaveGame
                     | lobby_dialogs::Action::LoadSavedGame { .. }

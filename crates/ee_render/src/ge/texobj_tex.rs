@@ -10,8 +10,6 @@
 //! order. A frame texture (format 0: one texture per frame) is read and written as its own object, which the host
 //! hands over ([`TextureHost::texture`]).
 
-use std::ffi::c_void;
-
 use crate::dx7::api::Gx;
 use crate::ge::pixel;
 use crate::ge::texobj::{EeGeSurfaceDescription, TextureLoad};
@@ -65,14 +63,12 @@ const ADDRESSING_CLAMP: u32 = 0;
 const MIN_FILTER_POINT: u32 = 0;
 const MAG_FILTER_POINT: u32 = 0;
 const MIP_FILTER_POINT: u32 = 1;
-/// `kSurfaceTexture` (a file has one MIP level: frame format 1's surfaces are never `kSurfaceMipMappedTexture`).
-const SURFACE_TEXTURE: u32 = 5;
 
 /// `GETStage`: how a texture is sampled and combined.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextureStage {
-    /// `mTexture` (`GETexture*`, GetStageTexture).
-    pub texture: *mut c_void,
+    /// `mTexture` (`GETexture*`, GetStageTexture): a texture's handle.
+    pub texture: usize,
     /// SetStageColorMode.
     pub color_mode: u32,
     /// SetStageAlphaMode.
@@ -158,8 +154,9 @@ pub trait TextureHost: Sync {
     fn create_surface(&self, screen: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32>;
     /// `new GETexture(manager)`: a frame's texture.
     fn texture_new(&self, manager: usize) -> usize;
-    /// The object of the texture `texture` (live).
-    fn texture(&self, texture: usize) -> *mut EeGeTexture;
+    /// The object of the texture `texture`: a live texture other than the caller, borrowed for the caller's
+    /// statement (as a texture shell's [`crate::ge::cppobj::TextureShell::get`]).
+    fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture;
     /// `texture->mReferenceCount`.
     fn texture_reference_count(&self, texture: usize) -> u32;
     /// `texture->UReferenceCounter::Dereference()` (the last reference destroys it).
@@ -344,8 +341,8 @@ mod game_host {
         fn texture_new(&self, manager: usize) -> usize {
             cppobj::made::texture_make(manager).shared().handle()
         }
-        fn texture(&self, texture: usize) -> *mut EeGeTexture {
-            texture_shell(texture).object()
+        fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
+            texture_shell(texture).get()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
             texture_shell(texture).shared().count()
@@ -374,7 +371,7 @@ impl EeGeTexture {
             host,
             owner,
             stage: TextureStage {
-                texture: owner as *mut c_void,
+                texture: owner,
                 color_mode: STAGE_OP_TEXTURE,
                 alpha_mode: STAGE_OP_TEXTURE,
                 texture_addressing_mode: ADDRESSING_CLAMP,
@@ -453,8 +450,8 @@ impl EeGeTexture {
         if texture == self.owner {
             return f(self);
         }
-        // SAFETY: a frame's texture is a distinct live texture this one holds referenced (`mFrames`)
-        f(unsafe { &mut *self.host.texture(texture) })
+        // a frame's texture is a distinct live texture this one holds referenced (`mFrames`)
+        f(self.host.texture(texture))
     }
 
     /// Reads the current frame's texture (this texture when unframed).
@@ -462,8 +459,8 @@ impl EeGeTexture {
         if self.frame_texture == self.owner {
             return f(self);
         }
-        // SAFETY: the current frame's texture is one of this texture's frames (referenced while it holds them)
-        f(unsafe { &*self.host.texture(self.frame_texture) })
+        // the current frame's texture is one of this texture's frames (referenced while it holds them)
+        f(self.host.texture(self.frame_texture))
     }
 
     /// `GEStoreFrame(surface, frame)`: frame `frame` of the decoded file `file` stored into `surface` as the
@@ -633,7 +630,7 @@ impl EeGeTexture {
     }
 
     /// `SetStageTexture(texture)` on every frame's stage (format 0) or the texture's.
-    pub fn set_stage_texture(&mut self, texture: *mut c_void) {
+    pub fn set_stage_texture(&mut self, texture: usize) {
         let mark = |t: &mut EeGeTexture| {
             if t.stage.texture != texture {
                 t.stage.texture = texture;
@@ -715,8 +712,8 @@ impl EeGeTexture {
                 let frame = self.frame_at(i);
                 if frame != 0 {
                     // GETexture's own Dereference
-                    // SAFETY: a frame this texture holds referenced, distinct from it; the borrow ends with the read
-                    unsafe { (*host.texture(frame)).handles() }.dereference(gx);
+                    // a frame this texture holds referenced, distinct from it; the borrow ends with the read
+                    host.texture(frame).handles().dereference(gx);
                 }
             }
             self.frames = None;
@@ -824,8 +821,8 @@ impl EeGeTexture {
             description.width = width;
             description.height = height;
             description.m14 = 0;
-            // the file has one MIP level
-            description.kind = SURFACE_TEXTURE;
+            // the file has one MIP level: frame format 1's surfaces are never MIP-mapped
+            description.kind = crate::gestate::SurfaceType::Texture;
             description.mip_level_count = 1;
             match host.create_surface(screen, description) {
                 Err(e) => result = e,

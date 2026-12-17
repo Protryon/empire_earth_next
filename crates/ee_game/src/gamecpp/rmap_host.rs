@@ -79,7 +79,7 @@ impl RmapWorld<'_> {
     fn generate(&self, world: World<'_>, map: &mut RandomMap) -> bool {
         use crate::screens::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        super::records::g_fields().mUsingCarbon = carbon;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mUsingCarbon = carbon);
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);
@@ -173,12 +173,12 @@ impl MapGame for RmapWorld<'_> {
         if player == 0 {
             0
         } else {
-            super::message::pfields(player).mMaxStartingCitizens
+            super::records::with_player(player, |p| p.fields.mMaxStartingCitizens)
         }
     }
     fn enemies(&self, player: usize, other: usize) -> bool {
-        let id = if other == 0 { 0 } else { super::message::prts(other).mPlayerID };
-        player != 0 && super::message::psaved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+        let id = if other == 0 { 0 } else { super::records::player_rts(other).mPlayerID };
+        player != 0 && super::records::player_saved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())

@@ -2,38 +2,44 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
-use ee_render::renderer::system::{draw_into_frame, log_line, with_renderer};
+use ee_render::gx::ffi::settings;
+#[cfg(not(test))]
+use ee_render::renderer::system::{draw_into_frame, with_renderer};
+use ee_render::renderer::system::{log_line, System};
 use ee_render::renderer::Pass;
 
-/// The graphics thread's frame begins.
-pub fn begin() {
+/// The graphics thread's frame begins. A map destroyed since the last frame has its dynamic/procedural CPU/GPU
+/// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
+/// while persistent static (glTF/CEM) models stay cached.
+pub fn begin(g: &mut System) {
     let models = ee_render::model_cache::cache();
     models.release_retired();
-    with_renderer(|r| {
-        models.release_entries(r);
-        let size = r.last_size();
-        r.begin_frame(size);
-    });
+    let r = g.renderer();
+    models.release_entries(r);
+    if settings().take_map_released() {
+        r.clear_dynamic_meshes();
+    }
+    let size = r.last_size();
+    r.begin_frame(size);
 }
 
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).
-pub fn end() {
-    if let Some(line) = with_renderer(|r| r.end_frame()) {
+pub fn end(g: &mut System) {
+    let r = g.renderer();
+    r.set_stats_every(settings().stats_every());
+    if let Some(line) = r.end_frame() {
         log_line(&line);
     }
 }
 
-/// Drops dynamic/procedural CPU/GPU meshes and model descriptions on active map teardown so content-hashed procedural
-/// meshes do not accumulate across games while persistent static (glTF/CEM) models stay cached.
-pub fn clear_dynamic_meshes() {
-    ee_render::model_cache::cache().release_retired();
-    #[cfg(not(test))]
-    with_renderer(|r| r.clear_dynamic_meshes());
+/// The active map is destroyed: the graphics thread's next frame drops the dynamic meshes it made ([`begin`]).
+pub fn release_map() {
+    settings().release_map();
 }
 
 /// Runs `pass` on the wgpu renderer into the current frame's targets.
-pub fn run_pass(pass: Pass) {
-    draw_into_frame(&mut |r, targets| {
+pub fn run_pass(g: &mut System, pass: Pass) {
+    g.draw_into_frame(&mut |r, targets| {
         r.run_pass(pass, Some(targets));
     });
 }
@@ -45,14 +51,10 @@ pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> b
 }
 
 /// Flushes any recorded in-world 2D draws (`Pass::World2d`).
-pub fn flush_world2d() {
-    let has_draws = with_renderer(|r| r.frame_mut().is_some_and(|f| !f.world2d.is_empty()));
-    if !has_draws {
-        return;
+pub fn flush_world2d(g: &mut System) {
+    if g.renderer().frame_mut().is_some_and(|f| !f.world2d.is_empty()) {
+        run_pass(g, Pass::World2d);
     }
-    draw_into_frame(&mut |r, targets| {
-        r.run_pass(Pass::World2d, Some(targets));
-    });
 }
 
 /// Returns `true` in non-test builds (kept for `iced_ui/bridge/hud.rs`; rendering always uses `wgpu`).
@@ -137,42 +139,46 @@ pub fn poll_gpu_minimap(_last_revision: u64, _rect_w_frac: f32, _rect_h_frac: f3
     GpuMinimapView::Inactive
 }
 
+/// The mouse pointer's state for [`draw_pointer`], read before the graphics system is held (the mouse's lock is
+/// never taken inside it).
+#[cfg(not(test))]
+pub struct Pointer {
+    position: [f32; 2],
+    file: &'static str,
+    overlay: Option<&'static str>,
+}
+
+/// The pointer of mouse `mouse` (None with no mouse or no pointer file).
+#[cfg(not(test))]
+pub fn pointer(mouse: usize) -> Option<Pointer> {
+    if mouse == 0 {
+        return None;
+    }
+    let (position, ptr_idx, ov_idx, shift_mode) = crate::rts::mouse::with(|m| m.pointer_state())?;
+    let file = super::mouse::pointer_file(ptr_idx)?;
+    let overlay = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
+    Some(Pointer { position, file, overlay })
+}
+
 /// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay.
 #[cfg(not(test))]
-pub fn draw_pointer(mouse: usize) {
-    if mouse == 0 {
-        return;
-    }
-    let Some((position, ptr_idx, ov_idx, shift_mode)) = crate::rts::mouse::with(|m| m.pointer_state()) else {
-        return;
-    };
-    let Some(ptr_name) = super::mouse::pointer_file(ptr_idx) else {
-        return;
-    };
-    let ov_name = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
+pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
+    let Some(Pointer { position, file, overlay }) = pointer else { return };
     let load = ee_render::renderer::textures::TextureLoad::default();
     let key = ee_render::renderer::pointer::POINTER_COLOR_KEY;
-    let desc = with_renderer(|r| {
-        let textures = r.textures_mut();
-        let texture = textures.named_keyed(ptr_name, key, load, || pointer_png(ptr_name))?;
-        let overlay = ov_name.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n)));
-        Some(ee_render::renderer::pointer::PointerDesc {
+    let r = g.renderer();
+    let textures = r.textures_mut();
+    let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
+    let overlay = overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n)));
+    if let Some(f) = r.frame_mut() {
+        f.pointer = Some(ee_render::renderer::pointer::PointerDesc {
             position,
             size: ee_render::renderer::pointer::POINTER_LOGICAL_SIZE,
             texture,
             overlay,
-        })
-    });
-    if let Some(pointer) = desc {
-        with_renderer(|r| {
-            if let Some(f) = r.frame_mut() {
-                f.pointer = Some(pointer);
-            }
-        });
-        draw_into_frame(&mut |r, targets| {
-            r.run_pass(Pass::Pointer, Some(targets));
         });
     }
+    run_pass(g, Pass::Pointer);
 }
 
 #[cfg(not(test))]

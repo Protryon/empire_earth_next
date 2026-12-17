@@ -58,8 +58,7 @@ impl CheatHost for Host<'_> {
         // the camera to the unit's tile
         let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
-            // SAFETY: the live unit's RTS record (at its head's offset)
-            let r = &*super::records::un_rts_mut(u);
+            let r = super::records::with_unit(u, |rec| rec.rts);
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }
@@ -128,15 +127,15 @@ impl CheatSweepHost for SweepHost<'_> {
             cheat.code,
             cheat.player as u32,
             cheat.parameter,
-            super::records::g_fields().mCheatsEnabled,
-            super::records::g_rts().mNumPlayers,
+            crate::gamecpp::records::world_fields().mCheatsEnabled,
+            crate::gamecpp::records::world_rts().mNumPlayers,
         ) {
             apply(self.1, plan, self.0);
         }
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
+        super::records::with_world_fields_mut(|f| std::mem::replace(&mut f.mCheatsEnabled, on))
     }
 
     fn camera(&mut self) -> [f32; 3] {

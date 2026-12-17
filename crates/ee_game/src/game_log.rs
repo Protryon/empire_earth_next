@@ -4,7 +4,6 @@
 //! Simulation counters accumulate independently. AI, order and chat lines use
 //! the same writer to preserve their position relative to the samples.
 
-use crate::gamecpp::pobj;
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 use ee_sim::world::game_log::{GameLog, Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
@@ -131,7 +130,7 @@ fn open(l: &mut Writer<'_>) {
 
 fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
-    let o = *crate::gamecpp::records::lobby_options();
+    let o = crate::gamecpp::records::lobby_options();
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
@@ -143,7 +142,7 @@ fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = pobj(pl).mComputerPlayer.raw();
+        let ai = crate::gamecpp::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
         let kind = if crate::gamecpp::records::player_is_human(owner, pl) {
             "human"
         } else if ai != 0 {

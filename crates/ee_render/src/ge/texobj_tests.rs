@@ -126,7 +126,7 @@ fn unum(t: &[u8]) -> u64 {
 fn desc_text(d: &EeGeSurfaceDescription) -> Vec<u8> {
     format!(
         "{},{},{},{},{},{}",
-        d.pixel_format,
+        d.pixel_format as u32,
         d.surface_volatility,
         d.pixel_depth,
         d.is_3d_renderable as u8,
@@ -304,7 +304,7 @@ impl Replay {
             self.fail("expected the load's result");
         }
         let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
-        d.pixel_format = v[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(v[0] as u32).unwrap();
         d.surface_volatility = v[1] as u32;
         d.pixel_depth = v[2] as u32;
         d.is_3d_renderable = v[3] != 0;
@@ -613,7 +613,7 @@ impl ManagerHost for Mock {
     fn texture_stage(&self, texture: usize) -> TextureStage {
         let s = replay().t(texture).stage;
         TextureStage {
-            texture: std::ptr::null_mut(),
+            texture: 0,
             alpha_mode: s[0] as u32,
             color_mode: s[1] as u32,
             mag_filter_mode: s[2] as u32,
@@ -647,7 +647,7 @@ impl ManagerHost for Mock {
         let r = replay();
         let surface = r.t(texture).surface;
         let s = r.world.surf[&surface];
-        d.pixel_format = s[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(s[0] as u32).unwrap();
         d.pixel_depth = s[1] as u32;
         d.surface_volatility = s[2] as u32;
         d.is_3d_renderable = s[3] != 0;
@@ -700,10 +700,10 @@ fn the_surface_description_follows_the_texture_description() {
         create_mipmaps: true,
         use_texture_pack: true,
     };
-    let mut d = EeGeSurfaceDescription { kind: 6, width: 9, ..Default::default() };
+    let mut d = EeGeSurfaceDescription { kind: SurfaceType::MipMappedTexture, width: 9, ..Default::default() };
     surface_description_for(&t, &mut d);
-    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, managers::FORMAT_A8R8G8B8, true));
+    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, PixelFormatId::A8R8G8B8, true));
     assert_eq!((d.surface_volatility, d.is_3d_renderable, d.is_transparency_enabled), (2, true, false));
-    assert_eq!((d.kind, d.width), (6, 9), "the rest as it was");
+    assert_eq!((d.kind, d.width), (SurfaceType::MipMappedTexture, 9), "the rest as it was");
     assert_eq!(buffered(vec![b'a'; 100], 64).len(), 63, "the text a 64-byte C buffer holds");
 }

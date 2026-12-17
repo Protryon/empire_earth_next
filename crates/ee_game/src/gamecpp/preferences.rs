@@ -10,7 +10,7 @@
 //! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app::game_options::EeAppOptionsFields;
@@ -327,11 +327,7 @@ pub fn save_g_prefs() -> i32 {
 pub fn set_last_lobby_options() {
     if gobj::with_lobby_options(|options| options.fields_mut().mLoadType) == 0 {
         let last = gobj::settings_addr() + gobj::SET_OPTIONS;
-        super::options::ee_gamecpp_options_assign(
-            super::records::user_interface().owner,
-            last as *mut c_void,
-            super::records::lobby_options_ptr() as *const c_void,
-        );
+        super::options::assign(super::records::user_interface().owner, last, super::records::lobby_options_ptr());
     }
     save_g_prefs();
 }
@@ -363,9 +359,7 @@ mod sys {
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        ee_render::renderer::system::with_renderer(|r| {
-            r.set_stats_every(every);
-        });
+        settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::real::SPIMSetMasterVolume(volume)

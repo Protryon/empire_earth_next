@@ -152,21 +152,26 @@ fn population_roster(fields: &EeRtsWorldFields) -> [u64; PLAYERS - 1] {
 /// An empty roster can be published before a simulation is installed.
 #[cfg(not(test))]
 fn update_population_limit(owner: &crate::sim_world::WorldCell, world: usize, recount: bool) {
-    let fields = crate::gamecpp::records::world_rts(world);
-    let roster = population_roster(fields);
+    use crate::gamecpp::records::{with_world_rts_mut, world_rts};
+    let _ = world;
+    let fields = world_rts();
+    let roster = population_roster(&fields);
     if roster.iter().all(|&p| p == 0) {
-        fields.mPlayerPopulationLimit = 0;
+        with_world_rts_mut(|r| r.mPlayerPopulationLimit = 0);
         return;
     }
+    // (the recount does not read the limit: it is published once the update returns)
+    let mut limit = fields.mPlayerPopulationLimit;
     owner.update(std::panic::Location::caller(), |arena| {
         ee_sim::units::player_units::update_population_limit(
             arena,
             &roster,
             fields.mPopulationLimit,
-            &mut fields.mPlayerPopulationLimit,
+            &mut limit,
             recount,
         );
     });
+    with_world_rts_mut(|r| r.mPlayerPopulationLimit = limit);
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
@@ -275,7 +280,7 @@ pub fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
 pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
-        unit(crate::sim_world::cell(), crate::gamecpp::records::g_rts(), id)
+        unit(crate::sim_world::cell(), &crate::gamecpp::records::world_rts(), id)
     }
     #[cfg(test)]
     {
@@ -310,15 +315,15 @@ pub(crate) mod ffi {
     impl PlayerLifecycle for WorldHost<'_> {
         fn install_player(
             &mut self,
-            world: usize,
+            _world: usize,
             change: ee_sim::units::player_body::InstallPlayer,
         ) -> Option<ee_sim::ids::TechTreeId> {
             // Publish both slot records under one borrow. Release the old
             // allocation only after the simulation is unlocked.
             let (old, tree) = self.0.update(std::panic::Location::caller(), |arena| {
                 if let Some(slot) = change.slot {
-                    crate::gamecpp::records::world_rts(world).mPlayers[slot.index()] =
-                        std::ptr::with_exposed_provenance_mut(change.handle as usize);
+                    let player = std::ptr::with_exposed_provenance_mut(change.handle as usize);
+                    crate::gamecpp::records::with_world_rts_mut(|r| r.mPlayers[slot.index()] = player);
                 }
                 change.install(arena)
             });

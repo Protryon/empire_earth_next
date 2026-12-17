@@ -48195,6 +48195,28 @@ when it answers one.
 - A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
   only a strong count, so allow it at that one function and say why.
 
+
+
+## Borrowing players and gWorld's records from their owners (p0-gamecpp, 2026-12-16)
+
+`at_head_mut<'a, T>(handle, offset)` let every caller pick the type and the lifetime. Rewriting
+its callers into closures over the owner (`with_player_mut(pl, |p| ..)`) raised three problems:
+
+- A closure argument that itself borrows the World (`p.x = other_player_value(..)`) panics on the
+  `RefCell`. Hoist every value that contains a call out of the closure first; the rewriter did this
+  for any value with `(`, `[` or a record name.
+- A method on a moved non-`Copy` field after the closure (`.len()`, `.iter()`, `.clone_from(..)`)
+  no longer compiles: move the method into the closure.
+- Presentation code (minimap, picker, render views) runs inside World borrows or draw passes where a
+  second `inspect` would panic. Give it one audited by-value read (`presented_player`), not a
+  reference.
+
+A lock with a per-thread held count (-1 writer, n readers) turns a nested access inside a writer into
+a panic instead of aliasing; one such `RecordLock` per record keeps unrelated records independent.
+
+Before counting a merge's diff against `origin/rust`, check that `origin/rust` has not moved since
+the merge: a later fetch makes the other lanes' new work look like reverts in your diff.
+
 ## R4 gfx lane round 4: effect entries by enum, effect calls as methods (r4-gfx, 2026-12-17)
 
 - The census's `crust_untyped_fns` counts any function with three or more plain-integer parameters. Swapping
@@ -48236,3 +48258,22 @@ reset came before the joiner's connection). The reset now empties each slot and 
 - Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
   against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
   reading a ratchet failure.
+
+## R4 gfx lane round 5: out-params as returned state (r4-gfx, 2026-12-17)
+
+- An in-out pair of plain integers, such as the mouse's smallest moves, becomes a small `Copy` struct. Pass it in
+  by value and return it updated inside the result the function already returns. The caller stores it back. The
+  caller's static stays where it was, and the function stays pure.
+- A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
+  bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
+  the `None`s. The order of the increments does not matter for a count.
+
+## One slot enum for a pointer member that is sometimes a saved id (r4-gfx, 2026-12-17)
+
+- The C++ reused a unit pointer member to hold the saved id between `Load` and `RepairPointers`. The port had
+  carried that over as a raw `u64`, an `Option<UnitId>` beside it, a shared "is saved id" flag and a `u64::MAX`
+  sentinel. One `enum { Empty, Saved(u32), Held { handle, id } }` per member replaces them all.
+- To keep the original's edge behaviour, give the enum the original's reads as methods:
+  - `is_set()` is "the member is non-null";
+  - `saved_value()` is "the member read back as a saved id", the pointer's low word for a live unit.
+  `RepairPointers` and `set_end` then match the original exactly, even on paths the game never takes.

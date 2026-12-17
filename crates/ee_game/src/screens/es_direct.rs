@@ -63,12 +63,9 @@ pub fn lobby_options_read_unlock() {
     options_read_unlock()
 }
 
-/// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
+/// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
 pub fn options_set_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
-        records::user_interface().owner,
-        records::lobby_options_ptr() as *mut c_void,
-    )
+    crate::gamecpp::options::set_lobby_defaults(records::user_interface().owner, records::lobby_options_ptr())
 }
 
 pub fn lobby_options_set_defaults() {
@@ -77,7 +74,7 @@ pub fn lobby_options_set_defaults() {
 
 /// `gWorld.GetLobbyOptions().SetLoadType(type)`.
 pub fn lobby_options_set_load_type(load_type: i32) {
-    records::lobby_options().mLoadType = load_type as u32;
+    crate::gamecpp::records::edit_lobby_options(|r| r.mLoadType = load_type as u32);
 }
 
 /// `&gWorld.mLobbyOptions`.
@@ -105,7 +102,7 @@ pub fn set_difficulty_level(level: i32) {
 /// `gDifficultyLevel2 = level` (the last game options' difficulty).
 pub fn set_difficulty_level2(level: i32) {
     let last = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    records::opt_mut(last).mDifficulty = level as u32;
+    crate::gamecpp::records::edit_options(last, |r| r.mDifficulty = level as u32);
 }
 
 /// `gDifficultyLevel`.
@@ -130,12 +127,12 @@ pub fn gv_zoom_enabled() -> bool {
 
 /// `gGameStateLoadType = type`.
 pub fn set_game_state_load_type(load_type: i32) {
-    records::g_state_options().mLoadType = load_type as u32;
+    crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = load_type as u32);
 }
 
 /// `gGameState.mGameOptions.SetIsMultiplayer(false)`.
 pub fn game_state_single() {
-    records::g_state_options().mIsMultiplayer = false;
+    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
 }
 
 /// `gSoundManager`.
@@ -786,23 +783,23 @@ pub fn gv_speed_high() -> f32 {
 
 /// `gWorld.mGameOptions.GetLockSpeed()`.
 pub fn gv_lock_speed() -> bool {
-    records::world_options_mut(records::g_world()).mLockSpeed
+    crate::gamecpp::records::world_options(records::g_world()).mLockSpeed
 }
 
 /// `gWorld.GetGameOptions().GetIsScenarioGame()`.
 pub fn gv_scenario_game() -> bool {
-    records::world_options_mut(records::g_world()).mIsScenarioGame
+    crate::gamecpp::records::world_options(records::g_world()).mIsScenarioGame
 }
 
 /// `gWorld.mGameOptions.mCampaignName.GetLength() > 0 && gWorld.mGameOptions.mCampaignChecksum > 0`.
 pub fn uh_is_campaign() -> bool {
     wstr::len(records::world_options_ptr(records::g_world()) + gobj::OPT_CAMPAIGN_NAME) > 0
-        && records::world_options_mut(records::g_world()).mCampaignChecksum > 0
+        && crate::gamecpp::records::world_options(records::g_world()).mCampaignChecksum > 0
 }
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario() -> bool {
-    !records::g_fields().mScenarioManager.is_null()
+    !crate::gamecpp::records::world_fields().mScenarioManager.is_null()
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
@@ -1155,7 +1152,10 @@ fn set_lobby_text(offset: usize, text: &[u8]) {
 }
 
 pub fn options_campaign_difficulty() {
-    records::lobby_options().mDifficulty = with_cfm(|m| m.difficulty as u32);
+    {
+        let value = with_cfm(|m| m.difficulty as u32);
+        crate::gamecpp::records::edit_lobby_options(|r| r.mDifficulty = value)
+    };
 }
 
 pub fn options_campaign_name() {
@@ -1163,7 +1163,10 @@ pub fn options_campaign_name() {
 }
 
 pub fn options_campaign_checksum() {
-    records::lobby_options().mCampaignChecksum = with_cfm(|m| m.checksum);
+    {
+        let value = with_cfm(|m| m.checksum);
+        crate::gamecpp::records::edit_lobby_options(|r| r.mCampaignChecksum = value)
+    };
 }
 
 pub fn options_campaign_scenario() {
@@ -1726,9 +1729,9 @@ pub fn sc_dsu_has_complex() -> bool {
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
-fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+fn dsu_class() -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::uc_links(crate::gamecpp::records::unit_complex_class(unit))
+    crate::gamecpp::records::with_class(crate::gamecpp::records::unit_complex_class(unit), |c| c.links)
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

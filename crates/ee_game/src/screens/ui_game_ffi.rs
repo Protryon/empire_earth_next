@@ -89,10 +89,13 @@ impl UiHost for GameHost<'_> {
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_CONTINENTS {
-            crate::gamecpp::app_direct::continents_clear(self.0.owner, crate::gamecpp::records::g_rts().mMap as usize);
+            crate::gamecpp::app_direct::continents_clear(
+                self.0.owner,
+                crate::gamecpp::records::world_rts().mMap as usize,
+            );
             crate::gamecpp::app_direct::continents_build_regions(
                 self.0.owner,
-                crate::gamecpp::records::g_rts().mMap as usize,
+                crate::gamecpp::records::world_rts().mMap as usize,
             );
             return 0;
         }
