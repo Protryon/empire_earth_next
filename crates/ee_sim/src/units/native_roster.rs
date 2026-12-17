@@ -2,6 +2,7 @@
 //! bound to a class catalog. No destination units or handles are created.
 use super::{read_ghosts, EeUnitsWorldGhost, OrderSection, Pending};
 use crate::{
+    astar::pm::{land, RequestRecord, SavedGraph, SavedSearch},
     cp::{
         file::SaveFile,
         lists::EeCpDangerZone,
@@ -11,6 +12,7 @@ use crate::{
     save_versions,
     tech::area_effect_save::EeAreaEffectRunning,
     units::{
+        group_obj::{self, SavedGroup, SavedPaths},
         save_prim::{NativeFields, SaveIo},
         town_save::{self, PendingTowns},
     },
@@ -39,10 +41,52 @@ impl NativeSeats {
     }
 }
 
-/// Staged native world sections from AreaEffects through PlayerUnitOrder.
+impl SavedPaths for NativeFields<'_> {
+    fn save_path(&mut self, _: &RequestRecord) {
+        unreachable!("native fields are read-only")
+    }
+    fn load_path(&mut self) -> Result<RequestRecord, i32> {
+        land::read_native(&mut self.0, RequestRecord::read)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct NativePaths {
+    pub(super) searches: Vec<SavedSearch>,
+    pub(super) groups: Vec<Vec<SavedGroup>>,
+    pub(super) graphs: Vec<SavedGraph>,
+}
+
+impl NativePaths {
+    fn read(input: &mut NativeFields<'_>, seats: NativeSeats) -> Result<Self, &'static str> {
+        let mut searches = Vec::new();
+        for _ in 0..input.number()? {
+            searches
+                .push(land::read_native(&mut input.0, SavedSearch::read).map_err(|_| "invalid native tile search")?);
+        }
+        // Check before load_all doubles the slot count to visit both lists.
+        if NativeFields(input.0).number()? as usize != seats.count {
+            return Err("native active group player count mismatch");
+        }
+        let groups = group_obj::load_all(input).map_err(|_| "invalid native active groups")?;
+        for group in groups.iter().flatten() {
+            if group.formation_kind > 8 || !group.values.iter().all(|v| v.is_finite()) {
+                return Err("invalid native group state");
+            }
+        }
+        let mut graphs = Vec::new();
+        for _ in 0..input.number()? {
+            graphs.push(land::read_native(&mut input.0, SavedGraph::read).map_err(|_| "invalid native graph search")?);
+        }
+        Ok(Self { searches, groups, graphs })
+    }
+}
+
+/// Staged native world sections from AreaEffects through GraphSearches.
 /// The placement orders and effects refer to saved unit IDs. They can only
 /// be applied after the matching player and unit bodies have been loaded.
 pub struct NativeRoster {
+    pub(super) paths: NativePaths,
     pub areas: EeAreaEffectRunning,
     pub tiles: Pending,
     pub regions: Pending,
@@ -56,7 +100,7 @@ pub struct NativeRoster {
 
 impl NativeRoster {
     /// Continue at the end of [super::NativeStart]. On success the next
-    /// block is PathSearches. Leave the input untouched on every error.
+    /// block is TechAllowed. Leave the input untouched on every error.
     pub fn read(bytes: &mut &[u8], version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
         if !((0, 283)..=save_versions::CURRENT).contains(&version) {
             return Err("unsupported native roster version");
@@ -97,8 +141,20 @@ impl NativeRoster {
             }
             players.push(row);
         }
+        let paths = NativePaths::read(&mut input, seats)?;
         *bytes = input.0;
-        Ok(Self { areas, tiles, regions, timers, towns, ghosts, continents: continents.to_vec(), zones, players })
+        Ok(Self {
+            paths,
+            areas,
+            tiles,
+            regions,
+            timers,
+            towns,
+            ghosts,
+            continents: continents.to_vec(),
+            zones,
+            players,
+        })
     }
 }
 
@@ -146,7 +202,7 @@ mod tests {
         seats
     }
 
-    fn sample(version: u32) -> Vec<u8> {
+    fn sample(version: u32, last_id: u32) -> Vec<u8> {
         let mut data = vec![];
         // One area owner and no active refs, one tile and one region.
         words(&mut data, &[1, 9, 0, 0, 0, 1, 22, 1, 9, 1, 3, 1, 9]);
@@ -170,18 +226,40 @@ mod tests {
         words(&mut data, &[5]);
         data.extend(b"CMRG!");
         // Claims, one danger zone, two players with stable unit order.
-        words(&mut data, &[1, 4, 1, 250, 2, 0, 1, 10, 11, 12, 2, 1, 9, 2, 0x1000004, 0x1000001]);
+        words(&mut data, &[1, 4, 1, 250, 2, 0, 1, 10, 11, 12, 2, 1, 9, 2, 0x1000004, last_id]);
+        // No tile searches, one running group on seat 1 with a pending request.
+        words(&mut data, &[0, 2, 0, 0, 1, 1, 0x1000004]);
+        data.push(1);
+        words(&mut data, &[8, 0, 0, 77, 0, 0, 0]);
+        words(&mut data, &[0; 17]);
+        data.extend([0; 4]);
+        words(&mut data, &[1, 11, 1, 0x1000004, 1]);
+        data.extend([0; 17]);
+        words(&mut data, &[0, 2, 3, 4, 5, 1, 91, 2]);
+        data.push(0);
+        words(&mut data, &[1]);
+        data.extend([0; 17]);
+        // Two path points, no pending groups, no graph searches.
+        words(&mut data, &[2, 2, 3, 4, 5, 0, 0]);
         data
     }
 
     #[test]
-    fn native_roster_stages_saved_ids_in_order_through_player_unit_order() {
+    fn native_roster_stages_saved_ids_in_order_through_graph_searches() {
         for version in [283, 285] {
-            let mut data = sample(version);
-            data.extend(b"paths");
+            let mut data = sample(version, 0x1000001);
+            data.extend(b"tech");
             let mut input = data.as_slice();
             let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
-            assert_eq!(input, b"paths");
+            assert_eq!(input, b"tech");
+            assert!(roster.paths.searches.is_empty() && roster.paths.graphs.is_empty());
+            let lists = &roster.paths.groups;
+            assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
+            assert_eq!(lists[2][0].units, [(0x1000004, true)]);
+            assert_eq!(lists[2][0].action, 77);
+            let path = &lists[2][0].requests[0];
+            assert_eq!((path.key, path.request.r.id), (11, 91));
+            assert_eq!(path.request.path, [[2, 3], [4, 5]]);
             assert_eq!(roster.areas.units[0].id, 9);
             assert_eq!(roster.tiles, Pending::TileOrder(vec![(22, vec![9])]));
             assert_eq!(roster.regions, Pending::RegionOrder(vec![(3, vec![9])]));
@@ -197,7 +275,7 @@ mod tests {
 
     #[test]
     fn bad_ownership_truncation_and_oversized_town_areas_leave_the_cursor_unchanged() {
-        let mut data = sample(285);
+        let data = sample(285, 0x1000001);
         let reject = |bytes: &[u8]| {
             let mut input = bytes;
             assert!(NativeRoster::read(&mut input, (0, 285), seats()).is_err());
@@ -206,10 +284,8 @@ mod tests {
         for len in 0..data.len() {
             reject(&data[..len]);
         }
-        let last = data.len() - 4;
         for id in [9u32, 0x1000004] {
-            data[last..].copy_from_slice(&id.to_le_bytes());
-            reject(&data);
+            reject(&sample(285, id));
         }
         let mut short = Vec::new();
         words(&mut short, &[0, 1, 1, 4, 0]);

@@ -63,6 +63,18 @@ impl FileIn for Reader<'_> {
     }
 }
 
+/// Share the checked little-endian reader with native world-chunk records.
+/// Commit the caller's cursor only after the whole record was decoded.
+pub(crate) fn read_native<T>(
+    bytes: &mut &[u8],
+    read: impl FnOnce(&mut dyn FileIn) -> std::result::Result<T, i32>,
+) -> std::result::Result<T, i32> {
+    let mut file = Reader(bytes);
+    let record = read(&mut file)?;
+    *bytes = file.0;
+    Ok(record)
+}
+
 fn terrain(world: &World) -> Option<u64> {
     if !crate::units::rec::standalone_orders(world) {
         return None;

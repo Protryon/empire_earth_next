@@ -15,6 +15,7 @@ use crate::{
 use ee_base::fs::field_io::BufferIo;
 
 pub(super) struct TerrainInputs {
+    pub(super) paths: Option<super::super::native_roster::NativePaths>,
     pub(super) images: Vec<NativeImage>,
     counters: Option<[u32; 8]>,
 }
@@ -158,7 +159,7 @@ impl NativeSetup {
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
         let counters = physics.map(|bytes| world.restore_native_clock(bytes, start.speed)).transpose()?;
-        self.terrain = Some(TerrainInputs { images: terrain.images, counters });
+        self.terrain = Some(TerrainInputs { images: terrain.images, counters, paths: Some(roster.paths.clone()) });
         Ok(self)
     }
 
