@@ -741,8 +741,9 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
 }
 
 fn land_session() -> (Session, u64) {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
-    use ee_sim::astar::{cm::EeAStarCmRecord, pm::install_standalone};
+    use ee_sim::astar::continent_grid::TilePoint;
     let session = Session::new();
     let store = &session.store;
     store.shared().clock.set_standalone_rate(2, 1.);
@@ -764,11 +765,24 @@ fn land_session() -> (Session, u64) {
             }
         }
         world.install_map(map);
-        let mut terrain = EeAStarCmRecord::new();
-        terrain.width = 64;
-        terrain.height = 64;
-        terrain.continent_ids = Some(vec![1; 4096].into_boxed_slice());
-        install_standalone(world, terrain);
+        // Two columns of 64 graph sectors share the land queue's map.
+        let links: Vec<_> = (2u16..=129).map(|n| [n]).collect();
+        let sectors: Vec<_> = links
+            .iter()
+            .enumerate()
+            .map(|(index, next)| {
+                let at = [(index / 64) as i32, (index % 64) as i32];
+                StormSector { center: at, location: at, kind: 1, neighbors: if index == 127 { &[] } else { next } }
+            })
+            .collect();
+        let grid: Vec<_> = (1u16..=4096).map(|id| id.min(128)).collect();
+        StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 8, y: 32 }] }],
+            sectors: &sectors,
+            grid: &grid,
+        }
+        .install(world)
+        .unwrap();
     });
     let unit = register_citizen(store);
     let from = (8, 32);
@@ -881,4 +895,53 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     };
     assert_eq!(waypoints(&a.store, first), waypoints(&b.store, second));
     assert_eq!(waypoints(&a.store, first), waypoints(&c.store, third));
+}
+
+#[test]
+fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
+    use ee_sim::app::storm::StormSchedule;
+    use ee_sim::astar::{
+        pm::{self, PathCall},
+        request::{take_completed, EePathAsgFlags},
+    };
+    let (a, first) = land_session();
+    let (b, second) = land_session();
+    a.store.shared().environment.install_manager(1);
+    let schedule = StormSchedule::default();
+    assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
+    let graph = pm::call(
+        &a.store,
+        PathCall::RequestPath {
+            from: (0, 0),
+            to: (1, 63),
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+            kind: 1,
+            revs: 500,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request();
+    queue_land(&a.store, first);
+    let requests = [(99, graph)];
+    assert!(schedule.checkpoint_with_requests(&a.store, 1, &requests).is_err());
+    let bytes = schedule.checkpoint_with_routes(&a.store, 1, &requests).unwrap();
+    let (loaded, handles) =
+        StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert_eq!(loaded.checkpoint_with_routes(&b.store, 2, &[(99, handles[&99])]).unwrap(), bytes);
+    for (store, walker) in [(&a.store, first), (&b.store, second)] {
+        advance_land(store, walker);
+        for _ in 0..12 {
+            let mut tick = pm::PathUpdate::begin(store).unwrap();
+            while let Some(phase) = tick.run() {
+                let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
+                store.inspect(|world| schedule.prepare(world));
+            }
+        }
+    }
+    let route = a.store.update(|world| take_completed(world, graph)).unwrap();
+    assert!(route.len() > 90);
+    assert_eq!(b.store.update(|world| take_completed(world, handles[&99])).unwrap(), route);
+    assert_eq!(a.store.inspect(pm::land::checkpoint).unwrap(), b.store.inspect(pm::land::checkpoint).unwrap());
 }
