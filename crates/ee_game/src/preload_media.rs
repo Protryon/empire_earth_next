@@ -935,7 +935,11 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
             let geometry = if obj.fields.mMediaIndex == 0 {
                 Default::default()
             } else {
-                definitions.geometry(&owner.names[0], std::array::from_fn(|i| &owner.names[3 + 2 * i][..]))
+                definitions.for_graphic(
+                    &owner.names[0],
+                    std::array::from_fn(|i| &owner.names[3 + 2 * i][..]),
+                    &obj.fields,
+                )
             };
             next.push_with_geometry(owner, collision, geometry);
         },

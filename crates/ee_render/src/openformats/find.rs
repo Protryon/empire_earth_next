@@ -119,37 +119,41 @@ impl ModelSource {
             .map_err(|f| FindError::Invalid { file, problem: f.0 })
     }
 
-    fn geometry(self, host: &impl OpenFormatHost) -> Option<GraphicGeometry> {
+    fn geometry(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Option<GraphicGeometry> {
         let doc = super::document::parse(&self.source).ok()?;
         let root = super::import::root_node(&doc)?;
         // Most shared models declare radii and have no mounts. These need
         // neither external geometry buffers nor animation decoding.
         let has_mounts =
             doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
-        if !has_mounts {
+        if !has_mounts && super::import::weapon_count(&doc, root).is_none() {
             if let Some(radius) = super::import::declared_radius(&doc, root) {
-                let count = super::import::weapon_count(&doc, root);
-                return Some(GraphicGeometry {
-                    initial_radius: Some(radius),
-                    weapon_counts: [count; EE_DATA_GRAPHIC_STATES],
-                    ..Default::default()
-                });
+                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
             }
         }
-        drop(doc);
-        // Shared frames remap vertices and tags only. The radius and transform
-        // belong to the original frame even when its arrays are shared.
-        let model = self.decode(host, &[]).ok()?;
+        let directory = directory_of(&self.file);
+        let mut fetch = |uri: &[u8]| {
+            let mut buffer = directory.to_vec();
+            buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
+            host.read(&buffer)
+        };
+        let model = super::import::document_to_model(doc, Some(&mut fetch), SharedFrames(shared)).ok()?;
         model.result.ok()?;
-        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[])))
+        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
     }
+}
+
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct ModelKey {
+    name: Vec<u8>,
+    frames: Vec<(u32, i32)>,
 }
 
 /// One graphic table's model geometry. Normal media loads retain their
 /// existing error reporting for invalid files if the game requests them.
 pub struct GraphicDefinitions<H> {
     host: H,
-    models: std::collections::BTreeMap<Vec<u8>, GraphicGeometry>,
+    models: std::collections::BTreeMap<ModelKey, GraphicGeometry>,
 }
 
 impl<H: OpenFormatHost> GraphicDefinitions<H> {
@@ -157,16 +161,19 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         Self { host, models: Default::default() }
     }
 
-    fn model(&mut self, name: &[u8]) -> GraphicGeometry {
+    fn model(&mut self, name: &[u8], frames: &[(u32, i32)]) -> GraphicGeometry {
         if name.is_empty() {
             return GraphicGeometry::default();
         }
-        if let Some(model) = self.models.get(name) {
+        let key = ModelKey { name: name.to_vec(), frames: frames.to_vec() };
+        if let Some(model) = self.models.get(&key) {
             return model.clone();
         }
-        let model =
-            ModelSource::find(&self.host, name).ok().and_then(|source| source.geometry(&self.host)).unwrap_or_default();
-        self.models.insert(name.to_vec(), model.clone());
+        let model = ModelSource::find(&self.host, name)
+            .ok()
+            .and_then(|source| source.geometry(&self.host, frames))
+            .unwrap_or_default();
+        self.models.insert(key, model.clone());
         model
     }
 
@@ -174,12 +181,27 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
     /// missing named model contributes no tags. Turrets always belong to
     /// the shared model, and only part zero supplies the launch radius.
     pub fn geometry(&mut self, shared: &[u8], parts: [&[u8]; EE_DATA_GRAPHIC_STATES]) -> GraphicGeometry {
-        let mut geometry = self.model(shared);
+        self.for_graphic(shared, parts, &ee_data::tables::graphic_object_default())
+    }
+
+    pub fn for_graphic(
+        &mut self,
+        shared: &[u8],
+        parts: [&[u8]; EE_DATA_GRAPHIC_STATES],
+        fields: &ee_data::tables::EeDataGraphicObjectFields,
+    ) -> GraphicGeometry {
+        let (frames, slots) = crate::gfx::gobj_media::graphic_frames(fields, parts);
+        let mut geometry = self.model(shared, &frames[EE_DATA_GRAPHIC_STATES]);
         for (slot, name) in parts.into_iter().enumerate() {
             if name.is_empty() || name == shared {
                 continue;
             }
-            let model = self.model(name);
+            // A named model is loaded on the first matching slot. Later
+            // slots with the same name share its tag arrays.
+            let first = parts.iter().position(|&part| part == name).unwrap();
+            let map = frames.get(slots[first] as usize).map_or(&[][..], Vec::as_slice);
+            let model = self.model(name, map);
+            geometry.weapons[slot] = model.weapons[0].clone().for_separate_model(&geometry.layout);
             geometry.weapon_counts[slot] = model.weapon_counts[0];
             if slot == 0 {
                 geometry.initial_radius = model.initial_radius;

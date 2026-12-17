@@ -407,26 +407,23 @@ fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
 
 #[test]
 fn weapon_counts_follow_the_mesh_tree_and_animation_overrides() {
-    let root = br#"{
-        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
-        "nodes":[
-            {"mesh":0,"extensions":{"EE_model":{"radii":[2]}},"children":[1,2,3]},
-            {"name":"weapon_mountA","children":[4]},
+    let base = String::from_utf8(multi_node_multi_lod_gltf())
+        .unwrap()
+        .replace(r#""lods":"#, r#""radii":[2,5],"lods":"#)
+        .replace(r#""children":[2]"#, r#""children":[2,3,4]"#);
+    let root = base.replace(
+        r#"{"name":"child_part","mesh":1,"translation":[2.0,0.0,0.0]}"#,
+        r#"
+            {"name":"turret_main","mesh":1,"translation":[2,0,0],"children":[5,6]},
+            {"name":"weapon_mountA","children":[7]},
             {"name":"Weapon_mountB"},
-            {"name":"weapon_mount_mesh","mesh":0,"children":[5,6]},
-            {"name":"weapon_mount_hidden"},
-            {"name":"weapon_mountA"},
+            {"name":"weapon_mountA","translation":[3,0,1]},
             {"name":"weap\u006fn_mountC"},
-            {"name":"weapon_mount_detached"}
-        ],
-        "meshes":[{"primitives":[{"attributes":{}}]}]
-    }"#;
-    let other = br#"{
-        "asset":{"version":"2.0"},
-        "nodes":[{"mesh":0,"extensions":{"EE_model":{"radii":[5]}},"children":[1]},{"name":"weapon_mount"}],
-        "meshes":[{"primitives":[{"attributes":{}}]}]
-    }"#;
-    let host = TestHost::new(&[("m.gltf", root), ("n.gltf", other)]);
+            {"name":"weapon_mount_hidden"},
+            {"name":"weapon_mount_detached"}"#,
+    );
+    let other = root.replace("weapon_mountA", "ordinary");
+    let host = TestHost::new(&[("m.gltf", root.as_bytes()), ("n.gltf", other.as_bytes())]);
     let mut definitions = GraphicDefinitions::new(host);
     let mut names = [b"".as_slice(); EE_DATA_GRAPHIC_STATES];
     names[2] = b"n";
@@ -434,6 +431,10 @@ fn weapon_counts_follow_the_mesh_tree_and_animation_overrides() {
     names[4] = b"n";
     let graphic = definitions.geometry(b"m", names);
     assert_eq!(graphic.initial_radius, Some(2.));
+    assert_eq!(graphic.weapons[0].chain(1, 0).unwrap().offset(), Ge3DPoint::new(5., 0., 1.));
+    assert_eq!(graphic.weapons[0].turret_for(1), Some(0));
+    assert_eq!(graphic.weapons[2].turret_for(0), None);
+    assert_eq!(graphic.weapons[2].chain(0, 0).unwrap().offset(), Ge3DPoint::new(2., 0., 0.));
     assert_eq!(&graphic.weapon_counts[..6], &[Some(3), Some(3), Some(1), None, Some(1), Some(3)]);
     assert_eq!(
         definitions.host.take_log(),
@@ -478,6 +479,38 @@ fn turret_scan_skips_non_mesh_names_and_defers_media_errors() {
         ]
     );
     assert!(matches!(find_model(&layouts.host, b"bad", &[]), Err(FindError::Invalid { .. })));
+}
+
+/// Opt in with EE_DATA_ROOT and --nocapture. Compare first decode with cache
+/// reuse without relying on machine-specific timing thresholds.
+#[test]
+fn installed_weapon_geometry_retail_timing() {
+    let Some(root) = std::env::var_os("EE_DATA_ROOT") else { return };
+    let root = std::path::PathBuf::from(root).join("Data/Models");
+    struct Folder(std::path::PathBuf);
+    impl OpenFormatHost for Folder {
+        fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
+            std::fs::read(self.0.join(std::str::from_utf8(name).ok()?.replace('\\', "/"))).ok()
+        }
+    }
+    let names: std::collections::BTreeSet<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            matches!(path.extension()?.to_str()?, "gltf" | "glb")
+                .then(|| path.file_stem().unwrap().as_encoded_bytes().to_vec())
+        })
+        .collect();
+    let mut definitions = GraphicDefinitions::new(Folder(root));
+    let mut totals = Vec::new();
+    for pass in 1..=2 {
+        let start = std::time::Instant::now();
+        let count: usize = names.iter().map(|name| definitions.model(name, &[]).weapons[0].len()).sum();
+        eprintln!("weapon definitions pass {pass}, {} files, {count} mounts, {:?}", names.len(), start.elapsed());
+        totals.push(count);
+    }
+    assert!(totals[0] > 0);
+    assert_eq!(totals[0], totals[1]);
 }
 
 /// Reference `Models` implementation reading directly from decoded `CemModel` arrays (matching the model cache's store
