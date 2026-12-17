@@ -219,3 +219,27 @@ fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     building_ground_location(&mut h, 1, &mut p);
     assert_eq!(p[2], BUILDING_LIFT);
 }
+
+#[test]
+fn sea_animal_paths_use_the_installed_seabed_without_extra_draws() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.terrain.create_flat_mesh(4, 4);
+    for x in 2..=5 {
+        for y in 3..=4 {
+            map.terrain.set_z(x, y, if x < 4 { -0.25 } else { -0.5 });
+        }
+    }
+    world.install_map(map);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut random = ee_base::random::URandom::new(23);
+    world.shared.random.set_seed(random.seed);
+    let mut path = [[2.5, 3.5, 0.], [4.5, 3.5, 0.]];
+    sea_animal_path(&world, -1., 0, &mut path);
+    assert_eq!(path[0][2], -0.25 + SEA_ANIMAL_BOTTOM_CLEARANCE);
+    assert_eq!(path[1][2], -0.5 + SEA_ANIMAL_BOTTOM_CLEARANCE);
+    for _ in 0..4 {
+        let _ = random.generate();
+    }
+    assert_eq!(world.shared.random.seed(), random.seed);
+}
