@@ -212,6 +212,11 @@ impl StormSchedule {
         footprints: &[super::archive::NativeFootprint<'_>],
     ) -> Result<Self> {
         let pending = Self::read_native(&store.shared(), manager, enabled, max_storms, bytes, footprints)?;
+        // This API accepts a list scoped to one manager. Only a complete
+        // native effect chunk can contain unrelated scenario visuals.
+        if footprints.len() != pending.records.len() {
+            return Err(Error::Failed);
+        }
         let schedule = pending.weather.schedule;
         restore_routes(store, Some(pending.weather), pending.records, None, None, RequestOwners::Storms)?;
         Ok(schedule)
@@ -230,10 +235,15 @@ impl StormSchedule {
         }
         let mut file = MemoryBuffer::over(bytes.into(), 2048, true);
         let (schedule, mut records) = Self::read_manager(shared, max_storms, &mut file, bytes.len() / 8)?;
-        if file.position() as usize != bytes.len() || footprints.len() != records.len() {
+        if file.position() as usize != bytes.len() {
             return Err(Error::Failed);
         }
+        // A scenario can create visual rain and snow outside the manager.
+        // Only effects referenced by a saved storm become climate state.
         let mut by_id: BTreeMap<_, _> = footprints.iter().map(|p| (p.effect, p)).collect();
+        if by_id.len() != footprints.len() {
+            return Err(Error::Failed);
+        }
         let mut last = 0;
         for record in &mut records {
             let footprint = by_id.remove(&record.effect).ok_or(Error::Failed)?;
@@ -691,4 +701,33 @@ impl StormSchedule {
         )
         .map(|_| ())
     }
+}
+
+#[test]
+fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
+    use crate::app::storm::{
+        archive::{save_storms, NativeFootprint},
+        new_fields, STORM_SNOW,
+    };
+    let world = crate::World::new();
+    let mut file = MemoryBuffer::new(256, true, 1);
+    let mut state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    state.fields.mState = 2;
+    save_storms(&mut file, std::iter::once(StormRecord { effect: 23, state })).unwrap();
+    EeEnvironmentFields::default().save_weather_fields(&mut file).unwrap();
+    let footprints = [
+        NativeFootprint { effect: 12, center: [0, 3], tiles: &[[0, 3]] },
+        NativeFootprint { effect: 23, center: [6, 7], tiles: &[[6, 7], [6, 8]] },
+    ];
+    let read = |geometry: &[NativeFootprint<'_>]| {
+        StormSchedule::read_native(&world.shared, 1, true, 3, file.contents(), geometry)
+    };
+    assert!(read(&footprints[..1]).is_err());
+    let pending = read(&footprints).unwrap();
+    assert_eq!(pending.records.len(), 1);
+    let storm = &pending.records[0];
+    assert_eq!(storm.effect, 23);
+    assert_eq!((storm.state.fields.mType, storm.state.fields.mState), (STORM_SNOW, 8));
+    assert_eq!(storm.state.center, footprints[1].center);
+    assert_eq!(storm.state.tiles, footprints[1].tiles);
 }
