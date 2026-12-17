@@ -1534,7 +1534,7 @@ impl Calamities {
                     return Continue(Pause::Stop(stop));
                 }
                 let slots = &mut pass.links;
-                while !slots.is_empty() {
+                while slots.start < slots.end {
                     let (head, handle, media) = match &mut scope {
                         ReleaseScope::Pending { handle, head } => (&mut **head, *handle, true),
                         _ => {
