@@ -1,8 +1,7 @@
 //! The calamity objects' own bodies (game core lane, round 7): EECalamity (its construction, release, reset, sounds,
 //! units and out-of-sync dump; EECalamity.cpp 0xacb75..0xadcd9), EECalamityManager (the classes' load, the casts'
 //! creation, the active list's start, update and stop; EECalamityManager.cpp 0xadf97..0xaebb7), EECalamityClass
-//! (its media lists, Initialize, the run's parameters, Reset, the sound, the cast tests' entry, the volcano's random
-//! location; EECalamityClass.cpp 0xadcd9..0xadf97) and the cast tests' host (EECalamityCast.cpp).
+//! (media lists, initialization, run parameters, reset, audio and cast tests).
 //! Contagion gameplay runs in ee_sim. This module owns class media and copies the
 //! live cast inputs before the simulation can reenter the game.
 //!
@@ -409,6 +408,7 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             }
         }
         Load { class, player } => load_class_media(owner, class, player, true),
+        PlayAtTarget { handle } => play_at_target(owner, handle, klass(class_of(handle)).mSound as P),
         StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P, None),
         StartAt { handle, at } => play_primary(handle, klass(class_of(handle)).mSound as P, Some((owner, at))),
         UpdateSound { handle, secondary } => {
@@ -858,7 +858,14 @@ pub fn calamity_class_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorl
     if mode == cc::Playback::Node {
         play_primary(c, sound, None);
     } else if mode == cc::Playback::AtTarget {
-        let params = projected_sound(owner, sound, target_location(c));
+        play_at_target(owner, c, sound);
+    }
+}
+
+/// Meteor audio is spatialized at the target and never owns a looping node.
+fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, sound: P) {
+    if sound != 0 {
+        let params = projected_sound(owner, sound, target_location(handle));
         crate::gamecpp::gameops_direct::so_play_once(sound, &[], &params);
     }
 }
@@ -949,6 +956,7 @@ mod tests {
             WarpSound { handle, departing: false },
             UpdateWarpSounds { handle },
             StartSound { handle },
+            PlayAtTarget { handle },
             StartAt { handle, at: Ge3DPoint::new(4.0, 6.0, 2.0) },
             UpdateSound { handle, secondary: false },
             UpdateSound { handle, secondary: true },

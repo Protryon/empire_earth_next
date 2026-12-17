@@ -831,6 +831,10 @@ pub(crate) fn observe_order(
                 r.commit_to(&db.recording, u32::from_le_bytes(*b"CONT"));
             }
         }
+        CreateVolcano(result) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_VOLCANO as i32, result, 0, 0., 0.),
+        LaunchMeteor => ee_gamecpp_capture_calamity_event(cap::CAL_W_LAUNCH_METEOR as i32, 0, 0, 0., 0.),
+        RandomGenerate(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 0, 0, value, 0.),
+        RandomRange(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 1, 0, value, 0.),
         WarpTint => warp_event(cap::CAL_W_WARP_TINT),
         WarpDepart => warp_event(cap::CAL_W_WARP_DEPART),
         WarpReturn => warp_event(cap::CAL_W_WARP_RETURN),
