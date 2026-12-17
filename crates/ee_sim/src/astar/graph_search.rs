@@ -1335,9 +1335,15 @@ pub(super) mod tests {
         let previous = request::new(row.session(), 1, 1, [0, 0], [1, 1], &[false; 17]);
         let next = request::new(row.session(), 2, 1, [0, 0], [2, 2], &[false; 17]);
         let binding = Some(request::NodeRequests { previous, next });
+        // Only an initialized spare has the storage count needed for reuse.
+        // A fresh machine rejected before its first load still has count zero.
+        let spare = row.claim_graph(&mut Default::default(), GraphClaim::Saved(&record, None));
+        assert!(spare.ready);
+        assert_ne!(spare.machine, 0);
+        row.release_graph(spare.machine);
         let storage = std::mem::take(&mut record.storage);
-        let failed = row.claim_graph(&mut Default::default(), GraphClaim::Saved(&record, binding));
-        assert_ne!(failed.machine, 0);
+        let failed = row.claim_graph(&mut [spare.machine].into(), GraphClaim::Saved(&record, binding));
+        assert_eq!(failed.machine, spare.machine);
         assert!(!failed.ready);
         assert_eq!(failed.bound_unit, None);
         assert_eq!(request::references(row.session(), previous), Some(1));
