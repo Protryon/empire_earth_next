@@ -437,6 +437,41 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
 }
 
 #[test]
+fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
+    use crate::ids::{ClassId, PlayerId, TilePos};
+    use crate::world::{Map, Player, Unit, UnitClass};
+
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(1, 0, Some(index));
+    world.install_map(map);
+    let mut source = UnitClass::new();
+    source.links.mDeathClass = Some(ClassId::new(3));
+    let class = world.unit_classes_mut().insert(ClassId::new(2), source);
+    let death = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
+    let mut dying = Box::new(Unit::new(true));
+    dying.rts.mTile = Some(TilePos::new(1, 0));
+    dying.rts.mTileX = 1;
+    dying.rts.mTileY = 0;
+    dying.rts.mPlayer = PlayerId::new(1);
+    dying.unit.mUnitClass = Some(ClassId::new(2));
+    let (id, unit) = world.units_mut().insert(dying, true);
+    let query = crate::units::unit_queries::UnitQueries { class, unit };
+    let mut gaia = Box::new(Player::new());
+    gaia.rts.mPlayerID = 0;
+    world.set_player(PlayerId::new(0).unwrap(), gaia);
+    assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
+    world.shared.clock.set_standalone_rate(2, 1.);
+    assert_eq!(query.resolve(&world).dispatch().unwrap().immediate(), Some((death, 0, [1, 0])));
+    world.units_mut().get_mut(id).unwrap().rts.mTile = None;
+    assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
+}
+
+#[test]
 fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass};
