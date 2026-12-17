@@ -161,22 +161,28 @@ pub fn mouse_input_leave() {
 /// A file found on a texture path, released through the file system when dropped (disk files and archive
 /// members alike, including after a failed decode).
 pub struct TextureFile {
-    owner: crate::gamecpp::OwnedPtr,
+    file: ee_base::fs::FileHandle,
 }
 
 impl TextureFile {
     fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
-        ee_base::fs::FileHandle::from_raw(self.owner.0 as usize).with(read)
+        self.file.with(read)
+    }
+}
+
+impl Drop for TextureFile {
+    fn drop(&mut self) {
+        self.file.free();
     }
 }
 
 /// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> Result<TextureFile, i32> {
     let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    let owner = crate::gamecpp::OwnedPtr::new(spec.raw(), crate::gamecpp::file_spec_delete);
+    let file = TextureFile { file: spec };
     match status {
-        0 if owner.0 == 0 => Err(3),
-        0 => Ok(TextureFile { owner }),
+        0 if spec.is_null() => Err(3),
+        0 => Ok(file),
         error => Err(error),
     }
 }

@@ -591,7 +591,7 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_E_WRITE => {
-            let file = p as *mut c_void;
+            let file = ee_base::fs::FileHandle::from_raw(p as usize);
             crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
                 &r.data.file_name,
                 current_time() as u32,

@@ -210,7 +210,12 @@ pub(crate) fn archive_delete(archive: usize) {
 }
 
 pub(crate) fn archive_set(archive: usize, s: usize) {
-    FileHandle::from_raw(s).with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
+    archive_set_file(archive, FileHandle::from_raw(s));
+}
+
+/// `archive->SetArchive(*spec)`.
+pub(crate) fn archive_set_file(archive: usize, s: FileHandle) {
+    s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
 pub(crate) fn cem_archive_new() -> usize {

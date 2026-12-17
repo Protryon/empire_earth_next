@@ -32,13 +32,13 @@ pub(super) const PF_BEYOND_END: i64 = 0xa;
 
 /// An `FSFile*` (any of its kinds: the memory file of a save, a file spec).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pf(pub P);
+pub struct Pf(pub FileHandle);
 
 // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 #[allow(clippy::unnecessary_cast)]
 impl Pf {
     pub(super) fn f(self) -> FileHandle {
-        FileHandle::from_raw(self.0 as usize)
+        self.0
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: &mut u32) -> i64 {
@@ -377,10 +377,10 @@ pub fn chunk_unown(p: P) {
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
-fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
+fn seed_io(p: *mut c_void, file: FileHandle, save: bool) -> i32 {
     let chunk = super::records::at_head_mut::<SeedChunk>(p as P, 0);
     let mut bytes = (chunk.value as u32).to_le_bytes();
-    let f = Pf(file as P);
+    let f = Pf(file);
     let (r, n) = if save {
         f.write_chars_count(&bytes)
     } else {
@@ -422,7 +422,7 @@ fn persistent_io(
     p: *mut c_void,
     major: u32,
     minor: u32,
-    file: *mut c_void,
+    file: FileHandle,
     destination: Option<LoadDestination<'_>>,
 ) -> i32 {
     let save = destination.is_none();
@@ -435,17 +435,13 @@ fn persistent_io(
         return 0;
     }
     match tag_of(p as P) as i64 {
-        PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
-        PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
+        PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file)),
+        PS_TAG_CHECKSUM => pc_load(p as P, Pf(file)),
         PS_TAG_SEED => seed_io(p, file, save),
-        PS_TAG_CAMERA if save => point_3d_save(
-            &super::records::at_head_mut::<CameraChunk>(p as P, 0).value,
-            &mut FileHandle::from_raw(file as usize),
-        ),
-        PS_TAG_CAMERA => point_3d_load(
-            &mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value,
-            &mut FileHandle::from_raw(file as usize),
-        ),
+        PS_TAG_CAMERA if save => {
+            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file })
+        }
+        PS_TAG_CAMERA => point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }),
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
@@ -455,7 +451,6 @@ fn persistent_io(
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             let mid =
                 ee_sim::ids::ScenarioManagerId::from_raw(chunk.object.addr() as u64).expect("live scenario manager");
-            let file = FileHandle::from_raw(file as usize);
             if let Some(destination) = destination {
                 load_scenario_manager(destination.owner, mid, file, (major, minor), destination.source)
             } else {
@@ -467,8 +462,8 @@ fn persistent_io(
         }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
-        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
-        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file as P)),
+        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file)),
+        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file)),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {
@@ -476,16 +471,16 @@ fn persistent_io(
             ee_gamecpp_pwh_save(p, major, minor, file, source)
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),
-        PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file as P)),
-        PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file as P)),
-        PS_TAG_CALAMITIES if save => pch_save(p as P, major, minor, Pf(file as P)),
+        PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file)),
+        PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file)),
+        PS_TAG_CALAMITIES if save => pch_save(p as P, major, minor, Pf(file)),
         PS_TAG_CALAMITIES => pch_load(
             destination.expect("load destination").owner,
             &destination.expect("load destination").session.environment.calamities,
             p as P,
             major,
             minor,
-            Pf(file as P),
+            Pf(file),
         ),
         _ => 0,
     }
@@ -530,8 +525,8 @@ pub(crate) fn delete_handle(p: P) {
 
 /// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
 /// as [`MemoryFile`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
-/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_raw`] gave it away.
-pub struct MemFile(pub P);
+/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_handle`] gave it away.
+pub struct MemFile(FileHandle);
 
 impl MemFile {
     pub fn new(block_size: usize, block_count: usize) -> MemFile {
@@ -540,12 +535,17 @@ impl MemFile {
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
         let state = ee_base::fs::EeFsMemFile::new(block_size, growable, block_count);
-        MemFile(ee_base::fs::path_obj::new_memory_file(state).raw())
+        MemFile(ee_base::fs::path_obj::new_memory_file(state))
+    }
+
+    /// The file's handle (the file stays this one's).
+    pub fn handle(&self) -> FileHandle {
+        self.0
     }
 
     /// `body` over the memory file's state.
     pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::EeFsMemFile) -> R) -> R {
-        FileHandle::from_raw(self.0).with(|f| body(f.as_memory_mut().expect("a memory file").state_mut()))
+        self.0.with(|f| body(f.as_memory_mut().expect("a memory file").state_mut()))
     }
 
     /// Written bytes, excluding spare capacity.
@@ -554,28 +554,23 @@ impl MemFile {
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
-    pub fn load(&mut self, file: P) -> i64 {
-        self.with_state(|state| state.load_prefixed(&mut FileHandle::from_raw(file as usize))) as i64
+    pub fn load(&mut self, mut file: FileHandle) -> i64 {
+        self.with_state(|state| state.load_prefixed(&mut file)) as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
-    pub fn save(&mut self, file: P) -> i64 {
-        self.with_state(|state| state.save_prefixed(&mut FileHandle::from_raw(file as usize))) as i64
+    pub fn save(&mut self, mut file: FileHandle) -> i64 {
+        self.with_state(|state| state.save_prefixed(&mut file)) as i64
     }
 
-    /// The file, no longer freed here ([`MemFile::free_handle`] frees it).
-    pub fn into_raw(self) -> P {
+    /// The file, no longer freed here (its taker frees it: [`FileHandle::free`]).
+    pub fn into_handle(self) -> FileHandle {
         std::mem::ManuallyDrop::new(self).0
-    }
-
-    /// Release a transferred handle using the same memory file destructor as archive members.
-    pub(crate) fn free_handle(p: P) {
-        FileHandle::from_raw(p).free();
     }
 }
 
 impl Drop for MemFile {
     fn drop(&mut self) {
-        MemFile::free_handle(self.0);
+        self.0.free();
     }
 }
 
@@ -594,8 +589,8 @@ impl<'a> ChunkFile<'a> {
     }
 
     /// `body` with the file's handle, valid until it returns.
-    fn lend<R>(&mut self, body: impl FnOnce(*mut c_void) -> R) -> R {
-        FileHandle::lend_memory(&mut self.file, |file| body(file.raw() as *mut c_void))
+    fn lend<R>(&mut self, body: impl FnOnce(FileHandle) -> R) -> R {
+        FileHandle::lend_memory(&mut self.file, body)
     }
 }
 

@@ -6,6 +6,8 @@
 
 use std::ffi::CStr;
 
+use bytemuck::TransparentWrapper;
+
 use crate::fs::ffi::mem_copy_disk;
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec};
@@ -189,19 +191,18 @@ impl FsFileMut<'_> {
 /// borrows the file (from a spec, a [`TempSpec`] or a [`MemoryFile`]), and a [`crate::fs::FileHandle`] names one for
 /// the code that still passes files as numbers.
 #[repr(transparent)]
+#[derive(bytemuck::TransparentWrapper)]
 pub struct GameFile(EeFsSpec);
 
 impl GameFile {
     /// The file a spec is.
     pub fn of_spec(spec: &mut EeFsSpec) -> &mut GameFile {
-        // SAFETY: `GameFile` is `repr(transparent)` over `EeFsSpec`; the borrow is the spec's
-        unsafe { &mut *std::ptr::from_mut(spec).cast::<GameFile>() }
+        Self::wrap_mut(spec)
     }
 
     /// The file a spec is, to read.
     pub fn of_spec_ref(spec: &EeFsSpec) -> &GameFile {
-        // SAFETY: `GameFile` is `repr(transparent)` over `EeFsSpec`; the borrow is the spec's
-        unsafe { &*std::ptr::from_ref(spec).cast::<GameFile>() }
+        Self::wrap_ref(spec)
     }
 
     /// The file a temporary spec holds.
@@ -211,8 +212,7 @@ impl GameFile {
 
     /// The memory file.
     pub fn of_memory(file: &mut MemoryFile) -> &mut GameFile {
-        // SAFETY: `MemoryFile` is `repr(transparent)` over `TempSpec`, itself over `EeFsSpec`, as `GameFile` is
-        unsafe { &mut *std::ptr::from_mut(file).cast::<GameFile>() }
+        Self::of_spec(&mut MemoryFile::peel_mut(file).0)
     }
 
     /// The file's spec (its names and state).

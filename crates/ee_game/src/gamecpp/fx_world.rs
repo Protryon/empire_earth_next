@@ -12,6 +12,7 @@
 
 use std::ffi::c_void;
 
+use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_obj::{
     ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
@@ -281,10 +282,10 @@ fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::EeFsMemFile::new(1000, true, 1)).raw() as *mut c_void)
 }
 fn memory_file_rewind(context: *mut c_void) {
-    super::cpp_file_rewind(context as P);
+    super::cpp_file_rewind(handle(context));
 }
 fn memory_file_free(context: *mut c_void) {
-    super::file_spec_delete(context as P);
+    super::file_spec_delete(handle(context));
 }
 
 fn manager_world() -> EeGfxManagerWorld {
@@ -344,40 +345,45 @@ pub(crate) fn register_gfx_layout() {
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
 
+/// The file an effect file's context names (the renderer's `EeGfxEffectFile` keeps the handle as its context).
+pub(super) fn handle(context: *mut c_void) -> FileHandle {
+    FileHandle::from_raw(context as usize)
+}
+
 fn file_is_open(context: *mut c_void) -> bool {
-    Pf(context as P).is_open()
+    Pf(handle(context)).is_open()
 }
 // `FSFile::Read(v, 4)`: the bytes read land in `*v` itself, so a failed or short read leaves the rest of the old value
 // in place (as the C++ and the host op these replaced did).
 fn file_read_u32(context: *mut c_void, v: &mut u32) -> i32 {
     let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(context as P, &mut buf);
+    let r = super::cpp_file_read_bytes(handle(context), &mut buf);
     *v = u32::from_ne_bytes(buf);
     r
 }
 fn file_read_i32(context: *mut c_void, v: &mut i32) -> i32 {
     let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(context as P, &mut buf);
+    let r = super::cpp_file_read_bytes(handle(context), &mut buf);
     *v = i32::from_ne_bytes(buf);
     r
 }
 fn file_read_f32(context: *mut c_void, v: &mut f32) -> i32 {
-    Pf(context as P).read_f32(v) as i32
+    Pf(handle(context)).read_f32(v) as i32
 }
 fn file_read_bool(context: *mut c_void, v: &mut bool) -> i32 {
-    Pf(context as P).read_bool(v) as i32
+    Pf(handle(context)).read_bool(v) as i32
 }
 fn file_write_u32(context: *mut c_void, v: u32) -> i32 {
-    super::cpp_file_write_bytes(context as P, &v.to_ne_bytes())
+    super::cpp_file_write_bytes(handle(context), &v.to_ne_bytes())
 }
 fn file_write_i32(context: *mut c_void, v: i32) -> i32 {
-    super::cpp_file_write_bytes(context as P, &v.to_ne_bytes())
+    super::cpp_file_write_bytes(handle(context), &v.to_ne_bytes())
 }
 fn file_write_f32(context: *mut c_void, v: f32) -> i32 {
-    Pf(context as P).write_f32(v) as i32
+    Pf(handle(context)).write_f32(v) as i32
 }
 fn file_write_bool(context: *mut c_void, v: bool) -> i32 {
-    Pf(context as P).write_bool(v) as i32
+    Pf(handle(context)).write_bool(v) as i32
 }
 
 fn file(context: *mut c_void) -> EeGfxEffectFile {
@@ -395,18 +401,18 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
     }
 }
 
-fn manager_io(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-    let f = file(file_);
+fn manager_io(m: *mut EeGfxEffectManager, file_: FileHandle, major: u32, minor: u32, save: bool) -> i32 {
+    let f = file(file_.raw() as *mut c_void);
     exec_fw(FwCmd::ManagerIo(m, &f, major, minor, save))
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: FileHandle, major: u32, minor: u32) -> i32 {
     manager_io(m, file_, major, minor, false)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: FileHandle, major: u32, minor: u32) -> i32 {
     manager_io(m, file_, major, minor, true)
 }
 

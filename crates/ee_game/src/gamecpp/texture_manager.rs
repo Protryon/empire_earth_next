@@ -2,7 +2,7 @@
 //! lives at a stable address until the last operation has released the owner.
 //! Never hold the publication lock across a renderer or filesystem callback.
 
-use ee_base::fs::{spec::EeFsSpec, status, FileHandle};
+use ee_base::fs::{path_obj::SharedPath, spec::EeFsSpec, status, FileHandle};
 use ee_render::ge::{
     texobj::{EeGeTextureDescription, EeGeTextureManager},
     texobj_tex,
@@ -22,14 +22,16 @@ pub(super) struct Manager {
     // The screen and GE texture callbacks read this pointer-sized slot, not
     // the Manager record. It is initialized once, before publication.
     slot: AtomicPtr<EeGeTextureManager>,
-    access: Mutex<()>,
+    /// The search path the renderer's manager was given (it holds its own reference, by number): the texture
+    /// searches use it from here. Locked for every call, mutating ones serialized.
+    access: Mutex<Option<SharedPath>>,
 }
 
 impl Manager {
     fn new() -> Arc<Self> {
-        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(()) });
         let path = super::startup::data_path();
         let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
+        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(path) });
         // The address is stable for the lifetime of the manager and
         // GE takes its own reference to the startup path (alive here), if present.
         let renderer = ee_render::ge::game_hosts::new_texture_manager(
@@ -56,9 +58,7 @@ impl Manager {
     }
 
     fn apply(&self, update: Update<'_>) -> i32 {
-        let _access = self.access.lock().unwrap();
-        // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
-        let data_path = matches!(update, Update::Path).then(super::startup::data_path).flatten();
+        let mut path = self.access.lock().unwrap();
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
         let manager = unsafe { &mut *self.slot.load(Ordering::Acquire) };
@@ -75,7 +75,9 @@ impl Manager {
                 status::OK
             }
             Update::Path => {
-                manager.set_path(data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle));
+                // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
+                *path = super::startup::data_path();
+                manager.set_path(path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle));
                 status::OK
             }
             Update::Load(name, desc, texture) => {
@@ -84,12 +86,7 @@ impl Manager {
             }
             Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
             Update::Find(name, spec) => {
-                let path = manager.texture_path();
-                if path.is_null() {
-                    return status::NOT_FOUND;
-                }
-                // SAFETY: the manager holds its reference to the path through this call
-                let path = unsafe { ee_base::fs::path_obj::from_handle(path.expose_provenance()) };
+                let Some(path) = path.as_ref() else { return status::NOT_FOUND };
                 let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
                 match found {
                     Ok(found) => {

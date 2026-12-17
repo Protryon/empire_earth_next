@@ -533,7 +533,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         O::SpecSetFile => {
             if p != 0 {
-                gc::server_direct::file_set_file(p, s.unwrap_or(&[]));
+                gc::server_direct::file_set_file(ee_base::fs::FileHandle::from_raw(p), s.unwrap_or(&[]));
             }
             0
         }

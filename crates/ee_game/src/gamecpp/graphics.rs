@@ -150,7 +150,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
 /// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
 fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee_sim::world::game_hooks::SharedWorld) {
     let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
-    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let file = super::OwnedSpec::new();
     let t = super::time_of_day();
     let now = [t.month, t.day, t.year, t.hour, t.minute, t.second];
     let post_game = capture.post_game;
@@ -164,9 +164,9 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
         } else {
             format!("EE{:03}.{}", index, extension)
         };
-        super::spec_set_file(file.0, name.as_bytes());
+        super::spec_set_file(file.handle(), name.as_bytes());
         index += 1;
-        if super::cpp_file_create(file.0) != GFX_ALREADY_EXISTS {
+        if super::cpp_file_create(file.handle()) != GFX_ALREADY_EXISTS {
             break;
         }
     }
@@ -174,8 +174,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
-        ee_base::fs::FileHandle::from_raw(file.0 as usize)
-            .with(|file| crate::rts::ge_direct::save_capture(&mut capture, file, jpg));
+        file.handle().with(|file| crate::rts::ge_direct::save_capture(&mut capture, file, jpg));
     }
     capture.complete(id);
 }

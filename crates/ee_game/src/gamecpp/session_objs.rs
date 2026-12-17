@@ -667,10 +667,10 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     }
     /// a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
     fn file_clone(&self, spec: usize) -> usize {
-        sd::file_clone(spec as P)
+        sd::file_clone(ee_base::fs::FileHandle::from_raw(spec)).raw()
     }
     fn file_free(&self, f: usize) {
-        sd::file_free(f as P);
+        sd::file_free(ee_base::fs::FileHandle::from_raw(f));
     }
     fn file_is_open(&self, f: usize) -> bool {
         ee_base::fs::FileHandle::from_raw(f).is_open()
@@ -763,7 +763,7 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     }
     /// the transfer's file spec (CreateXferFile's)
     fn file_free(&self, f: usize) {
-        sd::file_free(f as P);
+        sd::file_free(ee_base::fs::FileHandle::from_raw(f));
     }
     /// a server migration in progress
     fn is_playback_recording_session(&self) -> bool {

@@ -85,7 +85,7 @@ fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
     crate::sim_world::shared().graphics.lookup(handle)
 }
 
-fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Option<P>) -> i32 {
+fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Option<FileHandle>) -> i32 {
     let (result, table) = match file {
         Some(file) => read_graphics(file, &session.collision),
         None => (0, Some(GraphicTable::default())),
@@ -323,12 +323,12 @@ pub(crate) fn media_load(media: P, load: bool) {
 }
 
 /// `fprintf` of one line the Rust side formatted.
-pub(crate) fn print(file: P, line: &[u8]) {
-    if file == 0 {
+pub(crate) fn print(file: FileHandle, line: &[u8]) {
+    if file.is_null() {
         return;
     }
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
-    FileHandle::from_raw(file).try_with(|f| f.spec_mut().write_stream(text));
+    file.try_with(|f| f.spec_mut().write_stream(text));
 }
 
 /// Sound handles are opaque keys. A playback operation holds a reference while the
@@ -517,7 +517,7 @@ fn rust_media_lock() -> EeDataMediaLock {
 // ---- EEGraphicObject
 
 /// `EEDumpGraphicObjectTable`: each graphic object still loaded, with its file name and use count.
-pub fn dump_graphic_objects(file: P) {
+pub fn dump_graphic_objects(file: FileHandle) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
     for object in media().snapshot() {
         if let Some(row) = graphic_row(object as usize) {
@@ -552,7 +552,7 @@ pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) 
 // ---- EEGraphicEffect
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
-pub fn dump_effect_ids(file: P) {
+pub fn dump_effect_ids(file: FileHandle) {
     let session = crate::sim_world::shared();
     let ids = session.graphic_effects.ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
@@ -577,7 +577,7 @@ pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
 // ---- EESoundObject
 
 /// `EESoundObject::Dump`: each sound still loaded, with its use count.
-pub fn dump_sounds(file: P) {
+pub fn dump_sounds(file: FileHandle) {
     print(file, b"\n\n**********Sound Object Table*********\n\n");
     let rows = sounds().rows.clone();
     for row in rows {
@@ -845,15 +845,15 @@ fn read_prefixed<F: FsFile, T>(
 
 /// [`read_records`] over the C++ file `file`, opened for reading first and closed after.
 fn read_table<T>(
-    file: P,
+    mut file: FileHandle,
     size: usize,
     begin: impl FnMut(u32) -> bool,
     lead: impl FnMut(&mut FileHandle, u32) -> T,
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
-    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let result = read_prefixed(&mut FileHandle::from_raw(file), size, begin, lead, each);
-    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
+    crate::gamecpp::db_text::file_open_read(file);
+    let result = read_prefixed(&mut file, size, begin, lead, each);
+    crate::gamecpp::db_text::file_close(file);
     result
 }
 
@@ -870,7 +870,7 @@ pub(crate) fn sound_object_index(sound: P) -> i64 {
 
 /// Publish the complete table after decoding all rows. As before, a missing
 /// count leaves the old table intact and a short row is still decoded.
-pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
+pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
     let mut next = SoundTable::default();
     let mut started = false;
     let result = read_table(
@@ -908,12 +908,12 @@ fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
 }
 
 /// A graphic is published only after its record and sound links are complete.
-pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
+pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
     replace_graphics(session, Some(file))
 }
 
 // Keep the registry that owns this table's model IDs through deferred loads.
-fn read_graphics(file: P, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
+fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
     let mut next = GraphicTable::default();
     let mut started = false;
     let result = read_table(
@@ -947,7 +947,7 @@ fn read_graphics(file: P, collision: &CollisionStore) -> (i32, Option<GraphicTab
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
-pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
+pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
     let mut rows = Vec::new();
     let result = read_table(
         file,
@@ -971,7 +971,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
-pub fn load_music(file: P) -> i32 {
+pub fn load_music(file: FileHandle) -> i32 {
     let size = ee_data::tables::ee_data_music_record_size();
     let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
@@ -1050,8 +1050,8 @@ pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, inde
     result
 }
 
-pub(crate) fn load_music_file(file: *mut c_void) -> i32 {
-    load_music(file as P)
+pub(crate) fn load_music_file(file: FileHandle) -> i32 {
+    load_music(file)
 }
 
 // ---- EEMedia's kinds (LLE/UI round 8: were its vtable's LoadMedia/UnloadMedia overrides)

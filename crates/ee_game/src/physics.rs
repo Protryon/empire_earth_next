@@ -586,8 +586,8 @@ fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals:
 
 /// `EEPhysics::Load`: the record's two era bodies (ee_units physics_save.rs); the loaded seed comes back at the first
 /// tick.
-pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
-    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
+pub fn physics_load(p: usize, file: ee_base::fs::FileHandle, version: (u32, u32)) -> i32 {
+    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let mut saved = object(p).shared.clock.saved();
@@ -601,8 +601,8 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 }
 
 /// `EEPhysics::Save`: as [`physics_load`].
-pub fn physics_save(p: usize, file: usize) -> i32 {
-    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
+pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
+    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
     let saved = object(p).shared.clock.saved();
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
@@ -736,7 +736,7 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
 }
 
 /// One line of the out-of-synch dump.
-fn put(file: P, line: &str) {
+fn put(file: ee_base::fs::FileHandle, line: &str) {
     gc::write_dump_text(file, line);
 }
 
@@ -762,7 +762,11 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         return;
     }
     // the dump's lines go to its FOpen stream (`fwrite_bytes` of the spec)
-    let file = core::ptr::from_mut(&mut dump.0) as P;
+    ee_base::fs::FileHandle::lend_spec(&mut dump.0, |file| write_out_of_synch(p, flags, frame, file));
+}
+
+/// The out-of-synch dump's lines, to `file`'s stream.
+fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::fs::FileHandle) {
     for i in 0..frame.world.num_players() as usize {
         let pl = frame.world.player(i).expect("installed player");
         let (player, id) = (pl.handle() as P, pl.id());
@@ -817,7 +821,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         frame
             .owner
             .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
-            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file.raw() as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
