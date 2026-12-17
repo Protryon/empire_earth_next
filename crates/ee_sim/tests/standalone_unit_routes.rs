@@ -1456,3 +1456,52 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(w.units().get(first).unwrap().complex.mContainer, None);
     });
 }
+
+#[test]
+fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
+    let (mut world, [inner, first, second]) = loaded_fortress();
+    let outer_id = SavedUnitId::from_parts(owner(), 9);
+    let outer = append_boarding_unit(&mut world, inner, outer_id, ClassId::new(19));
+    let hold = &mut world.units_mut().get_mut(outer).unwrap().complex;
+    hold.mCargo = vec![Some(inner)];
+    hold.mCargoRoom = 7;
+    world.unit_classes_mut().get_mut(ClassId::new(19)).unwrap().fields.mWeight = 1;
+    world.units_mut().get_mut(inner).unwrap().complex.mContainer = Some(outer);
+    for id in [outer, inner] {
+        world.units_mut().add_holder(id).unwrap();
+    }
+    let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let [inside, passenger] = [inner, second].map(|id| world.units().get(id).unwrap().rts.mUnitID);
+    let manifest =
+        [inside, 8, 6, 4, 2, 3, 2, passenger, 1, saved().raw(), 1, outer_id.raw(), 8, 7, 4, 0, 0, 1, inside, 1]
+            .map(u32::to_le_bytes)
+            .concat();
+    let at = bytes.windows(manifest.len()).position(|window| window == manifest).unwrap();
+    // Keep room and slot counts intact. A loop through both carriers, a
+    // self-loop and a passenger claimed by both must all fail at decode.
+    for (slot, id, error) in [
+        (7, outer_id.raw(), "cyclic cargo links"),
+        (18, outer_id.raw(), "cyclic cargo links"),
+        (18, passenger, "invalid cargo passenger"),
+        (18, SavedUnitId::from_parts(owner(), 99).raw(), "invalid cargo passenger"),
+    ] {
+        let mut invalid = bytes.clone();
+        let start = at + slot * 4;
+        invalid[start..start + 4].copy_from_slice(&id.to_le_bytes());
+        assert_eq!(UnitArchive::decode(&invalid).unwrap_err(), error);
+    }
+    let keys = [outer, inner, first, second];
+    let retains = keys.map(|id| world.units().holders(id));
+    world.units_mut().get_mut(first).unwrap().unit.mHitPoints = 19;
+    for (key, parent) in [(inner, outer), (first, inner)] {
+        world.units_mut().get_mut(key).unwrap().complex.mContainer = None;
+        assert_eq!(archive.restore(&mut world), Err("inconsistent cargo links"));
+        assert_eq!(world.units().get(first).unwrap().unit.mHitPoints, 19);
+        assert_eq!(world.units().get(key).unwrap().complex.mContainer, None);
+        assert_eq!(keys.map(|id| world.units().holders(id)), retains);
+        world.units_mut().get_mut(key).unwrap().complex.mContainer = Some(parent);
+    }
+    archive.restore(&mut world).unwrap();
+    assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+}
