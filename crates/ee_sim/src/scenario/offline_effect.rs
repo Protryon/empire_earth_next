@@ -224,7 +224,10 @@ fn check_object(
     if e.mObjectAction == 0 {
         // Reset installs the None object at slot zero. It is an empty map
         // selection, so the ordinary copy walk ends before any draw.
-        if e.mObject == 0 && object.mUnits.items.is_empty() && object.mFields == super::fields::object_defaults() {
+        if e.mObject == 0
+            && object.mUnits.items.is_empty()
+            && object.mFields == crate::scenario::fields::object_defaults()
+        {
             return Ok(());
         }
         return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents)
