@@ -1168,3 +1168,53 @@ fn pop_suspends_after_unlinking_a_dead_target_and_rechecks_the_front() {
     assert_eq!(w.units().get(live).unwrap().reference_count, 1);
     assert!(w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
 }
+
+#[test]
+fn invalidate_releases_child_then_parent_before_clearing_the_link() {
+    use crate::{units::step::UnitStep, world::Unit};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut w = crate::World::new();
+    let (owner, parent) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits.push(Some(child));
+    w.units_mut().get_mut(child).unwrap().complex.mHolder = Some(owner);
+    let cleanup = HolderCleanup::Invalidate;
+    let Continue((key, phase, last)) = cleanup.advance(UnitStep::for_tick(&mut w, unit), HolderPhase::Start) else {
+        panic!("child release")
+    };
+    assert_eq!(last.unit, unit);
+    assert!(w.units().get(owner).unwrap().complex.mHeldUnits.is_empty());
+    assert_eq!(w.units().get(child).unwrap().complex.mHolder, Some(owner));
+    let Continue((key, phase, last)) = cleanup.advance(UnitStep::retained(&mut w, key), phase) else {
+        panic!("parent release")
+    };
+    assert_eq!(last.unit, parent);
+    assert_eq!(w.units().get(child).unwrap().complex.mHolder, Some(owner));
+    assert!(matches!(cleanup.advance(UnitStep::retained(&mut w, key), phase), Break(false)));
+    assert!(w.units().get(child).unwrap().complex.mHolder.is_none());
+}
+
+#[test]
+fn ordinary_holder_cleanup_runs_to_completion_in_one_borrow() {
+    use crate::{units::step::UnitStep, world::Unit};
+    use std::ops::ControlFlow::Break;
+    let mut w = crate::World::new();
+    let (owner, parent) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().set_holders(owner, 2);
+    w.units_mut().set_holders(child, 2);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits.push(Some(child));
+    let cx = &mut w.units_mut().get_mut(child).unwrap().complex;
+    cx.mHolder = Some(owner);
+    cx.mGarrisonCount = 3;
+    assert!(matches!(HolderCleanup::Death.advance(UnitStep::for_tick(&mut w, unit), HolderPhase::Start), Break(false)));
+    let row = w.units().get(child).unwrap();
+    assert_eq!(row.complex.mGarrisonCount, 0);
+    assert!(row.complex.mHolder.is_none());
+    assert_eq!(row.reference_count, 1);
+    assert_eq!(w.units().get(owner).unwrap().reference_count, 1);
+    w.units_mut().get_mut(owner).unwrap().complex.mFireEffect.mValue = 42;
+    let phase = HolderPhase::Children { before: usize::MAX, reciprocal: None };
+    assert!(matches!(HolderCleanup::Reset.advance(UnitStep::for_tick(&mut w, parent), phase), Break(false)));
+    assert_eq!(w.units().get(owner).unwrap().complex.mFireEffect.mValue, 0);
+}

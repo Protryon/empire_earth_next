@@ -862,15 +862,6 @@ pub fn can_delete(world: &crate::World, unit: u64) -> bool {
             && Query::Capitols.get(world, unit) == 1)
 }
 
-#[cfg(not(test))]
-pub(super) fn detach_held(owner: &dyn crate::world::game_hooks::GameWorld, holder: Option<u64>, other: u64) -> bool {
-    let (removed, pending) = super::step::UnitStep::for_owner(owner, other, |step| step.detach_held(holder));
-    if let Some(pending) = pending {
-        pending.finish(owner);
-    }
-    removed
-}
-
 impl super::step::UnitStep<'_> {
     /// An explicit holder can differ from the unit's own reciprocal link.
     /// Remove only the first match and defer any destructor until after removal.
@@ -962,30 +953,104 @@ impl HeldRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn drain(session: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Self>) {
-        // A reset may have already detached ordinary holders while clearing
-        // goal queues. Resume at its saved generation after each destructor.
-        let reset = pending.is_some();
-        loop {
-            let cursor = pending.map(|Self { owner, before, reciprocal, release }| {
-                release.finish(session);
-                (owner, before, reciprocal)
-            });
-            pending = super::step::UnitStep::for_owner(session, unit, |step| match cursor {
-                None => Self::next(step.world, step.key?, usize::MAX, false),
-                Some((owner, before, reciprocal)) => Self::advance(step.world, owner, before, reciprocal, reset),
-            });
-            if pending.is_none() {
-                return;
-            }
-        }
+    pub(super) fn finish_reset(self, session: &dyn crate::world::game_hooks::GameWorld) {
+        let (owner, phase, release) = self.into_parts();
+        release.finish(session);
+        HolderCleanup::Reset.run(session, super::step::StepUnit::Retained(owner), phase);
+    }
+
+    fn into_parts(self) -> (crate::ids::UnitId, HolderPhase, FinalRelease) {
+        (self.owner, HolderPhase::Children { before: self.before, reciprocal: self.reciprocal }, self.release)
     }
 }
 
-/// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
-#[cfg(not(test))]
-pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    HeldRelease::drain(h.world_owner(), unit, None);
+#[derive(Clone, Copy)]
+pub(super) enum HolderCleanup {
+    Death,
+    Invalidate,
+    Reset,
+}
+
+enum HolderPhase {
+    Start,
+    ReleaseParent(LinkDrain),
+    Children { before: usize, reciprocal: Option<crate::ids::UnitId> },
+}
+
+impl HolderCleanup {
+    /// Detach a child before releasing its parent. Both references can be
+    /// final, so the reciprocal link must remain visible across destruction.
+    /// A holder without a parent releases children in reverse order instead.
+    fn advance(
+        self,
+        mut step: super::step::UnitStep<'_>,
+        mut phase: HolderPhase,
+    ) -> std::ops::ControlFlow<bool, (crate::ids::UnitId, HolderPhase, FinalRelease)> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Some(key) = step.key else { return Break(false) };
+        let unit = step.handle;
+        if matches!(phase, HolderPhase::Start) {
+            match self {
+                Self::Death => {
+                    step.change(Change::Field(Field::ClearGarrison));
+                }
+                Self::Invalidate => {
+                    step.change(Change::Field(Field::ClearActiveGoal));
+                    step.change(Change::Field(Field::ClearGoal));
+                }
+                Self::Reset => {}
+            }
+            let holder = Query::Holder.get(step.world, unit) as u64;
+            if holder == 0 || matches!(self, Self::Reset) {
+                phase = HolderPhase::Children { before: usize::MAX, reciprocal: None };
+            } else {
+                let (_, last) = super::step::UnitStep::for_tick(step.world, unit).detach_held(Some(holder));
+                if let Some(last) = last {
+                    return Continue((key, HolderPhase::ReleaseParent(LinkDrain::default()), last));
+                }
+                phase = HolderPhase::ReleaseParent(LinkDrain::default());
+            }
+        }
+        if let HolderPhase::Children { before, reciprocal } = phase {
+            if let Some(next) = HeldRelease::advance(step.world, key, before, reciprocal, matches!(self, Self::Reset)) {
+                return Continue(next.into_parts());
+            }
+        } else if let HolderPhase::ReleaseParent(mut drain) = phase {
+            if let Some(last) = drain.advance(super::step::UnitStep::retained(step.world, key), &[LinkSlot::Holder]) {
+                return Continue((key, HolderPhase::ReleaseParent(drain), last));
+            }
+        }
+        if matches!(self, Self::Invalidate) {
+            step.change(Change::Field(Field::ClearIgnored));
+            return Break(Query::Sound.get(step.world, unit) != 0);
+        }
+        Break(false)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn start(self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        self.run(session, super::step::StepUnit::Handle(unit), HolderPhase::Start)
+    }
+
+    #[cfg(not(test))]
+    fn run(
+        self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        mut source: super::step::StepUnit,
+        mut phase: HolderPhase,
+    ) -> bool {
+        loop {
+            let next = super::step::UnitStep::for_owner(session, source, |step| self.advance(step, phase));
+            match next {
+                std::ops::ControlFlow::Break(sound) => return sound,
+                std::ops::ControlFlow::Continue((owner, next, last)) => {
+                    last.finish(session);
+                    source = super::step::StepUnit::Retained(owner);
+                    phase = next;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
