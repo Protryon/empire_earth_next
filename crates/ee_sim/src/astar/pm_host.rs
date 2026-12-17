@@ -264,7 +264,6 @@ pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
 }
 
-#[cfg(not(test))]
 fn reference(owner: &dyn GameWorld, unit: u64, add: bool) {
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
@@ -274,9 +273,6 @@ fn reference(owner: &dyn GameWorld, unit: u64, add: bool) {
         groups.dereference_unit(unit);
     }
 }
-
-#[cfg(test)]
-fn reference(_owner: &dyn GameWorld, _unit: u64, _add: bool) {}
 
 pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     let areas = world.areas();

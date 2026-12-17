@@ -1064,6 +1064,14 @@ mod tests {
             search.m.steps = 12;
         })
         .unwrap();
+        host.session().update(|world| {
+            for keep in [false, true] {
+                assert!(!GraphSearch::retire(world, h, keep));
+                let walker = world.graph_searches.get(h).unwrap().goal.unit;
+                let id = world.units().id_of_handle(walker).unwrap();
+                assert_eq!(world.units().holders(id), Some(1));
+            }
+        });
         host.reset_graph(h);
         assert_eq!(graph_search_info(host.session(), h).steps, 12);
         assert_eq!(graph_search_info(host.session(), host.nested).machine_type, 7);

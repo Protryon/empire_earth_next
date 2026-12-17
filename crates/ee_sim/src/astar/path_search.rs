@@ -1466,6 +1466,32 @@ mod tests {
         }
     }
     #[test]
+    fn retirement_keeps_the_last_walker_bound_until_detached_release() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut machine = PathSearch::new(false, 1, 0);
+        machine.goal_mut().unit = unit;
+        machine.m.found = true;
+        let h = world.tile_searches.insert(machine);
+        for keep in [false, true] {
+            assert!(!Searches::retire(&mut world, h, keep));
+            assert_eq!(world.units().holders(id), Some(1));
+            let machine = world.tile_searches.machines.get(h).unwrap();
+            assert_eq!(machine.goal().unit, unit);
+            assert!(machine.m.found);
+        }
+        assert_eq!(world.units_mut().add_holder(id), Some(2));
+        assert!(Searches::retire(&mut world, h, true));
+        assert_eq!(world.units().holders(id), Some(1));
+        let spare = world.tile_searches.machines.get(h).unwrap();
+        assert_eq!(spare.goal().unit, 0);
+        assert!(!spare.m.found);
+        assert!(Searches::retire(&mut world, h, false));
+        assert!(world.tile_searches.machines.get(h).is_none());
+        assert_eq!(world.units().holders(id), Some(1));
+    }
+
+    #[test]
     fn bounded_plan_is_registered_only_in_the_machine_world_until_release() {
         let mut fake = Fake::default();
         let h = fake.prepare_bounded(17);
