@@ -118,7 +118,13 @@ impl CostSource {
                 && class_has_rally_point(world, self.unit_class);
             if input.jit {
                 // a deathmatch's (resources 4) or the other games' factor
-                let deathmatch = view.as_ref().is_some_and(|v| v.game_options().get().mResources == 4);
+                let deathmatch = match view {
+                    Some(view) => view.game_options().get().mResources == 4,
+                    None => world.standalone_options.as_ref().map_or_else(
+                        || world.population_rules.is_some_and(|rules| rules.deathmatch),
+                        |options| options.mResources == 4,
+                    ),
+                };
                 let row = if deathmatch {
                     W::kWorldJitManufacturingCostFactorDeathmatch
                 } else {
@@ -223,6 +229,59 @@ mod tests {
             assert_eq!(observed, [(0, 1.0, resource + 1)]);
             assert_eq!(default.calculate(resource, 1.0, |_, _, _| {}), (resource - 1) * 10);
         }
+    }
+
+    #[test]
+    fn jit_price_uses_installed_resource_mode_until_a_live_header_takes_over() {
+        let source = || CostSource {
+            costs: [100; 7],
+            technology: 120,
+            unit_class: 2,
+            product: Some(1),
+            wonder_epoch: None,
+            owner: 0,
+            player_index: 1,
+            current_epoch: 0,
+            epochs_advanced: None,
+        };
+        let mut world = crate::World::new();
+        let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(Default::default());
+        let normal = W::kWorldJitManufacturingCostFactor as usize;
+        let deathmatch = W::kWorldJitManufacturingCostFactorDeathmatch as usize;
+        data.world_entries.resize(normal.max(deathmatch) + 1, Default::default());
+        data.world_entries[normal].mFloatValue = 1.25;
+        data.world_entries[deathmatch].mFloatValue = 1.5;
+        world.install_data(data.into());
+        let mut producer = crate::world::UnitClass::new();
+        producer.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(2), producer);
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 1;
+        player.fields.mJITManufacturing = true;
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        world.population_rules = Some(crate::units::player_econ::PopulationRules {
+            deathmatch: true,
+            player_limit: 50,
+            lobby_difficulty: 0,
+            wonders_to_win: 1,
+        });
+        assert_eq!(source().prepare(&world).resource(3, 1.), 150);
+        world.standalone_options = Some(Default::default());
+        assert_eq!(source().prepare(&world).resource(3, 1.), 125);
+        world.standalone_options.as_mut().unwrap().mResources = 4;
+        let installed = source().prepare(&world);
+        crate::world::game_hooks::GameSession::publish(
+            &mut world,
+            crate::world::WorldView::fixture(&header).fixture_records(),
+        );
+        let mut records = Vec::new();
+        assert_eq!(installed.calculate(3, 1., |k, scale, cost| records.push((k, scale, cost))), 150);
+        assert_eq!(records, [(0, 1., 150)]);
+        assert_eq!(source().prepare(&world).resource(3, 1.), 125);
     }
 
     #[test]
