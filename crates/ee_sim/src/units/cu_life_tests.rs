@@ -1015,3 +1015,30 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     assert_eq!(u.physical_model.scale, 3.);
     assert_eq!(u.complex.mNumAreaEffects, 11);
 }
+
+#[test]
+fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
+    use crate::units::{cu_small::ModelPlacement, kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut add = || {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(u, true)
+    };
+    let (id, dst) = add();
+    let (other, src) = add();
+    let source = world.units_mut().get_mut(other).unwrap();
+    source.physical_model.frame = 13;
+    source.complex.mAnimation = 5;
+    let (source, frame) =
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: src }.begin_frame().unwrap();
+    let changed = world.units_mut().get_mut(other).unwrap();
+    changed.physical_model.frame = 17;
+    changed.complex.mAnimation = 7;
+    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
+    assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
+    assert_eq!(pair.camouflage(), 0);
+    // A replacement unit must not receive a stale model or frame.
+    pair.install_frame(42, other, ModelPlacement::cleared());
+    assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);
+}
