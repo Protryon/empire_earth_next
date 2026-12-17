@@ -483,13 +483,14 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         ..Default::default()
     };
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM as _, ..Default::default() };
-    let beam = construct(
+    let (beam, projectile) = construct(
         &MockUnits,
         token,
         &args,
         &fields,
         Geometry::Launch(ee_sim::world::effect_store::tracer::ProjectileLaunch::Beam { tag: 7 }),
     );
+    assert!(projectile.is_some());
     let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
     effect_obj::ee_gfx_effect_release(beam);
 
