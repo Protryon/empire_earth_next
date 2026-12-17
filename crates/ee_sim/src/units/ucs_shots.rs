@@ -140,6 +140,16 @@ fn projectile_input(
 }
 
 pub(crate) trait ShotHost: PlacementHost {
+    #[cfg(not(test))]
+    fn initialize_flight(&mut self, unit: u64, missile: bool) -> bool;
+    #[cfg(test)]
+    fn initialize_flight(&mut self, unit: u64, missile: bool) -> bool {
+        let [x, y, z] = self.physical_position(unit);
+        self.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }));
+        self.edit_unit(unit, if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed });
+        !missile || self.unit_type_id(unit) != UNIT_TYPE_CP_ICBM
+    }
+
     fn resolve_arc(
         &mut self,
         input: crate::combat::EeCombatBallisticIn,
@@ -171,12 +181,18 @@ fn position(t: &GeTransformation) -> [f32; 3] {
     [t.m[0][3], t.m[1][3], t.m[2][3]]
 }
 
-/// The new shot's start: `BaseUnitCreated`, its contact location
-fn created<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>) {
-    let (class, unit) = (s.class, s.unit);
-    base_unit_created(s.h, class, unit);
-    let [x, y, z] = s.h.physical_position(unit);
-    s.h.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }));
+/// Action startup may change the model and the live class. Sample both
+/// after it returns, before flight animation can re-enter the simulation.
+fn initialize_flight_in(world: &mut crate::World, unit: u64, missile: bool) -> bool {
+    let Some(row) = world.units().get_by_handle(unit) else { return true };
+    let [x, y, z] = position(&row.physical_model.location);
+    UnitEdit::Contact(Ge3DPoint { x, y, z }).apply_in(world, unit);
+    let speed = if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed };
+    speed.apply_in(world, unit);
+    !missile
+        || !super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, class)| class)
+            .is_some_and(|class| class.fields.mUnitType == UNIT_TYPE_CP_ICBM)
 }
 
 /// The flight's start: the flight animation, advancing
@@ -187,19 +203,18 @@ fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>) {
 }
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
-pub(crate) fn projectile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = UnitContext { h, class, unit };
-    created(&mut s);
-    s.h.edit_unit(unit, UnitEdit::FullSpeed);
+    base_unit_created(s.h, class, unit);
+    s.h.initialize_flight(unit, false);
     advance(&mut s);
 }
 
 /// `MissileUnitCreated(unit)`: its start point recorded, stopped; all but the ICBM advancing.
-pub(crate) fn missile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = UnitContext { h, class, unit };
-    created(&mut s);
-    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
-    if s.h.unit_type_id(unit) == UNIT_TYPE_CP_ICBM {
+    base_unit_created(s.h, class, unit);
+    if !s.h.initialize_flight(unit, true) {
         return;
     }
     advance(&mut s);
@@ -341,6 +356,10 @@ mod game {
     use super::*;
     use crate::units::uc_body::game::SessionGame;
     impl ShotHost for SessionGame<'_> {
+        fn initialize_flight(&mut self, unit: u64, missile: bool) -> bool {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| initialize_flight_in(world, unit, missile))
+        }
         fn resolve_arc(
             &mut self,
             input: crate::combat::EeCombatBallisticIn,
