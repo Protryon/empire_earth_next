@@ -243,12 +243,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
-    fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
-        let (kind, player) = identity;
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            eu_more::init_complex(step.world, unit, kind, player as u64)
-        });
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }

@@ -275,6 +275,11 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
+    pub(super) fn load_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, foundation: bool) {
+        let source = if foundation { Self::Foundation } else { Self::Animation };
+        source.place(owner, unit, ModelChange::Placement);
+    }
+
     fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
         if let Some(target) = self.live_in(owner, unit) {
@@ -285,8 +290,22 @@ impl ModelSource {
 impl ModelTarget {
     fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
         let handle = self.handle;
+        // A full animated model load also initializes the moving parts.
+        // Resolve those after collision cleanup, outside the unit arena.
+        let animated = match (&self.asset, &change) {
+            (ModelAsset::Part(graphic, _), ModelChange::Placement) => Some((self.assets.clone(), *graphic)),
+            _ => None,
+        };
         let (id, placement) = self.replace();
-        UnitStep::for_owner(owner, handle, |mut step| change.install(&mut step, id, placement));
+        let parts = animated.map(|(assets, graphic)| assets.graphics.components(graphic));
+        UnitStep::for_owner(owner, handle, |mut step| {
+            change.install(&mut step, id, placement);
+            if let Some(parts) = parts {
+                if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+                    super::cu_life::LifeUpdate::LoadParts(parts).apply(&mut unit.complex);
+                }
+            }
+        });
     }
 
     /// Resolve graphics and release the previous model outside the arena.
@@ -545,17 +564,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
-    }
-    fn set_foundation_model(&mut self, unit: u64) {
-        ModelSource::Foundation.place(self.world_owner(), unit, ModelChange::Placement);
-    }
-    fn set_graphic_model(&mut self, unit: u64) -> Option<super::cu_body::AnimationModel> {
-        let owner = self.world_owner();
-        let target = ModelSource::Animation.live_in(owner, unit)?;
-        let ModelAsset::Part(handle, _) = target.asset else { return None };
-        let model = super::cu_body::AnimationModel { handle, assets: target.assets.clone() };
-        target.install(owner, ModelChange::Placement);
-        Some(model)
     }
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
         let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
