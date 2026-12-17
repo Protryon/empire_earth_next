@@ -54,6 +54,18 @@ const TIME_WARP_DROP: f32 = 0.2;
 
 /// The calls of `EEE3DRust`'s virtuals.
 #[repr(u32)]
+/// A marching line's end: the unit it starts at or the one it goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnd {
+    From,
+    To,
+}
+
+impl LineEnd {
+    /// both ends, in the save's order
+    pub const BOTH: [LineEnd; 2] = [LineEnd::From, LineEnd::To];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGfxEffect3DOp {
     /// the constructor on a unit (after `EEEffect3D`'s)
@@ -456,8 +468,8 @@ pub trait Effect3DHost {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         [*from, *to]
     }
-    fn march_set_unit(&mut self, _which: u32, _id: u32) {}
-    fn march_unit_id(&mut self, _which: u32) -> i32 {
+    fn march_set_unit(&mut self, _end: LineEnd, _id: u32) {}
+    fn march_unit_id(&mut self, _end: LineEnd) -> i32 {
         -1
     }
 }
@@ -743,11 +755,11 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         self.ask().march_ends(from, to)
     }
-    fn march_set_unit(&mut self, which: u32, id: u32) {
-        crate::gfx::effect_obj::a_march_set_unit(self.call, which, id)
+    fn march_set_unit(&mut self, end: LineEnd, id: u32) {
+        crate::gfx::effect_obj::a_march_set_unit(self.call, end, id)
     }
-    fn march_unit_id(&mut self, which: u32) -> i32 {
-        self.ask().march_unit_id(which)
+    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+        self.ask().march_unit_id(end)
     }
 }
 

@@ -22,7 +22,7 @@ use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
     particle_update, save_emitter, save_particle, EeGfxEffectRecord, EeGfxEmitterBurst, EeGfxEmitterMove,
@@ -499,11 +499,11 @@ fn load_march<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut
     if res != OK {
         return res;
     }
-    for which in 0..2 {
+    for end in LineEnd::BOTH {
         let mut has = false;
         res = f.read_bool(&mut has);
         if res != OK || !has {
-            if which == 0 && res == OK {
+            if end == LineEnd::From && res == OK {
                 continue;
             }
             return res;
@@ -513,7 +513,7 @@ fn load_march<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut
         if res != OK {
             return res;
         }
-        h.march_set_unit(which, id);
+        h.march_set_unit(end, id);
     }
     res
 }
@@ -528,8 +528,8 @@ fn save_march<H: Effect3DHost, F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, 
     if res != OK {
         return res;
     }
-    for which in 0..2 {
-        let id = h.march_unit_id(which);
+    for end in LineEnd::BOTH {
+        let id = h.march_unit_id(end);
         res = f.write_bool(id >= 0);
         if res != OK {
             return res;
