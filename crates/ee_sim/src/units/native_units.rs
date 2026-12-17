@@ -32,6 +32,51 @@ impl NativeSetup {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
     }
 
+    /// EEWorld::NotifyPlayersLoaded works in owner-list order, after
+    /// reference repair. The saved fractions occupy the same words as
+    /// the resulting amounts, so running this pass twice is invalid.
+    pub fn finish_units(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Linked {
+            return Err("native unit finish requires linked units");
+        }
+        for (state, _) in &self.pending.players {
+            let owner = state.staged.player.player;
+            let handle = self.world.player_handle(owner);
+            let mut units = crate::units::player_rest::LoadUnits::new(handle, self.version);
+            if units.advance(&mut self.world).is_some() {
+                return Err("legacy native foundation media required");
+            }
+        }
+        self.phase = Phase::Finished;
+        Ok(self)
+    }
+
+    /// Replay the first-tick per-unit overrides after FinishLoad. The
+    /// owner bucket is the live lookup used by the game's deferred pass.
+    /// The standalone candidate retains the saved turret layout, without
+    /// replacing it from a presentation model.
+    pub fn apply_unit_overrides(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Finished {
+            return Err("native unit overrides require finished units");
+        }
+        for (state, _) in &self.pending.players {
+            let owner = state.staged.player.player;
+            for (base, complex) in &state.staged.units {
+                let Some(cx) = complex else { continue };
+                let player = self.world.player(owner).ok_or("missing native override owner")?;
+                let bucket = player.buckets[base.id.sequence() as usize % EE_UNITS_PLAYER_UNIT_BUCKETS];
+                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw()) as u64;
+                let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
+                let handle = unit.as_handle();
+                let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())
+                    .ok_or("stale native unit override")?;
+                angles.apply(&mut self.world);
+            }
+        }
+        self.phase = Phase::Overrides;
+        Ok(self)
+    }
+
     /// Stage owner links and center memberships after arena allocation.
     /// Keep action starts, live-state overrides and goal references pending
     /// until the corresponding restore passes. No tick can observe a hit

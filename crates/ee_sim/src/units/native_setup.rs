@@ -32,6 +32,8 @@ enum Phase {
     Players,
     Units,
     Linked,
+    Finished,
+    Overrides,
 }
 
 pub struct NativeSetup {

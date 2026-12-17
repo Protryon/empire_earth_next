@@ -431,7 +431,29 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             assert!(entries.next().is_none());
         }
         assert_eq!(linked.pending_event_sight(), pending_sight);
-        assert_eq!(linked.stage_links().err(), Some("native links require fresh installed units"));
+        let finished = linked.finish_units().unwrap();
+        for (state, _) in &finished.pending().players {
+            let owner = state.staged.player.player;
+            for (base, _) in &state.staged.units {
+                let unit = finished.unit(base.id).unwrap();
+                let maximum = finished.upgrade(owner, base.class).unwrap().fields.mMaxHitPoints;
+                let mut expected = unit.unit;
+                expected.mHitPoints = base.hit_fraction.to_bits() as i32;
+                ee_sim::units::unit_load::finish_hit_points(&mut expected, maximum);
+                assert_eq!(unit.unit.mHitPoints, expected.mHitPoints, "unit {:?}", base.id);
+            }
+        }
+        let restored = finished.apply_unit_overrides().unwrap();
+        for (state, _) in &restored.pending().players {
+            for (base, complex) in &state.staged.units {
+                let Some(cx) = complex else { continue };
+                let unit = restored.unit(base.id).unwrap();
+                assert_eq!(Some(unit.physical_model.frame), cx.live.running_frame());
+                assert_eq!(Some(unit.complex.mLastHitPoints), cx.live.running_last_hit_points());
+                assert_eq!(unit.complex.mTurretAngles, cx.fields.mTurretAngles);
+            }
+        }
+        assert_eq!(restored.stage_links().err(), Some("native links require fresh installed units"));
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
