@@ -31,14 +31,6 @@ pub(crate) enum Change<'a> {
     AddPoints(u32),
     Defer(Vec<u32>),
     ClearDeferred,
-    #[cfg(not(test))]
-    ClearPurchased,
-    #[cfg(not(test))]
-    Refund,
-    #[cfg(not(test))]
-    SetBudget(u32),
-    #[cfg(not(test))]
-    Exhaust,
 }
 
 impl Change<'_> {
@@ -64,17 +56,6 @@ impl Change<'_> {
                     }
                 }
                 Self::ClearDeferred => civ.mDeferredUpgrades.clear(),
-                #[cfg(not(test))]
-                Self::ClearPurchased => civ.mPurchasedUpgrades.clear(),
-                #[cfg(not(test))]
-                Self::Refund => civ.mAvailablePoints = civ.mMaxPoints,
-                #[cfg(not(test))]
-                Self::SetBudget(points) => {
-                    civ.mMaxPoints = points;
-                    civ.mAvailablePoints = points;
-                }
-                #[cfg(not(test))]
-                Self::Exhaust => civ.mAvailablePoints = 0,
             }
         })
     }

@@ -766,12 +766,6 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    Load(bool),
-    State,
-    Name(i32),
-    Reset,
-    Buy(u32),
-    Finish,
     CanBuy,
     Purchased,
     AcceptsCustom,
@@ -780,42 +774,12 @@ enum Step {
     Refuse,
 }
 
-/// A test file host: its name and upgrades, its loads' results, the steps logged.
+/// A network upgrade request and the validation steps it visited.
 struct Files {
     name: Vec<u8>,
     upgrades: Vec<u32>,
-    loads: Vec<(i64, Vec<u32>)>,
     log: Vec<Step>,
     flags: [bool; 4],
-}
-
-impl CivFileHost for Files {
-    fn load(&mut self, user: bool) -> i32 {
-        self.log.push(Step::Load(user));
-        let (result, ids) = self.loads.remove(0);
-        self.upgrades.extend(ids);
-        result as i32
-    }
-    fn state(&mut self) -> CivFileState {
-        self.log.push(Step::State);
-        CivFileState {
-            text: self.name.clone(),
-            characters: self.name.len() as u32 - 1,
-            upgrades: self.upgrades.clone(),
-        }
-    }
-    fn localize_name(&mut self, id: i32) {
-        self.log.push(Step::Name(id))
-    }
-    fn reset(&mut self) {
-        self.log.push(Step::Reset)
-    }
-    fn buy_free(&mut self, u: u32) {
-        self.log.push(Step::Buy(u))
-    }
-    fn finish(&mut self) {
-        self.log.push(Step::Finish)
-    }
 }
 
 impl UpgradeRequest for Files {
@@ -846,12 +810,8 @@ impl UpgradeRequest for Files {
     }
 }
 
-fn files(loads: Vec<(i64, Vec<u32>)>) -> Files {
-    Files { name: b"Ab\0".to_vec(), upgrades: Vec::new(), loads, log: Vec::new(), flags: [false, false, false, true] }
-}
-
 #[test]
-fn a_file_applied_buys_its_upgrades_at_no_cost() {
+fn only_the_premade_filename_selects_a_localized_name() {
     let _fixture = CivFixture::empty();
     let civs = [EeTechCivEntry {
         mIndex: 1,
@@ -862,35 +822,11 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     }];
     with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
     let tables = catalog();
-    // the game's file: the premade name's string, then the reset and the buys
-    let mut h = files(vec![(0, vec![3, 4])]);
-    assert_eq!(apply_file(&mut h, b"Rome", &tables), 0);
-    assert_eq!(
-        h.log,
-        vec![
-            Step::Load(false),
-            Step::State,
-            Step::Name(44),
-            Step::Reset,
-            Step::State,
-            Step::Buy(3),
-            Step::Buy(4),
-            Step::Finish
-        ]
-    );
-    // the user's file after the game's failed (what the first load read is kept)
-    let mut h = files(vec![(5, vec![9]), (0, vec![3])]);
-    assert_eq!(apply_file(&mut h, b"Mine", &tables), 0);
-    assert_eq!(h.log[1], Step::Load(true));
-    assert!(h.log.ends_with(&[Step::Buy(9), Step::Buy(3), Step::Finish]));
-    // neither: nothing changes
-    let mut h = files(vec![(5, vec![]), (6, vec![])]);
-    assert_eq!(apply_file(&mut h, b"None", &tables), 6);
-    assert_eq!(h.log.len(), 2);
-    // a game file that is not premade: no string
-    let mut h = files(vec![(0, vec![])]);
-    apply_file(&mut h, b"Other", &tables);
-    assert!(!h.log.iter().any(|l| matches!(l, Step::Name(_))));
+    let mut choice = Civilization { name: b"Ab".to_vec(), upgrades: vec![3, 4] };
+    assert_eq!(choice.premade_name(&tables, b"Rome", 2), Some(44));
+    choice.upgrades.clear();
+    assert_eq!(choice.premade_name(&tables, b"Rome", 2), Some(44));
+    assert_eq!(choice.premade_name(&tables, b"Other", 2), None);
 }
 
 #[test]
@@ -905,9 +841,7 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
     }];
     with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
     let grant = |flags: [bool; 4], upgrades: Vec<u32>| {
-        let mut h = files(Vec::new());
-        h.flags = flags;
-        h.upgrades = upgrades;
+        let mut h = Files { name: b"Ab\0".to_vec(), upgrades, log: Vec::new(), flags };
         let granted = request_upgrades(&mut h);
         (granted, h.log.last().copied().unwrap())
     };
