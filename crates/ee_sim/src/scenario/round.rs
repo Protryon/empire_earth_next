@@ -882,6 +882,29 @@ mod tests {
     }
 
     #[test]
+    fn a_due_autosave_waits_for_cinematics_and_the_displayed_dialog() {
+        use crate::units::physics_tick::Autosave;
+        let mut world = crate::World::new();
+        let id = world.scenario_mut().new_manager();
+        let input = |cinematic, manager| Autosave {
+            interval_ms: 10,
+            threshold_ms: std::num::NonZeroU32::new(10).unwrap(),
+            cinematic,
+            manager,
+        };
+        // No manager lookup at the exact threshold or during a cinematic.
+        assert!(!world.take_autosave(input(false, None)));
+        assert!(!world.take_autosave(input(true, None)));
+        world.scenario_mut().manager_mut(id).unwrap().fields.mShowingDialog = Some(DialogId(1));
+        assert!(!world.take_autosave(input(false, Some(id))));
+        assert_eq!(world.shared.clock.saved().mAutoSaveClock, 30);
+        assert!(DialogId(1).complete(&mut world, id));
+        assert!(world.take_autosave(input(false, Some(id))));
+        assert_eq!(world.shared.clock.saved().mAutoSaveClock, 0);
+        assert!(!world.take_autosave(input(false, Some(id))));
+    }
+
+    #[test]
     fn resume_rechecks_the_roster_after_dialog_and_timer_after_camera_once() {
         use crate::scenario::world_views::write_world;
         let fixture = crate::world::view_tests::fixture();
