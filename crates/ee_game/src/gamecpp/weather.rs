@@ -119,16 +119,10 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         0
     };
     sm(s).archive_handle = visited.handle;
-    let manager = super::fx_world::current();
-    if !manager.is_null() && graphic != 0 {
-        let visual = crate::sim_world::WorldScope::with_current(|scope| {
-            ee_render::gfx::ffi_manager::create_storm(scope.token(), manager, graphic, &visited)
-        });
-        if !visual.is_null() {
-            *effect(s) = visual as P;
-            effect_reference(*effect(s));
-            effect_record(s).storm.sustained = true;
-        }
+    if let Some(visual) = super::fx_world::create_storm(&visited, graphic) {
+        *effect(s) = visual.as_ptr() as P;
+        effect_reference(*effect(s));
+        effect_record(s).storm.sustained = true;
     }
     sm(s).simulation.begin(world, visited.tiles);
 }
@@ -212,10 +206,9 @@ pub(super) fn restore_geometry(manager: P, effects: P) {
     }
 }
 
-fn attach_visual(s: P, manager: *mut EeGfxEffectManager) {
-    let visual = ee_gfx_manager_find(manager, sm(s).archive_handle);
-    if !visual.is_null() {
-        *effect(s) = visual as P;
+fn attach_visual(s: P, visual: Option<std::ptr::NonNull<EeGfxEffectHead>>) {
+    if let Some(visual) = visual {
+        *effect(s) = visual.as_ptr() as P;
         effect_reference(*effect(s));
         if sm(s).simulation.path.is_empty() {
             effect_record(s).storm.sustained = false;
@@ -245,14 +238,14 @@ impl Storm {
 
 /// Only synthesize archive data if the effects chunk will not write it.
 /// This also covers retained effects that are no longer indexed.
-pub(super) fn missing_storms(manager: *mut EeGfxEffectManager) -> Vec<ArchivedStorm> {
-    let env = super::records::ref_of(manager).environment();
+pub(super) fn missing_storms(manager: &EeGfxEffectManager) -> Vec<ArchivedStorm> {
+    let env = manager.environment();
     env.active_storm_handles()
         .into_iter()
         .filter_map(|s| {
             let storm = sm(s);
-            let linked = ee_gfx_manager_find(manager, storm.archive_handle);
-            (storm.archive_handle != 0 && linked.is_null()).then(|| storm.fallback())
+            let linked = manager.visual(storm.archive_handle);
+            (storm.archive_handle != 0 && linked.is_none()).then(|| storm.fallback())
         })
         .collect()
 }
@@ -577,7 +570,10 @@ pub fn ee_gamecpp_env_repair(world: &dyn ee_sim::world::game_hooks::GameWorld, m
             delete_storm(world, s);
             env.remove_storm(m, i);
         } else {
-            attach_visual(s, super::fx_world::current());
+            let manager = super::fx_world::current();
+            let visual =
+                if manager.is_null() { None } else { super::records::ref_of(manager).visual(sm(s).archive_handle) };
+            attach_visual(s, visual);
         }
     }
     0
@@ -681,7 +677,7 @@ mod tests {
         let loaded = new_storm(STORM_UNKNOWN, 0);
         assert_eq!(storm_load(loaded, io), 0);
         sm(loaded).simulation.restore(archive.center, &archive.tiles);
-        attach_visual(loaded, std::ptr::null_mut());
+        attach_visual(loaded, None);
         assert_eq!(*effect(loaded), 0);
         assert_eq!(sm(loaded).archive_handle, 27);
         assert_eq!(sm(loaded).simulation.path, [[1, 4], [2, 3]]);

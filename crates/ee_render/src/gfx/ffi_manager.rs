@@ -138,6 +138,15 @@ impl EeGfxEffectManager {
         Arc::clone(&self.session.areas)
     }
 
+    /// Copy the visual identity before any callback can alter the store.
+    /// A caller retaining it across updates must first acquire a reference.
+    pub fn visual(&self, handle: u32) -> Option<std::ptr::NonNull<obj::EeGfxEffectHead>> {
+        if handle == 0 {
+            return None;
+        }
+        std::ptr::NonNull::new(ep(self.store.find(handle)))
+    }
+
     /// The effects manager survives editor resets and owns the session
     /// from which the replacement weather manager is created.
     pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
@@ -450,37 +459,13 @@ pub unsafe fn ee_gfx_manager_create(
     m: *mut EeGfxEffectManager,
     args: *const EeGfxEffectArgs,
     out_handle: *mut u32,
+    reserved: Option<ee_sim::world::effects::EffectHandle>,
 ) -> i32 {
     let session = session(m);
     let token = EffectScope { world, session: &session };
 
     // SAFETY: the function's contract
-    create(token, m, unsafe { &*args }, out_handle, None)
-}
-
-/// Attach presentation to a slot already reserved by the storm simulation.
-/// A low-detail session leaves the slot without a visual effect.
-pub fn create_storm(
-    world: &WorldRead,
-    m: *mut EeGfxEffectManager,
-    graphic: usize,
-    shape: &ee_sim::app::storm::StormFootprint,
-) -> EffectPtr {
-    if m.is_null() || graphic == 0 {
-        return std::ptr::null_mut();
-    }
-    let session = session(m);
-    let token = EffectScope { world, session: &session };
-    let args = EeGfxEffectArgs {
-        entry: EffectEntry::Weather,
-        graphic_effect: graphic as u64,
-        tiles: if shape.tiles.is_empty() { std::ptr::null() } else { shape.tiles.as_flattened().as_ptr() },
-        tile_count: shape.tiles.len() as u32,
-        ..Default::default()
-    };
-    let mut created = 0;
-    create(token, m, &args, &mut created, Some(shape.handle));
-    find(m, created)
+    create(token, m, unsafe { &*args }, out_handle, reserved.map(|h| h.0))
 }
 
 fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EeGfxEffectManager) -> R) -> R {
