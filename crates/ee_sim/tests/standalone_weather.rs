@@ -6,7 +6,9 @@ use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STOR
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
-use ee_sim::world::Map;
+#[path = "../examples/support/climate.rs"]
+mod climate;
+use climate::install_terrain;
 use ee_sim::World;
 
 struct Session {
@@ -16,17 +18,7 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let mut world = World::new();
-        let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 12;
-        map.reserve_tiles(144);
-        map.reset_grid(144);
-        for y in 0..12 {
-            for x in 0..12 {
-                let (index, _) = map.take_next_tile(0.).unwrap();
-                map.set_grid_slot(x, y, Some(index));
-            }
-        }
-        world.install_map(map);
+        climate::install_map(&mut world);
         world.shared.clock.set_standalone_rate(3, 1.5);
         Self { store: WorldStore::new(world) }
     }
@@ -350,53 +342,6 @@ struct SearchRun {
     seed: u32,
 }
 
-/// A connected three-sector row with water in the west and land in the
-/// east. Every endpoint is sampled through its continent's sparse tile set.
-fn install_terrain(owner: &WorldStore) -> std::sync::Arc<ee_sim::astar::cm::EeAStarCmRecord> {
-    use ee_sim::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-    use ee_sim::astar::continent_grid::TilePoint;
-    use ee_sim::astar::hull::EeHullPoint;
-    use ee_sim::astar::pm;
-    owner.update(|world| {
-        let mut terrain = EeAStarCmRecord::new();
-        terrain.width = 12;
-        terrain.height = 12;
-        let continents = EeAStarCmTable::Continents;
-        let table = &mut terrain.tables_mut().tables[continents as usize];
-        table.push(0);
-        for (id, category, x) in [(1u16, 1, 10), (2, 2, 2)] {
-            let (_, handle) = world.areas_mut().alloc(continents);
-            let area = world.areas_mut().continent_mut(handle).unwrap();
-            area.rec.id = id;
-            area.rec.category = category;
-            area.base.tiles.set.create(&[TilePoint { x, y: 6 }]);
-            table.push(handle);
-        }
-        // The saved grid is column-major. Each sub-sector spans four columns.
-        let subs = EeAStarCmTable::PathSubSectors;
-        let table = &mut terrain.tables_mut().tables[subs as usize];
-        table.push(0);
-        for (id, x) in [(1u16, 2), (2, 6), (3, 10)] {
-            let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
-            let (_, sub) = world.areas_mut().alloc(subs);
-            let center = EeHullPoint::new(x, 6);
-            world.areas_mut().sector_mut(sector).unwrap().center = center;
-            let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
-            rec.id = id;
-            rec.kind = 1;
-            rec.location = center;
-            rec.sector = sector;
-            table.push(sub);
-        }
-        for pair in table[1..].windows(2) {
-            world.areas_mut().sub_mut(pair[0]).unwrap().rec.lists.neighbors.push(pair[1]);
-            world.areas_mut().sub_mut(pair[1]).unwrap().rec.lists.neighbors.push(pair[0]);
-        }
-        terrain.sub_sector_ids = Some((0..144).map(|i| 1 + i / 48).collect());
-        pm::install_standalone(world, terrain)
-    })
-}
-
 fn run_search(kind: i32) -> SearchRun {
     use ee_sim::ids::PlayerId;
     let session = Session::new();
@@ -523,8 +468,8 @@ fn weather_load_preserves_partial_records_and_stops_at_the_first_failed_manager_
 }
 
 mod offline_weather {
+    use super::climate::Climate;
     use super::*;
-    use ee_sim::ids::PlayerId;
     use ee_sim::units::tick_driver::{
         offline::{advance, Inputs, Outcome},
         WeatherManager,
@@ -534,7 +479,7 @@ mod offline_weather {
 
     struct Replay {
         store: Arc<WorldStore>,
-        manager: WeatherManager,
+        climate: Climate,
         handles: EffectStore,
         time_of_day: f32,
         yaw: f32,
@@ -542,113 +487,89 @@ mod offline_weather {
 
     impl Replay {
         fn start() -> Self {
-            let store = Arc::new(Session::new().store);
-            let terrain = install_terrain(&store);
+            let replay = Self::start_at(0., 100);
+            replay.store.shared().clock.set_standalone_rate(3, 1.5);
+            replay
+        }
+
+        fn start_at(time: f32, ticks: u32) -> Self {
+            let store = Arc::new(WorldStore::new(World::new()));
             let shared = store.shared();
             let mut handles = EffectStore::new();
             handles.activate(&shared.effect_handles);
             shared.random.set_seed(27);
             shared.clock.update(|clock| {
-                clock.mTicksToProcess = 100;
+                clock.mGameClock = time;
+                clock.mTicksToProcess = ticks;
                 clock.mTimeOfDayRuns = true;
             });
-            shared.environment.install_manager(1);
-            for kind in [STORM_RAIN, STORM_SNOW] {
-                let route = StormRoute::choose_standalone(
-                    store.as_ref(),
-                    kind.into(),
-                    &shared.random,
-                    PlayerId::new(1).unwrap(),
-                    &terrain,
-                );
-                let footprint = route.footprint(store.as_ref(), kind.into(), &shared.random);
-                let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
-                state.begin(store.as_ref(), footprint.tiles);
-                shared.environment.add_state(1, footprint.handle as usize, state);
-            }
-            let schedule = StormSchedule { next_step: 1000, interval: 1000, max_storms: 3, ..Default::default() };
-            Self {
-                store,
-                handles,
-                manager: WeatherManager::Installed { manager: 1, schedule },
-                time_of_day: 0.25,
-                yaw: 0.125,
-            }
+            let climate = Climate::install(&store, None).unwrap();
+            Self { store, handles, climate, time_of_day: 0.25, yaw: 0.125 }
         }
 
         fn tick(&mut self) -> Option<Outcome> {
             let input = Inputs {
-                weather: Some(self.manager),
+                weather: Some(self.climate.manager()),
                 time_of_day: self.time_of_day,
                 yaw: self.yaw,
                 ..Default::default()
             };
             let result = advance(&self.store, input).unwrap()?;
-            self.manager = result.next_weather(self.manager);
+            self.climate.advance(&result);
             self.time_of_day = result.time_of_day;
             self.yaw = result.weather.yaw;
             Some(result)
         }
 
         fn schedule(&self) -> StormSchedule {
-            let WeatherManager::Installed { schedule, .. } = self.manager else { unreachable!() };
+            let WeatherManager::Installed { schedule, .. } = self.climate.manager() else { unreachable!() };
             schedule
         }
 
-        fn checkpoint(&self, manager: usize) -> Self {
-            use std::collections::BTreeMap;
-            let shared = self.store.shared();
-            let schedule = self.schedule();
-            let mut fields = EeEnvironmentFields {
-                environment: shared.environment.clone(),
-                mInterval: schedule.interval,
-                ..Default::default()
-            };
-            schedule.publish(&mut fields);
-            let mut weather = MemoryBuffer::new(128, true, 1);
-            let mut effects = BTreeMap::new();
-            let records = shared.environment.active_storm_states().into_iter().map(|(key, state)| {
-                assert_eq!(state.request, 0);
-                let effect = key as u32;
-                let mut geometry = MemoryBuffer::new(128, true, 1);
-                assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &state.tiles, state.center), 0);
-                geometry.rewind();
-                effects.insert(effect, geometry);
-                StormRecord { state, effect }
-            });
-            save_storms(&mut weather, records).unwrap();
-            fields.save_weather_fields(&mut weather).unwrap();
-            weather.rewind();
-
-            let store = Arc::new(Session::new().store);
-            install_terrain(&store);
+        fn checkpoint(&self) -> Self {
+            let bytes = self.climate.save(&self.store).unwrap();
+            let store = Arc::new(WorldStore::new(World::new()));
             let target = store.shared();
-            let saved = shared.clock.saved();
+            let saved = self.store.shared().clock.saved();
             target.clock.update(|clock| *clock = saved);
-            target.random.set_seed(shared.random.seed());
-            let mut restored = EeEnvironmentFields {
-                environment: target.environment.clone(),
-                mMaxStorms: schedule.max_storms,
-                ..Default::default()
-            };
-            for record in load_storms(&mut weather).unwrap() {
-                let key = record.effect as usize;
-                let mut geometry = effects.remove(&record.effect).unwrap();
-                let mut tiles = Vec::new();
-                let (mut x, mut y) = (0, 0);
-                assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
-                target.environment.add_state(manager, key, record.state);
-                target.environment.restore_storm(manager, key, [x, y], &tiles);
-            }
-            assert!(effects.is_empty());
-            restored.load_weather_fields(&mut weather).unwrap();
-            target.environment.install_manager(manager);
+            target.random.set_seed(self.store.shared().random.seed());
             let mut handles = EffectStore::new();
             handles.set_last_handle(self.handles.last_handle());
             handles.activate(&target.effect_handles);
-            let manager = WeatherManager::Installed { manager, schedule: StormSchedule::from(&restored) };
-            Self { store, handles, manager, time_of_day: self.time_of_day, yaw: self.yaw }
+            let climate = Climate::install(&store, Some(&bytes)).unwrap();
+            if saved.mTickTime == 500. {
+                target.clock.set_standalone_rate(3, 1.5);
+            }
+            assert_eq!(target.clock.saved(), saved);
+            assert_eq!(target.random.seed(), self.store.shared().random.seed());
+            assert_eq!(climate.save(&store).unwrap(), bytes);
+            Self { store, climate, handles, time_of_day: self.time_of_day, yaw: self.yaw }
         }
+
+        fn observation(&self) -> Vec<u32> {
+            let mut values = Vec::new();
+            self.climate.observe(&self.store, |word| values.push(word));
+            values
+        }
+    }
+
+    #[test]
+    fn match_weather_resumes_at_early_and_late_checkpoint_ticks() {
+        let mut live = Replay::start_at(238_000., 3073);
+        let mut resumed = Replay::start_at(238_000., 3073);
+        for tick in 1..=3073 {
+            let left = live.tick().unwrap();
+            let right = resumed.tick().unwrap();
+            assert_eq!(left.weather.environment_ms, Some(238_000 + tick * 1000));
+            assert_eq!(left.weather, right.weather);
+            assert_eq!(live.schedule(), resumed.schedule());
+            if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
+                resumed = resumed.checkpoint();
+                assert_eq!(live.observation(), resumed.observation());
+            }
+        }
+        assert_eq!(live.observation(), resumed.observation());
+        assert_eq!(live.store.shared().random.seed(), resumed.store.shared().random.seed());
     }
 
     #[test]
@@ -672,9 +593,9 @@ mod offline_weather {
     }
 
     #[test]
-    fn admitted_ticks_resume_rain_and_snow_across_two_weather_checkpoints() {
+    fn admitted_ticks_resume_rain_and_snow_across_pending_and_moving_weather_checkpoints() {
         let mut live = Replay::start();
-        let mut replay = Replay::start();
+        let mut replay = Replay::start().checkpoint();
         for tick in 1..=100 {
             let left = live.tick().unwrap();
             let right = replay.tick().unwrap();
@@ -708,6 +629,7 @@ mod offline_weather {
                     assert_eq!(a.output.intensity, b.output.intensity);
                 }
             }
+            assert_eq!(live.observation(), replay.observation());
             let a = live.store.shared();
             let b = replay.store.shared();
             assert_eq!(a.clock.saved(), b.clock.saved());
@@ -715,7 +637,7 @@ mod offline_weather {
             assert_eq!(live.store.update(World::take_outputs), replay.store.update(World::take_outputs));
             // First after request completion, then after a move on a non-due tick.
             if tick == 2 || tick == 6 {
-                replay = replay.checkpoint(tick as usize);
+                replay = replay.checkpoint();
                 assert_eq!(live.schedule(), replay.schedule());
             }
         }
