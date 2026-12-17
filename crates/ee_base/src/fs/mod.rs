@@ -33,19 +33,6 @@ pub use game_file::GameFile;
 pub use handle::FileHandle;
 pub use memfile::EeFsMemFile;
 
-/// The `kError*` codes (`include/lle/LowLevelEngineCore.h`) that this crate returns; the C++ facades take them through
-/// as `long`.
-/// cbindgen:ignore
-pub mod status {
-    pub const OK: i32 = 0;
-    pub const NOT_SUSPENDED: i32 = 2;
-    pub const NOT_FOUND: i32 = 3;
-    pub const NOT_OPEN: i32 = 4;
-    pub const FAILED: i32 = 9;
-    pub const BEYOND_END: i32 = 0xa;
-    pub const END_OF_FILE: i32 = 0x12;
-}
-
 #[cfg(test)]
 mod golden;
 #[cfg(all(test, windows))]
