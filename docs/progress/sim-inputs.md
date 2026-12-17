@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 175. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 188. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,19 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 175
+## Match inputs through round 188
+
+* Route destinations, pending waypoints, worker commands and motion belong to the unit archive. Supply the matching unit definitions when installing it. Verify the complete archive after each fresh process, including the final tick.
+
+* Preserve the collision settings and sampled period with the server turn. Restore the player lists, active order and pending holds before loading effects. A destination with no region grid can still walk its installed terrain.
+
+* Save the complete placed roster alongside an occupied map. Bind the player lists before the turn. Run the Lua memory callbacks after releasing the world borrow.
+
+* Preserve spatial traversal order independently of arena handles. Install player identities and terrain before the unit archive. Bind live effects only after their target units exist.
+
+* Restore roster and unit identities before the server turn, then the scenario and AI schedule. Keep future input and reply tapes and credentials outside saved state.
+
+* Save a turn only at a drained output boundary. Installed weather owns the shared route queue. Rebind the destination manager and install targets before restoring casts and flights.
 
 * Install terrain before validating sampled danger fields. Save the exact command batch, shift timer, speed and random streams. Restore the clock before queueing first-tick repairs.
 

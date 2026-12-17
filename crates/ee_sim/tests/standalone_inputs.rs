@@ -429,15 +429,30 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     record.set_u32(1, FIRST);
     record.set_i32(2, HEALTH as i32);
     let input = AcceptedImprovement::decode(&record).unwrap();
+    let purchase = || {
+        if let Some(order) = session.store.update(|world| input.begin(world)) {
+            order.purchase(&session.store);
+        }
+    };
 
     session.store.update(|world| {
         prepare_health_improvement(world, new_owner);
         // The saved ID still belongs to player one's lookup bucket.
         world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+        world.player_mut(new_owner).unwrap().saved.mResourceCaps[WOOD] = 6;
     });
-    input.apply(&session.store);
+    // Do not charge or enqueue a rejected quote. The same wire order
+    // must see a later deposit before evaluating affordability again.
+    purchase();
+    session.store.update(|world| {
+        let buyer = world.player_mut(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 6);
+        assert!(!buyer.fields.mQueued.map.contains_key(&1));
+        buyer.saved.mResourceCaps[WOOD] = 40;
+    });
+    purchase();
     session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
-    input.apply(&session.store);
+    purchase();
     assert_eq!(session.wood(), 5);
     session.store.inspect(|world| {
         let buyer = world.player(new_owner).unwrap();
@@ -529,6 +544,33 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
         Err(Error::Unsupported { index: 1, kind: 0xff })
     );
     assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
+}
+
+#[test]
+fn removal_after_a_selection_callback_precedes_the_next_command_and_stops_at_an_error() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Error, Message, Rules};
+    let session = Session::new();
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: 6, ticks: 1, speed_divisor: 1 };
+    let mut leave = [0; EE_NETMSG_RECORD_BYTES];
+    leave[0] = 2;
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
+    let mut commands = [
+        message(1, CLEAR, 4, empty),
+        message(1, REMOVE, 0, leave),
+        message(2, 0xff, 0, empty), // The departed player cannot execute even an unknown command.
+        message(1, COLLISION, 4, collision(31)),
+        message(1, 0xff, 4, empty),
+        message(1, COLLISION, 4, collision(99)),
+    ];
+    assert_eq!(
+        cursor.play(&session.store, rules, header, &mut commands),
+        Err(Error::Unsupported { index: 4, kind: 0xff })
+    );
+    assert_eq!((cursor.processed, cursor.selection[1], session.collision_unit()), (5, 4, 31));
+    assert!(!session.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing));
 }
 
 #[test]
@@ -895,6 +937,31 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     };
     assert_eq!(waypoints(&a.store, first), waypoints(&b.store, second));
     assert_eq!(waypoints(&a.store, first), waypoints(&c.store, third));
+}
+
+#[test]
+fn weather_and_land_publish_together_without_graph_requests() {
+    use ee_sim::app::storm::StormSchedule;
+    use ee_sim::astar::pm::{call, PathCall, PathReply};
+
+    let (source, walker) = land_session();
+    source.store.shared().environment.install_manager(1);
+    queue_land(&source.store, walker);
+    let schedule = StormSchedule::default();
+    let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
+    let (target, restored) = land_session();
+    let mut damaged = bytes.clone();
+    damaged[20] ^= 1;
+    assert!(StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &damaged).is_err());
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(None));
+    let loaded = StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
+
+    let (occupied, other) = land_session();
+    occupied.store.shared().environment.install_manager(3);
+    assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
+    assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
 }
 
 #[test]

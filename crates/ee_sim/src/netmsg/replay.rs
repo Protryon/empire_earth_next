@@ -4,11 +4,12 @@
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
-use super::{t, DaylightCommand, PlayerOrder, Simulation, UnitCommand, View};
+use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
 use crate::netmsg::{
-    batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
+    batch::{FastSelection, Framing, Input, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
 };
+use crate::tech::{civ_file::Civilization, civ_session::GrantRules};
 use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::WorldStore;
 
@@ -56,10 +57,12 @@ pub struct Message<'a> {
     pub list: &'a [u8],
 }
 
+const SEATS: usize = 16;
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub processed: i32,
-    pub selection: [u8; 16],
+    pub selection: [u8; SEATS],
     /// Deliver in order at the recorded physics queue boundary.
     pub pending_daylight: Vec<DaylightCommand>,
 }
@@ -104,22 +107,8 @@ impl Cursor {
         let batch = header.begin(clock.saved().mCurrentTick);
         clock.update(|p| batch.install(p));
         clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
-        for (input, message) in batch.zip(messages) {
-            input.record(message.target, &mut self.processed);
-            for step in input.steps(message.kind) {
-                match step {
-                    Step::Log(_) => {} // Packet logging belongs to the transport.
-                    Step::Execute(frame) => {
-                        self.execute_with_local(store, rules, input.index, frame, message, local)?
-                    }
-                    Step::RemovePlayer => {
-                        let removal = Removal::from(*message.fields.first_chunk::<4>().unwrap());
-                        store.update(|world| removal.apply_in(world));
-                    }
-                }
-            }
-        }
-        Ok(())
+        let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
+        self.drain(store, rules, local, frames)
     }
 
     pub fn execute(
@@ -142,45 +131,141 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
+        self.drain(store, rules, local, std::iter::once((Admission::Direct(index, frame), message)))
+    }
+
+    /// Only callbacks need to release the standalone world. Run adjacent
+    /// record edits, including departures, under the same borrow. Count
+    /// broadcasts on admission so an error leaves later frames untouched.
+    fn drain<'a, 'data: 'a>(
+        &mut self,
+        store: &WorldStore,
+        rules: Rules,
+        local: LocalInputs<'_>,
+        frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
+    ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
-        let extra = local.fields.get(index as usize).copied().unwrap_or_default();
-        use SelectionStep::*;
-        let (slot, kind, fast) = (message.slot, message.kind, message.fast);
-        if frame == Framing::Raw {
-            return message
-                .apply(store, rules, &mut self.pending_daylight, player, extra)
-                .then_some(())
-                .ok_or(Error::Unsupported { index, kind });
+        let mut pending: Option<(_, Option<super::UnitPass>)> = None;
+        let mut frames = frames.peekable();
+        while pending.is_some() || frames.peek().is_some() {
+            let next = store.update(|world| loop {
+                let (mut current, resume) = if let Some(continuation) = pending.take() {
+                    continuation
+                } else {
+                    let Some((admission, message)) = frames.next() else { return Ok(None) };
+                    let (index, frame) = match admission {
+                        Admission::Direct(index, frame) => (index, frame),
+                        Admission::Batch(input) => {
+                            input.record(message.target, &mut self.processed);
+                            let step = input.steps(message.kind).find(|step| !matches!(step, Step::Log(_)));
+                            match step {
+                                Some(Step::Execute(frame)) => (input.index, frame),
+                                Some(Step::RemovePlayer) => {
+                                    Removal::from(*message.fields.first_chunk::<4>().unwrap()).apply_in(world);
+                                    continue;
+                                }
+                                _ => unreachable!("one execution step per input"),
+                            }
+                        }
+                    };
+                    let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
+                    (current, None)
+                };
+                if let Some(pass) = resume {
+                    if let Some(work) = pass.advance(world) {
+                        return Ok(Some((current, Work::Unit(work))));
+                    }
+                }
+                let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
+                if let Some(work) = current.advance(world, self, rules, player, extra)? {
+                    return Ok(Some((current, work)));
+                }
+            })?;
+            let Some((current, work)) = next else { break };
+            let resume = work.finish(store, current.message);
+            // Preserve the original actor across callbacks, including the
+            // final fast-selection bookkeeping after the command completes.
+            if resume.is_some() || current.frame == Framing::Selection {
+                pending = Some((current, resume));
+            }
         }
-        // Match the live queue. Departed slots no longer execute a command.
-        let Some((sender, id)) =
-            store.inspect(|world| command_sender(world, slot).map(|p| (p.as_handle(), p.rts.mPlayerID as u8)))
-        else {
-            return Ok(());
+        Ok(())
+    }
+}
+
+enum Admission {
+    Batch(Input),
+    Direct(u32, Framing),
+}
+
+struct Execution<'a, 'data> {
+    index: u32,
+    frame: Framing,
+    message: &'a mut Message<'data>,
+    sequence: FastSelection,
+    actor: Option<(u64, usize)>,
+}
+
+impl<'a, 'data> Execution<'a, 'data> {
+    fn begin(
+        world: &crate::World,
+        index: u32,
+        frame: Framing,
+        message: &'a mut Message<'data>,
+    ) -> Result<Option<Self>, Error> {
+        let slot = message.slot;
+        let actor = if frame == Framing::Raw {
+            None
+        } else {
+            let Some(sender) = command_sender(world, slot) else { return Ok(None) };
+            let id = usize::from(sender.rts.mPlayerID as u8);
+            if id >= SEATS {
+                return Err(Error::InvalidPlayer { index, slot });
+            }
+            Some((sender.as_handle(), id))
         };
-        let last = self.selection.get_mut(usize::from(id)).ok_or(Error::InvalidPlayer { index, slot })?;
-        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
+        let sequence = FastSelection::new(frame, message.kind, message.fast, true, false);
+        Ok(Some(Self { index, frame, message, sequence, actor }))
+    }
+
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        cursor: &mut Cursor,
+        rules: Rules,
+        player: Option<crate::ids::PlayerId>,
+        extra: Supplement<'_>,
+    ) -> Result<Option<Work>, Error> {
+        use SelectionStep::*;
+        let sequence = &mut self.sequence;
+        let actor = self.actor;
+        let index = self.index;
+        let kind = self.message.kind;
         while let Some(step) = sequence.next_step() {
             match step {
                 Lock | Unlock => {}
                 CurrentId => sequence.provide_id(0),
-                LastId => sequence.provide_id(*last),
-                Decision(d) => d.record(&store.shared().recording),
+                LastId => sequence.provide_id(cursor.selection[actor.unwrap().1]),
+                Decision(d) => d.record(&world.shared.recording),
                 Run { mark_local } => {
                     debug_assert!(!mark_local);
-                    if !message.apply(store, rules, &mut self.pending_daylight, player, extra) {
-                        return Err(Error::Unsupported { index, kind });
+                    let work = self
+                        .message
+                        .begin(world, rules, &mut cursor.pending_daylight, player, extra)
+                        .map_err(|()| Error::Unsupported { index, kind })?;
+                    if work.is_some() {
+                        return Ok(work);
                     }
                 }
-                Remember(id) => *last = id,
+                Remember(id) => cursor.selection[actor.unwrap().1] = id,
                 Copy => unreachable!("remote selection has no local preview"),
-                Reset => FastSelection::reset(store, sender),
+                Reset => return Ok(Some(Work::Reset(actor.unwrap().0))),
                 DisableJit => {
-                    let _ = store.update(|world| FastSelection::disable_jit(world, sender));
+                    let _ = FastSelection::disable_jit(world, actor.unwrap().0);
                 }
             }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -191,87 +276,117 @@ fn local_handle(world: &crate::World, local: Option<crate::ids::PlayerId>) -> Op
     }
 }
 
+/// Only operations that can reenter the world leave the admission edit.
+enum Work {
+    Reset(u64),
+    Player(PlayerStep),
+    Unit(super::UnitWork),
+    Cheat(crate::app::cheats::CheatPlan),
+    Grant(crate::ids::PlayerId, Civilization, GrantRules),
+    Members(super::unit_walk::Members),
+    Group(u64, u64, super::Order),
+}
+
+impl Work {
+    fn finish(self, store: &WorldStore, message: &mut Message<'_>) -> Option<super::UnitPass> {
+        match self {
+            Self::Reset(sender) => FastSelection::reset(store, sender),
+            Self::Player(PlayerStep::Notice(_)) => {}
+            Self::Player(PlayerStep::Stance(order)) => {
+                order.finish(store, |map| map.expect("installed stance").request_redraw())
+            }
+            Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
+            Self::Player(PlayerStep::Improve(order)) => order.purchase(store),
+            Self::Unit(work) => return work.deliver(store),
+            Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
+            Self::Grant(seat, choice, grant) => {
+                if let Some(application) = choice.accept(store, seat, grant) {
+                    application.finish();
+                }
+            }
+            Self::Members(orders) => orders.finish(store),
+            Self::Group(player, group, order) => {
+                let mut record = Record::new(message.kind, &mut message.fields);
+                crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
+            }
+        }
+        None
+    }
+}
+
 impl Message<'_> {
-    fn apply(
+    fn begin(
         &mut self,
-        store: &WorldStore,
+        world: &mut crate::World,
         rules: Rules,
         pending: &mut Vec<DaylightCommand>,
         local: Option<crate::ids::PlayerId>,
         extra: Supplement<'_>,
-    ) -> bool {
+    ) -> Result<Option<Work>, ()> {
         let slot = self.slot;
-        let mut record = Record::new(self.kind, &mut self.fields);
+        let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
-            Some(AcceptedEdit::Speed(speed)) => speed.apply(&store.shared().clock, rules.ticks_per_second, None),
-            Some(AcceptedEdit::Epoch(order)) => order.apply(store),
-            Some(AcceptedEdit::Stance(order)) => order.apply(store),
-            Some(AcceptedEdit::Replant(order)) => order.apply(store),
-            Some(AcceptedEdit::Unload(order)) => order.apply(store),
-            Some(AcceptedEdit::Selection(order)) => order.apply(store),
-            Some(AcceptedEdit::Improve(order)) => order.apply(store),
-            Some(AcceptedEdit::Player(order)) => {
-                let _ = store.update(|world| order.apply_in(world));
-            }
+            Some(AcceptedEdit::Speed(speed)) => speed.apply(&world.shared.clock, rules.ticks_per_second, None),
+            Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Unload(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Selection(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
-            Some(AcceptedEdit::Cheat(order)) => {
-                if let Some(mut plan) = store.inspect(|world| order.resolve(world, rules.cheats_enabled)) {
-                    while plan.advance(store).is_some() {}
-                }
-            }
+            Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
             Some(AcceptedEdit::Resign(order)) => {
-                let Some(victory) = rules.victory else { return false };
-                store.update(|world| order.apply_offline(world, victory.input(world)));
+                let victory = rules.victory.ok_or(())?;
+                order.apply_offline(world, victory.input(world));
             }
-            // A remote request is answered by the server. Only the recorded
-            // approval commits upgrades. Never generate a second response.
+            None if self.kind == t::MIGRATION_SLOT_INFO => {
+                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                migration.replay(world, rules.victory.ok_or(())?.input(world));
+            }
+            // Only a recorded server approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
             None if self.kind == t::CIV_UPGRADES_PURCHASED => {
-                use crate::tech::{civ_file::Civilization, civ_session::GrantRules};
-                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return true };
+                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
                 let Supplement::Civilization { name, resource, can_buy, allow_custom } = extra else {
-                    return false;
+                    return Err(());
                 };
                 if resource != record.i32(2) {
-                    return false;
+                    return Err(());
                 }
                 let choice = Civilization {
                     name: name.split(|&byte| byte == 0).next().unwrap_or_default().to_vec(),
                     upgrades: self.list.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect(),
                 };
                 let grant = GrantRules { can_buy, allow_custom, local };
-                if let Some(application) = choice.accept(store, seat, grant) {
-                    application.finish();
-                }
+                return Ok(Some(Work::Grant(seat, choice, grant)));
             }
             None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT | t::END_CINEMATIC) => {
-                return store.update(|world| apply_local(world, slot, &record, local, rules.victory, extra));
+                if !apply_local(world, slot, &record, local, rules.victory, extra) {
+                    return Err(());
+                }
             }
             None if matches!(
                 self.kind,
-                t::JIT_MANUFACTURING
-                    | t::PAY_TRIBUTE
+                t::PAY_TRIBUTE
                     | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
                     | t::SELECT_PLAYER_CHAT_TYPE
                     | t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE
             ) =>
             {
-                return apply_player(store, slot, &record, extra);
+                return apply_player(world, slot, &record, extra)
             }
-            None if super::unit_walk::replay(store, slot, &record) => {}
+            None if super::unit_walk::supported(self.kind) => {
+                return Ok(super::unit_walk::Members::begin(world, slot, &record).map(Work::Members));
+            }
             None => {
                 if let Some(order) = decode_order(&record, self.kind) {
-                    let route = order.route(&record);
-                    if let Some((player, group)) = store.inspect(|world| route.resolve(world, slot)) {
-                        crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
-                    }
-                    return true;
+                    return Ok(order
+                        .route(&record)
+                        .resolve(world, slot)
+                        .map(|(player, group)| Work::Group(player, group, order)));
                 }
-                let Some(input) = AcceptedCommand::from_record(slot, &record) else { return false };
-                store.update(|world| input.apply_in(world));
+                AcceptedCommand::from_record(slot, &record).ok_or(())?.apply_in(world);
             }
         }
-        true
+        Ok(None)
     }
 }
 
@@ -341,65 +456,36 @@ fn apply_local(
     true
 }
 
-/// Resolve the sender and tribute recipient in the same generation.
-/// JIT is the only order that releases the edit to call a unit. Keep
-/// the initial count, and resolve the next member after that call.
-fn apply_player(store: &WorldStore, slot: u8, record: &Record<'_>, extra: Supplement<'_>) -> bool {
-    enum Pending {
-        Jit(u64),
-        MissingMode,
-    }
-    let mut resume = None;
-    loop {
-        let pending = store.update(|world| {
-            let (sender, group, mut members) = match resume.take() {
-                Some(saved) => saved,
-                None => {
-                    let (sender, group) = OrderRoute::SenderGroup.resolve(world, slot)?;
-                    let count =
-                        if record.message_type == t::JIT_MANUFACTURING { View(world).group_count(group) } else { 0 };
-                    (sender, group, 0..count)
-                }
+fn apply_player(
+    world: &mut crate::World,
+    slot: u8,
+    record: &Record<'_>,
+    extra: Supplement<'_>,
+) -> Result<Option<Work>, ()> {
+    let Some((sender, group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
+    let order = match record.message_type {
+        t::PAY_TRIBUTE => {
+            let amounts = super::tribute_amounts(record);
+            let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {
+                return Ok(None);
             };
-            let order = match record.message_type {
-                t::JIT_MANUFACTURING => {
-                    let mut view = View(world);
-                    if let Some(target) = members.find_map(|index| {
-                        let unit = view.group_unit(group, index);
-                        super::jit_target(&mut view, unit)
-                    }) {
-                        resume = Some((sender, group, members));
-                        return Some(Pending::Jit(target));
-                    }
-                    PlayerOrder::Jit { sender }
-                }
-                t::PAY_TRIBUTE => {
-                    let amounts = super::tribute_amounts(record);
-                    let (to, _) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot)?;
-                    let order = crate::netmsg::execute::tribute_order(&amounts, false);
-                    PlayerOrder::Tribute { message: 0, from: sender, to, amounts, order }
-                }
-                t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
-                t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },
-                t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
-                    if group == 0 {
-                        return None;
-                    }
-                    let Supplement::CollisionMode(mode) = extra else { return Some(Pending::MissingMode) };
-                    if !matches!(mode, 9 | 10) {
-                        return None;
-                    }
-                    PlayerOrder::Sphere { group, mode }
-                }
-                _ => unreachable!(),
-            };
-            let _ = order.apply_in(world, record);
-            None
-        });
-        match pending {
-            Some(Pending::Jit(target)) => UnitCommand::Jit.apply(store, target),
-            Some(Pending::MissingMode) => return false,
-            None => return true,
+            let order = crate::netmsg::execute::tribute_order(&amounts, false);
+            PlayerOrder::Tribute { message: 0, from: sender, to, amounts, order }
         }
-    }
+        t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
+        t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },
+        t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
+            if group == 0 {
+                return Ok(None);
+            }
+            let Supplement::CollisionMode(mode) = extra else { return Err(()) };
+            if !matches!(mode, 9 | 10) {
+                return Ok(None);
+            }
+            PlayerOrder::Sphere { group, mode }
+        }
+        _ => unreachable!(),
+    };
+    let _ = order.apply_in(world, record);
+    Ok(None)
 }

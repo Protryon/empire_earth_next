@@ -3,6 +3,7 @@
 use super::{accepted::linked_unit, t, Record};
 use crate::ids::UnitId;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+use crate::units::cu_cargo::Passenger;
 use crate::World;
 
 #[must_use]
@@ -16,7 +17,7 @@ pub struct AcceptedUnload {
 struct Unload {
     transport: UnitId,
     carrier: u64,
-    passenger: u64,
+    passenger: Passenger,
 }
 
 impl AcceptedUnload {
@@ -45,28 +46,79 @@ impl AcceptedUnload {
             return None;
         }
         let passenger = units.get_by_handle(linked_unit(world, self.cargo)?)?.unit.mComplexUnit?;
-        if !hold.mCargo.contains(&Some(passenger)) {
-            return None;
-        }
-        Some(Unload { transport, carrier: units.handle_of(carrier)?, passenger: units.handle_of(passenger)? })
+        let carrier = units.handle_of(carrier)?;
+        let passenger = Passenger::aboard(world, carrier, units.handle_of(passenger)?)?;
+        Some(Unload { transport, carrier, passenger })
     }
 
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use crate::units::{cu_body::game::Game, cu_cargo, player_events::EventBatch};
-        let Some(unload) = owner.inspect(|world| self.resolve(world)) else { return };
-        if cu_cargo::unload_cargo_now(&mut Game::for_owner(owner), unload.carrier, unload.passenger) {
-            return;
-        }
-        let mut events = None;
-        while let Some(boundary) = owner.update(|world| {
-            let batch = events.get_or_insert_with(|| {
-                let Some(Failure { player, tile, text }) = unload.failure(world) else { return EventBatch::default() };
-                EventBatch::message(player, tile, text)
-            });
-            batch.advance(world)
-        }) {
-            boundary.deliver(owner);
+        self.into_pass().apply(owner);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn into_pass(self) -> super::UnitPass {
+        super::UnitPass::Unload(UnloadPass::Accepted(self))
+    }
+}
+
+#[cfg(not(test))]
+use crate::units::{
+    cu_cargo::ImmediateUnload,
+    player_events::{EventBatch, EventBoundary},
+};
+
+#[cfg(not(test))]
+pub(super) enum UnloadPass {
+    Accepted(AcceptedUnload),
+    Failed(UnitId),
+    Events(Box<EventBatch>),
+}
+
+#[cfg(not(test))]
+pub(super) enum UnloadStep {
+    Place { source: UnitId, carrier: u64, plan: ImmediateUnload },
+    Notify(Box<EventBatch>, EventBoundary),
+}
+
+#[cfg(not(test))]
+impl UnloadPass {
+    pub(super) fn advance(self, world: &mut World) -> Option<UnloadStep> {
+        let source = match self {
+            Self::Accepted(input) => {
+                let Unload { transport, carrier, passenger } = input.resolve(world)?;
+                if let Some(plan) = ImmediateUnload::prepare(world, carrier, passenger) {
+                    return Some(UnloadStep::Place { source: transport, carrier, plan });
+                }
+                transport
+            }
+            Self::Failed(source) => source,
+            Self::Events(mut events) => {
+                let next = events.advance(world)?;
+                return Some(UnloadStep::Notify(events, next));
+            }
+        };
+        // A denied room check reports immediately. A failed search re-reads
+        // the original part only after the placement callback returned.
+        let Failure { player, tile, text } = Failure::read(world, source)?;
+        let mut events = EventBatch::message(player, tile, text);
+        let next = events.advance(world)?;
+        Some(UnloadStep::Notify(Box::new(events), next))
+    }
+}
+
+#[cfg(not(test))]
+impl UnloadStep {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<UnloadPass> {
+        match self {
+            Self::Place { source, carrier, plan } => {
+                let mut game = crate::units::cu_body::game::Game::for_owner(owner);
+                (!plan.run(&mut game, carrier)).then_some(UnloadPass::Failed(source))
+            }
+            Self::Notify(events, notice) => {
+                notice.deliver(owner);
+                Some(UnloadPass::Events(events))
+            }
         }
     }
 }
@@ -78,11 +130,11 @@ struct Failure {
     text: i32,
 }
 
-impl Unload {
+impl Failure {
     /// Placement can reenter gameplay. Report the current class, position
     /// and owner of the original part only if its generation is still live.
-    fn failure(&self, world: &World) -> Option<Failure> {
-        let source = world.units().get(self.transport)?;
+    fn read(world: &World, transport: UnitId) -> Option<Self> {
+        let source = world.units().get(transport)?;
         let text = source
             .unit
             .mUnitClass
@@ -130,19 +182,22 @@ mod tests {
         world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(passenger));
         let unload = input().resolve(&world).unwrap();
         assert_eq!(Some(unload.carrier), world.units().handle_of(carrier));
-        assert_eq!(Some(unload.passenger), world.units().handle_of(passenger));
-        assert_eq!(unload.failure(&world).unwrap().text, 0);
+        assert_eq!(
+            Some(unload.passenger),
+            Passenger::aboard(&world, unload.carrier, world.units().handle_of(passenger).unwrap())
+        );
+        assert_eq!(Failure::read(&world, unload.transport).unwrap().text, 0);
         let source = world.units_mut().get_mut(transport).unwrap();
         source.rts.mTileX = 3;
         source.rts.mTileY = 9;
         source.rts.mPlayer = Some(owner);
         source.unit.mUnitClass = Some(class);
         assert_eq!(
-            unload.failure(&world),
+            Failure::read(&world, unload.transport),
             Some(Failure { player: world.player_handle(owner), tile: (3, 9), text: 0x7c39 })
         );
         world.units_mut().remove(transport).unwrap();
         world.units_mut().insert(Box::new(Unit::new(false)), false);
-        assert_eq!(unload.failure(&world), None);
+        assert_eq!(Failure::read(&world, unload.transport), None);
     }
 }

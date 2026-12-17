@@ -495,7 +495,7 @@ impl CastRead {
             Self::Destination => {
                 let p = target_location_of(c, host);
                 point(io, p);
-                host.tell_group(a, p);
+                super::rust_goal::Destination::GroupOnly.reserve(host, a, p);
             }
         }
         0

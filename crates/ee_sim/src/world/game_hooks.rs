@@ -206,9 +206,9 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// A cast used to be a synchronous output. Preserve delivery of its
-    /// preceding notifications even when the cast itself stays in simulation.
-    pub(crate) fn flush_before_cast(&self) {
+    /// Cast and upgrade transactions consume live records. Publish earlier
+    /// deferred events before resolving their first player or asset.
+    pub(crate) fn flush_before_transaction(&self) {
         if let Access::Connected { store, sink } = self.access(Location::caller()) {
             let guard = store.arena.lock();
             if let Some(records) = guard.pending_for(std::thread::current().id()) {
@@ -383,29 +383,6 @@ impl WorldStore {
         let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
         let ready = outputs.and_then(|records| guard.ready_outputs(records));
         (result, ready.map(|records| OutputBatch { _guard: guard, records }))
-    }
-}
-
-/// A standalone store has no output consumer to complete synchronous
-/// upgrades. Execute the same cursor locally and retain any resulting
-/// sound and graphic records for the caller, as for other standalone edits.
-#[cfg(not(test))]
-impl WorldStore {
-    pub(crate) fn apply_upgrade(&self, request: crate::units::upgrade_media::UpgradeRequest) {
-        use crate::units::upgrade_media::{MediaPhase, UpgradeDriver};
-        let mut driver = UpgradeDriver::new(request);
-        while let Some(phase) = driver.phase() {
-            match phase {
-                MediaPhase::Prepare | MediaPhase::Wait => {
-                    self.read_at(Location::caller(), |world| driver.read(world));
-                    driver.resume();
-                }
-                MediaPhase::Advance => {
-                    let delivery = self.write_at(Location::caller(), |world| driver.advance(world));
-                    driver.deliver(self, delivery);
-                }
-            }
-        }
     }
 }
 
@@ -741,8 +718,8 @@ mod phase_tests {
         let owner: &dyn GameWorld = &session;
         let phase = session.store.defer_outputs().unwrap();
         notify(owner, 1);
-        owner.flush_before_cast();
-        owner.flush_before_cast();
+        owner.flush_before_transaction();
+        owner.flush_before_transaction();
         notify(owner, 2);
         OrderObservation::SpecialLocation.emit(owner);
         assert_eq!(

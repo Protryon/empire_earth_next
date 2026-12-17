@@ -39,7 +39,7 @@ fn publish_asset(world: &mut crate::World, e: &crate::scenario::event::EeScenari
         0xf | 0x10 | 0x11 | 0x12 | 0x14 | 0x15 => {
             let handle = world.shared.sounds.handle(e.mSoundID as u32);
             if handle != 0 {
-                world.sound_media(handle, load, None);
+                world.sound_media(handle, load);
             }
         }
         _ => return false,
@@ -444,7 +444,7 @@ mod tests {
         };
         let sleep = || Output::TechMedia(Media::Sleep);
         let button = |load| Output::TechMedia(Media::Button { handle: ButtonHandle::from_raw(34), load });
-        let sample = |load| Output::SoundMedia { handle: 87, load, upgrade: None };
+        let sample = |load| Output::SoundMedia { handle: 87, load };
         let upgrade = |slot, request| Output::UpgradeMedia(UpgradeRequest::slot(7, slot, request));
         assert_eq!(
             owner.update(|world| world.take_outputs()).unwrap(),

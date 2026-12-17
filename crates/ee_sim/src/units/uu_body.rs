@@ -4,6 +4,7 @@
 
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
+use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 
 // ---- the original's constants
@@ -81,12 +82,6 @@ pub(super) fn influence_rect(
 
 fn split_upgrade(upgrade: u32) -> (u32, u32) {
     (upgrade >> 16, upgrade & 0xffff)
-}
-
-/// Replace the first placeholder only, preserving the localized string's bytes.
-fn adaptation_message(format: &[u8], name: &[u8]) -> Vec<u8> {
-    let Some(pos) = format.windows(2).position(|w| w == b"%s") else { return format.to_vec() };
-    [&format[..pos], name, &format[pos + 2..]].concat()
 }
 
 #[derive(Debug, PartialEq)]
@@ -201,8 +196,38 @@ pub struct AdaptationGrant {
 }
 
 impl AdaptationGrant {
-    fn restore(&self, world: &mut crate::World) {
+    fn prepare(
+        &self,
+        world: &mut crate::World,
+        kind: Acquisition,
+    ) -> (Option<crate::tech::civ_session::PreparedUpgrade>, Acquired) {
+        use crate::tech::civ;
+        let rules = &world.data.rules;
+        let (upgrade, acquired) = match kind {
+            Acquisition::Power { power, category } => {
+                (civ::make_upgrade(category, civ::power_level(rules, power)), Acquired::Power(power))
+            }
+            Acquisition::Upgrade(upgrade) => {
+                let (category, level) = split_upgrade(upgrade);
+                let name = world.tech().civ_tables().upgrade_info(category, level).map_or(Acquired::Unknown, |info| {
+                    Acquired::Upgrade {
+                        value: info.level.mValue,
+                        category: info.name_id,
+                        attribute: civ::level_name_id(rules, level),
+                        power: civ::is_power_level(rules, level),
+                    }
+                });
+                (upgrade, name)
+            }
+        };
+        (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
+    }
+
+    fn restore(&self, world: &mut crate::World, purchased: bool) {
         if let Some(recipient) = world.player_by_handle_mut(self.player) {
+            if purchased {
+                recipient.civilization.mUnchanged = false;
+            }
             recipient.civilization.mAvailablePoints = self.points;
         }
     }
@@ -223,9 +248,7 @@ impl AdaptationGrant {
 pub trait ConstructionHost: UbHost {
     fn create(&mut self, request: Creation) -> u64;
     fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
-    fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
-    fn grant(&mut self, player: u64, upgrade: u32);
-    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]);
+    fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition);
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
@@ -696,21 +719,6 @@ fn ceil(value: f32) -> i32 {
     }
 }
 
-/// Preserve the original resource adapter's inverted result. Finding either
-/// string stopped the formatter, leaving the acquisition name empty.
-fn upgrade_text(
-    value: f32,
-    category: Option<Vec<u8>>,
-    attribute: impl FnOnce() -> Option<Vec<u8>>,
-    power: impl FnOnce() -> bool,
-) -> Vec<u8> {
-    if category.is_some() || attribute().is_some() || power() {
-        return Vec::new();
-    }
-    let percent = (value * 100. + 0.5) as i32;
-    format!(":  {percent}%").into_bytes()
-}
-
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
@@ -898,9 +906,7 @@ fn adaptation<H: ConstructionHost + ?Sized>(
         };
         Acquisition::Upgrade(upgrade)
     };
-    let (upgrade, name) = h.acquisition(kind);
-    h.grant(player, upgrade);
-    h.finish_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, &name);
+    h.grant_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, kind);
     true
 }
 
@@ -1583,17 +1589,6 @@ pub mod game {
         convert_unit(&mut Game::for_owner(owner), unit, player_index, conversion)
     }
 
-    fn resource(id: i32) -> Option<Vec<u8>> {
-        let Some(mut text) = ee_base::util::strings::resource_string_for_get(id as u16) else {
-            ee_base::error::record_native_error(1814);
-            return None;
-        };
-        if let Some(end) = text.iter().position(|&b| b == 0) {
-            text.truncate(end);
-        }
-        Some(text)
-    }
-
     pub(crate) fn priest_destination(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 3]) {
         helicopter_priest_destination(&mut Game::for_owner(owner), unit, out);
     }
@@ -1645,47 +1640,23 @@ pub mod game {
         fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
         }
-        fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>) {
-            use crate::tech::civ;
-            match kind {
-                Acquisition::Power { power, category } => {
-                    let upgrade =
-                        civ::make_upgrade(category, self.read_site(|world| civ::power_level(&world.data.rules, power)));
-                    (upgrade, resource((power as i32).wrapping_add(32780)).unwrap_or_default())
-                }
-                Acquisition::Upgrade(upgrade) => {
-                    let (category, level) = split_upgrade(upgrade);
-                    let (info, data) = self.read_site(|world| {
-                        (world.tech().civ_tables().upgrade_info(category, level), world.data.clone())
-                    });
-                    let name = info.map_or_else(Vec::new, |info| {
-                        upgrade_text(
-                            info.level.mValue,
-                            resource(info.name_id),
-                            || resource(civ::level_name_id(&data.rules, level)),
-                            || civ::is_power_level(&data.rules, level),
-                        )
-                    });
-                    (upgrade, name)
-                }
+        fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
+            let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
+            // Even a missing level counts as purchased once charged. A
+            // refused grant still restores points and announces the attempt.
+            let purchased = ready.is_some();
+            if let Some(ready) = ready {
+                ready.apply_effects(self.owner);
             }
-        }
-        fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: &[u8]) {
-            let sender = UnitStep::for_owner(self.owner, grant.source, |step| {
-                grant.restore(step.world);
+            UnitStep::for_owner(self.owner, grant.source, |step| {
+                grant.restore(step.world, purchased);
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
                     .map_or(0, |p| p.handle());
-                grant.sender(&step, viewer).map(|sender| (sender, step.world.shared.clone()))
+                if let Some((colour, name)) = grant.sender(&step, viewer) {
+                    step.world.announce_adaptation(colour, name, acquired);
+                }
             });
-            if let Some(((colour, name), assets)) = sender {
-                let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
-                let message = crate::world::ui_posts::ChatMessage::announcement(&assets.data(), colour, &name, &text);
-                assets.ui.post_chat(message);
-            }
-        }
-        fn grant(&mut self, player: u64, upgrade: u32) {
-            crate::tech::civ_session::grant(self.owner, player, upgrade);
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
@@ -1803,8 +1774,11 @@ pub mod game {
             self.records(|world| {
                 let old = Placement::read(world, unit).complex;
                 let first_part = Placement::read(world, old).previous == 0;
-                let cell = std::cell::RefCell::new(world);
-                crate::app::active::Lists::InWorld(&cell).queue_swap(old, new);
+                let pair = crate::world::outputs::UnitSwap {
+                    old: world.units().id_of_handle(old).expect("original unit"),
+                    new: world.units().id_of_handle(new).expect("replacement unit"),
+                };
+                assert!(world.queue_unit_swap(pair));
                 (old, first_part)
             })
         }

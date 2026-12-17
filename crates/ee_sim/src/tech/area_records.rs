@@ -2,6 +2,10 @@
 //! address in lists and save records. Only the two tables below allocate these addresses.
 //! The links inside a record are typed handles, never followed by the store.
 
+#[path = "area_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::{AreaCheckpoint, AreaCheckpointError, AreaLoads};
+
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -669,6 +673,19 @@ impl AreaRecords {
             }
             media(links, false, emit);
         });
+    }
+
+    /// A shared area can be detached while its owner is borrowed. Leave
+    /// the last reference intact for release after leaving that borrow.
+    pub(super) fn release_if_shared(&self, effect: AreaEffectHandle) -> bool {
+        self.effects.update(effect.raw(), |record| {
+            let count = &mut record.count.mReferenceCount;
+            if *count <= 1 {
+                return false;
+            }
+            *count -= 1;
+            true
+        })
     }
 
     pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {

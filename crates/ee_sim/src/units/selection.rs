@@ -12,7 +12,6 @@ use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 pub trait SelectionRecords: GroupRecords {
     fn selection_candidate(&self, unit: u64) -> Option<go::GroupUnit>;
     fn has_doppelganger(&self, player: u64, unit: u64) -> bool;
-    fn viewed_unit(&self, player: u64) -> u64;
     fn sees_all(&self, player: u64) -> bool;
 }
 
@@ -484,10 +483,11 @@ pub struct UpgradeValues {
 
 /// Read the roster in the edit that finishes the upgrade. Each member is
 /// checked again after previous members' hit-point and area-effect callbacks.
-pub struct UpgradeBatch {
+pub(super) struct UpgradeBatch {
     before: UpgradeValues,
     after: UpgradeValues,
-    units: Vec<u64>,
+    units: std::vec::IntoIter<u64>,
+    resume_flight: Option<u64>,
 }
 
 impl UpgradeBatch {
@@ -500,16 +500,8 @@ impl UpgradeBatch {
         if before.hit_points == after.hit_points && before.flight == after.flight && before.kind == after.kind {
             return None;
         }
-        Some(Self { before, after, units: records.player_units(player) })
+        Some(Self { before, after, units: records.player_units(player).into_iter(), resume_flight: None })
     }
-}
-
-pub trait UpgradesHost {
-    /// the upgrade's `Init()`
-    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<UpgradeBatch>;
-    /// Return the complex unit after any hit point callback and flight adjustment.
-    fn upgrade_member(&mut self, unit: u64, before: UpgradeValues, after: UpgradeValues) -> Option<u64>;
-    fn make_area_effects(&mut self, complex: u64);
 }
 
 /// A value scaled from `old` to `new` as the original did: `(float)value / old * new`, rounded up (`UMCeil`).
@@ -558,17 +550,90 @@ impl MemberUpgrade {
     }
 }
 
-/// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
-/// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
-/// one), before the game reapplies civilization upgrades.
-pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
-    let mut cursor = UpgradeCursor::default();
-    while let Some(UpgradeBatch { before, after, units }) = h.refresh_next(player, &mut cursor) {
-        for unit in units {
-            if let Some(complex) = h.upgrade_member(unit, before, after) {
-                if before.kind != after.kind {
-                    h.make_area_effects(complex);
+pub(super) enum UpgradeAction {
+    Media(crate::ids::StatsHandle, [(super::upgrade_media::MediaSlot, usize); 7]),
+    Panel(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    AreaEffects(u64),
+}
+
+impl UpgradeBatch {
+    fn advance(&mut self, world: &mut crate::World) -> Option<UpgradeAction> {
+        loop {
+            let complex = if let Some(complex) = self.resume_flight.take() {
+                complex
+            } else {
+                let unit = self.units.next()?;
+                let Some(plan) = MemberUpgrade::plan(world, unit, self.before, self.after) else { continue };
+                if let Some(hp) = plan.hit_points {
+                    if let Some(panel) = super::eu_body::set_points_in(world, unit, i64::from(hp)) {
+                        self.resume_flight = Some(plan.complex);
+                        return Some(UpgradeAction::Panel(panel));
+                    }
                 }
+                plan.complex
+            };
+            if complex == 0 {
+                continue;
+            }
+            if self.before.flight != self.after.flight {
+                super::step::UnitStep::for_tick(world, complex)
+                    .rescale_flight_time(self.before.flight, self.after.flight);
+            }
+            if self.before.kind != self.after.kind {
+                return Some(UpgradeAction::AreaEffects(complex));
+            }
+        }
+    }
+}
+
+/// Keep the class bound fixed, but resolve the next slot only after all
+/// media, panel and area-effect callbacks for the preceding class.
+#[derive(Default)]
+pub(super) struct UpgradeRefresh {
+    cursor: UpgradeCursor,
+    pending: Option<super::uc_rest::PreparedUpgrade>,
+    members: Option<UpgradeBatch>,
+}
+
+impl UpgradeRefresh {
+    pub(super) fn advance(&mut self, world: &mut crate::World, player: u64) -> Option<UpgradeAction> {
+        if let Some(next) = self.pending.take() {
+            let before = next.before;
+            let after = next.finish(world);
+            self.members = UpgradeBatch::prepare(world, player, before, after);
+        }
+        if let Some(batch) = &mut self.members {
+            if let Some(action) = batch.advance(world) {
+                return Some(action);
+            }
+            self.members = None;
+        }
+        loop {
+            let next = super::uc_rest::PreparedUpgrade::next(world, player, &mut self.cursor)?;
+            if let Some(slots) = next.media {
+                let handle = next.handle;
+                self.pending = Some(next);
+                return Some(UpgradeAction::Media(handle, slots));
+            }
+        }
+    }
+}
+
+/// `EEPlayer::RefreshUpgrades` precedes civilization upgrades. Media
+/// replacements run in slot order outside the player's arena borrow.
+#[cfg(not(test))]
+pub(super) fn refresh_upgrades(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    let mut refresh = UpgradeRefresh::default();
+    while let Some(action) = owner.update(|world| refresh.advance(world, player)) {
+        match action {
+            UpgradeAction::Media(handle, slots) => {
+                for (slot, value) in slots {
+                    super::upgrade_media::game::set_slot(owner, handle, slot, value as u64);
+                }
+            }
+            UpgradeAction::Panel(panel) => super::host_fwd::post_424(&panel),
+            UpgradeAction::AreaEffects(complex) => {
+                super::cu_world::make_area_effects(&mut super::cu_body::game::Game::for_owner(owner), complex);
             }
         }
     }
@@ -589,4 +654,68 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     UnitStep::for_tick(&mut world, 0).install_view(player);
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw(), 0);
     assert_eq!(world.units().holders(id), Some(count + 1));
+}
+
+#[test]
+fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effects() {
+    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::units::player_objects::{SelectedGroupHandle, UnitPtrHandle};
+    use crate::world::{game_hooks::GameSession, group::GroupKind, view_tests::FakeWorld, WorldView};
+
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let class = ClassId::new(1);
+    let mut base = crate::world::UnitClass::new();
+    base.fields.mUnitType = 7;
+    world.unit_classes_mut().insert(class, base);
+    let [(first, handle), (second, other)] = [1, 2].map(|id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mHitPoints = 7;
+        unit.complex.mIsBuilt = true;
+        unit.complex.mFlightTime = 5;
+        let (key, unit) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        (key, unit)
+    });
+    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    let mut pl = Box::new(crate::world::Player::new());
+    let player = pl.as_handle();
+    pl.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
+    world.groups_mut().get_raw_mut(selected as u64).unwrap().units.push(handle);
+    pl.objects.mSelectedGroup = SelectedGroupHandle::from_raw(selected as usize);
+    let mut header = FakeWorld::default();
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(pl.as_mut()).cast();
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(slot, pl);
+
+    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
+    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
+    let mut refresh =
+        UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
+    let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {
+        panic!("the selected unit posts its changed health before flight adjustment");
+    };
+    assert!(std::sync::Arc::ptr_eq(&panel, &world.shared));
+    let unit = world.units_mut().get_mut(first).unwrap();
+    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
+    unit.complex.mFlightTime = 6;
+    assert!(matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(u)) if u == handle));
+    assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
+    let unit = world.units_mut().get_mut(second).unwrap();
+    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (7, 5));
+    // No second panel. The area-effect callback changed the next member's health.
+    unit.unit.mHitPoints = 3;
+    assert!(matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(u)) if u == other));
+    let unit = world.units().get(second).unwrap();
+    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
+    assert!(refresh.advance(&mut world, player).is_none());
+    assert!(UpgradeBatch::prepare(&world, player, after, after).is_none());
 }

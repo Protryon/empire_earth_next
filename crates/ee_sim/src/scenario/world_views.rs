@@ -101,6 +101,19 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
+    pub(super) fn population_limit(self, slot: i32, rules: Option<crate::units::player_econ::PopulationRules>) -> i32 {
+        use crate::cp::player_game::PopulationSeat;
+        let seat = if self.offline.is_some() {
+            let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
+            PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
+        } else {
+            let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else { return 0 };
+            PopulationSeat::Player(player.handle())
+        };
+        seat.limit(self.world)
+    }
+
+    #[cfg(not(test))]
     pub(super) fn activate_computer(&mut self, computer: u64, active: bool) {
         crate::cp::player_ops::set_active_in(self.world, computer, active);
     }
@@ -217,6 +230,22 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view, offline: None }
     }
 
+    /// Dialogue speakers are resolved against the currently installed
+    /// player roster after the object evaluation returns.
+    pub(super) fn dialogue(
+        &self,
+        effect: crate::ids::ScenarioElementId,
+        object: crate::ids::ScenarioElementId,
+    ) -> super::media_effects::DialogueMedia {
+        super::media_effects::DialogueMedia::read(
+            self.world,
+            WorldView::from_world(self.world),
+            self.offline.is_some(),
+            effect,
+            object,
+        )
+    }
+
     pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
         self.world.scenario_mut().manager_mut(id)
     }
@@ -250,8 +279,11 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state)
     }
 
-    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<(u32, u64)> {
-        scan.advance(self.world)
+    pub(super) fn prepare_task(
+        self,
+        scan: &mut super::group_orders::TaskScan,
+    ) -> Option<super::group_orders::PreparedTask> {
+        scan.advance(self.world, self.offline.map(|input| input.manager))
     }
 
     pub(super) fn group_member(
@@ -260,7 +292,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         members: &super::group_orders::Members<'_>,
         index: usize,
     ) -> Option<u64> {
-        members.next_member(self.world, state, index)
+        members.next_member(self.world, state, index, self.view)
     }
 
     pub(super) fn patrol(
@@ -598,8 +630,8 @@ impl super::objeval::Members for ObjectMembers<'_, '_> {
 }
 
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
-impl super::host::Host for Catalog<'_> {
-    fn read(&mut self, op: ScenarioRead) -> i64 {
+impl super::object::ClassQuery for Catalog<'_> {
+    fn read_class(&mut self, op: ScenarioRead) -> i64 {
         self.query(op).expect("scenario class filter query")
     }
 }
@@ -804,7 +836,8 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn live_lists(&self) -> super::store::ScenarioLists<'a> {
-        let manager = published_manager(self.view).expect("live manager");
+        let manager =
+            self.offline.map(|input| input.manager).or_else(|| published_manager(self.view)).expect("live manager");
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
@@ -833,6 +866,9 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
+        if self.offline.is_some() {
+            return self.saved(unit).attribute(attribute, percent);
+        }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
@@ -911,18 +947,17 @@ impl<'a> ScenarioRecords<'a> {
         ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
     }
 
-    /// Dialogue speakers are resolved against the currently installed
-    /// player roster after the object evaluation returns.
-    pub(super) fn dialogue(
-        &self,
-        effect: crate::ids::ScenarioElementId,
-        object: crate::ids::ScenarioElementId,
-    ) -> super::media_effects::DialogueMedia {
-        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
-    }
-
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
         super::event::EventTargets::new(self.world)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn wall_owner(&self, slot: i32, class: u64) -> Option<u64> {
+        if self.offline.is_none() && self.view.is_none() {
+            return None;
+        }
+        let owner = roster_player(self.world, self.view, slot)?.handle();
+        self.creation().is_wall(owner, class).then_some(owner)
     }
 
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
@@ -1186,7 +1221,7 @@ impl Catalog<'_> {
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ClassTileSize(_) if scene.view.is_none() => Some(0),
+        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
         ClassCount
         | ClassExists(_)
@@ -1211,8 +1246,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         _ if scene.offline.is_some() => scene.records(|r| {
             let slot = |i| roster_player(r.world, None, i);
             match op {
-                NumPlayers => Some(r.world.players().last().map_or(0, |(id, _)| i64::from(id.raw()) + 1)),
-                PlayerHuman(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_human()))),
                 PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
                 _ => player_field(op, slot),
             }
@@ -1273,7 +1306,7 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
-            ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
+            ScenarioRead::World => Some(0),
             _ => None,
         };
     };
@@ -1282,7 +1315,6 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     let fl = |v: bool| Some(i64::from(v));
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::NumPlayers => Some(w.num_players() as i64),
         ScenarioRead::MapTileExists(a, b) => {
             fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
@@ -1295,7 +1327,6 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     let fl = |v: bool| Some(v as i64);
     match op {
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
-        ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
         ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
@@ -1493,10 +1524,11 @@ impl ScenarioRecords<'_> {
 /// stable world address and read individual fields at the point of use.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
-    #[cfg(not(test))]
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
+    #[cfg(not(test))]
+    pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
@@ -1575,6 +1607,24 @@ impl<'w> ScenarioContext<'w> {
     }
     pub fn cinematic(self) -> bool {
         self.offline.map_or_else(|| self.view.is_some_and(|view| view.in_cinematic()), |input| input.cinematic)
+    }
+    /// Read every eligible controller before releasing the roster for
+    /// shuffling. Published games use the player links, standalone sessions
+    /// use the controller kind installed on each simulation player.
+    pub(super) fn player_choice(self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
+        use super::condition::PlayerChoice;
+        if self.offline.is_some() {
+            return self.records(|r| PlayerChoice::installed(r.world, kind));
+        }
+        PlayerChoice::read(kind, self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+            self.view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
+                if human {
+                    !p.player().objects.mHumanPlayer.is_null()
+                } else {
+                    p.has_computer_player()
+                }
+            })
+        })
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {

@@ -249,9 +249,9 @@ impl PlaceHost for Game<'_> {
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
-    fn scope_open(&mut self, method: u32) -> u64 {
+    fn scope_open(&mut self, method: u32, unit: Option<u64>) -> u64 {
         let Some(s) =
-            pc::scope_begin_in(self.cp.owner, &self.cp.session().shared.recording, self.cp.me(), method, false)
+            pc::scope_begin_in(self.cp.owner, &self.cp.session().shared.recording, self.cp.me(), method, false, unit)
         else {
             return 0;
         };
@@ -264,12 +264,6 @@ impl PlaceHost for Game<'_> {
     fn scope_word(&mut self, scope: u64, word: u32) {
         if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
             s.word(word);
-        }
-    }
-    fn scope_unit(&mut self, scope: u64, unit: u64) {
-        let owner = self.cp.owner;
-        if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
-            s.record_unit_in(owner, unit);
         }
     }
     fn scope_close(&mut self, scope: u64) {
@@ -726,16 +720,12 @@ pub(super) fn centers_delete_in(cp: &Cp<'_>) {
     lists::delete_centers(&mut game_in(cp), centers);
 }
 
-pub(super) fn centers_adopt_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::adopt_by_all(&mut h, &centers, unit);
+pub(super) fn centers_adopt_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::adopt_by_all(&mut game_in(cp), centers, unit);
 }
 
-pub(super) fn centers_release_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::release_by_all(&mut h, &centers, unit);
+pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::release_by_all(&mut game_in(cp), centers, unit);
 }
 
 pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
@@ -751,11 +741,9 @@ pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, ver
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
-pub(crate) fn center_get_center_at(cp: &Cp<'_>, i: usize, tile: &mut Tile) {
-    let mut h = game_in(cp);
-    let c = cp.read_fields(|r| r.lists().handle_at(i));
-    lists::get_center(&mut h, c, tile);
+/// `GetCenter` on a default tile (the next engine's view).
+pub(crate) fn center_get_center(cp: &Cp<'_>, center: u64, tile: &mut Tile) {
+    lists::get_center(&mut game_in(cp), center, tile);
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)

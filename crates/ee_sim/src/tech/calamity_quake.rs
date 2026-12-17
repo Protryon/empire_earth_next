@@ -9,8 +9,8 @@ use super::{
 };
 use ee_base::math::um::lrintf;
 
-pub(super) fn start(step: &mut DisasterStep<'_>) -> bool {
-    fx::source(step);
+pub(super) fn start(step: &mut DisasterStep<'_>, from: Option<ee_base::math::types::Ge3DPoint>) -> bool {
+    fx::travel(step, from);
     step.commit();
     OrderMedia::StartSound { handle: step.handle }.emit(step.owner);
     step.fields.mBoolPlaceHolder1 = false;
@@ -75,23 +75,52 @@ fn volume(class: &ClassSnapshot, active: bool) -> f32 {
     volume.clamp(0., 1.)
 }
 
+/// Sample the variant and caster region before crack callbacks, then scan
+/// the actual victims afterwards. A tick with no cracks needs just the
+/// initial sweep borrow for the sample, timer and nearby list.
+pub(super) enum Pulse {
+    Begin { elapsed: f32, open_cracks: bool },
+    AfterCracks { elapsed: f32, factor: f32, continent: i32 },
+}
+
+pub(super) enum PulseResult {
+    OpenCracks,
+    Quiet,
+    Damage { continent: i32, amount: i32 },
+}
+
+impl Pulse {
+    pub(super) fn advance(&mut self, world: &crate::World, step: &mut DisasterStep<'_>) -> PulseResult {
+        let (elapsed, factor, continent) = match *self {
+            Self::Begin { elapsed, open_cracks } => {
+                let factor = damage_factor(world);
+                let continent = crate::astar::cm_inline::unit_non_space_region(world, step.links.mCasterUnit as u64);
+                if open_cracks {
+                    *self = Self::AfterCracks { elapsed, factor, continent };
+                    return PulseResult::OpenCracks;
+                }
+                (elapsed, factor, continent)
+            }
+            Self::AfterCracks { elapsed, factor, continent } => {
+                step.fields.mBoolPlaceHolder1 = true;
+                (elapsed, factor, continent)
+            }
+        };
+        let amount = damage(step.class, &mut step.fields, elapsed, factor);
+        step.commit();
+        match amount {
+            Some(amount) => PulseResult::Damage { continent, amount },
+            None => PulseResult::Quiet,
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
-    let (factor, continent) = step.owner.inspect(|world| {
-        let caster = step.links.mCasterUnit as u64;
-        (damage_factor(world), crate::astar::cm_inline::unit_non_space_region(world, caster))
-    });
     let time_alive = step.fields.mTimeAlive + elapsed;
     let wave = Wave::advance(step.class, &step.fields, elapsed);
-    if wave.open_cracks {
-        fx::cracks(step);
-        step.fields.mBoolPlaceHolder1 = true;
-    }
-    let amount = damage(step.class, &mut step.fields, elapsed, factor);
-    step.commit();
-    if let Some(amount) = amount {
-        super::calamity_damage::earthquake(step, continent, wave.radius, amount);
-    }
+    let pulse = Pulse::Begin { elapsed, open_cracks: wave.open_cracks };
+    super::calamity_damage::earthquake(step, pulse, wave.radius);
     fx::camera(step, wave.seconds);
     step.commit();
     let volume = volume(step.class, step.fields.mBoolPlaceHolder1);
@@ -152,6 +181,33 @@ mod tests {
         assert_eq!(volume(&class, true), 1.);
         fields.mTimeAlive = 5999.;
         assert!(Wave::advance(&class, &fields, 2.).finished);
+    }
+
+    #[test]
+    fn crack_delivery_precedes_damage_but_cannot_resample_the_variant() {
+        use crate::world::{game_hooks::WorldStore, heads::CalamityHead};
+        let owner = WorldStore::new(crate::World::new());
+        let class = quake();
+        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
+        let mut pulse = Pulse::Begin { elapsed: 201., open_cracks: true };
+        owner.update(|world| {
+            assert!(matches!(pulse.advance(world, &mut step), PulseResult::OpenCracks));
+            assert!(!step.fields.mBoolPlaceHolder1);
+            assert_eq!(step.fields.mIntPlaceHolder1, 0);
+        });
+        fx::cracks(&mut step);
+        owner.update(|world| {
+            let mut data = SimulationData::default();
+            data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 3., ..Default::default() });
+            world.install_data(std::sync::Arc::new(data));
+            assert!(matches!(pulse.advance(world, &mut step), PulseResult::Damage { continent: 0, amount: 20 }));
+            assert_eq!(step.fields.mIntPlaceHolder1, 1);
+            assert!(step.fields.mBoolPlaceHolder1);
+            let mut next = Pulse::Begin { elapsed: 99., open_cracks: false };
+            assert!(matches!(next.advance(world, &mut step), PulseResult::Quiet));
+            let mut next = Pulse::Begin { elapsed: 1., open_cracks: false };
+            assert!(matches!(next.advance(world, &mut step), PulseResult::Damage { continent: 0, amount: 30 }));
+        });
     }
 
     #[test]

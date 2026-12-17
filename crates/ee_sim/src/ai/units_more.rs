@@ -1017,7 +1017,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
     let unit_type = if named && tree(&g).is_some() { world_ops::gate_class(&g) } else { class_arg(l, s, 1) };
     let tech = s.read(|world, _| {
@@ -1035,7 +1035,14 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    let Some(map) = g.world.map().filter(|m| m.tile(x as i64, y as i64).is_some()) else {
+    let Some(map) = s.read(|world, _| {
+        let map = match input.world {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
+        };
+        map.tile(i64::from(x), i64::from(y))?;
+        Some(map.handle())
+    }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     if !known {
@@ -1043,7 +1050,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map.handle(), x, y);
+    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map, x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1186,29 +1193,34 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     result(l, OK, n, 0)
 }
 
-/// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
-pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    s.with_mut(|st| st.ids2.clear());
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
-    let Some((target, _)) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let stance: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
-    let ally = stance == b"ally";
-    if target.handle() == g.me.handle() || (!ally && stance != b"enemy") {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let v = i32::from(!ally);
-    let map = if let Some(view) = input.world {
-        view.map().is_some()
-    } else {
-        // A stance may change allied sight and the population bonus.
-        // A power 4 holder requires a configured per-player limit.
-        let ready = s.read(|world, _| {
-            let a = world.player_by_handle(me_ptr.0)?;
-            let b = world.player_by_handle(target.handle())?;
-            if a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()) {
+/// Resolve both participants and begin the stance while the roster is
+/// borrowed. Sight and team callbacks must run only after the edit.
+struct DiplomacyOrder<'t> {
+    input: BindingWorld<'t>,
+    sender: u32,
+    other: u32,
+    ally: bool,
+}
+
+impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
+    type Output = Option<crate::units::player_diplomacy::PendingStance>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let me = self.input.player.0;
+        let target = self.input.slot_in(world, self.other as usize)?;
+        if target.handle() == me {
+            return None;
+        }
+        let map = if let Some(view) = self.input.world {
+            view.map().is_some()
+        } else {
+            // Installed players need both sight lists and, for a power 4
+            // holder, the same population rules as a published match.
+            let a = world.player_by_handle(me)?;
+            let b = target.player();
+            if target.id() != self.other
+                || (a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()))
+            {
                 return None;
             }
             if world.population_rules.is_none()
@@ -1216,19 +1228,36 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             {
                 return None;
             }
-            Some(world.map().is_some())
-        });
-        let Some(map) = ready else { return result(l, BAD_ARGUMENT, 0, 0) };
-        map
-    };
-    crate::units::player_diplomacy::WorldStance {
-        ids: [g.me.id(), other as u32],
-        players: [g.me.handle(), target.handle()],
-        stance: v as u32,
-        map,
+            world.map().is_some()
+        };
+        let order = crate::units::player_diplomacy::WorldStance {
+            ids: [self.sender, self.other],
+            players: [me, target.handle()],
+            stance: u32::from(!self.ally),
+            map,
+        };
+        Some(order.begin(world))
     }
-    .apply(g.world_owner());
-    trace_cmd(&g, s, "diplomacy", OK, 1, other, v);
+}
+
+/// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
+pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let s = StateRef::charged(l, input.player, COST_COMMAND);
+    s.with_mut(|st| st.ids2.clear());
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    if other <= 0 {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let stance: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
+    let ally = stance == b"ally";
+    if !ally && stance != b"enemy" {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let order = DiplomacyOrder { input, sender: g.me.id(), other: other as u32, ally };
+    let Some(pending) = s.notify(order) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    pending.finish(g.world_owner(), |map| map.expect("published stance").request_redraw());
+    trace_cmd(&g, s, "diplomacy", OK, 1, other, i32::from(!ally));
     result(l, OK, 1, 0)
 }
 
@@ -1751,22 +1780,21 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
 pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    if !(1..=4).all(|i| is_int(l, i)) || input.map().is_none() {
+    let Some(published) = (1..=4).all(|i| is_int(l, i)).then(|| input.order_map_handle(l, s)).flatten() else {
         l.push_boolean(true);
         l.create_table(0, 0);
         return 2;
-    }
+    };
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, |t| host_ops::wall_line(s.owner, t, &crate::ai::lua_host::session(l).shared.recording));
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let blocked = host_ops::wall_blocked(me_ptr, s, input.map().map_or(0, |m| m.handle()));
+    let blocked = host_ops::wall_blocked(me_ptr, s, published);
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {
         return 2;
     }
     // the stretches between the blocks: (first, last) indexes into the line, in `sites`
-    let published = input.map().map_or(0, |m| m.handle());
     let sites_len = s.scan(|world, st| {
         st.sites.clear();
         let map = crate::world::MapView::from_world_handle(world, published);
@@ -1819,13 +1847,22 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let (unit, map) = {
-        let Some(g) = input.game() else { return 1 };
-        let Some(map) = g.world.map() else { return 1 };
+        let Some(g) = input.command_seat(l) else { return 1 };
+        let Some(map) = input.order_map_handle(l, s) else { return 1 };
         if !is_int(l, 1) {
             return 1;
         }
-        let unit = g.own(s, int_at(l, 1)).map_or(0, |u| u.handle());
-        (unit, map.handle())
+        let id = int_at(l, 1);
+        let unit = s.read(|world, state| {
+            let unit = g.own_in(world, state, id)?;
+            if input.world.is_none()
+                && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.handle()))
+            {
+                return None;
+            }
+            Some(unit.handle())
+        });
+        (unit.unwrap_or(0), map)
     };
     if unit == 0 {
         return 1;
@@ -1848,12 +1885,20 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let enemy = int_at(l, 1);
-    let citizen = input.game().and_then(|g| {
-        if g.world.map().is_none() || enemy <= 0 || enemy as u64 >= g.world.num_players() {
+    let citizen = input.command_seat(l).and_then(|_| {
+        if enemy <= 0 {
             return None;
         }
-        g.world.player(enemy as usize)?;
-        s.read(|world, _| world.unit_classes().handle_at(TYPE_CITIZEN as usize))
+        s.read(|world, _| {
+            if let Some(view) = input.world {
+                view.map()?;
+            } else {
+                world.path_manager.as_ref()?;
+                crate::units::rec::MapSource::Order.select(world)?;
+            }
+            input.slot_in(world, enemy as usize)?;
+            world.unit_classes().handle_at(TYPE_CITIZEN as usize)
+        })
     });
     let Some(citizen) = citizen else {
         l.push_nil();

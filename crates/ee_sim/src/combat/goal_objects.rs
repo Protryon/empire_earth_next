@@ -70,11 +70,11 @@ pub enum AttackActivity {
 }
 
 impl AttackActivity {
-    pub(super) fn counts(self, family: u32) -> bool {
+    pub(crate) fn counts(self, family: u32) -> bool {
         self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
     }
 
-    pub(super) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
+    pub(crate) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
         let Some(attacker) = world.units().id_of_handle(actor) else { return };
         let family = world
             .units()
@@ -145,6 +145,7 @@ pub trait GoalHost {
         0
     }
 
+    #[cfg(test)]
     fn location(&mut self, unit: u64) -> [u32; 3] {
         rec::with_unit_in(self.session(), unit, |u| {
             let at = &u.physical_model.location;
@@ -196,10 +197,8 @@ pub trait GoalHost {
     fn set_hit_points(&mut self, unit: u64, hp: i32) {
         crate::units::build::BuildHost::set_hit_points(&mut self.unit_host(), unit, hp);
     }
+    #[cfg(test)]
     fn tell_group(&mut self, unit: u64, point: [u32; 3]) {
-        #[cfg(not(test))]
-        crate::units::group_host::notify_group(self.session(), unit, point.map(f32::from_bits));
-        #[cfg(test)]
         panic!("unexpected notification for unit {unit} at {point:?}");
     }
     /// Collect the class and health facts printed on the same debug line.
@@ -478,14 +477,50 @@ pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goa
 // ---- the attack-ground goal's bodies
 
 /// `EEUGAttackGround::GetDestination(inUnit, outLocation)`: where the unit stands when it can reach the target's tile,
-/// else the target; the unit's group told. Returns the location's bits.
-pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32; 3] {
+/// else the target; the unit's group told. The caller copies the point before committing the observation.
+pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> ([u32; 3], GoalObservation) {
     let target = ground_of_for(h.session(), goal).target;
     let y = ee_base::math::um::floor(f32::from_bits(target[1]));
     let x = ee_base::math::um::floor(f32::from_bits(target[0]));
-    let out = if h.can_reach(unit, [x as i32, y as i32]) { h.location(unit) } else { target };
-    h.tell_group(unit, out);
-    out
+    let reachable = h.can_reach(unit, [x as i32, y as i32]);
+    #[cfg(test)]
+    let out = {
+        let point = if reachable { h.location(unit) } else { target };
+        h.tell_group(unit, point);
+        point
+    };
+    // Reachability may replace the attacker or its active group. Reserve the
+    // point and sample the capture in the same post-query generation.
+    crate::units::step::UnitStep::for_owner(h.session(), unit, |step| {
+        #[cfg(not(test))]
+        let out = if reachable {
+            rec::unit_in(step.world, unit)
+                .map(|u| {
+                    let at = &u.physical_model.location;
+                    [at.x(), at.y(), at.z()].map(f32::to_bits)
+                })
+                .unwrap_or_default()
+        } else {
+            target
+        };
+        #[cfg(not(test))]
+        let world = step.reserve_destination(out.map(f32::from_bits));
+        #[cfg(test)]
+        let world = step.world;
+        let grouped =
+            crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_handle() != 0);
+        let capture = GoalRecord::in_world(world, goal).observe(
+            unit,
+            0,
+            GoalCapture::Destination {
+                kind: super::goal_dispatch::GOAL_ATTACK_GROUND,
+                grouped,
+                point: out,
+                tile: [0, 0],
+            },
+        );
+        (out, capture)
+    })
 }
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).

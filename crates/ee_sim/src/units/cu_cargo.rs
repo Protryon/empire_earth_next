@@ -330,15 +330,7 @@ impl Jit {
 /// from the back).
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let notice = {
-        let mut jit = Jit::default();
-        loop {
-            match UnitStep::for_owner(h.world_owner(), unit, |step| jit.advance(step)) {
-                std::ops::ControlFlow::Break(notice) => break notice,
-                std::ops::ControlFlow::Continue(node) => h.refund_technology(unit, node, 1.0),
-            }
-        }
-    };
+    QueueRefunds::Jit(Jit::default()).run(h, unit);
     #[cfg(test)]
     let notice = {
         let mut changed = false;
@@ -359,6 +351,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             h.write_record(unit, Change::Field(Field::PopQueue));
         }
     };
+    #[cfg(test)]
     if let Some(notice) = notice {
         h.post_jit(notice);
     }
@@ -424,7 +417,7 @@ impl UnitStep<'_> {
         queue.extend(kept.into_iter().map(|(id, flag)| super::cu_records::production_entry(id, flag)));
     }
 
-    fn replace_orders(mut self, technology: i32, new: i32) {
+    pub(super) fn replace_orders(mut self, technology: i32, new: i32) {
         let Some(queue) = self.production_orders() else { return };
         for i in (0..queue.len()).rev() {
             if queue[i].mTechnology == technology {
@@ -569,11 +562,13 @@ impl Cancellation {
         queue.cancel_current(matching).map(RefundTarget::Current)
     }
 
+    #[cfg(not(test))]
+    fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        QueueRefunds::Cancel(self).run(h, unit);
+    }
+    #[cfg(test)]
     fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         loop {
-            #[cfg(not(test))]
-            let refund = UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step));
-            #[cfg(test)]
             let refund = self.advance((&mut *h, unit));
             match refund {
                 None => break,
@@ -584,6 +579,59 @@ impl Cancellation {
                     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
                     break;
                 }
+            }
+        }
+    }
+}
+
+/// Both operations release a node, credit the producing player and only
+/// then examine the next live queue entry. The ledger changes stock and
+/// income in place. Media and UI notifications run after settlement.
+#[cfg(not(test))]
+enum QueueRefunds {
+    Jit(Jit),
+    Cancel(Cancellation),
+}
+
+#[cfg(not(test))]
+impl QueueRefunds {
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        use std::ops::ControlFlow::{Break, Continue};
+        enum Outcome {
+            Done(Option<ProductionNotice>),
+            StopResearch,
+        }
+        let owner = h.world_owner();
+        let outcome = UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
+            loop {
+                let step = UnitStep::for_tick(world, unit);
+                let refund = match &mut self {
+                    Self::Jit(jit) => match jit.advance(step) {
+                        Continue(node) => RefundTarget::Queued(node),
+                        Break(notice) => break Outcome::Done(notice),
+                    },
+                    Self::Cancel(cancel) => match cancel.advance(step) {
+                        Some(refund) => refund,
+                        None => break Outcome::Done(None),
+                    },
+                };
+                let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
+                if let Some((producer, class)) = super::rec::unit_and_class_in(world, unit) {
+                    let player = super::rec::player_handle_in(world, producer.rts.mPlayer);
+                    let kind = class.map_or(0, |c| c.fields.mUnitType as i32);
+                    super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, 1.0);
+                }
+                if matches!(refund, RefundTarget::Current(_)) {
+                    break Outcome::StopResearch;
+                }
+            }
+        });
+        match outcome {
+            Outcome::Done(Some(notice)) => h.post_jit(notice),
+            Outcome::Done(None) => {}
+            Outcome::StopResearch => {
+                super::tech_cases::ResearchChange::Cancel.run(owner, unit);
             }
         }
     }
@@ -607,36 +655,41 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     .run(h, unit);
 }
 
+impl UnitStep<'_> {
+    pub(super) fn finish_replacement(mut self, technology: i32, new: i32) {
+        if i64::from(new) == TECH_NONE {
+            self.change(Change::Field(Field::ProductionTime(0)));
+        } else {
+            let node = queued_node(self.world, self.handle, new);
+            if node != 0 {
+                HeroSlot::Reserve.apply_node(&mut self, node);
+            }
+        }
+        self.replace_orders(technology, new);
+    }
+}
+
 /// `ReplaceResearch(technology, new)`: the current research's effect switched (a hero counted), the queued
 /// entries of `technology` renamed (or, for no new technology, dropped), from the back.
 pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, new: i64) {
     let (technology, new) = (long(technology), long(new));
-    let replace_current = long(h.read_record(unit, Query::Research)) == technology;
-    if replace_current {
-        h.play_effect(unit, i64::from(new));
-        if i64::from(new) == TECH_NONE {
-            h.write_record(unit, Change::Field(Field::ProductionTime(0)));
-        }
-        #[cfg(test)]
-        if i64::from(new) != TECH_NONE {
-            let node = h.research_node(unit, i64::from(new));
-            if node != 0 {
-                HeroSlot::Reserve.apply(h, unit, node);
-            }
-        }
-    }
     #[cfg(not(test))]
-    UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        if replace_current && i64::from(new) != TECH_NONE {
-            let node = queued_node(step.world, unit, new);
-            if node != 0 {
-                HeroSlot::Reserve.apply_node(&mut step, node);
-            }
-        }
-        step.replace_orders(technology, new);
-    });
+    super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit);
     #[cfg(test)]
     {
+        let replace_current = long(h.read_record(unit, Query::Research)) == technology;
+        if replace_current {
+            h.play_effect(unit, i64::from(new));
+            if i64::from(new) == TECH_NONE {
+                h.write_record(unit, Change::Field(Field::ProductionTime(0)));
+            }
+            if i64::from(new) != TECH_NONE {
+                let node = h.research_node(unit, i64::from(new));
+                if node != 0 {
+                    HeroSlot::Reserve.apply(h, unit, node);
+                }
+            }
+        }
         let size = h.read_record(unit, Query::QueueSize);
         if size as u64 == 0 {
             return;
@@ -658,33 +711,55 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// `QueueResearchUncaptured(technology, front)`: an affordable, allowed entry (a hero within the limit) queued and
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
-    let offer = h.read_record(unit, super::tech_cases::ResearchOffer(technology));
-    let node = offer.node;
     #[cfg(not(test))]
-    let affordable =
-        super::player::refs_of(h.world_owner(), offer.player).is_some_and(|r| r.can_afford(node, offer.kind, 1));
+    let (node, notice) = {
+        use super::cu_records::RecordQuery;
+        use super::player::PlayerQuery;
+        use super::player_econ::game::{Heroes, Purchase};
+        use super::player_units::HeroTotal;
+        use crate::cp::player_game::AffordQuery;
+        let owner = h.world_owner();
+        let Some((offer, notice)) = UnitStep::for_owner(owner, unit, |mut step| {
+            let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
+            let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
+            let purchase = Purchase { query, base: false };
+            if offer.player == 0 || !purchase.read(step.world, offer.player) {
+                return None;
+            }
+            match ResearchAdmission(offer.node).resolve(step.world, unit) {
+                Eligibility::Disallowed => return None,
+                Eligibility::CheckHeroes(limit) => {
+                    let heroes = Heroes(HeroTotal { living: true, orders: true });
+                    if heroes.read(step.world, offer.player) >= limit {
+                        return None;
+                    }
+                }
+                Eligibility::Allowed => {}
+            }
+            let flag = Query::JitManufacturing.get(step.world, unit) != 0;
+            let entry = super::cu_records::production_entry(technology, i64::from(flag));
+            let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
+            Change::Field(edit).apply(step.world, unit);
+            let notice = ProductionNotice::for_world(step.world);
+            HeroSlot::Reserve.apply_node(&mut step, offer.node);
+            Some((offer, notice))
+        }) else {
+            return;
+        };
+        super::player_kind::pay(owner, offer.player, offer.node, offer.kind, 1.0);
+        (offer.node, notice)
+    };
     #[cfg(test)]
-    let affordable = h.can_afford(unit, node);
-    if !affordable {
-        return;
-    }
-    match h.read_record(unit, ResearchAdmission(node)) {
-        Eligibility::Disallowed => return,
-        Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
-        _ => {}
-    }
-    #[cfg(not(test))]
-    let notice = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        let flag = Query::JitManufacturing.get(step.world, unit) != 0;
-        let entry = super::cu_records::production_entry(technology, i64::from(flag));
-        let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
-        Change::Field(edit).apply(step.world, unit);
-        let notice = ProductionNotice::for_world(step.world);
-        HeroSlot::Reserve.apply_node(&mut step, node);
-        notice
-    });
-    #[cfg(test)]
-    let notice = {
+    let (node, notice) = {
+        let node = h.read_record(unit, super::tech_cases::ResearchOffer(technology)).node;
+        if !h.can_afford(unit, node) {
+            return;
+        }
+        match h.read_record(unit, ResearchAdmission(node)) {
+            Eligibility::Disallowed => return,
+            Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
+            _ => {}
+        }
         let flag = h.read_record(unit, Query::JitManufacturing) != 0;
         let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
         let notice = h.production_edit(
@@ -692,9 +767,9 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
             if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) },
         );
         HeroSlot::Reserve.apply(h, unit, node);
-        notice
+        h.pay(unit, node);
+        (node, notice)
     };
-    h.pay(unit, node);
     #[cfg(not(test))]
     let changed = {
         use super::dop_records::RecordUpdate;
@@ -1585,13 +1660,19 @@ pub struct RoomCheck {
     pub(super) complex: u64,
 }
 
-struct Passenger {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Passenger {
     index: i64,
     cargo: u64,
     check: Option<RoomCheck>,
 }
 
 impl Passenger {
+    pub(crate) fn aboard(world: &crate::World, carrier: u64, cargo: u64) -> Option<Self> {
+        use super::cu_records::RecordQuery;
+        UnloadSlot::LastMatch(cargo).resolve(world, carrier)
+    }
+
     fn can_unload(self, h: &mut (impl CuHost + ?Sized), unit: u64, transport: bool) -> bool {
         self.check.is_none_or(|check| transport && h.transport_has_room(unit, check))
     }
@@ -1851,24 +1932,62 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
     h.report_unload_failure(unit, transport);
 }
 
-/// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.
+/// A live passenger needs a placement search. Dead passengers still
+/// occupy a slot and must be released outside the roster borrow.
+pub(crate) struct ImmediateUnload {
+    cargo: u64,
+    index: i64,
+    placement: Option<Placement>,
+}
+
+impl ImmediateUnload {
+    #[cfg(not(test))]
+    pub(crate) fn prepare(world: &mut crate::World, unit: u64, passenger: Passenger) -> Option<Self> {
+        use super::cu_records::RecordQuery;
+        let Passenger { cargo, index, check } = passenger;
+        let transport = UnloadStart.resolve(world, unit);
+        if let Some(check) = check {
+            if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
+                return None;
+            }
+        }
+        let placement = UnloadSearch { cargo, transport, at: None }.resolve(world, unit);
+        Some(Self { cargo, index, placement })
+    }
+
+    pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64) -> bool {
+        let Some(placement) = self.placement else {
+            h.release_cargo(unit, self.cargo);
+            return true;
+        };
+        let mut matrix = identity();
+        if !h.find_placement(&placement, &mut matrix) {
+            return false;
+        }
+        h.unload_cargo_at(unit, self.index, &matrix);
+        true
+    }
+}
+
+/// `UnloadCargoNow(cargo)`: unload next to the transport or release a dead passenger.
 pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let mut m = identity();
-    let transport = h.read_record(unit, UnloadStart);
-    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
-    let index = passenger.index;
-    if !passenger.can_unload(h, unit, transport) {
-        return false;
-    }
-    let Some(p) = h.read_record(unit, UnloadSearch { cargo, transport, at: None }) else {
-        h.release_cargo(unit, cargo);
-        return true;
+    #[cfg(not(test))]
+    let plan = UnitStep::for_owner(h.world_owner(), unit, |step| {
+        let passenger = Passenger::aboard(step.world, unit, cargo)?;
+        ImmediateUnload::prepare(step.world, unit, passenger)
+    });
+    #[cfg(test)]
+    let plan = {
+        let transport = h.read_record(unit, UnloadStart);
+        let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
+        let index = passenger.index;
+        if !passenger.can_unload(h, unit, transport) {
+            return false;
+        }
+        let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None });
+        Some(ImmediateUnload { cargo, index, placement })
     };
-    if h.find_placement(&p, &mut m) {
-        h.unload_cargo_at(unit, index, &m);
-        return true;
-    }
-    false
+    plan.is_some_and(|request| request.run(h, unit))
 }
 
 #[derive(Clone, Copy)]

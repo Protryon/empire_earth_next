@@ -266,7 +266,7 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     let mut delivery = GroupDelivery::Start(&points);
     assert!(matches!(delivery.apply(&mut world, handle), Delivery::Goal { keep_attack: false, .. }));
     assert_eq!(delivery.apply(&mut world, handle), Delivery::Move);
-    let route = GroupPath { map: None, path: &points }.apply(&mut world, handle).unwrap();
+    let route = GroupPath { path: &points }.apply(&mut world, handle).unwrap();
     assert_eq!(route.original, Some(first.to_raw()));
     assert!(!route.keep_attack);
     assert_eq!(route.points, &points[3..]);
@@ -401,7 +401,7 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     use crate::units::{cls_condition::WaypointCheck, group_obj::PathRequest};
     use WaypointResult::{Answer, Wait};
     let mut world = crate::World::new();
-    let request = crate::astar::request::from_record_in(&mut world, &Default::default());
+    let request = crate::astar::request::from_record_in(&mut world, Default::default());
     let mut group = crate::world::group::Group::default();
     group.requests.insert(1, PathRequest { path: request, unit_ids: vec![8], ..Default::default() });
     let group = world.groups_mut().alloc(group);

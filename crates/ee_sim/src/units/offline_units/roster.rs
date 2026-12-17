@@ -1,0 +1,50 @@
+//! A roster snapshot covers every owned list and all spatial membership.
+//! A caller can explicitly supply detached objects through its own codec.
+use super::{SavedUnitId, UnitArchive, UnitsById, World};
+use crate::world::unit::UnitEntry;
+use std::collections::BTreeMap;
+
+impl UnitArchive {
+    pub fn capture_roster(world: &World) -> Result<Self, &'static str> {
+        Self::capture_scope(world, None, &UnitsById::read(world), true, &BTreeMap::new())
+    }
+
+    pub(in super::super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
+        Self::capture_scope(world, self.player, &UnitsById::read(world), self.roster_only, &BTreeMap::new())
+    }
+
+    pub(super) fn detached(world: &World, entry: &UnitEntry) -> bool {
+        let u = &entry.unit;
+        let r = &u.rts;
+        entry.saved_id.is_none()
+            && !r.mInUnitStore
+            && !r.mIsValid
+            && !r.mIsQueuedForDelete
+            && r.mPrevious.is_none()
+            && r.mNext.is_none()
+            && r.mTile.is_none()
+            && r.mTileNode.is_none()
+            && u.tile_node.is_none()
+            && !world.unit_store.contains(r.mUnitID)
+            && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.mUnitID) == 0
+            && r.mPlayer.and_then(|id| world.player(id)).is_none_or(|seat| {
+                seat.objects.mFirstUnit.raw() as u64 != u.as_handle()
+                    && seat.objects.mLastUnit.raw() as u64 != u.as_handle()
+                    && seat.buckets[SavedUnitId::new(r.mUnitID).sequence() as usize & 127].first as u64 != u.as_handle()
+            })
+    }
+
+    pub(super) fn check_counts(&self, world: &World) -> Result<(), &'static str> {
+        let mut counts = [0usize; crate::ids::PlayerId::MAX_SLOTS];
+        for row in self.rows.values() {
+            if !row.binding.indexed {
+                return Err("missing unit bucket");
+            }
+            counts[row.binding.owner.index()] += 1;
+        }
+        if world.players().any(|(id, seat)| counts[id.index()] != seat.rts.mUnitCount as usize) {
+            return Err("incomplete unit roster");
+        }
+        Ok(())
+    }
+}

@@ -3,7 +3,7 @@
 
 use super::calamity_class::ClassSnapshot;
 use super::calamity_record::{EeCalamityFields, WarpStep};
-use crate::units::step::{StepUnit, UnitStep};
+use crate::units::{rec::UnitKey, step::UnitStep};
 
 #[cfg(not(test))]
 use {
@@ -14,26 +14,40 @@ use {
     },
     crate::units::{
         cu_body::{self, game::Game},
-        cu_misc,
-        rec::{self, UnitKey},
+        cu_misc, rec,
+        step::StepUnit,
         uck_kinds,
     },
 };
 
 const TIME_WARP: i32 = 0x0f;
 
-pub(super) fn start(step: &mut WarpStep<'_>) -> bool {
-    let owner = step.owner;
-    let target = step.links.mTargetUnit as u64;
-    let change = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |unit| {
-        let key = unit.key?;
-        if unit.world.units().get(key)?.unit.mHitPoints <= 0 {
-            step.fields.mIntPlaceHolder2 = -1;
-            return None;
+pub(super) enum Launch {
+    Missing,
+    Dead,
+    Disabled(Option<(u64, i64)>),
+}
+
+impl Launch {
+    pub(super) fn prepare(world: &mut crate::World, target: u64) -> Self {
+        let Some((key, unit)) = UnitKey::ComplexOf(target).resolve(world) else { return Self::Missing };
+        if unit.unit.mHitPoints <= 0 {
+            return Self::Dead;
         }
-        Some(unit.set_disabled(true, TIME_WARP))
-    });
-    let Some(change) = change else { return false };
+        Self::Disabled(UnitStep::retained(world, key).set_disabled(true, TIME_WARP))
+    }
+}
+
+pub(super) fn start(step: &mut WarpStep<'_>, launch: Launch) -> bool {
+    let owner = step.owner;
+    let change = match launch {
+        Launch::Missing => return false,
+        Launch::Dead => {
+            step.fields.mIntPlaceHolder2 = -1;
+            return false;
+        }
+        Launch::Disabled(change) => change,
+    };
     #[cfg(test)]
     let _ = change;
     #[cfg(not(test))]
@@ -42,15 +56,13 @@ pub(super) fn start(step: &mut WarpStep<'_>) -> bool {
         if let Some(recipient) = change {
             cu_misc::finish_disabled(game, recipient, true, TIME_WARP);
         }
+        let target = step.links.mTargetUnit as u64;
         let Some(complex) = rec::with_unit_in(owner, UnitKey::ComplexOf(target), |unit| unit.as_handle()) else {
             return false;
         };
         cu_misc::halt(game, complex);
     }
-    if step.class.effects[0] != 0
-        && crate::units::rec::with_unit_in(owner, step.links.mCasterUnit as u64, |_| ()).is_some()
-    {
-        let (_, handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class);
+    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class) {
         step.links.mEffectHandle.mValue = handle;
     }
     true
@@ -81,16 +93,10 @@ fn blink_timer(class: &ClassSnapshot, f: &mut EeCalamityFields, elapsed: f32) ->
 
 #[cfg(not(test))]
 fn destroy_effect(step: &mut WarpStep<'_>) {
-    let handle = step.links.mEffectHandle.mValue;
-    if handle == 0 {
-        return;
+    if step.links.mEffectHandle.mValue != 0 {
+        step.links.retire_effect(step.owner, step.capture);
+        step.commit();
     }
-    if step.capture {
-        OrderObservation::DestroyEffect(handle).emit(step.owner);
-    }
-    step.owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(handle)));
-    step.links.mEffectHandle.mValue = 0;
-    step.commit();
 }
 
 #[cfg(not(test))]
@@ -148,13 +154,16 @@ fn return_target(step: &mut WarpStep<'_>) {
 pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
     let owner = step.owner;
     let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
-    if !rec::with_unit_in(owner, target, |unit| unit.unit.mHitPoints > 0).unwrap_or(false) {
-        step.fields.mIntPlaceHolder2 = -1;
-        return true;
-    }
-    if tint_due(step.class, step.fields.mTimeAlive, elapsed) {
-        let effect = fx::tint(owner, &step.links, step.class);
-        play(step, effect, true);
+    match fx::status(owner, target, tint_due(step.class, step.fields.mTimeAlive, elapsed)) {
+        fx::Status::Dead => {
+            step.fields.mIntPlaceHolder2 = -1;
+            return true;
+        }
+        fx::Status::Tint(pose) => {
+            let effect = fx::tint(owner, pose, step.class);
+            play(step, effect, true);
+        }
+        fx::Status::Alive => {}
     }
     if depart_due(step.class, &step.fields) {
         depart(step);
@@ -162,10 +171,14 @@ pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
     if return_due(step.class, &step.fields) {
         return_target(step);
     }
-    if rec::with_unit_in(owner, target, |unit| unit.complex.mIsTinted).unwrap_or(false) {
+    let tinted = rec::with_world_unit_in(owner, target, |world, id, unit| {
+        unit.complex.mIsTinted.then(|| (id, world.shared.recording.active()))
+    })
+    .flatten();
+    if let Some((id, capture)) = tinted {
         if let Some(next) = blink_timer(step.class, &mut step.fields, elapsed) {
             step.commit();
-            fx::blink(owner, &step.links);
+            fx::blink(owner, id, capture);
             step.fields.mFloatPlaceHolder1 = next;
         }
     }
@@ -220,6 +233,11 @@ mod tests {
         ClassSnapshot { lifetime: 10000., warp_depart_time: 500, warp_away_time: 3000, ..Default::default() }
     }
 
+    fn begin(step: &mut WarpStep<'_>) -> bool {
+        let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit as u64));
+        start(step, launch)
+    }
+
     #[test]
     fn start_checks_the_linked_unit_before_disabling_it() {
         let mut world = crate::World::new();
@@ -239,17 +257,17 @@ mod tests {
             links: head.links,
             tile: head.tail.mTilePlaceHolder1,
         };
-        assert!(!start(&mut step));
+        assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
         step.links.mTargetUnit = target as usize;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-        assert!(!start(&mut step));
+        assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, -1);
 
         step.fields = head.fields;
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 12;
-        assert!(start(&mut step));
+        assert!(begin(&mut step));
         let w = owner.0.lock().unwrap();
         let target = &w.units().get(key).unwrap().complex;
         assert!(target.mIsDisabled);

@@ -1,5 +1,4 @@
-//! Game-only player profile operations. Capture upgrade order before running
-//! effects and resolve the player afresh when committing their results.
+//! Game-side player profile text and point adjustments.
 
 use ee_sim::world::game_hooks::GameWorld;
 
@@ -29,8 +28,6 @@ pub(crate) enum Change<'a> {
     File(&'a [u8]),
     Civilization(&'a [u8]),
     AddPoints(u32),
-    Defer(Vec<u32>),
-    ClearDeferred,
 }
 
 impl Change<'_> {
@@ -50,31 +47,7 @@ impl Change<'_> {
                     civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount);
                     civ.mNoPointsAdded = false;
                 }
-                Self::Defer(items) => {
-                    for item in items {
-                        civ.mDeferredUpgrades.push(item);
-                    }
-                }
-                Self::ClearDeferred => civ.mDeferredUpgrades.clear(),
             }
-        })
-    }
-}
-
-pub(super) enum Upgrades {
-    Purchased,
-    Deferred,
-}
-
-impl Upgrades {
-    pub(super) fn snapshot(self, owner: &dyn GameWorld, player: u64) -> Option<(i32, Vec<u32>)> {
-        owner.inspect(|world| {
-            let p = world.player_by_handle(player)?;
-            let items = match self {
-                Self::Purchased => &p.civilization.mPurchasedUpgrades,
-                Self::Deferred => &p.civilization.mDeferredUpgrades,
-            };
-            Some((p.rts.mPlayerID as i32, items.as_slice().to_vec()))
         })
     }
 }
@@ -93,7 +66,7 @@ pub(crate) fn points(owner: &dyn GameWorld, player: u64) -> (u32, u32) {
 mod tests {
     use super::*;
     #[test]
-    fn a_removed_player_keeps_the_snapshot_but_ignores_edits() {
+    fn a_removed_player_ignores_profile_edits() {
         let cell = crate::sim_world::WorldCell::isolated();
         let owner: &dyn GameWorld = &cell;
         let mut player = Box::<ee_sim::world::Player>::default();
@@ -108,15 +81,12 @@ mod tests {
         assert_eq!(Text::Name.read(owner, handle), b"player");
         assert_eq!(Text::File.read(owner, handle), b"player.civ");
         assert_eq!(Text::Civilization.read(owner, handle), b"civilization");
-        let snapshot = Upgrades::Purchased.snapshot(owner, handle).unwrap();
         let player = owner.update(|world| world.take_player_by_addr(handle as usize)).unwrap();
         Change::File(b"").apply(owner, handle);
         Change::Name(b"absent").apply(owner, handle);
-        assert!(Upgrades::Purchased.snapshot(owner, handle).is_none());
         for text in [Text::Name, Text::File, Text::Human, Text::Civilization] {
             assert!(text.read(owner, handle).is_empty());
         }
-        assert_eq!(snapshot.1, [12]);
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), [12]);
     }
 }

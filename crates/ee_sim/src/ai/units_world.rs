@@ -40,11 +40,11 @@ impl crate::units::player::PlayerMutation for GiveTribute {
     }
 }
 
-pub(super) fn wall_class(g: &Game<'_>) -> i32 {
+pub(super) fn wall_class(g: &Seat<'_>) -> i32 {
     epoch_class(g, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class)
 }
 
-pub(super) fn gate_class(g: &Game<'_>) -> i32 {
+pub(super) fn gate_class(g: &Seat<'_>) -> i32 {
     epoch_class(g, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class)
 }
 
@@ -66,7 +66,7 @@ impl<'a> Plce<'a> {
         me: CpHandle,
         method: u32,
     ) -> Self {
-        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false);
+        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false, None);
         Self { owner, scope: std::cell::RefCell::new(scope) }
     }
     fn i(&self, w: i64) -> &Self {
@@ -89,7 +89,7 @@ impl Drop for Plce<'_> {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
+fn epoch_class(g: &Seat<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
     let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
     use crate::cp::Selection;
     let epoch = g

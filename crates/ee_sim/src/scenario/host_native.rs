@@ -17,18 +17,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     match op {
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::PopulationLimit(slot) => {
-            use crate::cp::player_game::{population_limit_in, PopulationSeat};
-            let seat = if scene.offline.is_some() {
-                let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
-                PopulationSeat::Installed {
-                    slot,
-                    rules: scene.inputs.population.expect("validated population condition"),
-                }
-            } else {
-                let Some(player) = scene.player(slot as usize) else { return 0 };
-                PopulationSeat::Player(player)
-            };
-            i64::from(population_limit_in(scene.owner(), seat))
+            i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population)))
         }
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))

@@ -20,6 +20,36 @@ use crate::scenario::host::Host;
 /// The tags in the original's order.
 const MARKERS: [&[u8]; 3] = [b"/#OA", b"/#PA", b"/#OC"];
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Reference {
+    Object(i32),
+    Player(i32),
+}
+
+/// Preflight the saved IDs in ordinary fixed-width campaign tags without
+/// evaluating an object or consuming a draw. Adjacent tags may rewrite a
+/// later tag's fifth digit, so those require validation of all candidates.
+pub(super) fn references(text: &[u8]) -> Option<Vec<Reference>> {
+    let mut refs = Vec::new();
+    for (at, tag) in text.windows(4).enumerate() {
+        if !MARKERS.contains(&tag) || at + 4 == text.len() {
+            continue;
+        }
+        let suffix = &text[at + 4..];
+        if !suffix.get(..4)?.iter().all(u8::is_ascii_digit) || text[at.saturating_sub(8)..at].contains(&b'/') {
+            return None;
+        }
+        let number = atoi(chars_from(suffix, 0, 5));
+        refs.push(if tag == MARKERS[1] { Reference::Player(number) } else { Reference::Object(number) });
+    }
+    // An empty replacement can leave a short string. The original's
+    // wrapping subtraction then permits implicit reads of element zero.
+    if utf8::char_len(text).saturating_sub(8 * refs.len()) < 4 {
+        refs.extend([Reference::Object(0), Reference::Player(0)]);
+    }
+    Some(refs)
+}
+
 /// `UWideString::Find(inString, 0)`: the first character position where `m` occurs, `len` (the text's characters)
 /// when it does not.
 fn find(s: &[u8], len: usize, m: &[u8]) -> usize {
@@ -158,6 +188,16 @@ mod tests {
 
     fn run(m: &mut Mock, text: &str) -> String {
         String::from_utf8(expand_tokens(m, text.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn preflight_resolves_fixed_ids_and_detects_ambiguous_replacements() {
+        use Reference::{Object, Player};
+        assert_eq!(references(b"Scouts: /#OC0042."), Some(vec![Object(42)]));
+        assert_eq!(references(b"Gold /#PA00071"), Some(vec![Player(71)]));
+        assert_eq!(references(b"OK"), Some(vec![Object(0), Player(0)]));
+        assert_eq!(references(b"/#PA0003/#OA0002"), None);
+        assert_eq!(references(b"abcd/#OC"), Some(vec![]));
     }
 
     #[test]

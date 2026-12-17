@@ -100,19 +100,14 @@ pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, li
 /// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
 /// (-1 for none or a group).
 pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool) -> (i32, Vec<i32>) {
-    let count = host.read(ScenarioRead::NumPlayers) as u32;
-    let choices = PlayerChoice::read(kind.into(), count, |slot, human| {
-        let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
-        host.read(op) != 0
-    });
-    choices.resolve(single, |low, high| host.read(ScenarioRead::Random(low, high)) as i32)
+    host.select_players(kind.into(), single)
 }
 
 /// Decode the wire choice once. Reading candidates and drawing from
 /// them must agree about whether nature participates and whether a
 /// random choice consumes the simulation stream.
 #[derive(Clone, Copy)]
-pub(super) enum PlayerSelector {
+pub enum PlayerSelector {
     Nature,
     Seat(i32),
     ByController { human: bool, random: bool },
@@ -160,6 +155,10 @@ impl PlayerChoice {
     }
     #[cfg(not(test))]
     pub(super) fn installed_slots(world: &crate::World, selector: PlayerSelector) -> Vec<i32> {
+        Self::installed(world, selector).players
+    }
+
+    pub(super) fn installed(world: &crate::World, selector: PlayerSelector) -> Self {
         let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
         Self::read(selector, count, |slot, human| {
             crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
@@ -170,7 +169,6 @@ impl PlayerChoice {
                 }
             })
         })
-        .players
     }
     pub(super) fn read(selector: PlayerSelector, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
         let mut players = Vec::new();
@@ -193,6 +191,16 @@ impl PlayerChoice {
             }
         }
         Self { selector, count, players }
+    }
+
+    /// A fixed seat or roster needs no RNG observer boundary. A controller
+    /// shuffle of zero or one entry also leaves the order unchanged.
+    pub(super) fn fixed(self) -> Result<Vec<i32>, Self> {
+        match self.selector {
+            PlayerSelector::Random { .. } => Err(self),
+            PlayerSelector::ByController { random: true, .. } if self.players.len() > 1 => Err(self),
+            _ => Ok(self.players),
+        }
     }
 
     pub(super) fn resolve(self, single: bool, mut draw: impl FnMut(i32, i32) -> i32) -> (i32, Vec<i32>) {

@@ -75,15 +75,9 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
 
 fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
-    let Some(tick) = TickDriver::begin(store.as_ref(), 0) else { return Ok(None) };
-    let (resources, civilization) = store.inspect(|world| {
-        tick.civilization(super::CivilizationInputs {
-            server: input.authority,
-            local: input.local.and_then(|id| world.player(id)),
-            scenario_game: input.scenario_game,
-            scenario_editor: false,
-        })
-    });
+    let Some(tick) = TickDriver::admit(store.as_ref(), 0) else { return Ok(None) };
+    let pending = crate::app::active::activate_for_turn(store, input.local);
+    let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
     let step = resources.after_civilization();
     let resources_due = step.resources_due;
     let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
@@ -122,3 +116,27 @@ pub use server::{Batch, Server, ServerError, Step, Turn};
 #[path = "offline_batch.rs"]
 mod batch;
 pub use batch::RestoredBatch;
+
+#[path = "offline_checkpoint.rs"]
+mod checkpoint;
+#[path = "offline_sections.rs"]
+mod sections;
+
+#[path = "offline_roster.rs"]
+mod roster;
+pub use roster::{ComputerSeat, Roster, Seat};
+
+#[path = "offline_ai_checkpoint.rs"]
+mod ai_checkpoint;
+pub use ai_checkpoint::AiCheckpoint;
+#[path = "offline_units.rs"]
+mod ordinary;
+pub use ordinary::UnitArchive;
+
+#[path = "offline_match.rs"]
+mod archive;
+pub use archive::{MatchArchive, MatchSections, MatchUnits};
+
+#[path = "offline_terrain.rs"]
+mod terrain;
+pub use terrain::TerrainArchive;

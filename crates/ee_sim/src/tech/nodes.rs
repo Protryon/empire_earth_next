@@ -932,7 +932,11 @@ pub fn tree_set_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32) {
 /// `EETechTree::AdvanceEpoch`: the next epoch unless past the end.
 pub fn tree_advance_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree) {
     h.walk_begin();
-    let v = tree_view(h);
+    let view = tree_view(h);
+    finish_advance(h, t, view);
+}
+
+fn finish_advance<H: TechHost + ?Sized>(h: &mut H, t: Tree, v: TreeView) {
     let advance = tree::advance_epoch(v.current, v.end);
     if let Some(epoch) = advance {
         tree_set_epoch(h, t, epoch);
@@ -2001,7 +2005,29 @@ pub struct BoundTree {
     id: TechTreeId,
 }
 
+/// Sample the current epoch and limit while resolving the command sender.
+/// Epoch research releases the store and can change the limit before capture.
+#[must_use]
+pub struct EpochAdvance {
+    tree: BoundTree,
+    view: TreeView,
+}
+
+impl EpochAdvance {
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let mut walk = self.tree.walk_in(owner);
+        let tree = walk.t;
+        walk.walk_begin();
+        finish_advance(&mut walk, tree, self.view);
+    }
+}
+
 impl BoundTree {
+    pub(crate) fn prepare_advance(self, world: &crate::World) -> EpochAdvance {
+        let view = TreeView::of(world.tech().tree_fields(self.id));
+        EpochAdvance { tree: self, view }
+    }
+
     /// A known live tree needs only its session's recording, even when no
     /// game state is currently borrowed.
     pub fn live(session: &crate::world::game_hooks::SharedWorld, id: TechTreeId) -> Self {
@@ -2072,6 +2098,7 @@ impl TreeWalk<'_> {
         let t = self.t;
         tree_apply_saved_state(&mut self, t, apply_obsoleted, apply_research);
     }
+    #[cfg(not(test))]
     pub(crate) fn set_node_available(mut self, id: i32, on: bool) {
         tree_set_node_available(&mut self, id, on);
     }

@@ -422,15 +422,10 @@ mod live {
     pub fn clear_orders(owner: &dyn GameWorld, unit: u64) {
         let mut game = cu_body::game::Game::for_owner(owner);
         cu_world::clear_build_targets(&mut game, unit);
-        let mut i = 0;
-        while rec::with_unit_in(owner, unit, |u| {
-            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
-        })
-        .unwrap_or(false)
-        {
-            cu_misc::clear_goal_queue(&mut game, unit, i as i64);
-            i += 1;
-        }
+        crate::units::cu_small::clear_actor_queues(
+            &mut game,
+            crate::units::goals::QueueActor::Listed { unit, complex_only: true },
+        );
         cu_life::clear_goals(&mut game, unit, 0);
         cu_misc::set_disabled(&mut game, unit, false, 0);
     }
