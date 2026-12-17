@@ -2850,9 +2850,10 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         let unit = w.units().get_by_saved(mover).unwrap();
         let member = unit.owned_goal_queue(0).unwrap().goal(0).unwrap();
         let player = w.player(slot).unwrap();
-        let pending = &player.group_lists.as_ref().unwrap().pending;
-        assert_eq!(pending.len(), 1);
-        let group = w.groups().get_raw(pending[0]).unwrap();
+        let groups = player.group_lists.as_ref().unwrap();
+        assert!(groups.pending.is_empty());
+        assert_eq!(groups.running.len(), 1);
+        let group = w.groups().get_raw(groups.running[0]).unwrap();
         assert_eq!(group.units, [unit.as_handle()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);
