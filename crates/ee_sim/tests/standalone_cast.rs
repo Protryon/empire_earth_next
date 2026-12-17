@@ -226,16 +226,16 @@ impl Session {
         }
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
-        let publication = PublishedWorld {
-            records: WorldRecords {
+        let publication = PublishedWorld::new(
+            WorldRecords {
                 object: address(header.as_ref()),
                 rts: address(&header.rts),
                 fields: address(&header.fields),
                 game_options: address(&header.options),
                 lobby_options: address(&header.lobby),
             },
-            clock: world.shared.clock.clone(),
-        };
+            &world.shared,
+        );
         GameSession::publish(&mut world, publication);
         world.set_player(seat, player);
         let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();
