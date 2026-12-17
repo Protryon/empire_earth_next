@@ -21,6 +21,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_sim::units::physics_tick::{CivNotice, PhysicsTick};
+use ee_sim::units::tick_driver::{TickCompletion, TickDriver};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -1089,22 +1090,22 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) == 0 {
         return;
     }
-    let Some(step) = PhysicsTick::begin(&session, time()) else {
+    let Some(step) = TickDriver::begin(frame.owner, &session, time()) else {
         HUD_CLOCK.store(session.clock.saved().mGameClock);
         return;
     };
-    ee_sim::app::active::update_active_units(frame.owner);
-    HUD_CLOCK.store(step.clock_ms);
+    HUD_CLOCK.store(step.timing().clock_ms);
     advance_tick(p, frame, step);
 }
 
 // The layout is fixed for the duration of this tick. Each player lookup
 // still reads the current slot after any preceding callback.
-fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
+fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
+    let step = tick.timing();
     let view = frame.world;
     let r = p;
     if get!(r, mCivTimerRuns) {
-        update_civ_timer(&step, view);
+        update_civ_timer(step, view);
     }
     if get!(r, mResourceTimerPending) {
         let delay = ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as i32;
@@ -1118,42 +1119,17 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
             }
         }
     }
-    update_weather(p, &step);
-    if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(frame.owner) {
-        while let Some(phase) = paths.run() {
-            use ee_sim::astar::pm::PathPhase;
-            match phase {
-                PathPhase::Read(schedule) => {
-                    frame.owner.inspect(std::panic::Location::caller(), |world| schedule.prepare(world))
-                }
-                PathPhase::Stranded(report) => {
-                    frame.owner.update(std::panic::Location::caller(), |world| report.prepare(world))
-                }
-                PathPhase::Repair(mut repair) => {
-                    while let Some(next) =
-                        frame.owner.update(std::panic::Location::caller(), |world| repair.advance(world)).commit()
-                    {
-                        repair = next;
-                    }
-                }
-            }
-        }
-    }
-    if step.area_check_due() {
+    update_weather(p, step);
+    let area = tick.after_weather();
+    if area.area_due {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
-    if step.shift_check_due() {
+    let players = area.after_area();
+    if players.shift_due {
         check_shift_mode(p, view);
     }
     let shared = object(p).shared.clone();
-    let period = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let result = frame.owner.defer_outputs(|| {
-        let mut updates = step.player_tick().update_units(Some(view), period);
-        while let Some(phase) = updates.run(frame.owner) {
-            frame.owner.update(std::panic::Location::caller(), |world| phase.prepare(world));
-        }
-        updates.finish()
-    });
+    let (completion, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(
@@ -1170,12 +1146,12 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
             get!(r, mTickTime),
         );
     }
-    finish_tick(p, frame, step);
+    finish_tick(p, frame, completion);
 }
 
 /// The published World record stays in place throughout the physics write
 /// scope. Read its current fields again after AI and scenario callbacks.
-fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
+fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
     let view = frame.world;
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
@@ -1254,8 +1230,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         end_game(p, new_result == 1, frame);
     }
     let end_ms = time();
-    ee_sim::app::active::flush_world(frame.owner);
-    step.finish(end_ms);
+    completion.finish(end_ms);
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
