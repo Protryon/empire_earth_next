@@ -1413,6 +1413,7 @@ mod tests {
             let mut w = crate::World::new();
             w.goals_mut().enable_fixture_orders();
             let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
             let (_, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
             let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
