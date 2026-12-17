@@ -5,6 +5,8 @@ use std::ffi::CStr;
 use std::mem::offset_of;
 
 use crate::screens::world_form::FormSpec;
+use ee_base::fs::FileHandle;
+use ee_base::fs::ResultCode as _;
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
 
@@ -15,18 +17,18 @@ pub(crate) enum Table {
 }
 
 pub(crate) fn load(
-    mut find: impl FnMut(&CStr, &mut usize) -> i64,
-    mut install: impl FnMut(Table, usize) -> i32,
-    mut release: impl FnMut(usize),
+    mut find: impl FnMut(&CStr, &mut FileHandle) -> i64,
+    mut install: impl FnMut(Table, FileHandle) -> i32,
+    mut release: impl FnMut(FileHandle),
     mut verify: impl FnMut(u32, &[u8]),
 ) {
     for (table, name, line) in [(Table::Hud, c"DB\\dbuiforms.dat", 1089), (Table::Hotkeys, c"DB\\dbuihotkey.dat", 1127)]
     {
-        let mut file = 0;
+        let mut file = FileHandle::NULL;
         if find(name, &mut file) != 0 {
             verify(line, b"theResult == keseOK");
         }
-        if file == 0 {
+        if file.is_null() {
             verify(line + 1, b"theDbFile != NULL");
             continue;
         }
@@ -93,22 +95,18 @@ fn read_hud(
 pub(crate) fn hud_layout(file: &mut ee_base::fs::GameFile, id: u32) -> Result<Option<FormSpec>, i32> {
     use ee_base::fs::FsFile;
     const READ: u32 = 1;
-    file.open(READ);
+    let _ = file.as_file_mut().open(READ);
     let mut count = 0;
-    let status = file.read_u32(&mut count);
+    let status = file.read_u32().store_in(&mut count);
     let result = if status == ERROR_OK {
-        read_hud(count, id, |record| {
-            let (status, n) = file.read_bytes(record);
-            if status == ERROR_OK && n as usize != RECORD_SIZE {
-                ERROR_FAILED
-            } else {
-                status
-            }
+        read_hud(count, id, |record| match file.read_bytes(record) {
+            Ok(n) if n != RECORD_SIZE => ERROR_FAILED,
+            read => read.code(),
         })
     } else {
         Err(status)
     };
-    file.close();
+    let _ = file.as_file_mut().close();
     result
 }
 
@@ -124,14 +122,14 @@ mod tests {
         load(
             |name, file| {
                 names.push(name.to_owned());
-                *file = names.len();
+                *file = FileHandle::from_raw(names.len());
                 0
             },
             |table, file| {
-                installed.push((table, file));
+                installed.push((table, file.raw()));
                 0
             },
-            |file| released.push(file),
+            |file| released.push(file.raw()),
             |_, _| panic!("unexpected verification"),
         );
         assert_eq!(
@@ -155,11 +153,11 @@ mod tests {
         let mut released = Vec::new();
         load(
             |_, file| {
-                *file = 96;
+                *file = FileHandle::from_raw(96);
                 0
             },
             |table, _| i32::from(table == Table::Hud),
-            |file| released.push(file),
+            |file| released.push(file.raw()),
             |line, _| lines.push(line),
         );
         assert_eq!(lines, [1092]);
@@ -167,8 +165,8 @@ mod tests {
     }
 
     fn from_memory(bytes: Vec<u8>) -> Result<Option<FormSpec>, i32> {
-        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, EeFsMemFile, GameFile};
-        let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
+        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, GameFile, MemoryBuffer};
+        let data = MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
         let file = GameFile::of_temp(&mut spec);
         let result = hud_layout(file, 11);

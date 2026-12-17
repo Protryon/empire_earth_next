@@ -1,5 +1,10 @@
-//! The Graphics Engine's value types (the original's `GE*` classes), `#[repr(C)]` in the original's member order
-//! (each doc gives the original's size).
+//! The Graphics Engine's value types (the original's `GE*` classes; each doc gives the original's size).
+//!
+//! They are `#[repr(C)]` because their layout is load-bearing: they sit inside `#[repr(C)]` records whose byte
+//! offsets are asserted and read by offset (`ee_sim::records`' world, game state and environment fields,
+//! `GeViewport` and its word-for-word golden in `ee_render::ge::golden_visible`, `ee_game`'s terrain and camera
+//! records), and `quantized_table_index` finds a vector by its byte offset in the table. Nothing uploads them to
+//! the GPU as bytes: the renderer converts them to its own vertex types.
 
 /// `GE2DPoint` (sizeof 8).
 #[repr(C)]

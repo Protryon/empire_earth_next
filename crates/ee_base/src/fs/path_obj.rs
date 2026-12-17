@@ -1,17 +1,16 @@
 //! `FSPath` whole in Rust (LLE round 9): the search path's archives and directories in order, their adding and
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
+use crate::ustring::UString;
 use std::ffi::{CStr, CString};
 use std::sync::{Arc, Mutex};
 
-use crate::fs::archive_obj::EeFsArchiveObj;
+use crate::fs::archive_obj::ArchiveFile;
+use crate::fs::error::Result;
 use crate::fs::handle::FileHandle;
-use crate::fs::memfile::EeFsMemFile;
+use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
-use crate::fs::spec::{
-    startup_directory, startup_volume, EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec,
-};
-use crate::fs::status;
+use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
 use crate::ustring::compare as ustring_compare;
 
 /// A file found on a path: its spec and, for an archive's member, the decompressed bytes. It owns them, so it stays
@@ -19,16 +18,18 @@ use crate::ustring::compare as ustring_compare;
 pub struct FoundFile(TempSpec);
 
 impl FoundFile {
-    pub fn file(&self) -> FsFileRef<'_> {
+    /// The file.
+    pub fn as_file(&self) -> FsFileRef<'_> {
         self.0 .0.as_file()
     }
 
-    pub fn file_mut(&mut self) -> FsFileMut<'_> {
+    /// The file, mutably.
+    pub fn as_file_mut(&mut self) -> FsFileMut<'_> {
         self.0 .0.as_file_mut()
     }
 
     /// The spec (borrowed).
-    pub fn spec_mut(&mut self) -> &mut EeFsSpec {
+    pub fn spec_mut(&mut self) -> &mut FileSpec {
         &mut self.0 .0
     }
 
@@ -44,7 +45,7 @@ impl FoundFile {
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
-pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, member: EeFsMemFile) -> FoundFile {
+pub(super) fn new_archive_member(archive: &ArchiveFile, name: &UString, member: MemoryBuffer) -> FoundFile {
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
     FoundFile(MemoryFile::with_spec(spec, member).into_spec())
@@ -60,7 +61,7 @@ pub fn spec_object_new() -> FileHandle {
 }
 
 /// `new FSMemoryFile(member, true)` as a handle (freed by [`FileHandle::free`]).
-pub fn new_memory_file(member: EeFsMemFile) -> FileHandle {
+pub fn new_memory_file(member: MemoryBuffer) -> FileHandle {
     FileHandle::own_memory(MemoryFile::with_spec(TempSpec::startup(), member))
 }
 
@@ -68,51 +69,13 @@ pub fn new_memory_file(member: EeFsMemFile) -> FileHandle {
 #[derive(Default)]
 pub struct FsPath {
     #[allow(clippy::vec_box)] // boxed so archive addresses remain stable across Vec reallocations
-    archives: Vec<Box<EeFsArchiveObj>>,
+    archives: Vec<Box<ArchiveFile>>,
     directories: Vec<TempSpec>,
 }
-
-// SAFETY: a path owns its directory specs and archives outright (no handle or string is shared with another
-// object), so it may move to another thread; shared use goes through [`SharedPath`]'s mutex.
-unsafe impl Send for FsPath {}
 
 /// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count): adding an
 /// archive through one owner is seen by every other.
 pub type SharedPath = Arc<Mutex<FsPath>>;
-
-/// The borrowed address of a shared path, for a resource manager that keeps it as an opaque handle (the texture
-/// manager's host operations). The handle stays valid while the caller's `Arc` (or a reference taken with
-/// [`retain_handle`]) lives.
-pub fn shared_handle(path: &SharedPath) -> usize {
-    Arc::as_ptr(path).expose_provenance()
-}
-
-/// Takes one more reference to the path behind `handle` (`Arc::increment_strong_count`).
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and its path is still alive.
-pub unsafe fn retain_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::increment_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
-
-/// Gives back a reference taken with [`retain_handle`]; the last one frees the path.
-///
-/// # Safety
-/// The caller owns a reference taken with [`retain_handle`] on `handle` and does not use it again.
-pub unsafe fn release_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
-
-/// The shared path behind a handle.
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and a reference to it is held for `'a`.
-pub unsafe fn from_handle<'a>(handle: usize) -> &'a Mutex<FsPath> {
-    // SAFETY: the caller's contract
-    unsafe { &*std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle) }
-}
 
 impl FsPath {
     /// A new shared path.
@@ -134,8 +97,8 @@ impl FsPath {
 
     /// `AddArchive(inArchive, inAppend)`: every archive closed, a copy added last (`append`) or first, every archive
     /// opened again.
-    pub fn add_archive(&mut self, archive: &EeFsArchiveObj, append: bool) {
-        let copy = Box::new(EeFsArchiveObj::new(Some(archive.archive_file())));
+    pub fn add_archive(&mut self, archive: &ArchiveFile, append: bool) {
+        let copy = Box::new(ArchiveFile::new(Some(archive.archive_file())));
         for a in &mut self.archives {
             a.close();
         }
@@ -145,12 +108,12 @@ impl FsPath {
             self.archives.insert(0, copy);
         }
         for a in &mut self.archives {
-            a.open();
+            let _ = a.open();
         }
     }
 
     /// `AddDirectory(inDirectory, inAppend)`: a copy added last or first.
-    pub fn add_directory(&mut self, directory: &EeFsSpec, append: bool) {
+    pub fn add_directory(&mut self, directory: &FileSpec, append: bool) {
         let copy = TempSpec::clone_from(directory);
         if append {
             self.directories.push(copy);
@@ -170,32 +133,32 @@ impl FsPath {
     }
 
     /// Shared reference to the archive at `index`, if in bounds.
-    pub fn archive(&self, index: usize) -> Option<&EeFsArchiveObj> {
+    pub fn archive(&self, index: usize) -> Option<&ArchiveFile> {
         self.archives.get(index).map(|a| &**a)
     }
 
     /// Shared reference to the directory spec at `index`, if in bounds.
-    pub fn directory(&self, index: usize) -> Option<&EeFsSpec> {
+    pub fn directory(&self, index: usize) -> Option<&FileSpec> {
         self.directories.get(index).map(|d| &d.0)
     }
 
     /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; the file (a spec, or a
     /// memory file named after its archive), and its directory in `out_directory`; kErrorNotFound when neither has
     /// it.
-    pub fn find_file(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
+    pub fn find_file(&self, name: &UString, out_directory: &mut FileSpec) -> Result<FoundFile> {
         self.lookup(name, out_directory)
     }
 
-    pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile, i32> {
+    pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile> {
         let name = crate::ustring::UString::from_bytes(name);
         self.lookup(&name, &mut TempSpec::startup().0)
     }
 
-    fn lookup(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
+    fn lookup(&self, name: &UString, out_directory: &mut FileSpec) -> Result<FoundFile> {
         let mut file = TempSpec::startup();
-        let mut member: Option<EeFsMemFile> = None;
+        let mut member: Option<MemoryBuffer> = None;
         let mut archive = 0usize;
-        let result = path_find(
+        path_find(
             &self.directories,
             &self.archives,
             name,
@@ -205,10 +168,7 @@ impl FsPath {
             &mut archive,
             &startup_volume(),
             &startup_directory(),
-        );
-        if result != status::OK {
-            return Err(result);
-        }
+        )?;
         if let Some(member) = member {
             let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
             lowered.change_case(false);
@@ -219,10 +179,10 @@ impl FsPath {
     }
 
     /// `FindFile(inName)`: whether the path has the file (the found file deleted).
-    pub fn has_file(&self, name: &EeFsString) -> i32 {
+    pub fn has_file(&self, name: &UString) -> bool {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
-        let mut member: Option<EeFsMemFile> = None;
+        let mut member: Option<MemoryBuffer> = None;
         let mut archive = 0usize;
         path_find(
             &self.directories,
@@ -235,20 +195,21 @@ impl FsPath {
             &startup_volume(),
             &startup_directory(),
         )
+        .is_ok()
     }
 
     /// `FindFile(inName)` taking a Rust byte slice.
-    pub fn has_file_bytes(&self, name: &[u8]) -> i32 {
+    pub fn has_file_bytes(&self, name: &[u8]) -> bool {
         let text = crate::ustring::UString::from_bytes(name);
         self.has_file(&text)
     }
 
     /// `GetFileArchiveStatus(inName, outArchived)`: false when the path lacks the file; else whether it was found in
     /// an archive (its volume, directory and file differ from the directory's it was found in).
-    pub fn archive_status(&self, name: &EeFsString, archived: &mut bool) -> bool {
+    pub fn archive_status(&self, name: &UString, archived: &mut bool) -> bool {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
-        let mut member: Option<EeFsMemFile> = None;
+        let mut member: Option<MemoryBuffer> = None;
         let mut archive = 0usize;
         if path_find(
             &self.directories,
@@ -260,7 +221,8 @@ impl FsPath {
             &mut archive,
             &startup_volume(),
             &startup_directory(),
-        ) != status::OK
+        )
+        .is_err()
         {
             return false;
         }
@@ -282,8 +244,8 @@ impl FsPath {
 
     /// `ListFiles`' searches into `out` (the list already cleared): every archive's matching members, then the
     /// files of each directory; the directories' last search result (the archives' when there is no directory).
-    pub fn list_into(&self, pattern: &CStr, out: &mut FsNameList) -> i32 {
-        let mut result = status::OK;
+    pub fn list_into(&self, pattern: &CStr, out: &mut FsNameList) -> Result<()> {
+        let mut result = Ok(());
         let pat_bytes = pattern.to_bytes();
         for a in &self.archives {
             for name in a.list_matching(pat_bytes) {
@@ -291,7 +253,7 @@ impl FsPath {
                     out.insert(&c);
                 }
             }
-            result = status::OK;
+            result = Ok(());
         }
         path_list_directories(
             &self.directories,
@@ -365,7 +327,7 @@ mod tests {
         assert_eq!(p.directory(0).unwrap().file.bytes(), b"c");
         assert!(p.directory(3).is_none());
         // an archive (never opened: no file) is copied in and deleted with the path
-        let archive = EeFsArchiveObj::new(Some(&TempSpec::new().0));
+        let archive = ArchiveFile::new(Some(&TempSpec::new().0));
         p.add_archive(&archive, true);
         assert_eq!(p.archive_count(), 1);
         assert!(p.archive(0).is_some());

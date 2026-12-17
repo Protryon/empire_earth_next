@@ -9,6 +9,7 @@ use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::{UnitAddress, UnitQueries};
+use ee_base::fs::ResultCode as _;
 
 /// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -570,11 +571,11 @@ pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, goal: &mut u64)
     let made = records.create(kind);
     if made == 0 {
         *goal = 0;
-        return ee_base::fs::status::FAILED;
+        return ee_base::fs::Error::Failed.code();
     }
     let result = records.load(made);
     *goal = made;
-    if result != ee_base::fs::status::OK {
+    if result != 0 {
         records.delete(made);
         *goal = 0;
     }
@@ -604,14 +605,14 @@ impl GoalRecords for FileRecords<'_> {
 /// The queue header and each body share one file cursor and one owner.
 impl GoalQueueHost for FileRecords<'_> {
     fn read_u32(&mut self, value: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(&mut self.file, value)
+        ee_base::fs::FsFile::read_u32(&mut self.file).store_in(value)
     }
     fn read_u8(&mut self, value: &mut u8) -> i32 {
-        ee_base::fs::FsFile::read_u8(&mut self.file, value)
+        ee_base::fs::FsFile::read_u8(&mut self.file).store_in(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
         let mut byte = u8::from(*value);
-        let result = ee_base::fs::FsFile::read_u8(&mut self.file, &mut byte);
+        let result = ee_base::fs::FsFile::read_u8(&mut self.file).store_in(&mut byte);
         *value = byte != 0;
         result
     }
@@ -1752,7 +1753,7 @@ mod tests {
         assert_eq!(goal, 504);
         assert_eq!(load_goal_record(&mut r, 3, &mut goal), 0x12);
         assert_eq!(goal, 0);
-        assert_eq!(load_goal_record(&mut r, 0xff, &mut goal), ee_base::fs::status::FAILED);
+        assert_eq!(load_goal_record(&mut r, 0xff, &mut goal), ee_base::fs::Error::Failed.code());
         assert_eq!(goal, 0);
         assert_eq!(r.log, ["create 4", "load 504", "create 3", "load 503", "delete 503", "create 255"]);
     }

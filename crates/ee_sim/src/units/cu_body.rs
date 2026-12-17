@@ -274,6 +274,7 @@ pub trait UnitServices {
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit);
     #[cfg(test)]
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
+    #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64);
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn player_update_selection(&mut self, part: u64, player: i64);

@@ -15,7 +15,7 @@ use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
 
 use super::world_views::{capture_player, capture_unit};
 
@@ -61,7 +61,7 @@ pub struct CaptureScene {
 pub trait CaptureFiles {
     /// The default capture file starts with one 1000-byte block and doubles.
     fn new_file(&mut self) -> MemoryFile {
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
     }
 
     fn save_file(

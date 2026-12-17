@@ -141,7 +141,7 @@ pub fn draw_pointer(mouse: usize) {
     if mouse == 0 {
         return;
     }
-    let Some((position, ptr_idx, ov_idx, shift_mode)) = ee_render::gfx::input_views::pointer_state() else {
+    let Some((position, ptr_idx, ov_idx, shift_mode)) = crate::rts::mouse::with(|m| m.pointer_state()) else {
         return;
     };
     let Some(ptr_name) = super::mouse::pointer_file(ptr_idx) else {

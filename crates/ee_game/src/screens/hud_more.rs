@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::screens::game_cpp::Cpp;
+use ee_base::fs::FileHandle;
 
 /// `EEUIFMainGame::Load(major, minor, file)`: the information and civilization builder blinking flags, from saved
 /// games of version 1.210 on (`major > 1 || (major == 0 && minor >= 0xd2)`, the original's test), each read only
@@ -14,7 +15,7 @@ pub(crate) fn main_load<C: Cpp + ?Sized>(
     button: &mut bool,
     major: u32,
     minor: u32,
-    file: usize,
+    file: FileHandle,
 ) -> i64 {
     let mut result = 0;
     if major > 1 || (major == 0 && minor >= 0xd2) {
@@ -27,7 +28,7 @@ pub(crate) fn main_load<C: Cpp + ?Sized>(
 }
 
 /// `EEUIFMainGame::Save(file)`: the two flags, the second only after the first was written.
-pub(crate) fn main_save<C: Cpp + ?Sized>(c: &mut C, info: bool, button: bool, file: usize) -> i64 {
+pub(crate) fn main_save<C: Cpp + ?Sized>(c: &mut C, info: bool, button: bool, file: FileHandle) -> i64 {
     let mut result = c.mff_write_bool(file, info);
     if result == 0 {
         result = c.mff_write_bool(file, button);
@@ -44,20 +45,27 @@ mod tests {
     fn the_main_form_flags_load_and_save() {
         let mut fake = Fake::default();
         let (mut info, mut button) = (false, true);
-        assert_eq!(main_load(&mut fake, &mut info, &mut button, 0, 0xd1, 9), 0);
+        let file = FileHandle::from_raw(9);
+        assert_eq!(main_load(&mut fake, &mut info, &mut button, 0, 0xd1, file), 0);
         assert_eq!(fake.calls(), "");
         assert_eq!((info, button), (false, true));
         fake.answer("mff_read_bool", &[0, 0, 5]);
         fake.out("mff_read_bool", 1).out("mff_read_bool", 0);
-        assert_eq!(main_load(&mut fake, &mut info, &mut button, 0, 0xd2, 9), 0);
+        assert_eq!(main_load(&mut fake, &mut info, &mut button, 0, 0xd2, file), 0);
         assert_eq!((info, button), (true, false));
-        assert_eq!(main_load(&mut fake, &mut info, &mut button, 2, 0, 9), 5);
+        assert_eq!(main_load(&mut fake, &mut info, &mut button, 2, 0, file), 5);
         assert_eq!((info, button), (true, false));
-        assert_eq!(fake.calls(), "mff_read_bool(9, false)\nmff_read_bool(9, true)\nmff_read_bool(9, true)");
+        assert_eq!(
+            fake.calls(),
+            "mff_read_bool(FileHandle(9), false)\nmff_read_bool(FileHandle(9), true)\nmff_read_bool(FileHandle(9), true)"
+        );
         let mut fake = Fake::default();
         fake.answer("mff_write_bool", &[3]);
-        assert_eq!(main_save(&mut fake, true, false, 9), 3);
-        assert_eq!(main_save(&mut fake, true, false, 9), 0);
-        assert_eq!(fake.calls(), "mff_write_bool(9, true)\nmff_write_bool(9, true)\nmff_write_bool(9, false)");
+        assert_eq!(main_save(&mut fake, true, false, file), 3);
+        assert_eq!(main_save(&mut fake, true, false, file), 0);
+        assert_eq!(
+            fake.calls(),
+            "mff_write_bool(FileHandle(9), true)\nmff_write_bool(FileHandle(9), true)\nmff_write_bool(FileHandle(9), false)"
+        );
     }
 }

@@ -260,7 +260,7 @@ struct Manager {
 }
 
 impl Manager {
-    fn spawn(conductor: Option<ConductorId>, priority: i32) -> Self {
+    fn spawn(conductor: Option<ConductorId>, priority: ee_base::ts::ThreadPriority) -> Self {
         let signals = Arc::new(Signals::new());
         let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::current_time());
         let thread = SCHEDULER.spawn(0, move || run(host)).ok();
@@ -286,7 +286,7 @@ impl Drop for Manager {
         if let Some(thread) = self.thread.take() {
             self.signals.exit.set();
             self.signals.done.wait();
-            let _ = SCHEDULER.unregister(Arc::as_ptr(&thread));
+            let _ = SCHEDULER.unregister(&thread);
         }
     }
 }
@@ -319,7 +319,7 @@ fn run(mut host: MusicHost) {
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
 pub(crate) fn create() {
-    let manager = Manager::spawn(global_conductor(), 0);
+    let manager = Manager::spawn(global_conductor(), ee_base::ts::ThreadPriority::Normal);
     let previous = MANAGER.lock().unwrap().replace(manager);
     drop(previous);
 }
@@ -394,11 +394,11 @@ mod tests {
 
     #[test]
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
-        let worker = Manager::spawn(None, 0);
+        let worker = Manager::spawn(None, ee_base::ts::ThreadPriority::Normal);
         let sender = Arc::clone(&worker.signals);
-        let thread = Arc::as_ptr(worker.thread.as_ref().unwrap());
+        let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);
-        assert!(SCHEDULER.lookup(thread).is_none());
+        assert!(!SCHEDULER.is_registered(&thread));
         sender.stop.set();
         assert_eq!(Event::wait_any(&sender.wakeups(), 1000), Some(4));
     }

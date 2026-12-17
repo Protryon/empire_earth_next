@@ -50,9 +50,9 @@ pub mod theme;
 pub mod toolkit_text;
 pub mod ui_db;
 mod won;
-pub use won::lobby_covered;
 #[cfg(not(test))]
-pub use won::{drive_lobby, PumpedEvent};
+pub use won::drive_lobby;
+pub use won::lobby_covered;
 
 /// The fixture's `lobbynet` line (the Internet lobby service's state).
 #[cfg(not(test))]
@@ -92,7 +92,6 @@ pub(crate) use runtime::release_graphics_runtime;
 use std::collections::BTreeSet;
 
 use crate::screens::{world_form::Slot, world_stack, world_stack::Handle as Cpp};
-use ee_base::plat_ui::event::{KeyData, MouseData, TextData};
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -1402,37 +1401,28 @@ fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event
 /// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
 /// Mouse buttons and the wheel by [`takes_mouse`]; keys, text (and the IME's composition) and the window's focus by
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
-pub fn offer(event_type: u32, key: &KeyData, mouse: &MouseData, text: &TextData) -> bool {
-    use ee_iced::events::{self, KeyInput, TextInput};
+pub fn offer(event: &ee_base::plat_ui::event::Event) -> bool {
+    use ee_base::plat_ui::event::Event as Platform;
+    use ee_iced::events;
     // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
     // button's own modifier snapshot when the key was pressed before the HUD opened.
-    let modifiers = match event_type {
-        events::PLAT_EVENT_KEY_DOWN | events::PLAT_EVENT_KEY_UP => Some(key.modifiers),
-        events::PLAT_EVENT_MOUSE_DOWN | events::PLAT_EVENT_MOUSE_UP => Some(mouse.modifiers),
+    let modifiers = match event {
+        Platform::KeyDown(key) | Platform::KeyUp(key) => Some(key.modifiers),
+        Platform::MouseDown(mouse) | Platform::MouseUp(mouse) => Some(mouse.modifiers),
         _ => None,
     };
-    if let Some(bits) = modifiers {
+    if let Some(modifiers) = modifiers {
         mailbox(|m| {
             if m.stack.last() == Some(&ScreenId::Hud) {
-                let changed = iced_core::keyboard::Event::ModifiersChanged(events::modifiers(bits));
+                let changed = iced_core::keyboard::Event::ModifiersChanged(events::modifiers(modifiers));
                 m.events.push((Event::Keyboard(changed), None));
             }
         });
     }
-    if let Some(event) = events::mouse_event(event_type, mouse.button, mouse.wheel) {
+    let Some(event) = events::to_iced(event) else { return false };
+    if let Event::Mouse(_) = event {
         return offer_mouse(event);
     }
-    let input = events::key_event(KeyInput {
-        event_type,
-        virtual_key: key.virtual_key,
-        modifiers: key.modifiers,
-        repeat: key.repeat != 0,
-    })
-    .or_else(|| {
-        events::text_event(TextInput { event_type, bytes: &text.text, cursor: text.cursor, length: text.length })
-    })
-    .or_else(|| events::window_event(event_type));
-    let Some(event) = input else { return false };
     let (screen_up, focused, owns_keys) =
         mailbox(|m| (!m.stack.is_empty(), m.text_focused, m.stack.last().is_some_and(|s| s.is_model_backed())));
     let route = key_route(screen_up, focused, owns_keys, &event);

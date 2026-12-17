@@ -35,7 +35,7 @@ ee_base::seam! {
 
 ee_base::seam! {
     trait WorldCpp;
-    fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
+    fn fields(world: usize) -> usize = rust::fields;
     fn map_delete(map: usize) = rust::map_delete;
     fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
@@ -44,10 +44,9 @@ ee_base::seam! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use ee_sim::records::EeRtsWorldFields;
     /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
-    pub fn fields(world: usize) -> *mut EeRtsWorldFields {
-        world as *mut EeRtsWorldFields
+    pub fn fields(world: usize) -> usize {
+        world
     }
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize) {
@@ -88,7 +87,7 @@ const PLAYERS: usize = 17;
 
 /// The world's record (`RTSWorld`'s first base).
 fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
-    crate::gamecpp::records::at_head_mut(c.fields(world) as usize, 0)
+    crate::gamecpp::records::at_head_mut(c.fields(world), 0)
 }
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
     f(c, world).mPlayers[i] as usize
@@ -346,7 +345,7 @@ pub(crate) mod ffi {
     }
 
     impl WorldCpp for WorldHost<'_> {
-        fn fields(&mut self, world: usize) -> *mut EeRtsWorldFields {
+        fn fields(&mut self, world: usize) -> usize {
             Ffi.fields(world)
         }
         fn map_delete(&mut self, map: usize) {

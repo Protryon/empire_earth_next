@@ -62,9 +62,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
     match key {
-        EE_SCREENS_GA_OP_MOUSE_FROZEN => {
-            return Some(ee_render::gfx::input_views::mouse_frozen().unwrap_or(false) as i64)
-        }
+        EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false) as i64),
         EE_SCREENS_GAH_N_OPT_MULTI => {
             crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
             return Some(0);
@@ -391,13 +389,13 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => {
-            crate::gamecpp::persistent::MemFile::free_handle(p);
+            ee_base::fs::FileHandle::from_raw(p as usize).free();
             0
         }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::FxFileSpecDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
-            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64
+            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle().raw() as i64
         }
         _ if key == EE_SCREENS_GAH_E_SPEC_VOLUME => h(O::FileSpecSetVolumeStartup, p, &[]),
         _ if key == EE_SCREENS_GAH_E_CREATE => {
@@ -632,7 +630,7 @@ fn direct_case(
     use crate::screens::game_actions_host::*;
 
     let (op, field) = (key >> 8, (key & 0xff) as i64);
-    let terrain = crate::gamecpp::rast::world_terrain;
+    let terrain = crate::gamecpp::map::world_terrain;
     let cur_pl = || screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     Some(match key {
         EE_SCREENS_GA_OP_MOUSE => {
@@ -652,7 +650,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_A_SCREEN_TO_WORLD => {
-            let dst = crate::gamecpp::world::screen_to_world(crate::gamecpp::rast::game_viewport_ref(), [f[0], f[1]]);
+            let dst = crate::gamecpp::world::screen_to_world(&crate::gamecpp::rast::game_viewport(), [f[0], f[1]]);
             f[3..6].copy_from_slice(&dst);
             0
         }
@@ -701,11 +699,12 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_E_LOAD => {
-            (sys::ee_gamecpp_ps_load_saved_game_file(p as *mut c_void, true, true, true) != 0) as i64
+            (sys::ee_gamecpp_ps_load_saved_game_file(ee_base::fs::FileHandle::from_raw(p as usize), true, true, true)
+                != 0) as i64
         }
-        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == 0) as i64,
+        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == Ok(())) as i64,
         EE_SCREENS_GAH_E_CLOSE => {
-            ee_base::fs::FileHandle::from_raw(p as usize).close();
+            let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
             0
         }
         _ => match (op, field) {

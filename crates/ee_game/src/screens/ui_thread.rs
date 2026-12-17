@@ -611,6 +611,21 @@ const SCREENS_UI_EVENT_TEXT: u32 = 11;
 #[cfg(test)]
 const SCREENS_UI_EVENT_TEXT_EDITING: u32 = 12;
 
+/// A window event's number in the replays' numbering (`PlatInputEventType`); 0 for an event [`handle_event`]
+/// ignores past its first-call set-up.
+pub fn event_kind(event: &ee_base::plat_ui::event::Event) -> u32 {
+    use ee_base::plat_ui::event::Event;
+    match event {
+        Event::Close => SCREENS_UI_EVENT_CLOSE,
+        Event::Resized { .. } => SCREENS_UI_EVENT_RESIZED,
+        Event::FocusGained => SCREENS_UI_EVENT_FOCUS_GAINED,
+        Event::FocusLost => SCREENS_UI_EVENT_FOCUS_LOST,
+        Event::Minimized => SCREENS_UI_EVENT_MINIMIZED,
+        Event::Restored => SCREENS_UI_EVENT_RESTORED,
+        _ => 0,
+    }
+}
+
 /// The window events' state (the original's statics), each read and written where the original did: a host call
 /// may come back here (no lock is held across one).
 #[derive(Default)]

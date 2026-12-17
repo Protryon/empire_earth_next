@@ -196,6 +196,7 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.mUnitType = UNIT_TYPE_FARM as u32;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
+    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
     record.rts.mPlayer = Some(slot);

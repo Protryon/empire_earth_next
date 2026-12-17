@@ -967,7 +967,7 @@ fn comms() -> crate::gamecpp::net::Net {
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
     if let Some(s) = crate::gamecpp::net::net(server as *const c_void).server {
-        s.pause_game(false);
+        s.pause_game(false).ok();
     }
 }
 pub(crate) fn server_set_humans(humans: u32) {
@@ -978,12 +978,12 @@ pub(crate) fn server_set_multiplayer(multiplayer: bool) {
 }
 pub(crate) fn client_disconnect() {
     if let Some(c) = comms().client {
-        c.disconnect();
+        c.disconnect().ok();
     }
 }
 pub(crate) fn client_start_threads() {
     if let Some(c) = comms().client {
-        c.start_threads();
+        c.start_threads().ok();
     }
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
@@ -1080,7 +1080,7 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
-    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let p = crate::rts::mouse::position();
     rec.run_action(|o| &mut o.mScroll, |a| a.scroll_update((p.x, p.y)));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant

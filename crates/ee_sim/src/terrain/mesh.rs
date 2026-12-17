@@ -10,8 +10,12 @@
 #![allow(clippy::unnecessary_cast)] // the C++'s `long` and `unsigned long` casts, kept as written
 
 use crate::terrain::view::{GeTerrainView, GeTmPoint, GeTmRow};
-use ee_base::fs::field_io::{FieldIo, OK};
+use ee_base::fs::field_io::FieldIo;
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::GeVector;
+
+/// The status of a successful read.
+const OK: i32 = 0;
 
 /// `GETerrainMesh::GETMTile` (sizeof 4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,57 +231,44 @@ pub fn fog_of_war(
 /// `Save`: the map size, each tile's texture set and water info, each point's height and colour, the fractal seed;
 /// returns the first write error and writes nothing after it.
 pub fn save(io: &mut impl FieldIo, view: &GeTerrainView<'_>, size: (i32, i32), fractal_seed: u32) -> i32 {
+    save_fields(io, view, size, fractal_seed).code()
+}
+
+fn save_fields(
+    io: &mut impl FieldIo,
+    view: &GeTerrainView<'_>,
+    size: (i32, i32),
+    fractal_seed: u32,
+) -> ee_base::fs::Result<()> {
     let (width, height) = size;
-    let mut result = io.write_i32(width as i32);
-    if result != OK {
-        return result;
-    }
-    result = io.write_i32(height as i32);
-    if result != OK {
-        return result;
-    }
-    'tiles: for r in view.tile_rows {
+    io.write_i32(width)?;
+    io.write_i32(height)?;
+    for r in view.tile_rows {
         for tile in &r.items {
-            result = io.write_u8(tile.texture_set_id);
-            if result == OK {
-                result = io.write_u8(tile.water_info);
-            }
-            if result != OK {
-                break 'tiles;
-            }
+            io.write_u8(tile.texture_set_id)?;
+            io.write_u8(tile.water_info)?;
         }
     }
-    let mut j = 0;
-    while j < view.point_rows.len() && result == OK {
-        for p in &view.point_rows[j].items {
-            result = io.write_f32(p.z);
-            if result != OK {
-                break;
-            }
-            result = io.write_u8(p.color_table_index);
-            if result != OK {
-                break;
-            }
+    for row in view.point_rows {
+        for p in &row.items {
+            io.write_f32(p.z)?;
+            io.write_u8(p.color_table_index)?;
         }
-        j += 1;
     }
-    if result == OK {
-        result = io.write_u32(fractal_seed as u32);
-    }
-    result
+    io.write_u32(fractal_seed)
 }
 
 /// `Load`'s first step: the map size, each read through the member's old value (`FSFile::Read(long&)`). The C++
 /// builds the flat mesh when both succeed.
 pub fn load_size(io: &mut impl FieldIo, width: &mut i32, height: &mut i32) -> i32 {
     let mut w = *width as i32;
-    let result = io.read_i32(&mut w);
+    let result = io.read_i32().store_in(&mut w);
     *width = w as i32;
     if result != OK {
         return result;
     }
     let mut h = *height as i32;
-    let result = io.read_i32(&mut h);
+    let result = io.read_i32().store_in(&mut h);
     *height = h as i32;
     result
 }
@@ -308,13 +299,13 @@ pub fn load_body(
     while j < tile_rows.len() && result == OK {
         for tile in &mut tile_rows[j].items {
             let mut id = 0u8;
-            result = io.read_u8(&mut id);
+            result = io.read_u8().store_in(&mut id);
             if result != OK {
                 break;
             }
             tile.texture_set_id = if valid_sets[id as usize] != 0 { id } else { 0 };
             let mut info = tile.water_info;
-            result = io.read_u8(&mut info);
+            result = io.read_u8().store_in(&mut info);
             tile.water_info = info;
             if result != OK {
                 break;
@@ -329,7 +320,7 @@ pub fn load_body(
     while j < point_rows.len() && result == OK {
         for p in &mut point_rows[j].items {
             let mut z = 0.0f32;
-            result = io.read_f32(&mut z);
+            result = io.read_f32().store_in(&mut z);
             if result != OK {
                 break;
             }
@@ -338,7 +329,7 @@ pub fn load_body(
             state.minimum_z = if state.minimum_z < z { state.minimum_z } else { z };
             state.maximum_z = if state.maximum_z > z { state.maximum_z } else { z };
             let mut colour = p.color_table_index;
-            result = io.read_u8(&mut colour);
+            result = io.read_u8().store_in(&mut colour);
             p.color_table_index = colour;
             if result != OK {
                 break;
@@ -348,7 +339,7 @@ pub fn load_body(
     }
     if result == OK {
         let mut seed = state.fractal_seed as u32;
-        result = io.read_u32(&mut seed);
+        result = io.read_u32().store_in(&mut seed);
         state.fractal_seed = seed as u32;
         state.compute_fractal = true;
     }
@@ -436,7 +427,9 @@ pub fn water_color_index(texture_scale: f32, z: f32, set_size: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
+    use ee_base::fs::field_io::BufferIo;
+    const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
+    const FAILED: i32 = ee_base::fs::Error::Failed.code();
     use ee_base::math::types::Ge3DPlane;
 
     #[test]

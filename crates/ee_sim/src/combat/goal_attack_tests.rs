@@ -35,9 +35,6 @@ impl GoalHost for World {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
-        panic!("unexpected goal allocation")
-    }
     fn attack_position(&mut self, _: u64, _: u64, firing: bool, point: &mut [f32; 3]) {
         if firing {
             point[2] = 7.0;
@@ -105,9 +102,17 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
 fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     let mut w = world();
     let [attacker, target, _, _] = w.actors;
-    let (source, destination) = (0x7010, 0x7011);
+    let source = w.session().update(|world| {
+        world.goals_mut().enable_fixture_orders();
+        world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw()
+    });
     create(&mut w, source, attacker, target, true);
-    crate::combat::goal_objects::GoalPatch::Copy { source, destination, ground: false }.commit_for(w.session());
+    let destination = crate::units::goal_obj::clone_goal_in(w.session(), source);
+    assert_ne!(destination, source);
+    w.session().inspect(|world| {
+        let record = world.goals().get_raw(destination).unwrap();
+        assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
+    });
     assert_eq!(attack_of_for(&w.session, destination).convert, 1);
     assert_eq!((w.attackers(), w.holders(target)), (2, 3));
     destroy(&mut w, destination);

@@ -165,7 +165,7 @@ impl ScreenCapture {
 }
 
 fn ortho_rectangle() -> GeRectangle {
-    super::rast::game_viewport_ref().orthographic_rectangle
+    super::rast::game_viewport().orthographic_rectangle
 }
 
 fn camera_changed(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
@@ -237,7 +237,7 @@ pub(crate) fn render_to(
         capture.surface = CaptureSurface::Viewport(super::rast::rast_on(screen as u32).render_target() as usize);
     } else {
         let saved_location = camera.location();
-        let saved_view = super::rast::game_viewport_ref().view_rectangle;
+        let saved_view = super::rast::game_viewport().view_rectangle;
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
@@ -254,7 +254,7 @@ pub(crate) fn render_to(
             super::viewport_set_view_rect(targets, &source);
         }
         super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
-        super::rast::publish_projection(targets, super::rast::game_viewport_ref());
+        super::rast::publish_projection(targets, &super::rast::game_viewport());
         rast().set_projection_mode(0);
         camera.set_zoom(1.0);
         camera_changed(owner, session);
@@ -321,8 +321,8 @@ pub(crate) fn render_to(
         super::viewport_set_view_rect(targets, &source);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
-        let front = super::rast::world_terrain().planes()[0];
-        let left = super::rast::world_terrain().planes()[2];
+        let front = crate::gamecpp::map::world_terrain().planes()[0];
+        let left = crate::gamecpp::map::world_terrain().planes()[2];
         // GE3DLine's default: the origin, along +x (kept when the planes are parallel)
         let corner = left.intersects(&front).unwrap_or(Ge3DLine {
             start: Ge3DPoint::default(),
@@ -335,7 +335,7 @@ pub(crate) fn render_to(
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
-            z: (super::rast::game_viewport_ref().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
+            z: (super::rast::game_viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
         let mut line = world_line();
@@ -396,7 +396,7 @@ pub(crate) fn render_to(
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(owner, session, location);
-            row_step.z = (super::rast::game_viewport_ref().y_clipping_plane as f64
+            row_step.z = (super::rast::game_viewport().y_clipping_plane as f64
                 * (row as f64 + RT_HALF)
                 * view_height
                 * RT_MINUS_ONE) as f32;
@@ -414,7 +414,7 @@ pub(crate) fn render_to(
         super::viewport_set_view_rect(targets, &saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
         super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
-        super::rast::publish_projection(targets, super::rast::game_viewport_ref());
+        super::rast::publish_projection(targets, &super::rast::game_viewport());
         rast().set_projection_mode(1);
         camera.set_zoom(the_zoom);
         camera.set_location(saved_location, false, true);

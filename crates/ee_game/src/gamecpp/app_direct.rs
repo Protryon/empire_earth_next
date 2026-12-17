@@ -69,7 +69,7 @@ pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
 pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
-    let terrain = super::rast::terrain_of_mut(super::map::world_map());
+    let terrain = crate::rts::map::terrain_mut(super::map::world_map());
     if dereference {
         terrain.dereference_tile(x as u32, y as u32);
     } else {
@@ -78,8 +78,8 @@ pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
 }
 
 /// Append the texture manager and model cache reports to the same stream.
-pub(crate) fn dump_textures_and_models(file: P) {
-    ee_base::fs::FileHandle::from_raw(file as usize).with(|dump| {
+pub(crate) fn dump_textures_and_models(file: ee_base::fs::FileHandle) {
+    file.with(|dump| {
         let file = dump.spec_mut();
         if let Some(manager) = super::texture_manager::current() {
             manager.dump(file);

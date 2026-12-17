@@ -7,6 +7,7 @@ use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 use ee_base::fs::field_io::FieldIo;
+use ee_base::fs::ResultCode as _;
 
 /// Read the base and optional complex fields under the tile loader's borrow.
 /// The manager still registers the image for repair after a short read.
@@ -18,7 +19,7 @@ pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo
     let Some(mut fields) = linked.complex else {
         return;
     };
-    ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
+    let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
     read_tail(file, &mut fields, major, minor);
     RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
@@ -27,7 +28,7 @@ pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo
 /// replaces the saved media index, as the original initialized its local to zero.
 fn read_tail(file: &mut impl FieldIo, r: &mut EeUnitsComplexDopFields, major: u32, minor: u32) -> i32 {
     let mut model = 0;
-    let status = file.read_i32(&mut model);
+    let status = file.read_i32().store_in(&mut model);
     r.mModel = GraphicObjectHandle::from_raw(model as usize);
     if status != 0 {
         return status;
@@ -40,17 +41,17 @@ fn read_tail(file: &mut impl FieldIo, r: &mut EeUnitsComplexDopFields, major: u3
             }
         }};
     }
-    read!(file.read_i32(&mut r.mPackedHitPoints));
-    read!(file.read_u32(&mut r.mFrame));
-    read!(file.read_u32(&mut r.mAnimation));
-    read!(file.read_f32(&mut r.mScale));
-    read!(file.read_i32(&mut r.mTileX));
-    read!(file.read_i32(&mut r.mTileY));
+    read!(file.read_i32().store_in(&mut r.mPackedHitPoints));
+    read!(file.read_u32().store_in(&mut r.mFrame));
+    read!(file.read_u32().store_in(&mut r.mAnimation));
+    read!(file.read_f32().store_in(&mut r.mScale));
+    read!(file.read_i32().store_in(&mut r.mTileX));
+    read!(file.read_i32().store_in(&mut r.mTileY));
     if major == 0 && minor < 0xe6 {
         return 0;
     }
     let mut flag = u8::from(r.mIsFoundation);
-    let status = file.read_u8(&mut flag);
+    let status = file.read_u8().store_in(&mut flag);
     r.mIsFoundation = flag != 0;
     status
 }
@@ -59,8 +60,8 @@ fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i3
     macro_rules! write {
         ($write:expr) => {{
             let result = $write;
-            if result != 0 {
-                return result;
+            if result != Ok(()) {
+                return result.code();
             }
         }};
     }
@@ -71,7 +72,7 @@ fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i3
     write!(file.write_f32(r.mScale));
     write!(file.write_i32(r.mTileX));
     write!(file.write_i32(r.mTileY));
-    file.write_u8(u8::from(r.mIsFoundation))
+    file.write_u8(u8::from(r.mIsFoundation)).code()
 }
 
 pub(super) fn place_simple(r: &mut EeUnitsComplexDopFields, scale: f32) {
@@ -189,7 +190,7 @@ pub(crate) mod game {
         }
         pub fn write(self, file: FileHandle) -> i32 {
             if file.is_null() {
-                return ee_base::fs::field_io::FAILED;
+                return ee_base::fs::Error::Failed.code();
             }
             let mut file = FileFieldIo(file);
             let (mut fields, graphics) = match dm_dop::save(self.0, &mut file) {
@@ -197,7 +198,7 @@ pub(crate) mod game {
                 Ok(None) => return 0,
                 Ok(Some(fields)) => fields,
             };
-            ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
+            let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
         }

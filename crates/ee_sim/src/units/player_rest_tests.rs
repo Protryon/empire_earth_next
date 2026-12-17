@@ -555,7 +555,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                     assert!(reload.file.state().position() >= 32);
                     if status != 0 {
                         // Replace the stream with an empty file to force a real short read.
-                        reload.file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
+                        reload.file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1));
                     }
                     owner.update(|w| {
                         assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
@@ -881,6 +881,10 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     unit.unit.mUnitClass = Some(id);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    assert_eq!(death_series(&world, unit), 14);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+    assert_eq!(death_series(&world, unit), 0);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
     assert_eq!(death_series(&world, unit), 0);

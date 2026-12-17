@@ -40,8 +40,10 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
-pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    heal_of_for(owner, goal).target
+/// A copy transfers the patient and samples its current position, resetting the timer.
+pub(super) fn clone_in(world: &mut crate::World, goal: u64, target: u64) {
+    let result = (goal, Patient::New(target)).prepare_in(world);
+    debug_assert!(matches!(result, Ok(0)));
 }
 
 #[cfg(not(test))]

@@ -1,6 +1,7 @@
 //! Ownership of image links, unit references and media during load and repair.
 use super::dm_body::{free, DmHost, Records};
 use ee_base::fs::field_io::FieldIo;
+use ee_base::fs::ResultCode as _;
 
 /// Only supplied links are changed. A supplied zero clears a link.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,10 +77,10 @@ impl CopyImage {
 pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo) -> (i32, LinkedImage) {
     use super::dop_records::RecordUpdate;
     let mut id = 0;
-    file.read_u32(&mut id);
+    file.read_u32().store_in(&mut id);
     Links { unit: Some(u64::from(id)), ..Default::default() }.apply(world, image);
     let mut index = 0;
-    let status = file.read_i32(&mut index);
+    let status = file.read_i32().store_in(&mut index);
     let linked = Links { player: Some(index as u64), ..Default::default() }.apply(world, image);
     (status, linked)
 }
@@ -131,13 +132,13 @@ pub(super) trait SaveView {
 pub(super) fn save<T>(image: SaveRecord<T>, file: &mut impl FieldIo) -> Result<Option<T>, i32> {
     if let Some((unit, viewer)) = image.ids {
         let status = file.write_u8(u8::from(image.tail.is_some()));
-        if status != 0 {
-            return Err(status);
+        if status != Ok(()) {
+            return Err(status.code());
         }
         for id in [unit, viewer] {
             let status = file.write_u32(id);
-            if status != 0 {
-                return Err(status);
+            if status != Ok(()) {
+                return Err(status.code());
             }
         }
     }

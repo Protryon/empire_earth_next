@@ -2,22 +2,63 @@
 //! messages and the queued message ids (the old `TSThread`), and its scheduling priority.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{JoinHandle, ThreadId};
 
 use super::sync::ReentrantMutex;
 use super::{Error, Scheduler};
 
-/// Thread priorities, on the Win32 scale the game uses (`PLAT_PRIORITY_*`).
-pub mod priority {
-    pub const IDLE: i32 = -15;
-    pub const LOWEST: i32 = -2;
-    pub const BELOW_NORMAL: i32 = -1;
-    pub const NORMAL: i32 = 0;
-    pub const ABOVE_NORMAL: i32 = 1;
-    pub const HIGHEST: i32 = 2;
-    pub const TIME_CRITICAL: i32 = 15;
+/// A thread's scheduling priority, the seven levels the game asks for (Win32's thread priorities).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ThreadPriority {
+    Idle,
+    Lowest,
+    BelowNormal,
+    #[default]
+    Normal,
+    AboveNormal,
+    Highest,
+    TimeCritical,
+}
+
+impl ThreadPriority {
+    const ALL: [ThreadPriority; 7] = [
+        ThreadPriority::Idle,
+        ThreadPriority::Lowest,
+        ThreadPriority::BelowNormal,
+        ThreadPriority::Normal,
+        ThreadPriority::AboveNormal,
+        ThreadPriority::Highest,
+        ThreadPriority::TimeCritical,
+    ];
+
+    /// The level on Win32's scale (`THREAD_PRIORITY_*`: -15, -2, -1, 0, 1, 2, 15).
+    pub const fn level(self) -> i32 {
+        match self {
+            ThreadPriority::Idle => -15,
+            ThreadPriority::Lowest => -2,
+            ThreadPriority::BelowNormal => -1,
+            ThreadPriority::Normal => 0,
+            ThreadPriority::AboveNormal => 1,
+            ThreadPriority::Highest => 2,
+            ThreadPriority::TimeCritical => 15,
+        }
+    }
+
+    /// The priority of a Win32 level: the highest one not above it (Idle below -2, TimeCritical from 15 up,
+    /// Highest between 2 and 14).
+    pub fn from_level(level: i32) -> Self {
+        Self::ALL.iter().rev().copied().find(|p| p.level() <= level).unwrap_or(ThreadPriority::Idle)
+    }
+
+    fn index(self) -> u8 {
+        self as u8
+    }
+
+    fn of_index(index: u8) -> Self {
+        Self::ALL[usize::from(index)]
+    }
 }
 
 /// The quit message (Win32's `WM_QUIT`).
@@ -54,7 +95,7 @@ pub struct MessageThread {
     posted: Mutex<VecDeque<Posted>>,
     name: Mutex<String>,
     id: OnceLock<ThreadId>,
-    priority: AtomicI32,
+    priority: AtomicU8,
     native: Mutex<Native>,
 }
 
@@ -66,7 +107,7 @@ impl MessageThread {
             posted: Mutex::default(),
             name: Mutex::default(),
             id: OnceLock::new(),
-            priority: AtomicI32::new(priority::NORMAL),
+            priority: AtomicU8::new(ThreadPriority::Normal.index()),
             native: Mutex::default(),
         };
         if let Some(id) = id {
@@ -124,17 +165,16 @@ impl MessageThread {
         lock(&self.name).clone()
     }
 
-    pub fn priority(&self) -> i32 {
-        self.priority.load(Relaxed)
+    pub fn priority(&self) -> ThreadPriority {
+        ThreadPriority::of_index(self.priority.load(Relaxed))
     }
 
-    /// Sets the scheduling priority (a [`priority`] value, clamped), as far as the system lets an unprivileged
+    /// Sets the scheduling priority, as far as the system lets an unprivileged
     /// process: on Windows, the thread's priority; on Linux, a nice value (raising one may be refused); on macOS,
     /// a QoS class, which only the thread itself can set (applied now when it is the calling thread, else at its
     /// start).
-    pub fn set_priority(&self, value: i32) {
-        let value = value.clamp(priority::IDLE, priority::TIME_CRITICAL);
-        self.priority.store(value, Relaxed);
+    pub fn set_priority(&self, value: ThreadPriority) {
+        self.priority.store(value.index(), Relaxed);
         if self.is_current() {
             os::apply_current(value);
             return;
@@ -159,7 +199,7 @@ impl MessageThread {
             lock(&self.native).tid = os::tid();
         }
         let value = self.priority();
-        if value != priority::NORMAL {
+        if value != ThreadPriority::Normal {
             os::apply_current(value);
         }
     }
@@ -190,6 +230,8 @@ impl MessageThread {
 
 #[cfg(target_os = "linux")]
 mod os {
+    use super::ThreadPriority;
+
     /// The calling thread's kernel id.
     pub fn tid() -> libc::pid_t {
         // SAFETY: the gettid system call takes no arguments.
@@ -197,17 +239,15 @@ mod os {
     }
 
     /// The nice value for a priority.
-    pub fn nice_of(priority: i32) -> i32 {
-        if priority <= super::priority::IDLE {
-            19
-        } else if priority >= super::priority::TIME_CRITICAL {
-            -10
-        } else {
-            -priority * 2
+    pub fn nice_of(priority: ThreadPriority) -> i32 {
+        match priority {
+            ThreadPriority::Idle => 19,
+            ThreadPriority::TimeCritical => -10,
+            other => -other.level() * 2,
         }
     }
 
-    pub fn apply_tid(tid: libc::pid_t, priority: i32) {
+    pub fn apply_tid(tid: libc::pid_t, priority: ThreadPriority) {
         // A per-thread nice value: lowering always works, raising above the start value needs privileges (ignored).
         // SAFETY: setpriority takes plain integers; a thread that has ended makes it fail harmlessly.
         unsafe {
@@ -215,7 +255,7 @@ mod os {
         }
     }
 
-    pub fn apply_current(priority: i32) {
+    pub fn apply_current(priority: ThreadPriority) {
         apply_tid(tid(), priority);
     }
 
@@ -226,16 +266,15 @@ mod os {
 
 #[cfg(target_vendor = "apple")]
 mod os {
-    pub fn apply_current(priority: i32) {
+    use super::ThreadPriority;
+
+    pub fn apply_current(priority: ThreadPriority) {
         use libc::qos_class_t::*;
-        let class = if priority >= super::priority::HIGHEST {
-            QOS_CLASS_USER_INTERACTIVE
-        } else if priority >= super::priority::NORMAL {
-            QOS_CLASS_USER_INITIATED
-        } else if priority >= super::priority::LOWEST {
-            QOS_CLASS_UTILITY
-        } else {
-            QOS_CLASS_BACKGROUND
+        let class = match priority {
+            ThreadPriority::Highest | ThreadPriority::TimeCritical => QOS_CLASS_USER_INTERACTIVE,
+            ThreadPriority::Normal | ThreadPriority::AboveNormal => QOS_CLASS_USER_INITIATED,
+            ThreadPriority::Lowest | ThreadPriority::BelowNormal => QOS_CLASS_UTILITY,
+            ThreadPriority::Idle => QOS_CLASS_BACKGROUND,
         };
         // SAFETY: sets the calling thread's QoS class; plain values.
         unsafe {
@@ -250,22 +289,23 @@ mod os {
 
 #[cfg(windows)]
 mod os {
+    use super::ThreadPriority;
     use std::os::windows::io::AsRawHandle;
     use std::thread::JoinHandle;
     use windows_sys::Win32::System::Com::{CoInitialize, CoUninitialize};
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
 
-    pub fn apply_current(priority: i32) {
+    pub fn apply_current(priority: ThreadPriority) {
         // SAFETY: the calling thread's pseudo-handle.
         unsafe {
-            SetThreadPriority(GetCurrentThread(), priority);
+            SetThreadPriority(GetCurrentThread(), priority.level());
         }
     }
 
-    pub fn apply_join(join: &JoinHandle<()>, priority: i32) {
+    pub fn apply_join(join: &JoinHandle<()>, priority: ThreadPriority) {
         // SAFETY: the handle of a thread that the borrowed JoinHandle keeps open.
         unsafe {
-            SetThreadPriority(join.as_raw_handle(), priority);
+            SetThreadPriority(join.as_raw_handle(), priority.level());
         }
     }
 
@@ -283,7 +323,7 @@ mod os {
 
 #[cfg(not(any(windows, target_os = "linux", target_vendor = "apple")))]
 mod os {
-    pub fn apply_current(_priority: i32) {}
+    pub fn apply_current(_priority: super::ThreadPriority) {}
 
     pub fn with_com(body: Box<dyn FnOnce() + Send>) {
         body();
@@ -310,21 +350,32 @@ mod tests {
     }
 
     #[test]
-    fn a_priority_is_kept_and_clamped() {
+    fn a_priority_is_kept() {
         // a thread not started yet: the value is only kept (applied at its start)
         let t = MessageThread::new(None);
-        assert_eq!(t.priority(), priority::NORMAL);
-        t.set_priority(priority::BELOW_NORMAL);
-        assert_eq!(t.priority(), priority::BELOW_NORMAL);
-        t.set_priority(99);
-        assert_eq!(t.priority(), priority::TIME_CRITICAL);
+        assert_eq!(t.priority(), ThreadPriority::Normal);
+        t.set_priority(ThreadPriority::BelowNormal);
+        assert_eq!(t.priority(), ThreadPriority::BelowNormal);
+        t.set_priority(ThreadPriority::TimeCritical);
+        assert_eq!(t.priority(), ThreadPriority::TimeCritical);
+    }
+
+    #[test]
+    fn levels_round_trip_and_round_down() {
+        for p in ThreadPriority::ALL {
+            assert_eq!(ThreadPriority::from_level(p.level()), p);
+        }
+        assert_eq!(ThreadPriority::from_level(99), ThreadPriority::TimeCritical);
+        assert_eq!(ThreadPriority::from_level(7), ThreadPriority::Highest);
+        assert_eq!(ThreadPriority::from_level(-7), ThreadPriority::Idle);
+        assert_eq!(ThreadPriority::from_level(i32::MIN), ThreadPriority::Idle);
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_nice_values() {
-        assert_eq!(os::nice_of(priority::IDLE), 19);
-        assert_eq!(os::nice_of(priority::BELOW_NORMAL), 2);
-        assert_eq!(os::nice_of(priority::TIME_CRITICAL), -10);
+        assert_eq!(os::nice_of(ThreadPriority::Idle), 19);
+        assert_eq!(os::nice_of(ThreadPriority::BelowNormal), 2);
+        assert_eq!(os::nice_of(ThreadPriority::TimeCritical), -10);
     }
 }

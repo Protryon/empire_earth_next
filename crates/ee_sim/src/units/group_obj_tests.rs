@@ -25,6 +25,7 @@ struct World {
     append_on_release: Option<(G, u64)>,
     append_on_delete: Option<(G, u64)>,
     reverse_on_notice: Option<G>,
+    switch_on_notice: Option<(usize, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     move_on_delivery: Option<(u64, i64)>,
@@ -194,7 +195,7 @@ impl GroupHost for World {
         }
         self.update_world(|world| first_active_release(world, group))
     }
-    fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
+    fn plan_removal(&mut self, group: G, source: RemovalSource<'_>) -> Option<(usize, Removal)> {
         let plan = self.inspect(|world, records| source.prepare(world, records, group))?;
         if let Some(unit) = plan.1.hold() {
             self.reference_unit(unit);
@@ -308,6 +309,10 @@ impl GroupHost for World {
     }
     fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
+        if let Some((slot, group)) = self.switch_on_notice.take() {
+            self.hot_keys[slot] = group;
+            self.current = OTHER_PLAYER;
+        }
         if let Some(group) = self.reverse_on_notice.take() {
             self.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.reverse());
         }
@@ -373,7 +378,7 @@ impl GroupHost for World {
         }
         self.update_world(|world| update.stamp(world, group));
         if let SelectionRefresh::Removed { player, .. } = update {
-            return self.selection_owner(player);
+            return self.inspect(|world, records| selection_owner(world, records, player));
         }
         None
     }
@@ -1544,48 +1549,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     ) -> Option<u64> {
         walk.next(self.body_lists.entry(list).or_default())
     }
-    fn next_patrol_target(
-        &mut self,
-        player: u64,
-        remaining: &mut Option<usize>,
-    ) -> Option<crate::units::player_body::PatrolTarget> {
-        let cursor = remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Repatrol));
-        while *cursor != 0 {
-            *cursor -= 1;
-            let index = *cursor;
-            let unit = self.list_at(player, PlayerList::Repatrol, index);
-            self.log.push(format!("body disabled {:#x} 0 0", unit));
-            if self.answer("disabled") != 0 {
-                continue;
-            }
-            self.log.push(format!("body nearest_town {:#x} 0 0", unit));
-            let town = self.answer("nearest_town") as u64;
-            if town == 0 {
-                continue;
-            }
-            self.log.push(format!("body town_patrol {:#x} 0 0", town));
-            let patrol = self.answer("town_patrol");
-            if patrol == 0 {
-                continue;
-            }
-            let tile = self.snapshot(unit);
-            self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.tile_x, tile.tile_y));
-            let point = self.answer("patrol_nearest") as u64;
-            if point == 0 {
-                continue;
-            }
-            self.log.push(format!("body patrol_of {:#x} 0 0", point));
-            let group = self.answer("patrol_of") as u64;
-            if group != 0 {
-                return Some(crate::units::player_body::PatrolTarget { unit, point, patrol: group });
-            }
-        }
-        None
-    }
-    fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
-        self.log.push(format!("body new_patrol_goal {:#x} {} 0", point, patrol));
-        self.answer("new_patrol_goal") as u64
-    }
     fn keep_mobile(&mut self, group: u64) {
         self.log.push(format!("body keep_mobile {:#x} 0 0", group));
     }
@@ -1769,6 +1732,30 @@ impl crate::units::player_body::RepairRecords for World {
 fn bodies(log: &[String]) -> Vec<String> {
     const KEPT: [&str; 6] = ["body ", "swaps ", "record", "fields", "list ", "post"];
     log.iter().filter(|l| KEPT.iter().any(|k| l.starts_with(k))).cloned().collect()
+}
+
+#[test]
+fn swapping_rechecks_later_slots_and_local_player_after_button_notifications() {
+    let mut w = World::default();
+    let old = w.unit(0x10, 1, 7, 0);
+    let replacement = w.unit(0x20, 2, 7, 0);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let first = new(&mut w, GroupKind::Saved, PLAYER, 1);
+    let second = new(&mut w, GroupKind::Saved, PLAYER, 2);
+    add(&mut w, first, old);
+    add(&mut w, second, old);
+    w.hot_keys = vec![raw_of(first), 0];
+    w.current = PLAYER;
+    w.switch_on_notice = Some((1, raw_of(second)));
+    w.log.clear();
+    swap_selection(&mut w, PLAYER, active, (old, replacement));
+    assert_eq!(w.log, ["post saved 1", "post saved 1", "post saved 2", "post saved 2"]);
+    assert_eq!(w.refs(old), 0);
+    assert_eq!(w.refs(replacement), 2);
+    for g in [active, first, second] {
+        dereference(&mut w, g);
+    }
+    assert_eq!(w.refs(replacement), 0);
 }
 
 #[test]

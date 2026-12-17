@@ -7,7 +7,6 @@
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
-use crate::world::group::GroupKind;
 
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
@@ -77,8 +76,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
-    fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget>;
-    fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64;
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
@@ -260,33 +257,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
         if old == 0 || new == 0 {
             continue;
         }
-        // Resolve the next group only after the previous membership
-        // callbacks. Empty hotkeys need no additional arena lookup.
-        let mut same_player = None;
-        let mut hotkeys = 0..20;
-        while let Some((g, active, replace)) = h.inspect(|world, records| {
-            let check_active = same_player.is_none();
-            let replace =
-                *same_player.get_or_insert_with(|| records.snapshot(old).player == records.snapshot(new).player);
-            if check_active && go::contains(world, group, old) {
-                return Some((group, true, replace));
-            }
-            hotkeys.find_map(|i| {
-                let g = records.saved_group_at(p, i) as G;
-                go::contains(world, g, old).then_some((g, false, replace))
-            })
-        }) {
-            go::remove_unit(h, g, old);
-            if replace {
-                go::add(h, g, new);
-            }
-            if active {
-                go::copy_player_selection(h, p);
-            }
-        }
-        if let Some(owner) = h.selection_owner(p) {
-            h.post_selection(&owner);
-        }
+        go::swap_selection(h, p, group, (old, new));
         h.swap_player_lists(p, old, new);
     }
 }
@@ -405,14 +376,14 @@ pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// The point can have its own patrol, distinct from the town's route.
 #[derive(Debug, PartialEq)]
-pub struct PatrolTarget {
+struct PatrolTarget {
     pub(super) unit: u64,
     pub(super) point: u64,
     pub(super) patrol: u64,
 }
 
 /// The nearest-town search reads geometry and records its outline checks
-/// without leaving the borrow. Release it before creating the active group.
+/// without leaving the borrow that creates the active group.
 fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<PatrolTarget> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
     let &unit = lists[PlayerList::Repatrol].get(index)?;
@@ -443,20 +414,98 @@ pub(crate) fn nearest_patrol(world: &crate::World, unit: u64) -> Option<(crate::
     Some((id, point))
 }
 
-/// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
-/// nearest town's patrol in a new group; the list emptied (released).
+#[derive(Default)]
+struct PatrolRestore {
+    remaining: Option<usize>,
+    phase: PatrolPhase,
+}
+
+#[derive(Default)]
+enum PatrolPhase {
+    #[default]
+    Next,
+    Publish {
+        group: u64,
+        target: PatrolTarget,
+    },
+    Goal {
+        group: u64,
+        target: PatrolTarget,
+    },
+    Install {
+        group: u64,
+        goal: u64,
+    },
+}
+
+enum PatrolAction {
+    Depart { group: u64, unit: u64, departure: go::Departure },
+    Filter(u64),
+    Delete(u64),
+    Plan(u64),
+}
+
+impl PatrolRestore {
+    /// Freeze the list length, but find the nearest point only after all
+    /// callbacks for later entries have finished. Admission can destroy a
+    /// previous group, so publish the new one only after it completes.
+    fn advance<H: GroupHost>(&mut self, world: &mut crate::World, player: u64) -> Option<PatrolAction> {
+        loop {
+            match std::mem::take(&mut self.phase) {
+                PatrolPhase::Next => {
+                    let count = self.remaining.get_or_insert_with(|| {
+                        super::player_lists::with_player_lists_in(world, player, |lists| {
+                            lists[PlayerList::Repatrol].len()
+                        })
+                        .expect("live player for mLists")
+                    });
+                    *count = count.checked_sub(1)?;
+                    let Some(target) = repatrol_target(world, player, *count) else { continue };
+                    let group = go::new_active_group(world, player);
+                    let unit = target.unit;
+                    self.phase = PatrolPhase::Publish { group, target };
+                    let admission = go::Admission::Check { remove_old: false };
+                    if let Some(departure) = admission.apply(world, group, unit) {
+                        return Some(PatrolAction::Depart { group, unit, departure });
+                    }
+                }
+                PatrolPhase::Publish { group, target } => {
+                    go::group_lists_mut(world, player).pending.push(group);
+                    self.phase = PatrolPhase::Goal { group, target };
+                    return Some(PatrolAction::Filter(group));
+                }
+                PatrolPhase::Goal { group, target } => {
+                    let goal = super::goal_obj::GoalSeed::PatrolRoute { group: target.patrol, target: target.point }
+                        .insert_in(world, true)
+                        .expect("a patrol accepts absent targets");
+                    self.phase = PatrolPhase::Install { group, goal };
+                    // Filtering may have installed a goal. Its destructor
+                    // must still see the old link and the new goal's holders.
+                    let old = go::goal_of(world, group);
+                    if old != 0 {
+                        return Some(PatrolAction::Delete(old));
+                    }
+                }
+                PatrolPhase::Install { group, goal } => {
+                    go::install_goal::<H>(world, group as G, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
+                    return Some(PatrolAction::Plan(group));
+                }
+            }
+        }
+    }
+}
+
+/// Restore patrols from the last waiting unit to the first. Release the
+/// waiting list only after every new order has run.
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let mut remaining = None;
-    while let Some(PatrolTarget { unit, point, patrol }) = h.next_patrol_target(p, &mut remaining) {
-        let g = go::new(h, GroupKind::Active, p, 0);
-        // SAFETY (below): the new live group
-        go::add(h, g, unit);
-        h.player_groups_push(p, go::GroupList::Pending, g as u64);
-        h.keep_mobile(g as u64);
-        let goal = h.new_patrol_goal(point, patrol);
-        go::clear_goal(h, g);
-        go::order_goal(h, g, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
-        h.plan_patrol(g as u64);
+    let mut pass = PatrolRestore::default();
+    while let Some(action) = h.update_world(|world| pass.advance::<H>(world, p)) {
+        match action {
+            PatrolAction::Depart { group, unit, departure } => go::finish_admission(h, group, unit, Some(departure)),
+            PatrolAction::Filter(group) => h.keep_mobile(group),
+            PatrolAction::Delete(goal) => h.delete_goal(goal),
+            PatrolAction::Plan(group) => h.plan_patrol(group),
+        }
     }
     h.list_clear(p, PlayerList::Repatrol, true);
 }
@@ -1914,24 +1963,6 @@ pub mod game {
                             .expect("live player for mLists")
                     })
                 }
-                fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget> {
-                    self.inspect(|world, _| {
-                        let count = remaining.get_or_insert_with(|| {
-                            player_lists::with_player_lists_in(world, player, |lists| lists[PlayerList::Repatrol].len())
-                                .expect("live player for mLists")
-                        });
-                        while *count != 0 {
-                            *count -= 1;
-                            if let Some(target) = repatrol_target(world, player, *count) {
-                                return Some(target);
-                            }
-                        }
-                        None
-                    })
-                }
-                fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
-                    crate::units::goal_calls::patrol_in(self.world_owner(),true, patrol, point)
-                }
                 fn keep_mobile(&mut self, group: u64) {
                     crate::units::ag_host::ee_units_ag_keep_mobile(self.world_owner(),group);
                 }
@@ -2372,6 +2403,35 @@ mod selection_transaction_tests {
             (80, 0, 7, true, vec![TOWN_A, TOWN_B])
         );
     }
+}
+
+#[test]
+fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filtering() {
+    use crate::units::group_host::GameGroups;
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let group = go::new_active_group(&mut world, player);
+    let route = world.patrol_groups_mut().alloc(Default::default());
+    let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let held = world.units().holders(id).unwrap();
+    let old = world.goals_mut().alloc(1, true, 0).to_raw();
+    world.groups_mut().get_raw_mut(group).unwrap().goal = old;
+    let target = PatrolTarget { unit: 0, point, patrol: route.to_raw() };
+    let mut restore = PatrolRestore { remaining: Some(0), phase: PatrolPhase::Goal { group, target } };
+    assert!(matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Delete(goal)) if goal==old));
+    assert_eq!(go::goal_of(&world, group), old);
+    assert_eq!(world.units().holders(id), Some(held + 1));
+    assert!(
+        matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Plan(planned)) if planned==group)
+    );
+    let goal = go::goal_of(&world, group);
+    assert_ne!(goal, old);
+    assert_eq!(super::patrol::group_in(&world, goal), route.to_raw());
+    let fields = go::active_group_fields(&world, group);
+    assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);
+    assert!(!fields.mIsQueued);
+    assert!(restore.advance::<GameGroups>(&mut world, player).is_none());
 }
 
 #[test]

@@ -103,9 +103,9 @@ impl WideText {
     }
 
     /// `UWideString::Load(file)`: the byte size, then the bytes (converted as a loaded string is); on a failure the
-    /// text is emptied. Nothing is read into an unallocated text (0).
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
-        let Some(text) = &mut self.0 else { return 0 };
+    /// text is emptied. Nothing is read into an unallocated text.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> ee_base::fs::Result<()> {
+        let Some(text) = &mut self.0 else { return Ok(()) };
         let mut record = UWideString::new();
         let result = record.load(file);
         text.clear();
@@ -113,9 +113,9 @@ impl WideText {
         result
     }
 
-    /// `UWideString::Save(file)`: the byte size, then the bytes. Nothing is written for an unallocated text (0).
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
-        let Some(text) = &self.0 else { return 0 };
+    /// `UWideString::Save(file)`: the byte size, then the bytes. Nothing is written for an unallocated text.
+    pub fn save(&self, file: &mut dyn FsWrite) -> ee_base::fs::Result<()> {
+        let Some(text) = &self.0 else { return Ok(()) };
         UWideString::from_bytes(text).save(file)
     }
 }
@@ -156,11 +156,11 @@ mod tests {
 
     #[test]
     fn a_saved_text_loads_back() {
-        let mut file = ee_base::fs::EeFsMemFile::new(64, true, 1);
-        assert_eq!(WideText::from_bytes(b"Start").save(&mut file), 0);
-        file.set_position(0, 0);
+        let mut file = ee_base::fs::MemoryBuffer::new(64, true, 1);
+        assert_eq!(WideText::from_bytes(b"Start").save(&mut file), Ok(()));
+        file.rewind();
         let mut back = WideText::new();
-        assert_eq!(back.load(&mut file), 0);
+        assert_eq!(back.load(&mut file), Ok(()));
         assert_eq!(back.bytes(), b"Start");
     }
 }

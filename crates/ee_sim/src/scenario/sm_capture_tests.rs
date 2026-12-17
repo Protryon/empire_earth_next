@@ -33,7 +33,7 @@ struct Files {
 impl CaptureFiles for Files {
     fn new_file(&mut self) -> MemoryFile {
         self.made += 1;
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
     }
 
     fn finish_file(&mut self, file: MemoryFile) {
@@ -54,7 +54,7 @@ impl CaptureFiles for Files {
             CaptureSave::Manager(id) => id.to_raw(),
             CaptureSave::Groups(player) => player,
         };
-        file.state_mut().write(&object.to_le_bytes());
+        let _ = file.state_mut().write(&object.to_le_bytes());
         if let Some((manager, next)) = self.replace_next.take() {
             if let Some(m) = world.scenario_mut().manager_mut(manager) {
                 let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);

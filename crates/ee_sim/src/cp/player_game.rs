@@ -1546,33 +1546,27 @@ pub fn repair_managers_in(
     }
 }
 
-/// Restore always succeeds, including when placement is absent. Complete
-/// PLCE before sampling the attack clock, then release the world before
-/// repairing the first resource centre.
-struct RestoreCenters<'a>(&'a EeCpPlaceCtx);
-impl PlayerMutation for RestoreCenters<'_> {
-    type Output = Vec<u64>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let ctx = self.0;
-        let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
-        let player = world.player_by_handle(ctx.player).expect("registered player");
-        let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
-        let sites = center.map(|town| pg::restored_sites(world, ctx, town));
-        let player = world.player_by_handle_mut(ctx.player).expect("registered player");
-        let placement = &mut player.computer_mut().expect("computer player").objects.placement;
-        if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
-            Arc::make_mut(p).restore_sites(sites);
-        }
-        if let Some(mut scope) = scope {
-            scope.word(0);
-            scope.finish_placement(placement.as_deref());
-        }
-        let now = clock(world);
-        let p = world.player_by_handle_mut(ctx.player).expect("registered player");
-        let f = &mut p.computer_mut().expect("computer player").fields;
-        f.rebase_attack_time(now);
-        f.lists().handles().collect()
+/// Publish the restored placement before rebasing the attack timer. Each
+/// centre's restore record then precedes any favourite selection.
+fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, u32)) -> i32 {
+    let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
+    let player = world.player_by_handle(ctx.player).expect("registered player");
+    let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
+    let sites = center.map(|town| pg::restored_sites(world, ctx, town));
+    let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+    let placement = &mut player.computer_mut().expect("computer player").objects.placement;
+    if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
+        Arc::make_mut(p).restore_sites(sites);
     }
+    if let Some(mut scope) = scope {
+        scope.word(0);
+        scope.finish_placement(placement.as_deref());
+    }
+    let now = clock(world);
+    let p = world.player_by_handle_mut(ctx.player).expect("registered player");
+    let f = &mut p.computer_mut().expect("computer player").fields;
+    f.rebase_attack_time(now);
+    super::resource_center::restore_all(world, ctx.player, version)
 }
 
 struct RestoreRoster {
@@ -1611,23 +1605,28 @@ impl PlayerMutation for RestoreRoster {
 
 /// A domain can need two draws. Publish its choice and scan the next
 /// domains on re-entry, sampling the current epoch for each history row.
-struct FavoritePass {
-    player: u64,
+struct FavoritePass<'a> {
+    ctx: &'a EeCpPlaceCtx,
     choices: super::favorites::Favorites,
     selected: Option<u32>,
     restore: Option<RestoreRoster>,
-    centers: Option<bool>,
+    restore_centers: bool,
+    result: i32,
 }
 
-impl PlayerMutation for &mut FavoritePass {
+impl PlayerMutation for &mut FavoritePass<'_> {
     type Output = Option<super::favorites::Lines>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if let Some(success) = self.centers.take() {
+        if std::mem::take(&mut self.restore_centers) {
+            let version = self.restore.as_ref().expect("restore version").version;
+            if self.result == 0 {
+                self.result = restore_centers(world, self.ctx, version);
+            }
             let now = clock(world);
-            let player = world.player_by_handle_mut(self.player).expect("registered player");
-            player.computer_mut().expect("computer player").fields.finish_center_restore(now, success);
+            let player = world.player_by_handle_mut(self.ctx.player).expect("registered player");
+            player.computer_mut().expect("computer player").fields.finish_center_restore(now, self.result == 0);
         }
-        let next = self.choices.advance(world, self.player, self.selected.take());
+        let next = self.choices.advance(world, self.ctx.player, self.selected.take());
         if next.is_none() {
             if let Some(roster) = self.restore.take() {
                 roster.apply_in(world);
@@ -1637,30 +1636,27 @@ impl PlayerMutation for &mut FavoritePass {
     }
 }
 
-fn choose_favorites(cp: &Cp<'_>, load: Option<(bool, RestoreRoster)>) {
-    let (centers, restore) = load.unzip();
+fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
+    let (result, restore) = load.unzip();
     let mut pass = FavoritePass {
-        player: cp.me(),
+        ctx: &cp.ctx,
         choices: super::favorites::Favorites::new(restore.is_some()),
         selected: None,
+        restore_centers: restore.is_some(),
         restore,
-        centers,
+        result: result.unwrap_or_default(),
     };
     while let Some(lines) = cp.notify(&mut pass) {
         pass.selected = Some(lines.draw(&cp.session().shared.random));
     }
+    pass.result
 }
 
 fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
-    let mut r = result;
-    if r == 0 {
-        let centers = cp.notify(RestoreCenters(&cp.ctx));
-        r = pg::centers_restore_in(cp, (major, minor), &centers);
-    }
     let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
-    choose_favorites(cp, Some((r == 0, roster)));
+    let r = choose_favorites(cp, Some((result, roster)));
     s.i(r as i64);
     r
 }

@@ -709,7 +709,7 @@ impl TechTreeReload {
             skip_research,
             epoch_range: (0, 0),
             media: Vec::new(),
-            file: MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)),
+            file: MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1)),
             step: ReloadStep::Capture,
         }
     }
@@ -748,7 +748,7 @@ impl TechTreeReload {
             }
             ReloadStep::Bind => {}
             ReloadStep::Load => {
-                self.file.state_mut().set_position(0, 0);
+                let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
                     let result = FileHandle::lend_memory(&mut self.file, |file| {
                         load_player_tree_in(world, tree, SaveCtx::of(file), crate::save_versions::CURRENT)
@@ -1072,6 +1072,11 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
 
 pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
+    // A release callback can leave only the RTS base while the arena
+    // still resolves the handle. Its class and upgrade are no longer live.
+    if !u.is_unit() {
+        return 0;
+    }
     let Some(c) = u.class_in(world) else { return 0 };
     let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)

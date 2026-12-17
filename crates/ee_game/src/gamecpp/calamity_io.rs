@@ -17,6 +17,7 @@ use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK` (lle_enums.h).
 const ERROR_OK: i32 = 0;
@@ -65,38 +66,30 @@ impl CalamityFile for CalamityIoCtx<'_> {
 
     fn rectangle(&mut self) -> i32 {
         let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
-        let mut file = FileHandle::from_raw(self.file.0 as usize);
+        let mut file = self.file.0;
         if self.loading {
-            rect_load(r, &mut file)
+            rect_load(r, &mut file).code()
         } else {
-            rect_save(r, &mut file)
+            rect_save(r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
-        point_io(
-            &mut crate::gamecpp::records::cal_links(self.calamity).mTargetLocation,
-            self.file.0 as *mut c_void,
-            self.loading,
-        )
+        point_io(&mut crate::gamecpp::records::cal_links(self.calamity).mTargetLocation, self.file.0, self.loading)
     }
     fn shake_location(&mut self) -> i32 {
-        point_io(
-            &mut crate::gamecpp::records::cal_links(self.calamity).mShakeLocation,
-            self.file.0 as *mut c_void,
-            self.loading,
-        )
+        point_io(&mut crate::gamecpp::records::cal_links(self.calamity).mShakeLocation, self.file.0, self.loading)
     }
     fn effect_generation(&mut self) -> i32 {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.db, self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
+        ee_gamecpp_calamity_io_class(self.db, self.calamity as *mut c_void, self.file.0, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, false)
+        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0, self.loading, false)
     }
     fn tile_y(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, true)
+        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
         let handle = &mut crate::gamecpp::records::cal_links(self.calamity).mEffectHandle;
@@ -112,11 +105,11 @@ impl CalamityFile for CalamityIoCtx<'_> {
 }
 
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
-fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
+fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loading: bool) -> i32 {
     if loading {
-        point_3d_load(p, &mut FileHandle::from_raw(file as usize))
+        point_3d_load(p, &mut file).code()
     } else {
-        point_3d_save(p, &mut FileHandle::from_raw(file as usize))
+        point_3d_save(p, &mut file).code()
     }
 }
 
@@ -161,11 +154,11 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 pub fn ee_gamecpp_calamity_io(
     db: &ee_sim::tech::calamity_record::Calamities,
     calamity: *mut c_void,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
     loading: bool,
 ) -> i32 {
     let c = calamity as P;
-    let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file as P), loading };
+    let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file), loading };
     let fields = super::records::ref_mut(crate::gamecpp::records::cal_fields(c));
     if loading {
         let mut f = *fields;
@@ -281,13 +274,13 @@ impl ContagionIo for GameContagion {
         super::records::kl_mut(class).mFunctor as P as u64
     }
     fn calamity_dump(&mut self, calamity: u64, file: u64) {
-        super::calamity_objects::calamity_dump(calamity as P, file as P);
+        super::calamity_objects::calamity_dump(calamity as P, FileHandle::from_raw(file as P));
     }
     fn text(&mut self, file: u64, text: &str) {
-        super::write_dump_text(file as P, text);
+        super::write_dump_text(FileHandle::from_raw(file as P), text);
     }
     fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
-        let f = Pf(file as P);
+        let f = Pf(FileHandle::from_raw(file as P));
         (match number {
             ContagionNumber::ReadUlong(v) => f.read_ulong(v),
             ContagionNumber::ReadLong(v) => f.read_long(v),

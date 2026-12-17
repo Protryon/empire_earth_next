@@ -149,9 +149,6 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
-    fn set_land_planet(&mut self, unit: u64) {
-        crate::units::uu_cloak::game::set_land_planet(self.world_owner(), unit);
-    }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(self.world_owner(), unit);
         if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {

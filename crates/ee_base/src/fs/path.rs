@@ -2,52 +2,52 @@
 //! the directories first, in order, then in the archives; `ListFiles` lists the archives' members and the files
 //! under each directory (relative to it).
 
+use crate::ustring::UString;
 use std::ffi::{CStr, CString};
 
-use crate::fs::archive_obj::EeFsArchiveObj;
-use crate::fs::memfile::EeFsMemFile;
-use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-use crate::fs::status;
+use crate::fs::archive_obj::ArchiveFile;
+use crate::fs::error::{Error, Result};
+use crate::fs::memfile::MemoryBuffer;
+use crate::fs::spec::{FileSpec, TempSpec};
 
 /// `FindFile(name, outFile, outDirectory)`'s search: the directories in order (each searched by a copy of its spec,
 /// so no search handle is shared between threads), then the archives (the name lower-cased). A file found in a
 /// directory is left in `found` and in `out_directory`; a member found in archive `*out_archive` is handed back in
-/// `*out_member` and `out_directory` becomes that archive's file. kErrorNotFound when neither has it.
+/// `*out_member` and `out_directory` becomes that archive's file. `NotFound` when neither has it.
 #[allow(clippy::too_many_arguments)]
 pub fn path_find(
     directories: &[TempSpec],
-    archives: &[Box<EeFsArchiveObj>],
-    name: &EeFsString,
-    found: &mut EeFsSpec,
-    out_directory: &mut EeFsSpec,
-    out_member: &mut Option<EeFsMemFile>,
+    archives: &[Box<ArchiveFile>],
+    name: &UString,
+    found: &mut FileSpec,
+    out_directory: &mut FileSpec,
+    out_member: &mut Option<MemoryBuffer>,
     out_archive: &mut usize,
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
-) -> i32 {
+    startup_volume: &UString,
+    startup_directory: &UString,
+) -> Result<()> {
     let Ok(pattern) = CString::new(name.bytes()) else {
-        return status::NOT_FOUND;
+        return Err(Error::NotFound);
     };
     for d in directories {
         let mut directory = TempSpec::clone_from(&d.0);
-        if directory.0.first_file(&pattern, found, startup_volume, startup_directory) == status::OK {
+        if directory.0.first_file(&pattern, found, startup_volume, startup_directory).is_ok() {
             out_directory.assign(found);
             directory.0.close_search();
-            return status::OK;
+            return Ok(());
         }
     }
     let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
     lowered.change_case(false);
     for (i, archive) in archives.iter().enumerate() {
-        let (result, member) = archive.find_member(lowered.bytes());
-        if result == status::OK {
+        if let Some((member, Ok(()))) = archive.find_member(lowered.bytes()) {
             out_directory.assign(archive.archive_file());
-            *out_member = member;
+            *out_member = Some(member);
             *out_archive = i;
-            return status::OK;
+            return Ok(());
         }
     }
-    status::NOT_FOUND
+    Err(Error::NotFound)
 }
 
 /// `ListFiles`' walk of the directories: every match of `pattern` in each directory, named relative to it, handed
@@ -56,11 +56,11 @@ pub fn path_find(
 pub fn path_list_directories(
     directories: &[TempSpec],
     pattern: &CStr,
-    previous: i32,
+    previous: Result<()>,
     sink: &mut impl FnMut(&CStr),
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
-) -> i32 {
+    startup_volume: &UString,
+    startup_directory: &UString,
+) -> Result<()> {
     let mut result = previous;
     let mut file = TempSpec::new();
     file.0.basic_init();
@@ -69,7 +69,7 @@ pub fn path_list_directories(
         let root_length = (root.0.volume.length().wrapping_add(root.0.directory.length())) as usize;
         let mut directory = TempSpec::clone_from(&root.0);
         result = directory.0.first_file(pattern, &mut file.0, startup_volume, startup_directory);
-        while result == status::OK {
+        while result.is_ok() {
             let whole = file.0.full_path_bytes();
             let rel = whole.get(root_length..).unwrap_or(&[]);
             let capped = &rel[..rel.len().min(259)];

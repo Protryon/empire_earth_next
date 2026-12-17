@@ -17,6 +17,7 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals::{get, set};
 use crate::gamecpp::records;
 use crate::screens::scratch::{values as slots, WideSlot as S};
+use ee_base::fs::ResultCode as _;
 
 // ---- the helpers
 
@@ -333,12 +334,12 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
 pub fn send_to_server(message: usize) {
-    net::global().local_input(message, SLOT_SERVER);
+    net::global().local_input(message, SLOT_SERVER).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
 pub(crate) fn guaranteed_local(message: usize) {
-    net::global().guaranteed_local_input(message, SLOT_NONE);
+    net::global().guaranteed_local_input(message, SLOT_NONE).ok();
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
@@ -378,14 +379,14 @@ pub fn server_paused(server: usize) -> bool {
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
     if let Some(s) = net::net(server as *const c_void).server {
-        s.pause_game(true);
+        s.pause_game(true).ok();
     }
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
     if let Some(s) = server() {
-        s.start_threads();
+        s.start_threads().ok();
     }
 }
 
@@ -397,7 +398,7 @@ pub fn server_stop_ping() {
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
     if let Some(s) = server() {
-        s.allow_new_players(allow);
+        s.allow_new_players(allow).ok();
     }
 }
 
@@ -409,7 +410,7 @@ pub fn server_set_game_state(state: u32) {
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
     if let Some(s) = server() {
-        s.abort_xfer(id);
+        s.abort_xfer(id).ok();
     }
 }
 
@@ -833,7 +834,7 @@ static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([
 
 /// `SPIMGetOutputDevices(names, 16)`.
 pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::mixer::ffi::SPIMGetOutputDevices();
+    let devices = ee_audio::mixer::real::SPIMGetOutputDevices();
     let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let count = devices.len().min(names.len());
     for (slot, name) in names.iter_mut().zip(devices) {
@@ -1320,35 +1321,34 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
 /// `file.Read(*value)` (an `unsigned long`).
-pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+pub fn cl_read_ulong(mut file: FileHandle, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    FileHandle::from_raw(file as usize).read_u32(value.0)
+    file.read_u32().store_in(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
-pub fn cl_read_string(file: usize) -> i32 {
-    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString))
-        .load(&mut FileHandle::from_raw(file as usize))
+pub fn cl_read_string(mut file: FileHandle) -> i32 {
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut file).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
-pub fn cl_read_colour(file: usize) -> i32 {
-    ee_data::value_codecs::color_load(&mut colour(), &mut FileHandle::from_raw(file as usize))
+pub fn cl_read_colour(mut file: FileHandle) -> i32 {
+    ee_data::value_codecs::color_load(&mut colour(), &mut file).code()
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
-pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_value(&value.to_ne_bytes()))
+pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
+    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
 }
 
 /// `EEShimText(text).Save(file)`.
-pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut FileHandle::from_raw(file as usize))
+pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
+    UWideString::from_bytes(text.bytes()).save(&mut file).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
-pub fn cl_write_colour(file: usize) -> i32 {
-    ee_data::value_codecs::color_save(&colour(), &mut FileHandle::from_raw(file as usize))
+pub fn cl_write_colour(mut file: FileHandle) -> i32 {
+    ee_data::value_codecs::color_save(&colour(), &mut file).code()
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -1359,7 +1359,7 @@ use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
 pub fn send_local(message: usize) -> i64 {
-    i64::from(net::global().local_input(message, SLOT_NONE))
+    i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
 }
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
@@ -1422,7 +1422,7 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
 pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
     if let Some(s) = net::global().server {
-        s.enqueue_owned(message, 15000, 12);
+        s.enqueue_owned(message, 15000, 12).ok();
     }
 }
 
@@ -1508,7 +1508,7 @@ pub fn gv_client_playback() -> bool {
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
 pub fn rc_go_request_pause() {
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
-    net::global().local_input(message, SLOT_NONE);
+    net::global().local_input(message, SLOT_NONE).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
@@ -1600,13 +1600,21 @@ pub fn server_refuse_boot(server: usize, player: &super::lobby_form::LobbyPlayer
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
 pub fn validate_save_game(spec: usize) -> bool {
     let message = str_direct::scratch_handle(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec as *mut c_void, message as *mut c_void)
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(
+        ee_base::fs::FileHandle::from_raw(spec),
+        message as *mut c_void,
+    )
 }
 
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec as *mut c_void, leaks);
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(
+        crate::sim_world::cell(),
+        world,
+        ee_base::fs::FileHandle::from_raw(spec),
+        leaks,
+    );
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
