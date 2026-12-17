@@ -255,7 +255,8 @@ pub mod game {
     ) -> impl FnOnce() -> Result<(), Divergence> {
         let report = inspect(world);
         let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
-        let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
+        let observed =
+            report.unrecorded.and_then(|_| world.shared.clock.simulation_snapshot()).map_or(0, |p| p.mNumTicksDone);
         let mut capture = Capture { tick: observed, recording: world.shared.recording.clone() };
         move || {
             report.publish(&mut capture, at)?;

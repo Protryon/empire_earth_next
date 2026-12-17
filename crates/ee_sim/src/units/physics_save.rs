@@ -107,6 +107,13 @@ impl SessionClock {
         self.published_time.game_ms().is_some().then(|| self.saved())
     }
 
+    /// Tick consumers can also run in a standalone match. Keep the
+    /// public snapshot tied to publication for the game and renderer.
+    pub(crate) fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        (state.standalone_speed.is_some() || self.published_time.game_ms().is_some()).then_some(state.saved)
+    }
+
     pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
         if self.published_time.game_ms().is_some() {
             self.update(|saved| saved.mTimeOfDayRuns = enabled);
@@ -120,7 +127,14 @@ impl SessionClock {
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).standalone_speed
+        self.standalone_time_and_speed().map(|(_, speed)| speed)
+    }
+
+    /// Sample both fields under one guard. A staged live session has no
+    /// standalone rate even when its saved clock is already populated.
+    pub(crate) fn standalone_time_and_speed(&self) -> Option<(u32, f32)> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed))
     }
 
     pub(super) fn update_rate(&self, speed: f32, standalone: bool, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {

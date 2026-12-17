@@ -1,9 +1,8 @@
-//! TEST ONLY: the capture's map, mini map and cheat list records whose data the C++ hands over whole (were
-//! EEAppCaptureWorld.cpp's `EEAppCaptureChecksumImpl`, `EEAppCaptureMiniMapPixelsImpl`,
+//! TEST ONLY: the capture's mini map and cheat list records whose data the C++ hands over whole (were
+//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`,
 //! `EEAppCaptureMiniMapSnapshotImpl` and `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile). The game's
 //! units call these directly: they are no C++ unit, so the TEST ONLY code adds no edge to the C++ graph.
 //!
-//! - MAPK: the map checksum's cursor before, its result, the cursor after.
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.
 //! - CHLS: a cheat line's bytes.
@@ -13,16 +12,6 @@ use ee_sim::app::capture;
 
 use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
-
-/// MAPK: `EEMap::GetChecksum`'s cursor before, its result and the cursor after.
-pub fn ee_app_capture_map_checksum(recording: &capture::Recording, before: u32, result: i32, after: u32) {
-    if !recording.active() {
-        return;
-    }
-    let mut r = Payload::default();
-    r.u32(before as u32).i32(result as i32).u32(after as u32);
-    recording.commit(tag(b"MAPK"), &r.0);
-}
 
 fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) -> Payload {
     let mut r = Payload::default();
@@ -137,7 +126,6 @@ mod tests {
     #[test]
     fn nothing_without_a_capture() {
         let recording = capture::Recording::default();
-        ee_app_capture_map_checksum(&recording, 1, 2, 3);
         ee_app_capture_minimap_pixels(&recording, [0, 4, 0, 4], &[], 4);
         ee_app_capture_cheat_list(&recording, c"");
     }

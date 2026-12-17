@@ -8,6 +8,7 @@
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
+use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -97,8 +98,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             {
                 r.bounding_radius = g.size;
                 let s = &mut r.shot;
-                let duration = g.duration as f32 * 0.00001;
-                s.speed = duration / s.path.direction.magnitude();
+                s.speed = ShotFlight::launch(&s.path, g.duration).speed;
                 if ball {
                     s.glow_scale = 0.1;
                     s.scale = 1.0;
@@ -190,33 +190,38 @@ pub(crate) fn shot<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Step => {
-            let position = {
-                let s = &mut r.shot;
-                s.position += g.tick_time * s.speed;
-                s.position
+            let s = &mut r.shot;
+            let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
+                s.position = frame.position;
+                frame.project(&s.path)
+            } else {
+                // Pulse balls and direct operations outside manager traversal.
+                let mut flight = ShotFlight { position: s.position, speed: s.speed };
+                let step = flight.step(&s.path, g.tick_time, ball);
+                s.position = flight.position;
+                step
             };
-            if position <= 1.0 {
-                {
-                    let point = r.shot.path.point_at(position);
+            match step {
+                ShotStep::Travel(point) => {
                     r.transformation.m[0][3] = point.x;
                     r.transformation.m[1][3] = point.y;
                     r.transformation.m[2][3] = point.z;
+                    h.move_to_transformation(r);
+                    if ball {
+                        pulse(&mut r.shot);
+                    }
+                    0
                 }
-                h.move_to_transformation(r);
-                if ball {
-                    pulse(&mut r.shot);
-                }
-                0
-            } else if ball {
-                if position < 1.5 {
+                ShotStep::Expand => {
                     explode(&mut r.shot);
                     0
-                } else {
+                }
+                ShotStep::Hit(hit) => {
+                    h.shot_hit(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                    h.tracer_hit(hit);
                     7
                 }
-            } else {
-                h.shot_hit(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
-                7
+                ShotStep::Finished => 7,
             }
         }
         _ => 0,

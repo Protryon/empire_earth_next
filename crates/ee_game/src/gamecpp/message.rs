@@ -105,10 +105,6 @@ pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P,
     group_member(owner, g, i as usize).unwrap_or(0)
 }
 
-pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, unit: P) -> bool {
-    with_members(owner, g, |members| members.contains(&(unit as u64)))
-}
-
 /// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
 fn set_local(e: P, player: i32) {
     super::fx_world::ee_gamecpp_fw_set_local(e, player);
@@ -215,29 +211,30 @@ fn chat_game_line(text: P) {
 
 // ---- the Execute bodies the C++ kept (kNetMsgBodies' order; ee_sim netmsg's GameMessage)
 
-/// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
-/// are bought; the choice locked for players other than the local one.
+/// Decode the approved choice and resolve its localized name. The simulation
+/// owns the purchase, including duplicate handling and remote player locks.
 fn civ_upgrades_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+    use ee_sim::ids::PlayerId;
+    use ee_sim::tech::{civ_file::Civilization, civ_session::GrantRules};
+    let Some(slot) = PlayerId::new(get_byte(m, 1)) else { return };
+    let rules = GrantRules {
+        can_buy: md::can_buy_civilization(),
+        allow_custom: crate::civilization::allow_custom(),
+        local: PlayerId::from_index(super::records::g_fields().mCurrentPlayer as usize),
+    };
     let name = new_str();
-    let index = get_byte(m, 1) as i64;
-    let pl = world_player(index);
-    let apply = if md::can_buy_civilization() { !psaved(pl).mCivUpgradesPurchased } else { true };
-    if apply {
-        // name = m->mString
-        wstr::assign(name.0, &super::mrecord::string(m));
-        if get_i32(m, 2) != 0 {
-            res(&name, get_i32(m, 2) as i64);
-        }
-        super::pl_civ_set_name(pl, name.0);
-        // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
-        let upgrades = civ_upgrades(m);
-        crate::civilization::ee_gamecpp_civ_add_upgrades(owner, pl as u64, &upgrades, index as i32, true);
-        psaved(pl).mCivUpgradesPurchased = true;
-        if pl != current() {
-            psaved(pl).mCivilizationChosen = true;
-            psaved(pl).mCivilizationLocked = true;
-        }
+    wstr::assign(name.0, &super::mrecord::string(m));
+    let resource = get_i32(m, 2);
+    if resource != 0 {
+        res(&name, i64::from(resource));
     }
+    let choice = Civilization { name: wstr::bytes(name.0), upgrades: civ_upgrades(m) };
+    let Some(application) = choice.accept(owner, slot, rules) else { return };
+    #[cfg(not(test))]
+    if let Some(files) = application.capture() {
+        crate::screens::civ_capture::manager(&mut Ffi, files);
+    }
+    application.finish();
 }
 
 /// A message's list as civilization upgrades (`GetList<EECivUpgrade>()`).
@@ -654,9 +651,6 @@ pub fn msg_world_act(
         WorldCommand::LoadPercent { player, percent } => {
             md::ui_set_load_percent(player as i32, percent as u32);
         }
-        WorldCommand::PostPhysics { event } => {
-            md::physics_post(event as u32);
-        }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }
@@ -837,21 +831,8 @@ fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, stat
     crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
-/// EEPlayer::UnselectAllUnits.
-fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    ee_sim::units::player_body::unselect_all_units(
-        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        pl as u64,
-    );
-}
-
 /// a player's one action.
-pub fn msg_player_act(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    command: PlayerCommand,
-    pl: P,
-    recording: &ee_sim::app::capture::Recording,
-) {
+pub fn msg_player_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: PlayerCommand, pl: P) {
     match command {
         PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current() {
@@ -868,23 +849,8 @@ pub fn msg_player_act(
                 md::ui_update_jit();
             }
         }
-        PlayerCommand::Cheat { code, arg } => {
-            let cheats = super::records::ref_of(super::cheats::game_cheats());
-            super::cheats::ee_gamecpp_cheats_apply(
-                owner,
-                cheats,
-                code as i32,
-                prts(pl).mPlayerID as i32,
-                arg as i32,
-                recording,
-            );
-        }
         PlayerCommand::Acknowledge { unit } => {
             selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
-        }
-        PlayerCommand::Remove => {
-            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
-            set_game_result(owner, pl, 2);
         }
     }
 }
@@ -892,26 +858,6 @@ pub fn msg_player_act(
 /// The host's server's plain tail (`gCommunications`).
 fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
     with_server_tail(super::globals::get!(gCommunications) as P, f)
-}
-
-pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let mut groups = gh::GameGroups::for_owner(owner);
-    let viewed = group_obj::copy_player_selection(&mut groups, pl as u64);
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
-}
-
-pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    unselect_all(owner, pl);
-    group_obj::copy_player_selection(&mut gh::GameGroups::for_owner(owner), pl as u64);
-}
-
-pub(super) fn disable_player_jit(pl: P) {
-    if pfields(pl).mJITManufacturing {
-        pfields(pl).mJITManufacturing = false;
-        if pl == current() {
-            md::ui_update_jit();
-        }
-    }
 }
 
 /// The command captured the queue and destination. Only effect attachments

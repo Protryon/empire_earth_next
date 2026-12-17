@@ -239,7 +239,7 @@ impl TriggerState {
         // Read the original generation against the current simulation clock.
         if let Focus::GoalClock(goal) = focus {
             let start = crate::units::goal_obj::goal_start_time_in(world, goal);
-            let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+            let now = world.game_time_ms();
             return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
         }
         match focus {

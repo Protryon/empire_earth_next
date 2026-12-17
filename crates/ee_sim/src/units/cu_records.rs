@@ -790,6 +790,7 @@ pub enum Link {
     Holder,
     Mine,
     HomeBase,
+    LandAtHomeBase,
     LastAttacker,
     Container,
     HoldByGrowth,
@@ -1030,6 +1031,10 @@ impl Change {
                     Link::Holder => cx.mHolder = link,
                     Link::Mine => cx.mMine = link,
                     Link::HomeBase => cx.mHomeBase = link,
+                    Link::LandAtHomeBase => {
+                        cx.mHomeBase = link;
+                        cx.mFlightTime = 0;
+                    }
                     Link::LastAttacker => cx.mLastAttacker = link,
                     Link::Container => cx.mContainer = link,
                     Link::HoldByGrowth => {

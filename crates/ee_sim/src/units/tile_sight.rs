@@ -147,7 +147,7 @@ fn first_sighting(world: &mut World, player: u64) {
     } else {
         0
     };
-    let time = state.map_or(0, |v| v.game_time() as u32);
+    let time = world.game_time_ms();
     if let Some(pl) = world.player_by_handle_mut(player) {
         pl.stats_store.raise(0x18, 1, time, flags);
     }

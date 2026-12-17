@@ -352,7 +352,10 @@ pub(crate) struct DamageRoll {
 impl DamageRoll {
     const MIN: f32 = 0.05;
     const MAX: f32 = 0.2;
-    pub(crate) fn draw(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) -> Option<Self> {
+    pub(crate) fn draw(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        victim: impl Into<super::rec::UnitKey>,
+    ) -> Option<Self> {
         let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
             if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
                 return None;
@@ -384,7 +387,7 @@ impl DamageRoll {
 }
 
 /// Tracer impacts have no hit settlement phase.
-pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
+pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
     if let Some(roll) = DamageRoll::draw(owner, victim) {
         UnitStep::for_owner(owner, step::StepUnit::Retained(roll.key), |step| {
             let Some(id) = step.key else { return };
@@ -648,7 +651,7 @@ mod tests {
         assert_eq!(m.log, ["cloaked true"]);
     }
 
-    fn moving_space_unit() -> (crate::World, crate::ids::UnitId, u64) {
+    fn moving_space_unit() -> (crate::World, crate::ids::UnitId, crate::ids::UnitId) {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
@@ -664,9 +667,91 @@ mod tests {
         let mut victim = Box::new(crate::world::Unit::new(false));
         victim.unit.mUnitClass = Some(id);
         victim.unit.mComplexUnit = Some(complex);
-        let (_, handle) = world.units_mut().insert(victim, false);
+        let (victim, _) = world.units_mut().insert(victim, false);
         world.shared.random.set_seed(1);
-        (world, complex, handle)
+        (world, complex, victim)
+    }
+
+    #[test]
+    fn headless_shot_and_beam_consume_two_draws_only_on_the_hit_tick() {
+        use crate::world::effect_store::tracer::{ProjectileClock, ShotFlight, Tracer};
+        use crate::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use crate::world::graphic_effects::{EffectRow, GraphicKind};
+        use ee_base::math::types::{Ge3DLine, GeVector};
+        use ee_data::tables::EeDataGraphicEffectFields;
+
+        let path = Ge3DLine { start: Default::default(), direction: GeVector { x: 0., y: 10., z: 0. } };
+        let shot = ShotFlight::launch(&path, 5_000);
+        let beam = Tracer { timed: true, ..Default::default() };
+        for kind in [0x21, 0x26, 0x40] {
+            let is_beam = kind == 0x40;
+            let (world, complex, victim) = moving_space_unit();
+            let table = &world.shared.graphic_effects;
+            table.replace(vec![
+                None,
+                Some(EffectRow {
+                    fields: EeDataGraphicEffectFields {
+                        mKind: kind,
+                        mDuration: 1000,
+                        mParam5: 0.25,
+                        ..Default::default()
+                    },
+                    object: 0,
+                    linked: [0; 3],
+                }),
+            ]);
+            let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.get(1)).unwrap();
+            let mut store = EffectStore::new();
+            let handle = store.admit(11, true, 0, Some(clock));
+            let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+            for index in 1..=3 {
+                let mut update = EffectUpdate::new(EffectTick { tick_time: 100., ..Default::default() });
+                assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+                let Some(EffectAction::Step(11, tick)) = update.advance(&mut store) else {
+                    panic!("missing projectile")
+                };
+                let frame = tick.projectile.unwrap();
+                let hit = frame.hit(true);
+                assert_eq!(hit.is_some(), index == 3);
+                if let Some(hit) = hit {
+                    // The complex unit has no class. Only selecting the right
+                    // victim from the two retained keys can trigger a roll.
+                    let (source, target) = if is_beam { (complex, victim) } else { (victim, complex) };
+                    hit.settle(owner, Some(source), Some(target));
+                }
+                update.finish_step(frame.finished().then_some(handle));
+                if !is_beam && index == 3 {
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                }
+                assert_eq!(update.advance(&mut store), None);
+                owner.inspect(|w| {
+                    let roll = w.units().get(complex).unwrap().complex.mRoll;
+                    let expected = if index == 3 { (1_210_316_419, 0.2) } else { (1, 0.1) };
+                    assert_eq!((w.shared.random.seed(), roll), expected);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn replacing_the_victim_before_settlement_consumes_no_draws() {
+        use crate::world::effect_store::tracer::ProjectileHit;
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let (mut world, complex, victim) = moving_space_unit();
+        let handle = world.units().handle_of(victim).unwrap();
+        let unit = world.units_mut().remove(victim).unwrap().unit;
+        let (replacement, address) = world.units_mut().insert(unit, false);
+        assert_eq!(address, handle);
+        assert_ne!(replacement, victim);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        ProjectileHit::Beam.settle(owner, Some(replacement), Some(victim));
+        ProjectileHit::Shot.settle(owner, Some(victim), Some(replacement));
+        owner.inspect(|w| {
+            assert_eq!(w.units().get(complex).unwrap().complex.mRoll, 0.1);
+            assert_eq!(w.shared.random.seed(), 1);
+        });
     }
 
     #[test]

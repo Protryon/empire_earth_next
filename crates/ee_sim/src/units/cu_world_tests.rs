@@ -466,6 +466,30 @@ fn pending_links_never_publish_a_recycled_owner_or_peer() {
 }
 
 #[test]
+fn landing_waits_for_the_previous_base_release_and_respects_keep() {
+    use crate::units::step::UnitStep;
+    for (link, expected) in [(Link::HomeBase, 25), (Link::LandAtHomeBase, 0)] {
+        let mut world = crate::World::new();
+        let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (aircraft, unit) = add();
+        let (old, previous) = add();
+        let (target, next) = add();
+        let flight = &mut world.units_mut().get_mut(aircraft).unwrap().complex;
+        flight.mHomeBase = Some(old);
+        flight.mFlightTime = 25;
+        let change = LinkChange { previous, next, link };
+        let (pending, last) = PendingLink::begin(UnitStep::new(&mut world, unit, false), change).unwrap();
+        assert_eq!(last.unit, previous);
+        assert_eq!(world.units().get(aircraft).unwrap().complex.mFlightTime, 25);
+        pending.finish(UnitStep::new(&mut world, unit, false));
+        let flight = &world.units().get(aircraft).unwrap().complex;
+        assert_eq!(flight.mHomeBase, Some(target));
+        assert_eq!(flight.mFlightTime, expected);
+        assert_eq!(world.units().holders(target), Some(2));
+    }
+}
+
+#[test]
 fn surviving_holder_transfer_is_committed_in_one_step() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();

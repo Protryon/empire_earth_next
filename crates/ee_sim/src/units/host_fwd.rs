@@ -422,7 +422,7 @@ pub(super) fn deposit_resource(
         let unit = target.unit();
         let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
         let store = crate::units::rec::unit_in(world, container);
-        let now = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
+        let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
         Some((
             player,
             res_type,
@@ -627,7 +627,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn start_fanaticism(&mut self, unit: u64) -> f32 {
         UnitStep::for_owner(self.world_owner(), unit, |step| {
             let rule = step.world.data.entry(W::kWorldFanaticism as u32);
-            let time = step.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+            let time = step.world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
             let until = time.wrapping_add(rule.mLongValue as u32);
             UnitEdit::Cloaked(until).apply_in(step.world, unit);
             rule.mFloatValue

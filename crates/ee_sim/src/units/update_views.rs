@@ -2,7 +2,7 @@
 
 use crate::units::actions::*;
 
-use crate::world::view::{UnitView, WorldView};
+use crate::world::view::UnitView;
 
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
@@ -208,9 +208,7 @@ impl PendingStore {
             Self::HealDelay => UnitStore::HealDelay(host()?.unit_class().fields.mHealDelay),
             Self::Ammunition => UnitStore::Ammunition(host()?.unit_class().fields.mAmmunition as u32),
             Self::FlightTime => UnitStore::FlightTime(stats()?.upgrade().fields.mFlightTime),
-            Self::ConversionStart => {
-                UnitStore::ConversionStart(WorldView::from_world(world).map_or(0, |v| v.game_time() as u32))
-            }
+            Self::ConversionStart => UnitStore::ConversionStart(world.game_time_ms()),
             Self::Halt => UnitStore::Halt(stats().map_or(0.0, |s| s.upgrade().fields.mBC)),
         })
     }

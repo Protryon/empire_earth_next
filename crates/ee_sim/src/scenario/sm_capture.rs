@@ -750,6 +750,11 @@ pub struct RoundRecords {
 }
 
 impl RoundRecords {
+    #[cfg(not(test))]
+    pub(super) fn is_empty(&self) -> bool {
+        self.trigger.is_none() && self.save.is_none() && self.round.is_none()
+    }
+
     pub fn publish(self, recording: &crate::app::capture::Recording) {
         for record in self.into_records() {
             recording.commit(record.tag, &record.data);
