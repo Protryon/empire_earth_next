@@ -158,6 +158,45 @@ pub trait TextureHost: Sync {
     fn handle_destroyed(&self, _texture: usize, _surface: usize) {}
 }
 
+/// A texture's handles and flags, read out of it ([`EeGeTexture::handles`]) for the calls that may write or free it.
+#[derive(Clone, Copy)]
+pub struct TextureHandles {
+    host: &'static dyn TextureHost,
+    owner: usize,
+    manager: usize,
+    is_managed: bool,
+    frame_texture: usize,
+    is_promoted: bool,
+}
+
+impl TextureHandles {
+    /// `Promote`: the current frame's texture promoted by the manager unless it is.
+    pub fn promote(self) -> Result<(), i32> {
+        if self.is_promoted {
+            return Ok(());
+        }
+        match self.host.manager_promote(self.manager, self.frame_texture) {
+            OK => Ok(()),
+            e => Err(e),
+        }
+    }
+
+    /// `Dereference`: one reference dropped while others hold it; a managed texture at its last outside reference
+    /// removed from its manager.
+    pub fn dereference(self) {
+        let (host, owner) = (self.host, self.owner);
+        let count = host.texture_reference_count(owner);
+        let (dereference, remove) = texture::dereference_decision(count, self.is_managed);
+        if dereference {
+            host.texture_release(owner);
+        }
+        if remove {
+            // the original read `mManager` here, after the reference it dropped (one is left)
+            host.manager_remove(self.manager, owner);
+        }
+    }
+}
+
 /// The texture.
 pub struct EeGeTexture {
     host: &'static dyn TextureHost,
@@ -390,25 +429,21 @@ impl EeGeTexture {
 
     /// The destructor: the extra frames released (format 0) and frame 0 shown, the rasterizer's handle destroyed, the
     /// surface released; the object freed.
-    ///
-    /// # Safety
-    /// `p` is from [`EeGeTexture::new`] (`Box::into_raw`), at its last reference; it is freed.
-    pub unsafe fn destroy(p: *mut Self) {
-        let mut t = Box::from_raw(p);
-        if t.frame_format == 0 {
-            for i in 1..t.frame_count {
-                let frame = t.frame_at(i);
+    pub fn destroy(mut self) {
+        if self.frame_format == 0 {
+            for i in 1..self.frame_count {
+                let frame = self.frame_at(i);
                 if frame != 0 {
-                    t.host.texture_release(frame);
+                    self.host.texture_release(frame);
                 }
             }
-            t.set_frame(0);
-            t.frames = None;
+            self.set_frame(0);
+            self.frames = None;
         }
-        t.host.handle_destroyed(t.owner, t.surface);
-        if t.surface != 0 {
-            t.host.surface_release(t.surface);
-            t.surface = 0;
+        self.host.handle_destroyed(self.owner, self.surface);
+        if self.surface != 0 {
+            self.host.surface_release(self.surface);
+            self.surface = 0;
         }
     }
 
@@ -655,18 +690,16 @@ impl EeGeTexture {
         Ok(())
     }
 
-    /// `Promote`: the current frame's texture promoted by the manager unless it is.
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed: the manager writes the promoted texture, which may be this one.
-    pub unsafe fn promote(p: *mut Self) -> Result<(), i32> {
-        let (host, frame, manager) = ((*p).host, (*p).frame_texture, (*p).manager);
-        if (*p).current_frame(|t| t.is_promoted) {
-            return Ok(());
-        }
-        match host.manager_promote(manager, frame) {
-            OK => Ok(()),
-            e => Err(e),
+    /// What `Promote` and `Dereference` need, copied out: the manager writes or frees the texture, which may be this
+    /// one, so no borrow of it is held across the call.
+    pub fn handles(&self) -> TextureHandles {
+        TextureHandles {
+            host: self.host,
+            owner: self.owner,
+            manager: self.manager,
+            is_managed: self.is_managed,
+            frame_texture: self.frame_texture,
+            is_promoted: self.current_frame(|t| t.is_promoted),
         }
     }
 
@@ -680,24 +713,6 @@ impl EeGeTexture {
             self.corner = EeGeTexCoord { u, v };
         }
         self.has_changed = true;
-    }
-
-    /// `Dereference`: one reference dropped while others hold it; a managed texture at its last outside reference
-    /// removed from its manager.
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed; it may be freed.
-    pub unsafe fn dereference(p: *mut Self) {
-        let (host, owner, manager, managed) = ((*p).host, (*p).owner, (*p).manager, (*p).is_managed);
-        let count = host.texture_reference_count(owner);
-        let (dereference, remove) = texture::dereference_decision(count, managed);
-        if dereference {
-            host.texture_release(owner);
-        }
-        if remove {
-            // the original read `mManager` here, after the reference it dropped (one is left)
-            host.manager_remove(manager, owner);
-        }
     }
 
     /// `Load(file, description, screen, create_mipmaps, drop, frame_format)`: the decoded file's frames into
@@ -725,8 +740,8 @@ impl EeGeTexture {
                 let frame = self.frame_at(i);
                 if frame != 0 {
                     // GETexture's own Dereference
-                    // SAFETY: a frame this texture holds referenced, distinct from it
-                    unsafe { Self::dereference(host.texture(frame)) };
+                    // SAFETY: a frame this texture holds referenced, distinct from it; the borrow ends with the read
+                    unsafe { (*host.texture(frame)).handles() }.dereference();
                 }
             }
             self.frames = None;

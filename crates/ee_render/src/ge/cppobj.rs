@@ -7,9 +7,6 @@
 //! made once from the address its trait hands it; each handle has one audited dereference. A screen is a plain Rust
 //! record ([`GameScreen`]); a window or a texture manager is its Rust object behind one pointer ([`Slot`]).
 //!
-//! Each `UString` and `UWideString` holds a pointer to a Rust-owned record. String operations borrow the handle
-//! for the duration of the call. The text pointers remain valid only until the string changes or is freed.
-//!
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
@@ -45,20 +42,15 @@ impl CppCounted {
         Self { kind, rust: Cell::new(std::ptr::null_mut()), logical_shift: Cell::new(0) }
     }
 
-    /// A new object's handle (one reference): the `Arc`'s data pointer. Its Rust object is set with [`Self::adopt`].
+    /// A new object of `kind` (one reference), its Rust object made by `rust` from the object's handle (the `Arc`'s
+    /// data pointer).
     // the `Arc` is a strong count, not a share between threads: its handle crosses no thread with a live borrow
     #[allow(clippy::arc_with_non_send_sync)]
-    fn into_handle(self) -> usize {
-        Arc::into_raw(Arc::new(self)).expose_provenance()
-    }
-
-    /// Sets the Rust object of the object just made at `handle`.
-    ///
-    /// # Safety
-    /// `handle` is from [`Self::into_handle`], still referenced.
-    #[cfg(not(test))]
-    unsafe fn adopt(handle: usize, rust: *mut c_void) {
-        (*std::ptr::with_exposed_provenance::<CppCounted>(handle)).rust.set(rust);
+    fn make(kind: CountedKind, rust: impl FnOnce(usize) -> *mut c_void) -> Shared {
+        let object = Arc::new(Self::new(kind));
+        let handle = Arc::as_ptr(&object).expose_provenance();
+        object.rust.set(rust(handle));
+        Shared(NonNull::new(Arc::into_raw(object).cast_mut()).expect("an Arc"))
     }
 }
 
@@ -69,7 +61,7 @@ impl Drop for CppCounted {
         unsafe {
             match self.kind {
                 CountedKind::Borrowed => {}
-                CountedKind::Texture => crate::ge::texobj_tex::EeGeTexture::destroy(rust.cast()),
+                CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(),
                 #[cfg(not(test))]
                 CountedKind::Surface => crate::dx7::surfobj::ee_dx7sf_destroy(rust.cast()),
                 #[cfg(test)]
@@ -96,6 +88,12 @@ impl Shared {
     /// The object's address.
     pub fn handle(self) -> usize {
         self.0.as_ptr().expose_provenance()
+    }
+
+    /// The object's pointer (`GETexture*`, `GESurface*`), its provenance kept.
+    #[cfg(not(test))]
+    fn pointer(self) -> *mut c_void {
+        self.0.as_ptr().cast()
     }
 
     fn header<'a>(self) -> &'a CppCounted {
@@ -168,8 +166,8 @@ impl TextureShell {
 
     /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
     pub fn dereference(self) {
-        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
-        unsafe { crate::ge::texobj_tex::EeGeTexture::dereference(self.object()) }
+        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract); the borrow ends with the read
+        unsafe { (*self.object()).handles() }.dereference();
     }
 }
 
@@ -355,191 +353,6 @@ impl ScreenShell {
     }
 }
 
-/// A `UString` (one pointer wide, ee_base ustring handle.rs).
-pub type CppUString = ee_base::ustring::UString;
-
-/// A `UWideString` (one pointer wide, ee_base ustring handle.rs).
-pub type CppUWideString = ee_base::ustring::UWideString;
-
-/// `sizeof(UString)` (an element of a `new UString[n]` array).
-pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
-
-/// # Safety
-/// `address` is a live narrow string shared for the duration of the read.
-unsafe fn read_string<R>(address: usize, read: impl FnOnce(&CppUString) -> R) -> R {
-    read(&*(address as *const CppUString))
-}
-
-/// # Safety
-/// `address` is a live wide string shared for the duration of the read.
-unsafe fn read_wide<R>(address: usize, read: impl FnOnce(&CppUWideString) -> R) -> R {
-    read(&*(address as *const CppUWideString))
-}
-
-/// # Safety
-/// `address` is a live narrow string exclusively borrowed for the duration of the update.
-unsafe fn update_string<R>(address: usize, update: impl FnOnce(&mut CppUString) -> R) -> R {
-    update(&mut *(address as *mut CppUString))
-}
-
-/// `*target = UString(bytes)` (the bytes hold no NUL): a temporary string of the bytes assigned, then freed, as
-/// the C++ statement did (the target's capacity follows `operator=`'s rule).
-///
-/// # Safety
-/// `target` is a live, exclusively writable `UString`. The bytes must not alias its buffer.
-pub unsafe fn str_set_bytes(target: usize, bytes: &[u8]) {
-    update_string(target, |dst| dst.assign_bytes(bytes));
-}
-
-/// `*a == *b` (`UString::operator==`: `strcmp` of the texts is 0).
-///
-/// # Safety
-/// Both are live `UString`s.
-pub unsafe fn str_equal(a: usize, b: usize) -> bool {
-    read_string(a, |left| read_string(b, |right| left.bytes() == right.bytes()))
-}
-
-/// `&array[i]` of a `new UString[n]` array.
-pub fn str_at(array: usize, i: usize) -> usize {
-    array + i * USTRING_SIZE
-}
-
-/// `*target = *source` (`UWideString::operator=`).
-///
-/// # Safety
-/// Both handles are live. The target is exclusively writable and may be the source.
-pub unsafe fn wstr_assign(target: usize, source: usize) {
-    if target != source {
-        read_wide(source, |src| (*(target as *mut CppUWideString)).assign(src));
-    }
-}
-
-/// `s->GetLength()` of a `UWideString` (characters).
-///
-/// # Safety
-/// `s` is a live `UWideString`.
-pub unsafe fn wstr_length(s: usize) -> u32 {
-    read_wide(s, CppUWideString::length)
-}
-
-/// The strings the Graphics Engine's objects own, made and freed here (were the C++ hosts' `new UString`,
-/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: the Graphics Engine's
-/// object and model hosts, LLE/UI round 5 fork D). A string is a handle in a Rust allocation (the C++ class's
-/// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
-pub mod owned {
-    use super::*;
-
-    /// `new UString`.
-    pub fn str_new() -> usize {
-        Box::into_raw(Box::new(CppUString::new())) as usize
-    }
-
-    /// `new UString(*source)`.
-    ///
-    /// # Safety
-    /// `source` is a live `UString`.
-    pub unsafe fn str_new_copy(source: usize) -> usize {
-        Box::into_raw(Box::new(read_string(source, CppUString::clone))) as usize
-    }
-
-    /// `delete s` of a string from [`str_new`] or [`str_new_copy`] (NULL: nothing).
-    ///
-    /// # Safety
-    /// `s` is NULL or from those makers, not used again.
-    pub unsafe fn str_delete(s: usize) {
-        if s == 0 {
-            return;
-        }
-        drop(Box::from_raw(s as *mut CppUString));
-    }
-
-    /// `new UWideString` (the default capacity).
-    pub fn wstr_new_default() -> usize {
-        Box::into_raw(Box::new(CppUWideString::new())) as usize
-    }
-
-    /// `new UWideString(characters)`.
-    pub fn wstr_new(characters: u32) -> usize {
-        Box::into_raw(Box::new(CppUWideString::with_characters(characters))) as usize
-    }
-
-    /// `delete s` of a string from [`wstr_new`] or [`wstr_new_default`] (NULL: nothing).
-    ///
-    /// # Safety
-    /// `s` is NULL or from those makers, not used again.
-    pub unsafe fn wstr_delete(s: usize) {
-        if s == 0 {
-            return;
-        }
-        drop(Box::from_raw(s as *mut CppUWideString));
-    }
-
-    /// `new UString[n]`: `n` default strings in one allocation, after a word holding `n` (the C++ array cookie's
-    /// part; `new UString[0]` is a distinct address too).
-    pub fn str_array_new(n: usize) -> usize {
-        // the count, then `n` unallocated strings (all-zero words: a `UString` is one pointer wide)
-        let mut v: Vec<usize> = vec![0; n + 1];
-        v[0] = n;
-        let p = Box::into_raw(v.into_boxed_slice()).cast::<usize>();
-        // SAFETY: the strings follow the count, each a word that is written once here
-        unsafe {
-            for i in 1..=n {
-                p.add(i).cast::<CppUString>().write(CppUString::new());
-            }
-            p.add(1) as usize
-        }
-    }
-
-    /// `delete[] p` of an array from [`str_array_new`] (NULL: nothing).
-    ///
-    /// # Safety
-    /// `p` is NULL or from [`str_array_new`], not used again.
-    pub unsafe fn str_array_delete(p: usize) {
-        if p == 0 {
-            return;
-        }
-        let base = (p as *mut usize).sub(1);
-        let n = *base;
-        // the strings destroyed last to first, as `delete[]`
-        for i in (1..=n).rev() {
-            std::ptr::drop_in_place(base.add(i).cast::<CppUString>());
-        }
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1)));
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn the_owned_strings_are_handles() {
-            unsafe {
-                let s = str_new();
-                assert!(read_string(s, CppUString::is_allocated));
-                str_set_bytes(s, b"copy");
-                let c = str_new_copy(s);
-                str_set_bytes(s, b"overwritten");
-                str_delete(s);
-                assert_eq!(super::super::testing::text(c), "copy");
-                str_delete(c);
-                str_delete(0);
-                let w = wstr_new(0x100);
-                assert_eq!(wstr_length(w), 0);
-                wstr_delete(w);
-                let w = wstr_new_default();
-                assert_eq!(read_wide(w, CppUWideString::byte_length), 0);
-                wstr_delete(w);
-                let a = str_array_new(3);
-                assert_eq!(read_string(str_at(a, 2), CppUString::length), 0);
-                str_array_delete(a);
-                let e = str_array_new(0);
-                assert_ne!(e, 0);
-                str_array_delete(e);
-            }
-        }
-    }
-}
-
 /// The GE shells Rust allocates: textures, surfaces and screens.
 pub mod made {
     #[cfg(not(test))]
@@ -551,23 +364,24 @@ pub mod made {
     /// last reference destroys the object ([`CppCounted`]'s drop).
     #[cfg(not(test))]
     pub fn texture_make(manager: *mut c_void) -> *mut c_void {
+        texture_shell_make(manager).0.pointer()
+    }
+
+    /// [`texture_make`]'s shell.
+    #[cfg(not(test))]
+    fn texture_shell_make(manager: *mut c_void) -> TextureShell {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
-        let b = CppCounted::new(CountedKind::Texture).into_handle();
-        let texture = EeGeTexture::new(&GameTextureHost, b, manager as usize);
-        // SAFETY: the object was just made
-        unsafe { CppCounted::adopt(b, Box::into_raw(texture).cast()) };
-        std::ptr::with_exposed_provenance_mut(b)
+        TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
+            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager as usize)).cast()
+        }))
     }
 
     /// `new GETexture(surface, manager)`.
-    ///
-    /// # Safety
-    /// `surface` is a live `GESurface*`.
     #[cfg(not(test))]
-    pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
-        let b = texture_make(manager);
-        TextureShell::from_handle(b as usize).expect("a texture").get().construct_on_surface(surface as usize);
-        b
+    pub fn texture_make_on_surface(surface: SurfaceShell, manager: *mut c_void) -> *mut c_void {
+        let texture = texture_shell_make(manager);
+        texture.get().construct_on_surface(surface.handle());
+        texture.0.pointer()
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
@@ -577,13 +391,11 @@ pub mod made {
         desc: &crate::dx7::api::SurfaceDescription,
         parent: ScreenShell,
     ) -> SurfaceShell {
-        let b = CppCounted::new(CountedKind::Surface).into_handle();
-        // SAFETY: `b` was just made by `into_handle`; its Rust object is set before the shell is used
-        let owner = unsafe { SurfaceShell::from_handle(b) }.expect("a surface");
-        let surface = crate::dx7::surfobj::ee_dx7sf_new(owner, gx_surface, desc, parent);
-        // SAFETY: `b` was just made by `into_handle` and its Rust object is not yet set
-        unsafe { CppCounted::adopt(b, surface.cast()) };
-        owner
+        let surface = CppCounted::make(CountedKind::Surface, |owner| {
+            let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
+            crate::dx7::surfobj::ee_dx7sf_new(SurfaceShell(Shared(owner)), gx_surface, desc, parent).cast()
+        });
+        SurfaceShell(surface)
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -623,94 +435,14 @@ pub mod made {
     }
 }
 
-/// A C++-layout `UString` made and freed by Rust (the unit tests' hosts).
+/// The unit tests' counted objects.
 #[cfg(test)]
 pub mod testing {
-    pub use super::owned::{str_delete as delete_ustring, wstr_delete as delete_uwstring};
     use super::*;
 
-    /// `new UString` as the tests' hosts make it.
-    pub fn new_ustring(text: &str) -> usize {
-        Box::into_raw(Box::new(CppUString::from_str_bytes(text))) as usize
-    }
-
-    /// `new UString` (the default capacity), as the tests' hosts make it.
-    pub fn new_ustring_default() -> usize {
-        Box::into_raw(Box::new(CppUString::new())) as usize
-    }
-
-    /// `new UString[n]` (empty strings), as one allocation of `n` C++-layout strings.
-    pub fn new_ustring_array(n: usize) -> usize {
-        // one string at least: a `new UString[0]` is a distinct address too
-        let mut v: Vec<CppUString> = Vec::with_capacity(n.max(1));
-        for _ in 0..n.max(1) {
-            v.push(CppUString::new());
-        }
-        let b = v.into_boxed_slice();
-        let len = b.len();
-        let p = Box::into_raw(b).cast::<CppUString>() as usize;
-        ARRAYS.with(|a| a.borrow_mut().push((p, len)));
-        p
-    }
-
-    /// `delete[]` of an array from [`new_ustring_array`].
-    ///
-    /// # Safety
-    /// `p` is from [`new_ustring_array`] and not used again.
-    pub unsafe fn delete_ustring_array(p: usize) {
-        let len = ARRAYS.with(|a| {
-            let mut a = a.borrow_mut();
-            let at = a.iter().position(|e| e.0 == p).expect("a string array of new_ustring_array");
-            a.remove(at).1
-        });
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len)));
-    }
-
-    /// The text of a C++-layout string.
-    ///
-    /// # Safety
-    /// `s` is a live string.
-    pub unsafe fn text(s: usize) -> String {
-        read_string(s, |handle| String::from_utf8_lossy(handle.text_bytes()).into_owned())
-    }
-
-    /// `new UWideString(capacity)` as the tests' hosts make it.
-    pub fn new_uwstring(characters: u32) -> usize {
-        Box::into_raw(Box::new(CppUWideString::with_characters(characters))) as usize
-    }
-
-    /// A `UWideString` holding `text`.
-    pub fn new_uwstring_text(text: &str) -> usize {
-        let mut rec = CppUWideString::with_characters(0x100);
-        rec.assign_str(text);
-        Box::into_raw(Box::new(rec)) as usize
-    }
-
-    /// The text of a C++-layout wide string.
-    ///
-    /// # Safety
-    /// `s` is a live string.
-    pub unsafe fn wtext(s: usize) -> String {
-        read_wide(s, |handle| handle.as_str_lossy().into_owned())
-    }
-
-    thread_local! {
-        static ARRAYS: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-
     /// A counted object around a Rust object the test keeps (one reference).
-    pub fn new_counted(rust: *mut c_void) -> usize {
-        let object = CppCounted::new(CountedKind::Borrowed);
-        object.rust.set(rust);
-        object.into_handle()
-    }
-
-    /// Gives back the test's reference to an object from [`new_counted`] (not its Rust object).
-    ///
-    /// # Safety
-    /// `cpp` is from [`new_counted`] and not used again.
-    pub unsafe fn delete_counted(cpp: usize) {
-        Shared::from_handle(cpp).expect("a counted object").release();
+    pub fn new_counted(rust: *mut c_void) -> Shared {
+        CppCounted::make(CountedKind::Borrowed, |_| rust)
     }
 }
 
@@ -720,61 +452,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strings_read_and_write_in_place() {
-        let a = new_ustring("alpha");
-        let b = new_ustring("beta");
-        unsafe {
-            assert_eq!(read_string(a, CppUString::length), 5);
-            assert!(!str_equal(a, b));
-            assert_eq!(text(a), "alpha");
-            read_string(b, |source| update_string(a, |target| target.assign(source)));
-            assert!(str_equal(a, b));
-            assert_eq!(text(a), "beta");
-            str_set_bytes(a, b"gamma ray");
-            assert_eq!(text(a), "gamma ray");
-            assert_eq!(read_string(a, CppUString::length), 9);
-            assert_eq!(read_string(a, |s| s.bytes()[0]), b'g');
-            // Ten bytes including the terminator, plus the three original 32-bit fields.
-            assert_eq!(read_string(a, |s| s.size_of_record()), 10 + 3 * 4);
-            delete_ustring(a);
-            delete_ustring(b);
-        }
-        let arr = new_ustring_array(3);
-        unsafe {
-            let s = new_ustring("x");
-            read_string(s, |source| update_string(str_at(arr, 2), |target| target.assign(source)));
-            assert_eq!(text(str_at(arr, 2)), "x");
-            assert_eq!(text(str_at(arr, 1)), "");
-            delete_ustring(s);
-            delete_ustring_array(arr);
-        }
-        let w = new_uwstring_text("h\u{e9}llo");
-        let v = new_uwstring(16);
-        unsafe {
-            assert_eq!(wstr_length(w), 5);
-            assert_eq!(read_wide(w, CppUWideString::byte_length), 6);
-            wstr_assign(v, w);
-            wstr_assign(v, v);
-            assert_eq!(wtext(v), "h\u{e9}llo");
-            assert_eq!(read_wide(v, |s| s.bytes()[0]), b'h');
-            delete_uwstring(w);
-            delete_uwstring(v);
-        }
-    }
-
-    #[test]
     fn counted_objects_hold_their_rust_object_after_the_count() {
         let mut target = 7u32;
-        let cpp = new_counted(std::ptr::from_mut(&mut target).cast());
+        let shared = new_counted(std::ptr::from_mut(&mut target).cast());
         unsafe {
-            let shared = Shared::from_handle(cpp).unwrap();
+            assert_eq!(Shared::from_handle(shared.handle()), Some(shared));
             assert_eq!(*shared.object().cast::<u32>(), 7);
-            assert_eq!(shared.count(), 1);
-            shared.reference();
-            assert_eq!(shared.count(), 2);
             assert!(Shared::from_handle(0).is_none());
-            delete_counted(cpp);
         }
+        assert_eq!(shared.count(), 1);
+        shared.reference();
+        assert_eq!(shared.count(), 2);
+        shared.release();
+        shared.release();
         let mut slot = std::ptr::from_mut(&mut target);
         let handle = std::ptr::from_mut(&mut slot).expose_provenance();
         unsafe {

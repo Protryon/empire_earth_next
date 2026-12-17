@@ -107,12 +107,9 @@ impl DxObjects for GameObjects {
         #[cfg(not(test))]
         {
             let mut window = NULL;
-            // SAFETY: `window` is a local the call writes; it is null or the new window's slot, live until
-            // `window_delete`
-            unsafe {
-                let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
-                (result, WindowShell::from_handle(window.expose_provenance()))
-            }
+            let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
+            // SAFETY: `window` is null or the new window's slot, live until `window_delete`
+            (result, unsafe { WindowShell::from_handle(window.expose_provenance()) })
         }
         #[cfg(test)]
         unreachable!("no game window under cargo test")

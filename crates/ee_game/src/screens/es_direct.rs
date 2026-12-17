@@ -687,7 +687,7 @@ pub fn settings_window_mode() -> u32 {
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
 pub fn civ_builder_points() -> i32 {
-    ee_data::tables::ee_data_world_entry(
+    ee_data::tables::world_entry_or_default(
         ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32,
     )
     .mLongValue
@@ -761,7 +761,7 @@ pub fn gt_audio_device(out: EeScreensShimOut) {
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
 fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::ee_data_world_entry(id as u32)
+    ee_data::tables::world_entry_or_default(id as u32)
 }
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
@@ -1296,8 +1296,7 @@ pub fn player_is_human(index: u32) -> bool {
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
-    let mut rgb = [1.0f32; 3];
-    ee_data::tables::ee_data_player_color(player as u32 as usize, 0, &mut rgb);
+    let rgb = ee_data::tables::player_color(player as u32 as usize, 0);
     rgb[k]
 }
 

@@ -164,9 +164,9 @@ impl Rast {
     pub(crate) fn screen_count(self) -> u32 {
         self.with_base(|base| base.screen_count() as u32)
     }
-    /// `GetName()`: the rasterizer's name (its C++ `UString`'s bytes).
+    /// `GetName()`: the rasterizer's name (its bytes).
     pub(crate) fn name(self) -> Vec<u8> {
-        ustring_bytes(self.with_base(|base| base.name()) as *const c_void)
+        self.with_base(|base| base.name().bytes().to_vec())
     }
     /// `GetScreen(screen)`: the screen.
     #[cfg(not(test))]
@@ -339,15 +339,6 @@ pub(crate) fn world_render_terrain_mut(
     owner: &crate::sim_world::WorldCell,
 ) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
     owner.terrain_views.write(super::map::world_map())
-}
-
-/// The bytes of a C++ `UString` (none for NULL).
-pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
-    if s.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: a live UString (a handle the Graphics Engine made)
-    super::records::at_head_mut::<ee_base::ustring::UString>(s as usize, 0).bytes().to_vec()
 }
 
 #[cfg(test)]

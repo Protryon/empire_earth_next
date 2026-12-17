@@ -176,7 +176,7 @@ fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
             narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl))),
-            ee_data::tables::ee_data_player_color_find(
+            ee_data::tables::find_player_color(
                 crate::gamecpp::pcolor(pl)[0],
                 crate::gamecpp::pcolor(pl)[1],
                 crate::gamecpp::pcolor(pl)[2]
