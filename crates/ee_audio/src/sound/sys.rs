@@ -1,12 +1,10 @@
 //! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s sections, events
-//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
+//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
-/// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
-pub(crate) const DM_SUCCESS: i32 = 0;
+/// `DmLoader_DOWNLOAD`.
 pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
-pub(crate) const DM_TIMING_MEASURE: i32 = 4;
-pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
+pub(crate) use crate::dmusic::seam::{LoaderId, PerformanceId, SegmentId, TIMING_MEASURE as DM_TIMING_MEASURE};
 
 /// `kTSWaitInfinite`.
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
@@ -65,7 +63,7 @@ mod threads {
     }
     /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
     pub(crate) fn thread_free(thread: &Thread) {
-        let _ = SCHEDULER.unregister(Arc::as_ptr(thread));
+        let _ = SCHEDULER.unregister(thread);
     }
     pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
         thread.set_name(name);
@@ -100,12 +98,12 @@ pub use crate::dmusic::seam::{
 
 #[cfg(not(test))]
 pub fn load_spim(_module: usize) -> crate::sound::mixerobj::Spim {
-    crate::mixer::ffi::real_spim()
+    crate::mixer::real::real_spim()
 }
 
 #[cfg(not(test))]
 pub fn module_is_valid(_module: usize) -> bool {
-    crate::mixer::ffi::plugin_is_valid()
+    crate::mixer::real::plugin_is_valid()
 }
 
 #[cfg(not(test))]

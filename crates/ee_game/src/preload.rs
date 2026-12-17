@@ -79,8 +79,6 @@ const MESSAGE_LOAD_TECHNOLOGY: u32 = MediaPost::LoadTechnology as u32;
 const MESSAGE_UNLOAD_TECHNOLOGY: u32 = MediaPost::UnloadTechnology as u32;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
-/// `PLAT_PRIORITY_ABOVE_NORMAL`
-const PRIORITY_ABOVE_NORMAL: i32 = 1;
 /// `kFPPrecision53`.
 const FP_PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 
@@ -163,7 +161,7 @@ fn load_game(
     let options = crate::gamecpp::global_objects::copy_lobby_options(owner);
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
     let priority = thread.priority();
-    thread.set_priority(PRIORITY_ABOVE_NORMAL);
+    thread.set_priority(ee_base::ts::ThreadPriority::AboveNormal);
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
@@ -323,7 +321,7 @@ pub fn ee_preload_start_queueing() {
 pub fn ee_preload_construct(
     owner: &'static crate::sim_world::WorldCell,
     shared: &Arc<ee_sim::world::game_hooks::SharedWorld>,
-    priority: i32,
+    priority: ee_base::ts::ThreadPriority,
 ) -> *mut c_void {
     let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
@@ -359,7 +357,7 @@ pub fn ee_preload_destruct(preload: &PreloadQueue, p: *mut c_void) {
     let old = preload.remove(p as usize);
     if let Some(loader) = old {
         ee_preload_reset();
-        let _ = SCHEDULER.unregister(Arc::as_ptr(&loader.thread));
+        let _ = SCHEDULER.unregister(&loader.thread);
     }
 }
 

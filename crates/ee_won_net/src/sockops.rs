@@ -18,7 +18,6 @@ use std::ptr::null_mut;
 
 use crate::buffer::{EeWonByteBuffer, EeWonWriteBuffer};
 use crate::cppcore::EeWonCoreSocketOp;
-use crate::ipaddr::Addr;
 use crate::ipobj::{self, EeWonIpAddr};
 use crate::netstats::{self, Counter};
 use crate::ops::{self, LengthStep, OpTiming};
@@ -746,7 +745,7 @@ impl EeWonSocketOp {
             s = sock.recv_from(raw, &mut peer, &mut n);
             if let Some(p) = peer {
                 let mut a = EeWonIpAddr::default();
-                a.set_sockaddr(sockaddr(p));
+                a.set_socket(p.socket());
                 r.from = a;
             } else {
                 n = 0;
@@ -870,15 +869,6 @@ impl EeWonSocketOp {
 
 const FLAG_APPEND: i32 = 0;
 const FLAG_BINARY: i32 = 1;
-
-fn sockaddr(a: Addr) -> ee_base::plat_sys::constants::SockAddrIn {
-    ee_base::plat_sys::constants::SockAddrIn {
-        mFamily: ee_base::plat_sys::constants::PLAT_AF_INET,
-        mPort: a.port,
-        mAddress: a.address,
-        mZero: [0; 8],
-    }
-}
 
 // ---- the C ABI (`o` is a live op object from `ee_won_socketop_new`; the object pointers are `RefCount*`s)
 

@@ -120,7 +120,12 @@ pub(crate) fn new_physics(
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
-        crate::rts::physics::PhysicsConfig { graphics, timer, default_ticks_per_second: 1, priority: 0xf },
+        crate::rts::physics::PhysicsConfig {
+            graphics,
+            timer,
+            default_ticks_per_second: 1,
+            priority: ee_base::ts::ThreadPriority::TimeCritical,
+        },
     );
     #[cfg(test)]
     let _ = (graphics, timer);

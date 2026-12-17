@@ -833,7 +833,7 @@ static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([
 
 /// `SPIMGetOutputDevices(names, 16)`.
 pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::mixer::ffi::SPIMGetOutputDevices();
+    let devices = ee_audio::mixer::real::SPIMGetOutputDevices();
     let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let count = devices.len().min(names.len());
     for (slot, name) in names.iter_mut().zip(devices) {

@@ -59,9 +59,6 @@ mod sys {
     }
 }
 
-/// `PLAT_PRIORITY_TIME_CRITICAL` (platform/PlatThread.h)
-const PRIORITY_TIME_CRITICAL: i32 = 15;
-
 /// `TMGetTime()` (scaled sim clock — game pacing only).
 pub fn time() -> u32 {
     sys::current_time()
@@ -136,9 +133,9 @@ pub fn wait_any_real(events: &[&Event], timeout: u32) -> WaitAny {
     }
 }
 
-/// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
+/// `SetPriority(TimeCritical)`
 pub fn thread_priority(t: &Thread) {
-    t.set_priority(PRIORITY_TIME_CRITICAL);
+    t.set_priority(ts::ThreadPriority::TimeCritical);
 }
 
 /// `PlatSleep(ms)` (scaled sim clock).
@@ -158,7 +155,7 @@ pub fn thread_name(t: &Thread, name: &str) {
 
 /// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
 pub fn thread_free(t: Thread) {
-    let _ = SCHEDULER.unregister(Arc::as_ptr(&t));
+    let _ = SCHEDULER.unregister(&t);
 }
 
 /// The original units a queue's verification names (`QHost::verify`'s unit), the first out of range

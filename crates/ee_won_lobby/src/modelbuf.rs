@@ -681,7 +681,7 @@ fn game_op(obj: isize, op: Op, a: isize, b: isize, c: isize) -> isize {
             // SAFETY: the game's address and its six bytes, into the caller's six
             unsafe {
                 let six = ee_won_net::ipobj::ee_won_ipaddr_six(mo::get(obj, MF::GameAddress) as *const _);
-                std::ptr::copy_nonoverlapping(six as *const u8, a as *mut u8, 6);
+                std::ptr::copy_nonoverlapping(six.as_ptr(), a as *mut u8, 6);
             }
             0
         }

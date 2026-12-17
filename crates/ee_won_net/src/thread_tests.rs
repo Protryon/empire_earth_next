@@ -212,7 +212,7 @@ unsafe fn body_run(context: *mut c_void) {
         RAN.fetch_add(1, Ordering::SeqCst);
     }
     while !t.is_stopped() {
-        t.wait_signal(1000);
+        t.wait_signal(Some(std::time::Duration::from_secs(1)));
     }
 }
 
@@ -240,8 +240,8 @@ fn a_thread_starts_once_and_stops_on_its_signal() {
     t.wait_for_stop();
     assert!(!t.is_running());
     assert_eq!(RAN.load(Ordering::SeqCst), 1, "one thread, which saw itself as the thread");
-    assert_eq!(platform_priority(4), PLAT_PRIORITY_LOWEST);
-    assert_eq!(platform_priority(9), PLAT_PRIORITY_NORMAL);
+    assert_eq!(platform_priority(4), ee_base::ts::ThreadPriority::Lowest);
+    assert_eq!(platform_priority(9), ee_base::ts::ThreadPriority::Normal);
 }
 
 #[test]

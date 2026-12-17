@@ -87,7 +87,7 @@ impl EeRtsPhysicsFields {
 
 ee_base::seam! {
     trait PhysicsCpp;
-    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
+    fn fields(physics: usize) -> usize = rust::f;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
     fn signal_render_now(physics: usize) = rust::signal_render_now;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
@@ -125,8 +125,9 @@ pub(crate) mod rust {
     use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
-    pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
-        core::ptr::with_exposed_provenance_mut(physics)
+    /// The record's address: the object is the record.
+    pub(super) fn f(physics: usize) -> usize {
+        physics
     }
     fn p<'a>(physics: usize) -> &'a mut EeRtsPhysicsFields {
         pf(&mut ee_base::seam::Live, physics)
@@ -234,7 +235,7 @@ pub trait PhysicsPlat {
     fn event_wait(&mut self, event: Option<&Event>, timeout: u32) -> i32;
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, parameter: usize) -> i32;
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>);
-    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: i32) -> i32;
+    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32;
     fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]);
     fn thread_receive(
         &mut self,
@@ -317,7 +318,7 @@ pub fn server_queue_pop_front(physics: usize) {
 }
 
 fn pf<'a, C: PhysicsCpp>(c: &mut C, physics: usize) -> &'a mut EeRtsPhysicsFields {
-    crate::gamecpp::records::at_head_mut(c.fields(physics) as usize, 0)
+    crate::gamecpp::records::at_head_mut(c.fields(physics), 0)
 }
 
 /// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts) and the server
@@ -329,7 +330,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     graphics: usize,
     timer: Option<Arc<Timer>>,
     default_ticks_per_second: i32,
-    priority: i32,
+    priority: ee_base::ts::ThreadPriority,
 ) {
     let r = p.event_new(&mut pf(c, physics).mThreadCreated, true);
     p.verify(r == OK, 49, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
@@ -709,10 +710,10 @@ impl PhysicsPlat for Plat {
     }
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>) {
         if let Some(thread) = thread {
-            let _ = ee_base::ts::SCHEDULER.unregister(Arc::as_ptr(&thread));
+            let _ = ee_base::ts::SCHEDULER.unregister(&thread);
         }
     }
-    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: i32) -> i32 {
+    fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
         thread.expect("live physics thread").set_priority(priority);
         OK
     }
@@ -804,7 +805,7 @@ pub struct PhysicsConfig {
     pub graphics: usize,
     pub timer: Option<Arc<Timer>>,
     pub default_ticks_per_second: i32,
-    pub priority: i32,
+    pub priority: ee_base::ts::ThreadPriority,
 }
 
 /// `RTSPhysics::RTSPhysics`.
@@ -898,8 +899,8 @@ mod tests {
         fn thread_free(&mut self, _t: Option<Arc<MessageThread>>) {
             self.note("thread_free".into());
         }
-        fn thread_set_priority(&mut self, _t: Option<&MessageThread>, p: i32) -> i32 {
-            self.note(format!("priority({p})"));
+        fn thread_set_priority(&mut self, _t: Option<&MessageThread>, p: ee_base::ts::ThreadPriority) -> i32 {
+            self.note(format!("priority({p:?})"));
             0
         }
         fn thread_set_name(&mut self, _t: Option<&MessageThread>, name: &[u8]) {
@@ -968,7 +969,7 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
         let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
-        construct(&mut c, &mut p, 7, 8, Some(Arc::clone(&timer)), 15, 3);
+        construct(&mut c, &mut p, 7, 8, Some(Arc::clone(&timer)), 15, ee_base::ts::ThreadPriority::Highest);
         assert!(f.mServerMessageQueueLock.is_some());
         assert_eq!(f.mDefaultTicksPerSecond, 15);
         assert!(f.mSlowPlayback);
@@ -976,7 +977,7 @@ mod tests {
         assert_eq!(
             log.borrow().join(" "),
             "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
-             plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(3) \
+             plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(Highest) \
              plat:event_wait(4294967295) plat:name"
         );
         assert!(c.calls().contains("set_graphics(7, 8)\nset_random_seed(7, 1)"));
@@ -1121,7 +1122,7 @@ mod tests {
     }
     impl PhysicsCpp for PassOnce {
         forward! {
-            fields(physics: usize) -> *mut EeRtsPhysicsFields;
+            fields(physics: usize) -> usize;
             set_graphics(physics: usize, graphics: usize);
             random_seed(physics: usize) -> u32;
             set_random_seed(physics: usize, seed: u32);
