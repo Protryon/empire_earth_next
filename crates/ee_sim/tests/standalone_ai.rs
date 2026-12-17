@@ -1914,12 +1914,28 @@ fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     }
 }
 
+fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: bool) {
+    use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+    let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
+    let epoch = world.tech().tree_fields(tree).epochs()[0];
+    let node = world.tech_mut().prepare_node(epoch);
+    let data = world.tech_mut().node_data_mut(node).unwrap();
+    data.fields.mID = 1700;
+    data.fields.mCalamity = 0;
+    data.classes.classes.push(17);
+    world.tech_mut().index_database_node(epoch, 0, node);
+    if installed {
+        // A global sight spell permits both forms of the order.
+        let fields =
+            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1., mSightBonus: 3., ..Default::default() };
+        world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+    }
+    world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
+}
+
 #[test]
 fn installed_cast_links_the_caster_and_only_a_known_target() {
-    use ee_sim::{
-        tech::calamity_class::{ClassSnapshot, EeCalamityClassFields},
-        world::GoalKind,
-    };
+    use ee_sim::world::GoalKind;
     let mut target_holders = [0; 2];
     for (installed, targeted) in [(false, false), (true, true), (true, false)] {
         let destination = if targeted { "0x01000002" } else { "6,7" };
@@ -1933,20 +1949,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
         let (store, player, worker) = citizen_with_micro(12, false, Some(&script));
         let target = add_producer(&store, player, true);
         store.update(|world| {
-            let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
-            let epoch = world.tech().tree_fields(tree).epochs()[0];
-            let node = world.tech_mut().prepare_node(epoch);
-            let data = world.tech_mut().node_data_mut(node).unwrap();
-            data.fields.mID = 1700;
-            data.fields.mCalamity = 0;
-            data.classes.classes.push(17);
-            world.tech_mut().index_database_node(epoch, 0, node);
-            if installed {
-                // A global sight spell permits both forms of the order.
-                let fields = EeCalamityClassFields { mClassEnum: 25, mCost: 5, ..Default::default() };
-                world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
-            }
-            world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
+            install_sight_spell(world, player, worker, installed);
         });
         run_order_probe(&store, player, installed);
         store.inspect(|world| {
@@ -3250,13 +3253,49 @@ fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
     }
 }
 
-#[test]
-fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
+fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     use ee_sim::{
-        ids::{ClassId, TileNodeHandle, TilePos},
+        ids::ClassId,
         units::{pm, script},
         world::unit_class_fields::PhysicsModelHandle,
     };
+    let mut script = Box::new(script::Script::default());
+    let start = script::action_id(b"PrepareToMove");
+    let mut approach = script::Action::new(start as u32);
+    approach.triggers.push(script::Trigger {
+        conditions: vec![i64::from(script::trigger_id(condition))],
+        any_of: true,
+        true_id: script::action_id(action),
+        ..Default::default()
+    });
+    script.actions.insert(start, Box::new(approach));
+    script::link(&mut script);
+    let board = script.install(world, action);
+    let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
+    row.links.mAIScript = board;
+    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+}
+
+fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
+    use ee_sim::ids::{TileNodeHandle, TilePos};
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    let key = u.unit.mComplexUnit.unwrap();
+    u.complex.mCurrentPhysicsAction = 3;
+    u.waypoints = Some(Box::default());
+    u.rts.mTileX = x;
+    u.rts.mTileY = y;
+    u.rts.mTile = Some(TilePos::new(x as u16, y as u16));
+    u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+    u.tile_node = Some(Default::default());
+    u.physical_model.location.m[0][3] = x as f32 + 0.5;
+    u.physical_model.location.m[1][3] = y as f32 + 0.5;
+    world.units_mut().add_holder(key);
+    world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(unit);
+}
+
+#[test]
+fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
+    use ee_sim::{ids::ClassId, units::script};
     let (store, player, worker, carrier) = boarding_fixture(
         r#"
         if not memory.load then
@@ -3268,21 +3307,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         false,
     );
     store.update(|world| {
-        let mut script = Box::new(script::Script::default());
+        install_worker_action(world, b"ContainerInRange", b"LoadIntoContainer");
         let start = script::action_id(b"PrepareToMove");
-        let mut approach = script::Action::new(start as u32);
-        approach.triggers.push(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(b"ContainerInRange"))],
-            any_of: true,
-            true_id: script::action_id(b"LoadIntoContainer"),
-            ..Default::default()
-        });
-        script.actions.insert(start, Box::new(approach));
-        script::link(&mut script);
-        let board = script.install(world, b"board");
-        let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
-        row.links.mAIScript = board;
-        row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
         let mut script = Box::new(script::Script::default());
         for command in [start, script::action_id(b"UnloadTransport")] {
             script.actions.insert(command, Box::new(script::Action::new(command as u32)));
@@ -3290,21 +3316,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         script::link(&mut script);
         let drive = script.install(world, b"drive");
         world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
-        for (unit, x) in [(worker, 7), (carrier, 8)] {
-            let u = world.units_mut().get_by_handle_mut(unit).unwrap();
-            let key = u.unit.mComplexUnit.unwrap();
-            u.complex.mCurrentPhysicsAction = 3;
-            u.waypoints = Some(Box::default());
-            u.rts.mTileX = x;
-            u.rts.mTileY = 8;
-            u.rts.mTile = Some(TilePos::new(x as u16, 8));
-            u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
-            u.tile_node = Some(Default::default());
-            u.physical_model.location.m[0][3] = x as f32 + 0.5;
-            u.physical_model.location.m[1][3] = 8.5;
-            world.units_mut().add_holder(key);
-            world.map_mut().unwrap().tile_mut(i64::from(x), 8).unwrap().add_unit_raw(unit);
-        }
+        place_actor(world, worker, [7, 8]);
+        place_actor(world, carrier, [8, 8]);
     });
     store.shared().clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
@@ -3346,4 +3359,63 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         }
     }
     panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}");
+}
+
+#[test]
+fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
+    use ee_sim::units::script;
+    let (store, player, worker) = citizen_with_micro(
+        12,
+        false,
+        Some(
+            r#"
+        if not memory.cast then memory.cast = ai.cast({0x01000001},1700,6,7) end
+    "#,
+        ),
+    );
+    store.update(|world| {
+        install_order_routes(world);
+        install_sight_spell(world, player, worker, true);
+        install_worker_action(world, b"CalamityTargetStillValid", b"CastCalamity");
+        world.map_mut().unwrap().init_unit_regions(12, 4);
+        world.map_mut().unwrap().set_player_count(2);
+        world.player_by_handle_mut(player).unwrap().rts.mSaveVisMap = true;
+        place_actor(world, worker, [5, 5]);
+        world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
+    });
+    ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true);
+    store.shared().clock.set_standalone_rate(10, 1.);
+    let mut replies = ReplyReplay::default();
+    let mut active = Vec::new();
+    let mut commands = Vec::new();
+    let mut spent = false;
+    for tick in 1..=40 {
+        play(&store, tick, &mut replies);
+        store.inspect(|world| {
+            let actor = world.units().get_by_handle(worker).unwrap();
+            let command = script::registered_command(world, actor.complex.mCommand);
+            if commands.last() != Some(&command) {
+                commands.push(command);
+            }
+            let casting = world.active_casts.is_active(25);
+            if casting {
+                active.push(tick);
+                spent = true;
+            }
+            assert_eq!(actor.complex.mPower, if spent { 0 } else { 5 }, "tick {tick}, commands {commands:?}");
+            assert_eq!(actor.complex.mSight, if casting { 4. } else { 1. });
+            let outer = world.map().unwrap().tile(8, 5).unwrap();
+            let expected = if casting {
+                2
+            } else if spent {
+                1
+            } else {
+                0
+            };
+            assert_eq!(outer.visibility(1), expected, "tick {tick}");
+        });
+    }
+    assert!(spent, "commands {commands:?}");
+    assert_eq!(active.len(), 9, "active ticks {active:?}");
+    retire(&store, player);
 }
