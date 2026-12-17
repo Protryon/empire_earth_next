@@ -1,18 +1,81 @@
 //! Orders issued by a calamity. Resolve the actors and price together before
 //! capture, then release the world for goal destruction, payment and effects.
 
-use super::{calamity_class::Phase, calamity_update::kind};
-use crate::units::rec;
+use super::{
+    calamity_class::{ClassSnapshot, Phase},
+    calamity_update::kind,
+};
+use crate::units::{rec, step::UnitStep};
+use crate::world::{
+    effects::{EffectHandle, EffectPlace, EffectRequest},
+    game_hooks::GameWorld,
+};
+
+pub(super) fn start_morale(owner: &dyn GameWorld, caster: u64, target: u64, class: &ClassSnapshot) -> u32 {
+    let graphic_effect = class.effects[0];
+    if graphic_effect == 0 || caster == 0 || target == 0 {
+        return 0;
+    }
+    UnitStep::for_owner(owner, target, |step| {
+        let world = step.world;
+        if step.key.is_none() || rec::unit_in(world, caster).is_none() {
+            return 0;
+        }
+        let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_handle_in(world, target) };
+        world.create_effect(EffectRequest { graphic_effect, place }).handle.0
+    })
+}
+
+fn morale_count(world: &mut crate::World, target: u64, positive: bool) -> Option<&mut i32> {
+    let id = rec::unit_in(world, target)?.unit.mComplexUnit?;
+    let part = &mut world.units_mut().get_mut(id)?.complex;
+    Some(if positive { &mut part.mPositiveMorale } else { &mut part.mNegativeMorale })
+}
+
+/// A missing attachment leaves the opening effect in place. A configured
+/// attachment replaces it even when effect admission returns no handle.
+pub(super) fn apply_morale(owner: &dyn GameWorld, target: u64, positive: bool, previous: u32) -> u32 {
+    UnitStep::for_owner(owner, target, |step| {
+        let world = step.world;
+        let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
+        let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
+        let mut handle = previous;
+        if graphic_effect != 0 {
+            let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
+            if previous != 0 {
+                world.destroy_effect(EffectHandle(previous));
+            }
+        }
+        if let Some(count) = morale_count(world, target, positive) {
+            *count = count.wrapping_add(1);
+        }
+        handle
+    })
+}
+
+pub(super) fn stop_morale(owner: &dyn GameWorld, target: u64, positive: bool, applied: bool, effect: u32) {
+    UnitStep::for_owner(owner, target, |step| {
+        if step.key.is_none() {
+            return;
+        }
+        if applied {
+            if let Some(count) = morale_count(step.world, target, positive) {
+                *count = count.wrapping_sub(1);
+            }
+        }
+        if effect != 0 {
+            step.world.destroy_effect(EffectHandle(effect));
+        }
+    });
+}
 
 /// SightOffHere can move the caster or change its complex unit. Keep the
 /// original caster generation, but sample the part, sight and tile again.
 pub(super) fn change_sight(owner: &dyn crate::world::game_hooks::GameWorld, caster: u64, bonus: f32, starting: bool) {
     #[cfg(not(test))]
     use crate::units::sight_host::PreparedSight;
-    use crate::units::{
-        step::{StepUnit, UnitStep},
-        unit_queries::UnitQueries,
-    };
+    use crate::units::{step::StepUnit, unit_queries::UnitQueries};
 
     let source = UnitQueries { unit: caster, class: 0 };
     #[cfg(not(test))]
@@ -222,6 +285,90 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass};
+
+    #[test]
+    fn morale_replaces_the_beam_on_the_original_target_and_buffs_its_complex_part() {
+        use crate::world::{game_hooks::TestOwner, outputs::Output, unit_class_fields::GraphicEffectHandle};
+        let mut world = crate::World::new();
+        let graphic = |kind| {
+            world
+                .shared
+                .graphic_effects
+                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
+        };
+        let beam = graphic(0x14);
+        let attachment = graphic(9);
+        let class = ClassSnapshot { effects: [beam as u64, 0, 0, 0], ..Default::default() };
+        let mut template = UnitClass::new();
+        template.links.mMoraleEffect = GraphicEffectHandle::from_raw(attachment);
+        let id = ClassId::new(1);
+        world.unit_classes_mut().insert(id, template);
+        let (parent, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(parent).unwrap();
+        unit.unit.mComplexUnit = Some(parent);
+        unit.complex.mPositiveMorale = i32::MAX;
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(parent);
+        part.unit.mUnitClass = Some(id);
+        let (_, target) = world.units_mut().insert(part, false);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let count = || owner.inspect(|w| w.units().get(parent).unwrap().complex.mPositiveMorale);
+        assert_eq!(start_morale(owner, 0, target, &class), 0);
+        let opening = start_morale(owner, target, target, &class);
+        let applied = apply_morale(owner, target, true, opening);
+        assert_eq!((opening, applied), (1, 2));
+        assert_eq!(count(), i32::MIN);
+        stop_morale(owner, target, true, true, applied);
+        assert_eq!(count(), i32::MAX);
+        assert_eq!(
+            owner.update(crate::World::take_outputs).unwrap(),
+            [
+                Output::Effect {
+                    request: EffectRequest {
+                        graphic_effect: beam as u64,
+                        place: EffectPlace::BetweenUnits { from: target, to: complex }
+                    },
+                    reserved: Some(EffectHandle(1))
+                },
+                Output::Effect {
+                    request: EffectRequest {
+                        graphic_effect: attachment as u64,
+                        place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 }
+                    },
+                    reserved: Some(EffectHandle(2))
+                },
+                Output::DestroyEffect(EffectHandle(1)),
+                Output::DestroyEffect(EffectHandle(2)),
+            ]
+        );
+
+        // A beam is invalid as a unit attachment. Even a refused replacement
+        // releases the previous effect and still applies the morale bonus.
+        owner.update(|w| {
+            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = GraphicEffectHandle::from_raw(beam);
+        });
+        assert_eq!(apply_morale(owner, target, true, 77), 0);
+        assert_eq!(count(), i32::MIN);
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(77))]);
+    }
+
+    #[test]
+    fn morale_preserves_an_unreplaced_effect_and_releases_only_applied_counts() {
+        use crate::world::{game_hooks::TestOwner, outputs::Output};
+        let mut world = crate::World::new();
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
+        assert_eq!(apply_morale(owner, target, false, 80), 80);
+        stop_morale(owner, 0, false, true, 80);
+        stop_morale(owner, target, false, false, 0);
+        assert_eq!(count(), 1);
+        assert_eq!(owner.update(crate::World::take_outputs), None);
+        stop_morale(owner, target, false, true, 80);
+        assert_eq!(count(), 0);
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
+    }
 
     #[test]
     fn sight_changes_the_complex_part_but_only_checks_caster_health_on_stop() {
