@@ -74,6 +74,13 @@ pub fn with_gx<R>(f: impl FnOnce(&mut SystemGx<'_>) -> R) -> R {
     gxffi::with(|system| f(&mut SystemGx(system)))
 }
 
+impl System {
+    /// The plug-in's calls on GX over this system.
+    pub fn gx(&mut self) -> SystemGx<'_> {
+        SystemGx(self)
+    }
+}
+
 impl SystemGx<'_> {
     /// A locked surface's bytes, read while the lock lasts.
     pub fn with_surface_bytes<R>(&mut self, s: GxSurface, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {

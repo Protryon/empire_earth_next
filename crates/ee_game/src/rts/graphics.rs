@@ -17,6 +17,8 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
+#[cfg(not(test))]
+use ee_render::renderer::system::with_system;
 use std::sync::{Arc, Mutex};
 
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
@@ -488,7 +490,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     if target == 0 {
         return;
     }
-    super::frame::begin();
+    with_system(super::frame::begin);
     c.mouse_input_enter();
     c.mouse_refresh_xy();
     c.mouse_update();
@@ -496,12 +498,12 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
     c.raster_clear_rect(rasterizer, width, height, screen);
     crate::iced_ui::draw_frame();
-    let mouse = c.mouse(graphics);
-    super::frame::draw_pointer(mouse);
+    let pointer = super::frame::pointer(c.mouse(graphics));
+    with_system(|g| super::frame::draw_pointer(g, pointer));
     if c.raster_show(rasterizer, screen) == FAILED {
         c.restore_surfaces(graphics);
     }
-    super::frame::end();
+    with_system(super::frame::end);
 }
 
 /// `RTSGraphics::HandleMessage`: quit, vsync, pause and resume, the render objects, the rasterizer and the UI
@@ -546,7 +548,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     crate::fixture::scene::pin_render_clock();
     // begin the frame on the wgpu renderer (docs/progress/renderer-simplification-plan.md)
     #[cfg(not(test))]
-    super::frame::begin();
+    with_system(super::frame::begin);
     let f = gf(c, graphics);
     let screen = f.mScreen;
     let rasterizer = c.rasterizer(graphics);
@@ -580,7 +582,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
         let mouse = c.mouse(graphics);
         #[cfg(not(test))]
         if draw_mouse {
-            super::frame::draw_pointer(mouse);
+            let pointer = super::frame::pointer(mouse);
+            with_system(|g| super::frame::draw_pointer(g, pointer));
         }
         #[cfg(test)]
         let _ = (mouse, draw_mouse);
@@ -595,7 +598,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
         c.restore_surfaces(graphics);
     }
     #[cfg(not(test))]
-    super::frame::end();
+    with_system(super::frame::end);
 }
 
 /// The render objects' pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone), each object's
