@@ -49,19 +49,11 @@ pub struct EePWorldHelperFields {
     pub mUsingCarbon: bool,
 }
 
-/// The save chunk retains its source through serialization of every live block.
-#[derive(Clone)]
-pub(super) struct SaveWorld {
-    pub owner: &'static crate::sim_world::WorldCell,
-    pub areas: std::sync::Arc<ee_sim::tech::area_records::AreaRecords>,
-}
-
 /// The file, version and session for one load or save.
 #[derive(Default)]
 struct PwCtx<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     fixups: Option<&'a LoadQueue>,
-    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -69,18 +61,11 @@ struct PwCtx<'a> {
 
 impl<'a> PwCtx<'a> {
     fn loading(file: FileHandle, major: u32, minor: u32, destination: super::persistent::LoadDestination<'a>) -> Self {
-        Self {
-            file,
-            major,
-            minor,
-            areas: Some(destination.session.areas.clone()),
-            owner: Some(destination.owner),
-            fixups: Some(&destination.session.fixups),
-        }
+        Self { file, major, minor, owner: Some(destination.owner), fixups: Some(&destination.session.fixups) }
     }
 
-    fn saving(file: FileHandle, major: u32, minor: u32, source: SaveWorld) -> Self {
-        Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
+    fn saving(file: FileHandle, major: u32, minor: u32, source: &'static crate::sim_world::WorldCell) -> Self {
+        Self { file, major, minor, owner: Some(source), fixups: None }
     }
 
     fn owner(&self) -> &'static crate::sim_world::WorldCell {
@@ -258,7 +243,7 @@ pub(super) fn ee_gamecpp_pwh_save(
     major: u32,
     minor: u32,
     file: FileHandle,
-    source: Option<SaveWorld>,
+    source: Option<&'static crate::sim_world::WorldCell>,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
     super::teams::helper_save(helper, file);
@@ -354,12 +339,13 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
                 ctx.fixups(),
             )));
         }
-        let areas = ctx.areas.as_ref().expect("live save owner");
-        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| areas.running(world));
+        // The active list, effects and owner units all belong to the world
+        // being serialized, independent of the current graphics manager.
+        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| world.shared.areas.running(world));
         saved.save_to(&mut io);
     }
     #[cfg(test)]
-    let _ = (ctx.areas.as_ref(), file, load);
+    let _ = (ctx, file, load);
     Some(0)
 }
 
@@ -748,7 +734,7 @@ mod tests {
                 },
             );
             assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
-            assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
+            assert!(std::ptr::eq(ctx.fixups(), destination.fixups.as_ref()));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
         assert!(other.fixups.is_empty());
@@ -761,11 +747,9 @@ mod tests {
 
     #[test]
     fn saving_keeps_the_source_without_scheduling_load_callbacks() {
-        let session = SharedWorld::default();
-        let source = SaveWorld { owner: crate::sim_world::cell(), areas: session.areas.clone() };
+        let source = crate::sim_world::cell();
         let ctx = PwCtx::saving(FileHandle::NULL, 0, 283, source);
         assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
-        assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &session.areas));
         assert!(ctx.fixups.is_none());
     }
 

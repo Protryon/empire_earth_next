@@ -102,8 +102,7 @@ pub fn build_chunks() -> Vec<P> {
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
-    let areas = (manager != 0).then(|| super::fx_world::manager_in(manager).map(|effects| effects.areas())).flatten();
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera)), areas));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera))));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::save_calamities(ui.owner));
     list

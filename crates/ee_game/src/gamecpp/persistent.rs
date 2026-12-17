@@ -170,8 +170,8 @@ struct WorldChunk {
     tag: i32,
     scenario: P,
     fields: super::persist_world::EePWorldHelperFields,
-    // Runtime owners, after the complete legacy payload. Never serialized.
-    source: Option<super::persist_world::SaveWorld>,
+    // Runtime owner, after the complete legacy payload. Never serialized.
+    source: Option<&'static crate::sim_world::WorldCell>,
 }
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
@@ -185,13 +185,12 @@ pub fn new_camera(value: Ge3DPoint) -> P {
 }
 pub fn new_world(
     source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
-    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
 ) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
         tag: PS_TAG_WORLD as i32,
         scenario: 0,
         fields: Default::default(),
-        source: source.zip(areas).map(|((owner, _), areas)| super::persist_world::SaveWorld { owner, areas }),
+        source: source.map(|(owner, _)| owner),
     }));
     if let Some((owner, camera)) = source {
         super::persist_world::ee_gamecpp_pwh_from_world(
@@ -312,7 +311,7 @@ pub(super) fn register_type(tag: i64) {
     let create: fn() -> LoadItem = match tag {
         PS_TAG_SEED => || LoadItem::Ready(new_seed(0)),
         PS_TAG_CAMERA => || LoadItem::Ready(new_camera(Ge3DPoint::default())),
-        PS_TAG_WORLD => || LoadItem::Ready(new_world(None, None)),
+        PS_TAG_WORLD => || LoadItem::Ready(new_world(None)),
         PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(None)),
         PS_TAG_CALAMITIES => || LoadItem::Ready(super::persist_parts::new_calamities()),
         PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),
@@ -485,7 +484,7 @@ fn persistent_io(
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {
-            let source = super::records::ref_of(p.cast::<WorldChunk>()).source.clone();
+            let source = super::records::ref_of(p.cast::<WorldChunk>()).source;
             ee_gamecpp_pwh_save(p, major, minor, file, source)
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),

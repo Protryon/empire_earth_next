@@ -39,7 +39,6 @@ mod tests {
     use ee_sim::tech::area_effect::{
         EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
     };
-    use ee_sim::tech::area_records::AreaRecords;
 
     fn template(kind: i32) -> EeAreaEffectTemplateFields {
         EeAreaEffectTemplateFields {
@@ -54,21 +53,21 @@ mod tests {
 
     #[test]
     fn marking_morale_dirty_preserves_links_and_leaves_other_effects_alone() {
-        let records = std::sync::Arc::new(AreaRecords::default());
-        let source = fixture::template(&records, template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
+        let mut world = ee_sim::World::new();
+        let source = fixture::template(&world, template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
         let fields_before =
             EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, mCount: 3, ..Default::default() };
-        let morale = fixture::effect(&records, source.clone(), fields_before);
+        let morale = fixture::effect(&mut world, source.clone(), fields_before);
         let healing = fixture::effect(
-            &records,
+            &mut world,
             source,
             EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
         );
-        records.mark_dirty(morale.id);
-        records.mark_dirty(healing.id);
-        assert_eq!(records.template_fields(morale.id).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        assert_eq!(records.fields(morale.id), EeAreaEffectFields { mDirty: true, ..fields_before });
-        assert!(!records.fields(healing.id).mDirty);
+        world.area_effects.mark_dirty(morale.raw());
+        world.area_effects.mark_dirty(healing.raw());
+        assert_eq!(world.area_effects.template_fields(morale.raw()).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+        assert_eq!(world.area_effects.fields(morale.raw()), EeAreaEffectFields { mDirty: true, ..fields_before });
+        assert!(!world.area_effects.fields(healing.raw()).mDirty);
     }
 
     #[test]
@@ -76,11 +75,11 @@ mod tests {
         let t = template(EE_AREA_EFFECT_MORALE);
         let e = ae::init(EE_AREA_EFFECT_MORALE, 4, 0);
         let mut fake = Fake::default();
-        let records = std::sync::Arc::new(AreaRecords::default());
-        let template = fixture::template(&records, t);
-        let effect = fixture::effect(&records, template, e);
+        let mut world = ee_sim::World::new();
+        let template = fixture::template(&world, t);
+        let effect = fixture::effect(&mut world, template, e);
         let want = ae::strength(&mut Host { c: &mut Fake::default(), owner: 0, target: 0 }, &e, &t);
-        let snapshot = records.snapshot(effect.id);
+        let snapshot = world.area_effects.snapshot(effect.raw());
         assert_eq!(
             ae::strength(&mut Host::for_snapshot(&mut fake, &snapshot), &snapshot.fields, &snapshot.template),
             want
