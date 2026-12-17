@@ -104,7 +104,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
             assert_eq!(actual.events, [Event::Finish(EffectHandle(5)), Event::Finish(EffectHandle(4))]);
         }
     }
-    assert!(TickDriver::begin(&standalone.store, 99_000).is_none());
+    assert!(TickDriver::begin(standalone.store.as_ref(), 99_000).is_none());
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     let shared = first.store.shared();
     let untouched = other.store.shared();
     let seed = untouched.random.seed();
-    let tick = TickDriver::begin(&first.store, 5).unwrap();
+    let tick = TickDriver::begin(first.store.as_ref(), 5).unwrap();
     assert_eq!(tick.clock_ms(), 241_000.);
     assert!(tick.civilization_pending());
     let mut observer = Player::new();
@@ -503,7 +503,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     assert_eq!(untouched.clock.saved().mGameClock, 240_000.);
     assert!(untouched.clock.saved().mResourceTimerPending);
 
-    let tick = TickDriver::begin(&other.store, 5).unwrap();
+    let tick = TickDriver::begin(other.store.as_ref(), 5).unwrap();
     let (resources, timer) =
         tick.civilization(CivilizationInputs { server: true, scenario_game: true, ..Default::default() });
     assert_eq!(timer.notice, None);
