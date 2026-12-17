@@ -15,7 +15,6 @@ use crate::units::uu_body::Replacement;
 pub enum GameMessage {
     CivUpgradesPurchased,
     CivUpgradesRequested,
-    ImmediateCargoUnload,
     ImproveUnit(Improvement),
     LoadMainScreen,
     LoadOrSaveGame,
@@ -502,6 +501,9 @@ pub fn execute<'r>(
     }
     if message_type == t::REPLANT_FARMS {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
+    }
+    if let Some(input) = AcceptedUnload::from_record(&b.m) {
+        return Some(AcceptedEdit::Unload(input));
     }
     if let Some(mut input) = AcceptedSelection::from_record(slot, &b.m, list) {
         if input.toggles() {
@@ -1258,8 +1260,13 @@ pub enum AcceptedEdit<'r> {
     Player(PlayerEdit<'r>),
     Stance(AcceptedStance),
     Replant(AcceptedReplant),
+    Unload(AcceptedUnload),
     Selection(AcceptedSelection),
 }
+
+#[path = "unload.rs"]
+mod unload;
+pub use unload::AcceptedUnload;
 
 #[path = "replant.rs"]
 mod replant;
@@ -1532,7 +1539,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // the bodies the C++ keeps
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested),
-        t::IMMEDIATE_CARGO_UNLOAD => b.body(GameMessage::ImmediateCargoUnload),
         t::IMPROVE_UNIT => {
             if let Some(order) = b.h.inspect(|v| v.improvement(&b.m)) {
                 b.body(GameMessage::ImproveUnit(order));

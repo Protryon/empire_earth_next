@@ -236,6 +236,7 @@ impl Network<'_> {
                     notice.deliver(self);
                 }
             }
+            Some(AcceptedEdit::Unload(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Stance(input)) => {
                 if let Some(order) = input.resolve(self.owner) {
