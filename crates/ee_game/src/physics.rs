@@ -550,19 +550,6 @@ pub(crate) fn hud_game_clock() -> f32 {
     HUD_CLOCK.load()
 }
 
-/// The engine initializes every saved field except the host autosave
-/// accumulator. Keep both independent time samples, including wraparound.
-fn reset_clock(saved: &mut EeUnitsPhysicsSaved, start: i32, previous: i32) {
-    *saved = EeUnitsPhysicsSaved {
-        mTickStartTime: start,
-        mPreviousTickStartTime: previous,
-        mAutoSaveClock: saved.mAutoSaveClock,
-        mCivTimerRuns: true,
-        mResourceTimerPending: true,
-        ..Default::default()
-    };
-}
-
 fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<(), i32> {
     if !std::sync::Arc::ptr_eq(&physics.shared, &destination.shared) {
         return Err(ee_base::fs::Error::Failed.code());
@@ -630,7 +617,7 @@ fn init(p: P) {
     }
     let start = time() as i32;
     let previous = time() as i32;
-    object(p).shared.clock.update(|saved| reset_clock(saved, start, previous));
+    object(p).shared.clock.update(|saved| saved.reset_match(start, previous));
     HUD_CLOCK.store(0.0);
     clear_server_messages(p);
     let save = object(p).members.mSaveGameLock.as_ref().expect("live save lock").lock();
@@ -932,10 +919,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
     match message {
         0x404 => {
             let now = time() as i32;
-            object(r).shared.clock.update(|saved| {
-                saved.mTickStartTime = now;
-                saved.mPreviousTickStartTime = now;
-            });
+            object(r).shared.clock.update(|saved| saved.restart_timer(now));
             rts_handle_message(p, 0x404);
         }
         TOGGLE_DAY_NIGHT => apply_daylight(p, DaylightCommand::Toggle),
@@ -1131,22 +1115,22 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     completion.finish(end_ms);
     let shared = object(p).shared.clone();
     let clock = &shared.clock;
-    if clock.update(|saved| std::mem::take(&mut saved.mGameStarted)) {
+    if clock.update(EeUnitsPhysicsSaved::take_game_started) {
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
             }
         }
     }
-    if !crate::gamecpp::net::global().is_server() || !(settings().mAutoSaveInMilliseconds > 0) {
+    if !crate::gamecpp::net::global().is_server() {
         return;
     }
-    let interval = crate::gamecpp::records::physics_rts(p).mTimerInterval as i32;
-    let elapsed = clock.update(|saved| {
-        saved.mAutoSaveClock = saved.mAutoSaveClock.wrapping_add(interval);
-        saved.mAutoSaveClock as u32
-    });
-    if elapsed <= settings().mAutoSaveInMilliseconds
+    let threshold = settings().mAutoSaveInMilliseconds;
+    if threshold == 0 {
+        return;
+    }
+    let interval = crate::gamecpp::records::physics_rts(p).mTimerInterval;
+    if !clock.update(|saved| saved.autosave_due(interval, threshold))
         || view.in_cinematic()
         || frame.owner.inspect(std::panic::Location::caller(), |world| {
             world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mShowingDialog.is_some()
@@ -1587,31 +1571,6 @@ pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
-        let mut saved = EeUnitsPhysicsSaved {
-            mGameClock: 2001.125,
-            mTicksToProcess: 3,
-            mGameOver: true,
-            mGameStarted: true,
-            mAutoSaveClock: 55,
-            mTickRandom: 99,
-            ..Default::default()
-        };
-        reset_clock(&mut saved, i32::MAX, i32::MIN);
-        assert_eq!(
-            saved,
-            EeUnitsPhysicsSaved {
-                mTickStartTime: i32::MAX,
-                mPreviousTickStartTime: i32::MIN,
-                mAutoSaveClock: 55,
-                mCivTimerRuns: true,
-                mResourceTimerPending: true,
-                ..Default::default()
-            }
-        );
-    }
 
     #[test]
     fn a_wrong_session_or_truncated_counter_block_cannot_arm_a_seed() {

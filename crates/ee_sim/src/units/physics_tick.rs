@@ -49,6 +49,35 @@ impl SessionClock {
 }
 
 impl EeUnitsPhysicsSaved {
+    /// Match initialization preserves the host autosave accumulator.
+    /// The two wall-time samples can straddle a counter wrap.
+    pub fn reset_match(&mut self, start: i32, previous: i32) {
+        *self = Self {
+            mTickStartTime: start,
+            mPreviousTickStartTime: previous,
+            mAutoSaveClock: self.mAutoSaveClock,
+            mCivTimerRuns: true,
+            mResourceTimerPending: true,
+            ..Default::default()
+        };
+    }
+
+    pub fn restart_timer(&mut self, now: i32) {
+        self.mTickStartTime = now;
+        self.mPreviousTickStartTime = now;
+    }
+
+    pub fn take_game_started(&mut self) -> bool {
+        std::mem::take(&mut self.mGameStarted)
+    }
+
+    /// The host decides whether saving is allowed. A dialog or cinematic
+    /// can defer a due save without clearing the accumulated interval.
+    pub fn autosave_due(&mut self, interval: u32, threshold: u32) -> bool {
+        self.mAutoSaveClock = self.mAutoSaveClock.wrapping_add(interval as i32);
+        self.mAutoSaveClock as u32 > threshold
+    }
+
     pub(super) fn configure_rate(&mut self, ticks_per_second: u32, speed: f32) {
         self.mTicksPerGameSecond = ticks_per_second as f32 / speed;
         self.mTickSeconds = 1.0 / self.mTicksPerGameSecond;
@@ -276,6 +305,45 @@ fn civilization_thresholds_are_strict_and_expiry_is_final() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
+        let mut saved = EeUnitsPhysicsSaved {
+            mGameClock: 2001.125,
+            mTicksToProcess: 3,
+            mGameOver: true,
+            mGameStarted: true,
+            mAutoSaveClock: 55,
+            mTickRandom: 99,
+            ..Default::default()
+        };
+        saved.reset_match(i32::MAX, i32::MIN);
+        assert_eq!(
+            saved,
+            EeUnitsPhysicsSaved {
+                mTickStartTime: i32::MAX,
+                mPreviousTickStartTime: i32::MIN,
+                mAutoSaveClock: 55,
+                mCivTimerRuns: true,
+                mResourceTimerPending: true,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn resume_preserves_pending_start_and_deferred_autosave() {
+        let mut saved = EeUnitsPhysicsSaved { mGameStarted: true, mAutoSaveClock: 900, ..Default::default() };
+        saved.restart_timer(-1);
+        assert_eq!((saved.mTickStartTime, saved.mPreviousTickStartTime), (-1, -1));
+        assert!(saved.take_game_started());
+        assert!(!saved.take_game_started());
+        assert!(!saved.autosave_due(100, 1000));
+        assert!(saved.autosave_due(1, 1000));
+        assert!(saved.autosave_due(1, 1000));
+        saved.mAutoSaveClock = i32::MAX;
+        assert!(saved.autosave_due(1, i32::MAX as u32));
+        assert!(!saved.autosave_due(1 << 31, 1000));
+    }
 
     #[test]
     fn a_normal_rate_change_does_not_opt_in_to_standalone_weather() {
