@@ -406,7 +406,7 @@ pub(crate) mod mixer_host {
 
 /// A score: one dmusic segment (one reference, released with the score).
 struct ScoreSlot {
-    segment: usize,
+    segment: sys::SegmentId,
     secondary: bool,
 }
 
@@ -417,7 +417,7 @@ fn scores() -> std::sync::MutexGuard<'static, Vec<Option<ScoreSlot>>> {
 }
 
 /// `new SEScore(segment)`.
-pub(crate) fn score_new(segment: usize, secondary: bool) -> Score {
+pub(crate) fn score_new(segment: sys::SegmentId, secondary: bool) -> Score {
     let mut tbl = scores();
     let s = ScoreSlot { segment, secondary };
     Score(if let Some(i) = tbl.iter().position(Option::is_none) {
@@ -443,7 +443,7 @@ impl Score {
     }
 
     /// The dmusic segment (None: no such score).
-    pub(crate) fn segment(self) -> Option<usize> {
+    pub(crate) fn segment(self) -> Option<sys::SegmentId> {
         self.with(|o| o.segment)
     }
 

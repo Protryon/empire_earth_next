@@ -2,11 +2,9 @@
 //! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
-/// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
-pub(crate) const DM_SUCCESS: i32 = 0;
+/// `DmLoader_DOWNLOAD`.
 pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
-pub(crate) const DM_TIMING_MEASURE: i32 = 4;
-pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
+pub(crate) use crate::dmusic::seam::{LoaderId, PerformanceId, SegmentId, TIMING_MEASURE as DM_TIMING_MEASURE};
 
 /// `kTSWaitInfinite`.
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
