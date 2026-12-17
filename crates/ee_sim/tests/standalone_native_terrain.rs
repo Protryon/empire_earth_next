@@ -7,6 +7,7 @@
 //! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
+    ai::{json, manifest},
     app::storm::StormSchedule,
     astar::{
         cm::EeAStarCmRecord,
@@ -56,6 +57,7 @@ struct Native {
 struct Catalog {
     objects: world_save::NativeCatalog,
     tech: world_save::NativeTechnologies,
+    engines: Vec<manifest::Entry>,
 }
 
 fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
@@ -68,7 +70,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     let mut world = None;
     let mut physics = None;
     let mut weather = None;
-    let mut remaining = directory.tags;
+    let mut remaining = directory.tags.clone();
     while !remaining.is_empty() {
         let mut chunk = Chunk::new();
         chunk.load_from_file(&mut file).unwrap();
@@ -99,12 +101,23 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert!(!tail.is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
+        let load = |data: &[u8], engines: &[manifest::Entry]| {
+            world_save::NativePlayers::read(data, &directory, catalog, &database.tech, &roster, engines)
+        };
+        let chunk = player_chunk.contents();
+        let all = load(chunk, &database.engines).unwrap();
+        assert_eq!(all.seats, seats);
+        assert_eq!(all.players.len(), seats.count);
+        assert_eq!(load(chunk, &[]).err(), Some("unlisted saved AI"));
+        let mut trailing = chunk.to_vec();
+        trailing.push(0);
+        assert_eq!(load(&trailing, &database.engines).err(), Some("trailing native player data"));
         let first_computer = seats.local.index() + 1;
         assert!(first_computer < seats.count);
-        for index in 0..seats.count {
+        for (index, (state, computer)) in all.players.iter().enumerate() {
             let before = players;
             let owner = ee_sim::ids::PlayerId::from_index(index).unwrap();
-            let state = world_save::NativePlayerState::read(
+            let decoded = world_save::NativePlayerState::read(
                 &mut players,
                 directory.version,
                 catalog,
@@ -113,6 +126,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
                 &roster,
             )
             .unwrap();
+            assert_eq!(state.staged.player.player, decoded.staged.player.player);
             let staged = &state.staged;
             let research = state.research.as_ref().unwrap();
             assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
@@ -166,7 +180,10 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             assert_eq!(short.len(), len);
             if player.computer {
                 let before = players;
-                let ai = world_save::NativeComputer::read(&mut players, directory.version).unwrap();
+                let ai = computer.as_ref().unwrap();
+                let decoded = world_save::NativeComputer::read(&mut players, directory.version).unwrap();
+                assert_eq!(decoded.engine, ai.engine);
+                assert!(ai.resolve_engine(&database.engines).unwrap().is_some());
                 assert!(ai.running.running && ai.running.favorites_ok);
                 assert!(ai.engine.is_some() && ai.strategy.is_some() && ai.units.is_some());
                 assert!(!ai.centers.is_empty());
@@ -232,7 +249,16 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             content::{text_extension, Content},
             spec::find_table,
         };
-        let db = std::path::PathBuf::from(root).join("db");
+        let root = std::path::PathBuf::from(root);
+        let ai = root.join("ai");
+        let document = std::fs::read(ai.join("ais.json")).unwrap();
+        let manifest =
+            manifest::read(json::parse(&document, serde_json::from_slice), b"Data/ai/ais.json", &mut |module| {
+                let module = std::str::from_utf8(module).unwrap().replace('.', "/");
+                ai.join(module).with_extension("lua").is_file()
+            });
+        assert!(manifest.listed && !manifest.entries.is_empty());
+        let db = root.join("db");
         let mut content = Content::new(Box::new(move |name| {
             let extension = text_extension(name.as_bytes())?;
             std::fs::read(db.join(format!("{name}{extension}"))).ok()
@@ -242,6 +268,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         Catalog {
             objects: world_save::NativeCatalog::decode(&objects).unwrap(),
             tech: world_save::NativeTechnologies::decode(&tech).unwrap(),
+            engines: manifest.entries,
         }
     });
     for path in std::env::split_paths(&paths) {
