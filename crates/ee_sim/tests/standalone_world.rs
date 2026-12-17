@@ -4,8 +4,8 @@ use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
-fn restore_simulation(owner: &dyn GameWorld, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    assert!(queue.records_for(owner).next().is_none(), "unexpected host record");
+fn restore_simulation(owner: &dyn GameWorld) {
+    assert!(game_hooks::LoadQueue::records_for(owner).next().is_none(), "unexpected host record");
 }
 
 #[test]
@@ -124,12 +124,12 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     fn start(seed: u32) -> WorldStore {
         let owner = WorldStore::default();
         owner.shared().clock.publish();
-        owner.shared().fixups.restore_tick(7, seed);
+        owner.update(|world| world.fixups.restore_tick(7, seed));
         owner
     }
 
     fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
-        restore_simulation(owner, &owner.shared().fixups);
+        restore_simulation(owner);
         owner.update(|world| {
             world.note_tick();
             world.shared.clock.update(|clock| {
@@ -669,7 +669,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
         let shared = owner.inspect(|w| w.shared.clone());
-        restore_simulation(owner, &shared.fixups);
+        restore_simulation(owner);
         owner.update(|w| {
             shared.clock.update(|clock| clock.mCurrentTick += 1);
             w.request_replant(unit);
@@ -682,10 +682,10 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     let live = Connected::default();
     live.store.shared().clock.publish();
-    live.store.shared().fixups.restore_tick(7, 123);
+    live.store.update(|world| world.fixups.restore_tick(7, 123));
     let mut replay = WorldStore::default();
     replay.shared().clock.publish();
-    replay.shared().fixups.restore_tick(7, 123);
+    replay.update(|world| world.fixups.restore_tick(7, 123));
     for unit in 10..18 {
         let (tick, seed) = advance(&live, unit);
         assert_eq!(advance(&replay, unit), (tick, seed));
@@ -696,7 +696,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
         if unit == 13 {
             replay = WorldStore::default();
             replay.shared().clock.publish();
-            replay.shared().fixups.restore_tick(tick, seed);
+            replay.update(|world| world.fixups.restore_tick(tick, seed));
         }
     }
 }

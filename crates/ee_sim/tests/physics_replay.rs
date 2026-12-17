@@ -22,8 +22,8 @@ fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
     let mut other = Driver::new(123);
     let tick = reference.store.shared().clock.saved().mCurrentTick;
     restored.store.shared().random.set_seed(456);
-    restored.store.shared().fixups.restore_tick(tick, 123);
-    other.store.shared().fixups.restore_tick(tick, 789);
+    restored.store.update(|world| world.fixups.restore_tick(tick, 123));
+    other.store.update(|world| world.fixups.restore_tick(tick, 789));
     let expected = reference.step(false);
     assert_eq!(restored.step(false), expected);
     assert_eq!(other.store.shared().random.seed(), 123);
@@ -623,8 +623,10 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     let shared = store.shared();
     shared.clock.retire();
     shared.set_loaded_seed(Some(1234));
-    shared.fixups.restore_tick(40, 234);
-    shared.fixups.restore(RestoreRecord::Dump("unused".into()));
+    store.update(|world| {
+        world.fixups.restore_tick(40, 234);
+        world.fixups.restore(RestoreRecord::Dump("unused".into()));
+    });
     let mut server = Server::default();
     let batch = |ticks| Batch {
         header: TickHeader { inputs: 0, ticks, speed_divisor: 1 },

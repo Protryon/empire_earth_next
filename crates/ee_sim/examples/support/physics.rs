@@ -732,7 +732,7 @@ impl Driver {
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        driver.store.update(|world| world.fixups.restore_tick(clock.mCurrentTick, archive.seed));
         driver.restore_state(archive)
     }
 
@@ -766,8 +766,8 @@ impl Driver {
         // The legacy physics stream defers the three step lists to the
         // first tick. The match archive already installed those holds.
         let order = OrderSection::Units.read(&mut archive).unwrap();
-        driver.store.shared().fixups.restore_world(order);
         driver.store.update(|world| {
+            world.fixups.restore_world(order);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
             }

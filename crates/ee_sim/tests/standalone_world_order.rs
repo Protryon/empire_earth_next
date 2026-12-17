@@ -10,7 +10,10 @@ use ee_sim::units::{
     player_save::SaveCtx,
     world_save::{OrderSection, SavedOrder},
 };
-use ee_sim::world::{game_hooks::WorldStore, Map, Player, Unit};
+use ee_sim::world::{
+    game_hooks::{LoadQueue, WorldStore},
+    Map, Player, Unit,
+};
 use ee_sim::World;
 
 const A: u32 = 0x0200_0002;
@@ -82,14 +85,13 @@ fn restore_order_sections_between_independent_worlds_without_duplicate_holders()
     drop(source);
 
     let target = session([B, A]);
-    let queue = target.shared().fixups.clone();
     for _ in 0..2 {
         for (part, file) in &mut files {
             file.state_mut().rewind();
             let record = FileHandle::lend_memory(file, |file| part.read(&mut SaveCtx::of(file))).unwrap();
-            queue.restore_world(record);
+            target.update(|world| world.fixups.restore_world(record));
         }
-        assert!(queue.records_for(&target).next().is_none());
+        assert!(LoadQueue::records_for(&target).next().is_none());
         for (part, file) in &files {
             assert_eq!(encode(&target, *part).state().contents(), file.state().contents(), "{part:?}");
         }
@@ -121,9 +123,8 @@ fn unit_order_can_be_restored_from_the_saved_id_index_before_players_are_install
     });
     file.state_mut().rewind();
     let record = FileHandle::lend_memory(&mut file, |h| OrderSection::Units.read(&mut SaveCtx::of(h))).unwrap();
-    let queue = target.shared().fixups.clone();
-    queue.restore_world(record);
-    assert!(queue.records_for(&target).next().is_none());
+    target.update(|world| world.fixups.restore_world(record));
+    assert!(LoadQueue::records_for(&target).next().is_none());
     assert_eq!(
         target.inspect(|world| OrderSection::Units.capture(world)),
         SavedOrder::Units { chain: vec![B, A], steps: [vec![A, B], vec![], vec![]] }

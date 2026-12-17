@@ -9,7 +9,11 @@ use ee_sim::{
         area_records::AreaVariant,
     },
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
-    world::{game_hooks::WorldStore, graphic_effects::EffectRow, Player, Unit},
+    world::{
+        game_hooks::{LoadQueue, WorldStore},
+        graphic_effects::EffectRow,
+        Player, Unit,
+    },
     World,
 };
 
@@ -112,16 +116,16 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
     let areas = &shared.areas;
     let bytes = file.state().contents();
     let short = MemoryBuffer::over((&bytes[..bytes.len() - 1]).into(), 64, true);
-    assert_ne!(EeAreaEffectRunning::load_queued(&mut FileFieldIo(short), &shared.fixups), 0);
-    assert!(shared.fixups.is_empty());
+    assert_ne!(EeAreaEffectRunning::load_queued(&mut FileFieldIo(short), &target), 0);
+    assert!(target.inspect(|world| world.fixups.is_empty()));
 
     for _ in 0..2 {
         file.state_mut().rewind();
         let status = FileHandle::lend_memory(&mut file, |handle| {
-            EeAreaEffectRunning::load_queued(&mut FileFieldIo(handle), &shared.fixups)
+            EeAreaEffectRunning::load_queued(&mut FileFieldIo(handle), &target)
         });
         assert_eq!(status, 0);
-        assert!(shared.fixups.records_for(&target).next().is_none());
+        assert!(LoadQueue::records_for(&target).next().is_none());
         assert_eq!(encode(&target).state().contents(), file.state().contents());
         target.inspect(|world| {
             let record = world.area_effects.fields(new_morale.raw());
@@ -144,8 +148,8 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
     }
     let mut empty = EeAreaEffectRunning::default();
     empty.add_unit(ID);
-    shared.fixups.restore_areas(empty);
-    assert!(shared.fixups.records_for(&target).next().is_none());
+    target.update(|world| world.fixups.restore_areas(empty));
+    assert!(LoadQueue::records_for(&target).next().is_none());
     target.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(areas.running(world), EeAreaEffectRunning::default());
@@ -262,11 +266,11 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         assert_eq!(
             FileHandle::lend_memory(&mut file, |file| EeAreaEffectRunning::load_queued(
                 &mut FileFieldIo(file),
-                &shared.fixups
+                replay.store.as_ref()
             )),
             0
         );
-        assert!(shared.fixups.records_for(replay.store.as_ref()).next().is_none());
+        assert!(LoadQueue::records_for(replay.store.as_ref()).next().is_none());
         assert_eq!(replay.store.inspect(|world| world.shared.areas.running(world)), initial);
 
         for game in [&mut live, &mut replay] {

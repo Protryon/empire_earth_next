@@ -11,7 +11,7 @@ use ee_sim::{
     },
     units::player_kind::EeUnitsPlayerKindTag,
     world::{
-        game_hooks::{GameSession, WorldStore},
+        game_hooks::{GameSession, LoadQueue, WorldStore},
         view::{PublishedWorld, WorldRead, WorldRecords},
         Player,
     },
@@ -344,16 +344,16 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let other = offline.update(|world| install(world, 3));
     let terrain = |owner: &WorldStore, map| owner.inspect(|w| terrain_runs(w, map).1);
     for store in [&live, &offline] {
-        store.shared().fixups.restore_terrain(vec![7]);
+        store.update(|world| world.fixups.restore_terrain(vec![7]));
     }
-    offline.shared().fixups.discard();
-    assert!(live.shared().fixups.records_for(&live).next().is_none());
-    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    offline.update(|world| world.fixups.discard());
+    assert!(LoadQueue::records_for(&live).next().is_none());
+    assert!(LoadQueue::records_for(&offline).next().is_none());
     assert_eq!(terrain(&live, published), [(1, 7)]);
     assert_eq!(terrain(&live, staging), [(1, 2)]);
     assert_eq!(terrain(&offline, other), [(1, 3)]);
-    offline.shared().fixups.restore_terrain(vec![9]);
-    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    offline.update(|world| world.fixups.restore_terrain(vec![9]));
+    assert!(LoadQueue::records_for(&offline).next().is_none());
     assert_eq!(terrain(&offline, other), [(1, 9)]);
     assert_eq!(terrain(&live, published), [(1, 7)]);
 }
