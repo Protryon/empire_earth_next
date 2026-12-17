@@ -57,18 +57,18 @@ fn world_once() {
 
 #[test]
 fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
-    use ee_sim::world::game_hooks::SharedWorld;
-    let session = SharedWorld::default();
-    let worker = std::sync::Arc::downgrade(&session.clock);
-    session.clock.update(|saved| saved.mGameTime = 42);
-    let manager = EeGfxEffectManager::new(&obj::tests::MockUnits, session.effect_resources().clone());
-    assert!(manager.session().collision.shares_storage(&session.collision));
+    use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+    let mut world = ee_sim::World::new();
+    let worker = std::sync::Arc::downgrade(&world.shared.clock);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42, ..Default::default() });
+    let manager = EeGfxEffectManager::new(&obj::tests::MockUnits, world.shared.effect_resources().clone());
+    assert!(manager.session().collision.shares_storage(&world.shared.collision));
     // Constructors can sample during staging. Each sample is a copy.
     let sample = manager.session().clock.effect_tick().unwrap();
-    session.clock.update(|saved| saved.mGameTime = 56);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 56, ..Default::default() });
     assert_eq!(sample.game_time, 42);
     assert_eq!(manager.session().clock.effect_tick().unwrap().game_time, 56);
-    drop(session);
+    drop(world);
     assert!(worker.upgrade().is_none());
     assert!(manager.session().clock.effect_tick().is_none());
 }
