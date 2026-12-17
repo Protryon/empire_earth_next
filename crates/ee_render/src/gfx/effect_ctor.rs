@@ -130,10 +130,11 @@ fn launch_projectile(
     token: EffectScope<'_>,
     e: EffectId,
     args: &EeGfxEffectArgs,
-    kind: i32,
+    fields: &EeDataGraphicEffectFields,
     launch: ProjectileLaunch,
 ) -> Projectile {
     use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    let kind = fields.mKind as i32;
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     match launch {
         ProjectileLaunch::Beam { .. } => {
@@ -373,7 +374,7 @@ pub(crate) fn construct(
     let e = obj::ee_gfx_effect_new(units);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
-        return (e, Some(launch_projectile(token, e, a, kind, launch)));
+        return (e, Some(launch_projectile(token, e, a, fields, launch)));
     }
     match a.entry {
         EffectEntry::Unit => on_unit(token, e, a, fields, geometry),

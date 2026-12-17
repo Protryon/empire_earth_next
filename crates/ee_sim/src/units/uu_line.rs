@@ -42,13 +42,19 @@ pub struct WeaponPose {
     pub chain: Option<TagChain>,
 }
 
+pub struct WeaponSample {
+    pub animation: usize,
+    pub index: usize,
+    pub frame: u32,
+}
+
 pub trait LfHost {
     type Model;
     fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
     /// Capture the model reference from the same world as the pose.
     /// Graphics and model queries run after the world borrow ends.
     fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model;
-    fn weapon(&mut self, model: &Self::Model, animation: usize, index: usize, frame: u32) -> WeaponPose;
+    fn weapon(&mut self, model: &Self::Model, sample: WeaponSample) -> WeaponPose;
     fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3];
     fn sound_frame(&mut self, model: &Self::Model) -> u32;
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
@@ -122,7 +128,7 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: 
     let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
     let mut chain = Vec::new();
     if let Some((model, complex, slot, frame, index, scale)) = weapon {
-        let part = h.weapon(&model, slot, index, frame);
+        let part = h.weapon(&model, WeaponSample { animation: slot, index, frame });
         i.list_present = i32::from(part.count.is_some());
         i.scale = scale;
         if part.has_turrets {
@@ -289,7 +295,8 @@ pub(crate) mod game {
         fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model {
             crate::units::host_fwd::UnitModel::linked(world, unit)
         }
-        fn weapon(&mut self, model: &Self::Model, animation: usize, index: usize, frame: u32) -> WeaponPose {
+        fn weapon(&mut self, model: &Self::Model, sample: WeaponSample) -> WeaponPose {
+            let WeaponSample { animation, index, frame } = sample;
             let mounts = model.assets.graphics.weapons(model.handle, animation);
             WeaponPose {
                 count: mounts.list_present().then(|| mounts.len()),

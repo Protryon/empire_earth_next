@@ -59,7 +59,8 @@ impl LfHost for Mock {
         self.models.set(self.models.get() + 1);
         30
     }
-    fn weapon(&mut self, model: &u64, _: usize, index: usize, frame: u32) -> WeaponPose {
+    fn weapon(&mut self, model: &u64, sample: WeaponSample) -> WeaponPose {
+        let WeaponSample { index, frame, .. } = sample;
         assert_eq!(*model, 30);
         let part = std::mem::take(&mut self.part);
         let chain = part.points.get(index).map(|point| {

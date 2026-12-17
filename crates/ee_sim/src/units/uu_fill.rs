@@ -230,7 +230,7 @@ impl<M> AttachPose<M> {
     pub(crate) fn resolve<H: LfHost<Model = M> + ?Sized>(self, h: &mut H) -> (bool, [f32; 3]) {
         let Self { model, slot, input: mut i, recording } = self;
         let frame = h.sound_frame(&model);
-        let part = h.weapon(&model, slot, i.weapon_index as usize, frame);
+        let part = h.weapon(&model, WeaponSample { animation: slot, index: i.weapon_index as usize, frame });
         i.point_count = part.count.unwrap_or_default() as i32;
         let mut chain = Vec::new();
         if let Some(data) = part.chain.filter(|_| i.point_count != 0) {

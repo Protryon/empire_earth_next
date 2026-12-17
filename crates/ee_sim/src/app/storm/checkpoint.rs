@@ -237,7 +237,7 @@ fn rebuild_routes(store: &WorldStore, records: &mut [StormRecord], searches: Vec
     // Completed routes are waiting for weather to consume them. Issue
     // pending requests last, in queue order, including any partial rotation.
     let mut complete = issued.into_values().collect::<Vec<_>>();
-    complete.sort_unstable();
+    complete.sort();
     for (index, passes) in complete.into_iter().map(|i| (i, None)).chain(pending) {
         let state = &mut records[index].state;
         state.request = state.route.request(store, state.fields.mType.into());
