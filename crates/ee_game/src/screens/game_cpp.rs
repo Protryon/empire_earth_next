@@ -129,8 +129,6 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
 }
 
-use super::area_effect_lists::EffectList;
-impl ShimArg for EffectList {}
 impl ShimArg for ee_sim::formations::units::Formation {}
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -2109,7 +2107,6 @@ shims! {
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
-    fn aem_effect_kind(effect: usize) -> i64 = [records] civ_direct::aem_effect_kind;
     fn aem_affecting_add(unit: usize, effect: usize) = [owner, records] ae_direct::aem_affecting_add;
     fn aem_effects_count(manager: usize) -> usize = [records] ae_direct::aem_effects_count;
     fn aem_effects_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_effects_at;
@@ -2139,9 +2136,6 @@ shims! {
     fn aes_templates_push(manager: usize, t: usize) = [records] ae_direct::aes_templates_push;
     fn aes_file_close(file: FileHandle) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = [records] ae_direct::aem_manager;
-    fn ael_count(list: EffectList) -> usize = [owner] ae_direct::ael_count;
-    fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;
-    fn ael_remove(list: EffectList, effect: usize) = [owner, records] ae_direct::ael_remove;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
     fn aet_set_effect(t: usize, effect: usize) = [records] ae_direct::aet_set_effect;
