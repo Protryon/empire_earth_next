@@ -104,9 +104,10 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
             out.push(1);
             words(&mut out, &[height, 1, y, y + height - 1]);
         }
-        words(&mut out, &[1, other]); // reciprocal neighbor
-                                      // A straight edge has no diagonal link. A link with two null
-                                      // corners would prohibit traversal even for an all-land route.
+        // Reciprocal neighbor
+        words(&mut out, &[1, other]);
+        // A straight edge has no diagonal link. A link with two null
+        // corners would prohibit traversal even for an all-land route.
         if let Some([first, second]) = corners {
             words(&mut out, &[1, other, first, second]);
         } else {

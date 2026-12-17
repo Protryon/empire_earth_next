@@ -3027,7 +3027,9 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     };
     let order = r#"
         if memory.issued == nil then
-            local status, why, count = ai.move({0x01000001}, 5, 9, {forced=true})
+            local ids = {0x01000001}
+            ai.formation(ids, 5)
+            local status, why, count = ai.move(ids, 5, 9, {forced=true})
             memory.issued = status == "ok" and why == "none" and count == 1
         end
     "#;
@@ -3096,7 +3098,23 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
         }
-        let step = (sample.tile, sample.action, sample.requests, sample.goals);
+        let destination = live.inspect(|world| {
+            let unit = world.units().get_by_handle(actor).unwrap();
+            let goal = unit.owned_goal_queue(0)?.goals.first()?;
+            let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(*goal)?.state else {
+                return None;
+            };
+            Some(location.location)
+        });
+        let step = (
+            sample.tile,
+            sample.action,
+            sample.requests,
+            sample.goals,
+            destination,
+            sample.waypoints.first().copied(),
+            sample.waypoints.last().copied(),
+        );
         if progress.last() != Some(&step) {
             progress.push(step);
         }
