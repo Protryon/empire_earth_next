@@ -1103,8 +1103,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
             scenario_game: options().mIsScenarioGame,
-            local: view.current_player().map(|p| p.player()),
+            ..Default::default()
         }
+        .with_local(view.current_player().map(|p| p.player()))
     } else {
         CivilizationInputs::default()
     };

@@ -579,7 +579,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     let mut observer = Player::new();
     observer.rts.mObserverMode = true;
     let (resources, notice) =
-        tick.civilization(CivilizationInputs { server: true, local: Some(&observer), ..Default::default() });
+        tick.civilization(CivilizationInputs { server: true, ..Default::default() }.with_local(Some(&observer)));
     assert!(!notice.blink);
     assert_eq!(notice.notice, Some(CivNotice::Warning));
     assert!(shared.clock.saved().mResourceTimerPending);

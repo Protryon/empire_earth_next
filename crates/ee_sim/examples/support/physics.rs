@@ -596,13 +596,11 @@ impl Driver {
             } else {
                 let start = n * 1000;
                 let driver = TickDriver::begin(owner, start).unwrap();
-                let (resources, civ) = owner.inspect(|world| {
-                    driver.civilization(CivilizationInputs {
-                        server: true,
-                        local: world.player_by_handle(self.player),
-                        ..Default::default()
-                    })
+                let inputs = owner.inspect(|world| {
+                    CivilizationInputs { server: true, ..Default::default() }
+                        .with_local(world.player_by_handle(self.player))
                 });
+                let (resources, civ) = driver.civilization(inputs);
                 let weather_step = resources.after_civilization();
                 let resources_due = weather_step.resources_due;
                 let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);

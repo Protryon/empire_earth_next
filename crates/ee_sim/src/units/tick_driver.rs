@@ -35,11 +35,20 @@ pub struct TickDriver<'a> {
 /// Only the active civilization timer needs role and local slot information.
 /// A spectator may still be the authority for warning and expiry messages.
 #[derive(Default)]
-pub struct CivilizationInputs<'a> {
+pub struct CivilizationInputs {
     pub server: bool,
     pub scenario_editor: bool,
     pub scenario_game: bool,
-    pub local: Option<&'a Player>,
+    pub local_pending: bool,
+}
+
+impl CivilizationInputs {
+    /// Copy the decision while the local slot is borrowed. The timer runs
+    /// after the caller has released its roster view.
+    pub fn with_local(mut self, player: Option<&Player>) -> Self {
+        self.local_pending = player.is_some_and(active::needs_civilization);
+        self
+    }
 }
 
 /// A notice can change the clock before the resource timer runs.
@@ -171,9 +180,9 @@ impl<'a> TickDriver<'a> {
         self.clock.saved().mCivTimerRuns
     }
 
-    pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
+    pub fn civilization(self, inputs: CivilizationInputs) -> (ResourceCheck<'a>, CivTimer) {
         let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
-        self.civilization_timer(inputs.server, can_buy, inputs.local.is_some_and(active::needs_civilization))
+        self.civilization_timer(inputs.server, can_buy, inputs.local_pending)
     }
 
     fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
