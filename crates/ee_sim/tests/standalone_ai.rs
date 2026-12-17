@@ -118,6 +118,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 18 then
+                    local _, why = ai.gather(ids, 7)
+                    memory.harvest_order = why
+                end
                 if memory.width == 16 then
                     local site, dist, x, y = ai.drop_site(2, 2, "food")
                     memory.storage = site == 0x01000002 and dist == 5 and x == 5 and y == 6 and ai.drop_site(2, 2) == nil
@@ -795,10 +799,10 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     retire(&restored, other);
 }
 
-fn install_resource(world: &mut World) -> u64 {
+fn resource_on_map(world: &mut World) -> u64 {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        units::{kinds::EE_OBJECT_UNIT, player_objects::UnitPtrHandle},
+        units::kinds::EE_OBJECT_UNIT,
         world::{Unit, UnitClass},
     };
     let gaia = PlayerId::new(0).unwrap();
@@ -821,12 +825,19 @@ fn install_resource(world: &mut World) -> u64 {
     let (_, handle) = world.units_mut().insert(resource, false);
     let mut neutral = Box::new(Player::new());
     neutral.lists = Some(Box::default());
+    world.set_player(gaia, neutral);
+    world.initialize_player_groups(gaia);
+    handle
+}
+
+fn install_resource(world: &mut World) -> u64 {
+    use ee_sim::units::player_objects::UnitPtrHandle;
+    let handle = resource_on_map(world);
+    let neutral = world.player_mut(PlayerId::new(0).unwrap()).unwrap();
     neutral.buckets[7].first = handle as usize;
     neutral.buckets[7].count = 1;
     neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
-    world.set_player(gaia, neutral);
-    world.initialize_player_groups(gaia);
     handle
 }
 
@@ -1239,6 +1250,51 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
     });
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
     (store, player, worker)
+}
+
+#[test]
+fn installed_gather_orders_require_explored_registered_resources() {
+    use ee_sim::units::{
+        gather, group_obj,
+        player::{refs_of, with_ref},
+    };
+    for (visible, registered, reason) in
+        [(false, false, "unexplored"), (true, false, "bad_argument"), (true, true, "none")]
+    {
+        let (store, player, worker) = citizen_session(18, false);
+        let (neutral, resource) = store.update(|world| {
+            world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            let resource = if registered { resource_on_map(world) } else { install_resource(world) };
+            (world.player_handle(PlayerId::new(0).unwrap()), resource)
+        });
+        if registered {
+            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| p.add_unit(store.as_ref(), resource, true));
+        }
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(
+            values.contains(&(OwnedKey::Str(b"harvest_order".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+            "{values:?}"
+        );
+        store.inspect(|world| {
+            let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            let mut groups = groups.pending.iter().chain(&groups.running);
+            if registered {
+                let group = *groups.next().expect("worker order");
+                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                let goal = group_obj::goal_of(world, group);
+                assert_eq!(gather::gather_units_in(world, goal), (resource, 0));
+            }
+            assert_eq!(groups.next(), None);
+        });
+        retire(&store, player);
+    }
 }
 
 #[test]
