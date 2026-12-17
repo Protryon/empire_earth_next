@@ -6,9 +6,6 @@
 //! [`DxObjects`].
 #![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
-#[cfg(test)]
-use std::sync::Mutex;
-
 use crate::dx7::api::*;
 #[cfg(not(test))]
 use crate::dx7::screen::WindowParams;
@@ -37,54 +34,6 @@ pub struct EeDx7Screen<D: DxObjects = GameObjects> {
     pub can_min_filter: bool,
     pub device32: bool,
     pub texture32: bool,
-}
-
-/// `sScreens`: the screens (their owners) in creation order. Nothing in the game reads the list: only the tests and
-/// the replays keep it ([`DxObjects::list_screen`]).
-#[cfg(test)]
-static SCREENS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-/// A screen joins (`listed`) or leaves `sScreens` (the tests' and the replays' [`DxObjects::list_screen`]).
-#[cfg(test)]
-pub(crate) fn list_screen(owner: usize, listed: bool) {
-    let mut screens = SCREENS.lock().unwrap();
-    if listed {
-        screens.push(owner);
-    } else if let Some(i) = screens.iter().position(|s| *s == owner) {
-        screens.remove(i);
-    }
-}
-/// The fakes' display's capture count (the game's is the display's: [`Gx::capture_state`]).
-#[cfg(test)]
-static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
-
-/// `sScreens[index]`'s owner number (0 past the list).
-#[cfg(test)]
-pub fn screen_at(index: usize) -> usize {
-    SCREENS.lock().unwrap().get(index).copied().unwrap_or(0)
-}
-
-/// `sScreens.size()`.
-#[cfg(test)]
-pub fn screen_count() -> usize {
-    SCREENS.lock().unwrap().len()
-}
-
-/// The fakes' capture count.
-#[cfg(test)]
-pub fn capture_state() -> CaptureState {
-    *TEST_CAPTURE.lock().unwrap()
-}
-
-#[cfg(test)]
-pub(crate) fn set_test_capture_state(state: CaptureState) {
-    *TEST_CAPTURE.lock().unwrap() = state;
-}
-
-/// A fresh process's capture count (the tests).
-#[cfg(test)]
-pub(crate) fn reset_capture_state() {
-    set_test_capture_state(CaptureState::default());
 }
 
 /// The surface calls of a screen's `CreateSurface`: they reach the objects only, never the screen's state.

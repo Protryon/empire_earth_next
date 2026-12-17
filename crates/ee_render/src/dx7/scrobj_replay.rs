@@ -64,6 +64,10 @@ struct World {
     next_plat: i32,
     /// Every trace line, when `EE_REPLAY_DUMP` names a file (the C++ driver's `-v`).
     lines: Option<Vec<String>>,
+    /// `sScreens`: the screens' serials in creation order (kept across sequences, as the driver's run).
+    screens: Vec<Serial>,
+    /// The display's capture count (kept across sequences).
+    capture: CaptureState,
 }
 
 thread_local! {
@@ -246,6 +250,12 @@ impl Gx for ReplayGx {
     }
     fn release_device(&mut self, d: GxDevice) {
         trace(format!("gx device release {}", d.get()));
+    }
+    fn capture_state(&mut self) -> CaptureState {
+        w(|w| w.capture)
+    }
+    fn set_capture_state(&mut self, state: CaptureState) {
+        w(|w| w.capture = state);
     }
     fn remove_all_lights(&mut self, _d: GxDevice) {
         unreachable!()
@@ -676,7 +686,13 @@ impl DxObjects for ReplayObjects {
         trace("dispatch events".into());
     }
     fn list_screen(&self, screen: Serial, listed: bool) {
-        scrobj::list_screen(screen.0 as usize, listed);
+        w(|w| {
+            if listed {
+                w.screens.push(screen);
+            } else if let Some(i) = w.screens.iter().position(|s| *s == screen) {
+                w.screens.remove(i);
+            }
+        });
     }
 }
 
@@ -789,10 +805,10 @@ fn dump_surface(h: Serial) {
 type Screens = Vec<(EeDx7Screen, Serial)>;
 
 fn dump(screens: &mut Screens) {
-    let n = scrobj::screen_count();
-    trace(format!("screens {n}"));
-    for i in 0..n {
-        trace(format!("  list {i}: {}", screen_serial(Serial(scrobj::screen_at(i) as i32))));
+    let listed = w(|w| w.screens.clone());
+    trace(format!("screens {}", listed.len()));
+    for (i, &screen) in listed.iter().enumerate() {
+        trace(format!("  list {i}: {}", screen_serial(screen)));
     }
     for (p, owner) in screens {
         dump_screen(p, *owner);
