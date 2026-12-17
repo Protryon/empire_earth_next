@@ -331,11 +331,17 @@ impl BuilderChange {
     }
 }
 
+/// The ordering player can differ from the target owner for allied repairs.
+pub struct BuildSite {
+    pub player: u64,
+    pub target: u64,
+}
+
 pub trait BuildHost: GoalHost {
     /// a unit's fields the goals read (zeros for 0)
     fn build_unit(&mut self, unit: u64) -> EeUnitsBuildUnit;
-    fn create_build(&mut self, goal: u64, player: u64, target: u64) {
-        super::goal_obj::GoalLinks::Build { player, target }.run(self.world_owner(), goal);
+    fn create_build(&mut self, goal: u64, site: BuildSite) {
+        super::goal_obj::GoalLinks::Build(site).run(self.world_owner(), goal);
     }
     fn restore_build(&mut self, goal: u64, version: (u32, u32)) -> i32 {
         let (major, minor) = version;
@@ -476,7 +482,7 @@ impl Build {
             }
         }
     }
-    fn at_site(links: &mut impl BuildingLinks, player: u64, target: u64) -> Self {
+    fn at_site(links: &mut impl BuildingLinks, BuildSite { player, target }: BuildSite) -> Self {
         let mut b = Self { player, ..Self::empty() };
         if target != 0 {
             let first = links.site_fields(target, false).first;
@@ -510,8 +516,8 @@ impl Build {
     }
 }
 
-pub(super) fn install(world: &mut crate::World, goal: u64, player: u64, target: u64) {
-    let build = Build::at_site(world, player, target);
+pub(super) fn install(world: &mut crate::World, goal: u64, site: BuildSite) {
+    let build = Build::at_site(world, site);
     GoalUpdate::Build(build).apply_in(world.goals_mut(), goal);
 }
 pub(super) fn restore(world: &mut crate::World, goal: u64, version: (u32, u32)) -> i32 {
@@ -522,7 +528,7 @@ pub(super) fn restore(world: &mut crate::World, goal: u64, version: (u32, u32)) 
 }
 
 pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
-    host.create_build(goal, player, target);
+    host.create_build(goal, BuildSite { player, target });
 }
 
 /// The destructor: the builder uncounted, the building released.
@@ -1699,8 +1705,8 @@ pub(crate) mod tests {
             }
             *self.unit(u)
         }
-        fn create_build(&mut self, goal: u64, player: u64, target: u64) {
-            let build = Build::at_site(self, player, target);
+        fn create_build(&mut self, goal: u64, site: BuildSite) {
+            let build = Build::at_site(self, site);
             put(goal, build);
         }
         fn restore_build(&mut self, goal: u64, version: (u32, u32)) -> i32 {

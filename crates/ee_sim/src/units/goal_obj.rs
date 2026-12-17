@@ -416,7 +416,7 @@ impl GoalSeed {
                 if !world.goals().executes_orders() {
                     return Some(goal);
                 }
-                GoalLinks::Build { player, target }.install(world, goal);
+                GoalLinks::Build(super::build::BuildSite { player, target }).install(world, goal);
                 return Some(goal);
             }
             Self::Cast(order) => {
@@ -521,7 +521,7 @@ impl GoalSeed {
 /// Installing and repairing these links only acquires references. The
 /// same world resolves saved IDs, accepts each holder, and receives the body.
 pub(super) enum GoalLinks {
-    Build { player: u64, target: u64 },
+    Build(super::build::BuildSite),
     Cast(super::calamity::Cast),
     SavedBuild { major: u32, minor: u32 },
     SavedCast,
@@ -530,7 +530,7 @@ pub(super) enum GoalLinks {
 impl GoalLinks {
     fn install(self, world: &mut World, goal: u64) -> i32 {
         match self {
-            Self::Build { player, target } => super::build::install(world, goal, player, target),
+            Self::Build(site) => super::build::install(world, goal, site),
             Self::Cast(cast) => cast.install(world, goal),
             Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
             Self::SavedCast => return super::calamity::restore(world, goal),
