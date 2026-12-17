@@ -1,9 +1,7 @@
 //! Meteor Storm launches a nature-owned projectile at a ground target.
+#[cfg(not(test))]
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
-use crate::{
-    units::{cu_inline, pm, pm_flight, step::UnitStep},
-    world::game_hooks::GameWorld,
-};
+use crate::units::{cu_inline, pm, pm_flight, step::UnitStep};
 use ee_base::{
     math::{
         types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector},
@@ -49,17 +47,27 @@ fn orient(step: UnitStep<'_>, height: f32) -> Option<GeTransformation> {
     Some(pose)
 }
 
-pub(super) fn launch(owner: &dyn GameWorld, class: &ClassSnapshot, links: &EeCalamityLinks, random: &RandomStream) {
+#[cfg(not(test))]
+pub(super) fn launch(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: &ClassSnapshot,
+    links: &EeCalamityLinks,
+    random: &RandomStream,
+) {
     // Both draws precede class lookup, creation and all effect callbacks.
     let (start, goal) = trajectory(links.mTargetLocation, class.radius, random);
     #[cfg(not(test))]
     spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal);
-    #[cfg(test)]
-    let _ = (owner, start, goal);
 }
 
 #[cfg(not(test))]
-fn spawn(owner: &dyn GameWorld, index: i32, caster: u64, start: Ge3DPoint, goal_at: Ge3DPoint) {
+fn spawn(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    index: i32,
+    caster: u64,
+    start: Ge3DPoint,
+    goal_at: Ge3DPoint,
+) {
     use crate::{
         units::{cu_body::game::Game, goal_calls, goals, rec, step::StepUnit, u12a_small, uck_dispatch, uu_body},
         world::effects::{EffectPlace, EffectRequest},

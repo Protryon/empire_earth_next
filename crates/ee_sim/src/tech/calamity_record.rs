@@ -904,6 +904,7 @@ struct ActiveRecord {
     handle: usize,
     kind: i32,
     owned: Box<CalamityHead>,
+    #[cfg(not(test))]
     media: bool,
 }
 
@@ -951,7 +952,13 @@ impl Calamities {
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();
         let slot = active.len() as u32;
-        active.push(ActiveRecord { handle, kind: class.kind, owned: head, media: class.owns_media() });
+        active.push(ActiveRecord {
+            handle,
+            kind: class.kind,
+            owned: head,
+            #[cfg(not(test))]
+            media: class.owns_media(),
+        });
         (handle, slot)
     }
 

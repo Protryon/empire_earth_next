@@ -187,7 +187,7 @@ mod tests {
         let (slot, _) = map.take_next_tile(3.25).unwrap();
         map.set_grid_slot(2, 2, Some(slot));
         map.tile_mut(2, 2).unwrap().set_terrain_type(10);
-        map.terrain.create_flat_mesh(8, 8);
+        map.terrain.create_flat_mesh(4, 4);
         for x in 2..=3 {
             for y in 2..=3 {
                 map.terrain.set_z(x, y, 4.);

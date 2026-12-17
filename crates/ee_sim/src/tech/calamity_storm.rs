@@ -92,7 +92,7 @@ pub(super) fn prepare(step: &DisasterStep<'_>) -> Option<Ge3DPoint> {
     })
 }
 
-fn lightning(world: &crate::World, storm: u64, unit: u64, graphic_effect: u64) -> EffectRequest<'static> {
+fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {
     let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
     let place = if kind == Some(0x8) { attached(unit) } else { EffectPlace::BetweenUnits { from: storm, to: unit } };
     EffectRequest { graphic_effect, place }
@@ -102,7 +102,7 @@ fn lightning(world: &crate::World, storm: u64, unit: u64, graphic_effect: u64) -
 pub(super) fn strike(step: &DisasterStep<'_>, unit: u64) {
     let Some((id, request)) = rec::with_world_unit_in(step.owner, unit, |world, _, victim| {
         let storm = rec::complex_handle_in(world, step.links.mTargetUnit as u64);
-        (victim.rts.mUnitID, lightning(world, storm, unit, step.class.effects[2]))
+        (victim.rts.mUnitID, lightning(world, [storm, unit], step.class.effects[2]))
     }) else {
         return;
     };
@@ -133,7 +133,7 @@ mod tests {
                 .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
                 as u64
         };
-        assert_eq!(lightning(&world, 5, 7, graphic(8)).place, attached(7));
-        assert_eq!(lightning(&world, 5, 7, graphic(0x40)).place, EffectPlace::BetweenUnits { from: 5, to: 7 });
+        assert_eq!(lightning(&world, [5, 7], graphic(8)).place, attached(7));
+        assert_eq!(lightning(&world, [5, 7], graphic(0x40)).place, EffectPlace::BetweenUnits { from: 5, to: 7 });
     }
 }
