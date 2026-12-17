@@ -1690,10 +1690,6 @@ impl BuildHost for OpHost<'_> {
         }
         read_unit_for(self.owner, unit, |w, u| build_unit_in(w, u, false))
     }
-    fn compute_amount(&mut self, work: super::build::BuildAmount) -> i32 {
-        use super::goal_obj::GoalMutation;
-        work.commit_for(self.owner)
-    }
     fn schedule(&mut self, worker: u64, schedule: super::build::BuildSchedule) {
         super::step::UnitStep::for_owner(self.owner, worker, |step| schedule.commit(step));
     }
@@ -1873,24 +1869,6 @@ impl BuildHost for OpHost<'_> {
     }
     fn clear_site(&mut self, target: u64) {
         crate::units::uu_direct::clear_site(self.owner, target);
-    }
-    fn can_produce(&mut self, target: u64, outer: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.owner, target, |step| {
-                let slot = super::rec::unit_in(step.world, target).and_then(|u| u.rts.mPlayer);
-                let player = super::rec::player_handle_in(step.world, slot);
-                let technology = super::rec::unit_and_class_in(step.world, outer)
-                    .and_then(|(_, c)| c)
-                    .map_or(0, |c| c.fields.mTechnology);
-                super::player_kind::can_produce_in(step.world, player, (technology, 0x20, 1), true, 3, None)
-            })
-        }
-        #[cfg(test)]
-        {
-            let _ = (target, outer);
-            false
-        }
     }
     fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool {
         #[cfg(not(test))]

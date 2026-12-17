@@ -246,7 +246,7 @@ impl super::goal_obj::GoalMutation for WorkTick {
                 BuilderChange::Join.update(world, outer);
             }
             let mut state = initial;
-            let amount = BuildAmount { goal, worker, preview: false }.compute(&mut state, world);
+            let amount = BuildAmount { worker, preview: false }.compute(&mut state, world);
             GoalUpdate::Build(state).apply_in(world.goals_mut(), goal);
             let payer = state.prepare_payment(world, worker, outer);
             WorkCredit { amount, node: state.node, repair: state.repair, payer }
@@ -341,7 +341,10 @@ pub trait BuildHost: GoalHost {
         let (major, minor) = version;
         super::goal_obj::GoalLinks::SavedBuild { major, minor }.run(self.world_owner(), goal)
     }
-    fn compute_amount(&mut self, work: BuildAmount) -> i32;
+    fn check_site(&mut self, check: SiteCheck) -> SiteAnswer {
+        use super::goal_obj::GoalMutation;
+        check.commit_for(self.world_owner())
+    }
     fn schedule(&mut self, worker: u64, schedule: BuildSchedule);
     fn identity(&mut self, goal: u64) -> BuildIdentity;
     #[cfg(test)]
@@ -396,8 +399,6 @@ pub trait BuildHost: GoalHost {
     fn nearest_site(&mut self, unit: u64) -> u64;
     /// `EEStepAsideFromSite` on the building's tile
     fn clear_site(&mut self, target: u64);
-    /// the target's player's `CanProduce(outer's technology, 0x20, 1, true, 3, NULL)`
-    fn can_produce(&mut self, target: u64, outer: u64) -> bool;
     /// the unit's player's `CanAffordRepair(outer, unit, amount)`
     fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool;
     /// the unit's player is the player or not its enemy
@@ -724,6 +725,7 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    fn can_produce(&mut self, target: u64, outer: u64) -> bool;
     fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit;
     fn build_time(&self, node: u64) -> i32;
     fn timer(&mut self, worker: u64, time: i32);
@@ -732,6 +734,21 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    fn can_produce(&mut self, target: u64, outer: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            let slot = super::rec::unit_in(self, target).and_then(|u| u.rts.mPlayer);
+            let player = super::rec::player_handle_in(self, slot);
+            let technology =
+                super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTechnology);
+            super::player_kind::can_produce_in(self, player, (technology, 0x20, 1), true, 3, None)
+        }
+        #[cfg(test)]
+        {
+            let _ = (target, outer);
+            false
+        }
+    }
     fn stop_for_work(&mut self, worker: u64, building: bool) {
         let mut step = super::step::UnitStep::for_tick(self, worker);
         if building {
@@ -757,24 +774,9 @@ impl Construction for crate::World {
     }
 }
 
-pub struct BuildAmount {
-    goal: u64,
+struct BuildAmount {
     worker: u64,
     preview: bool,
-}
-
-impl super::goal_obj::GoalMutation for BuildAmount {
-    type Pending = i32;
-    fn prepare_in(self, world: &mut crate::World) -> i32 {
-        let mut state = state_in(world, self.goal);
-        let amount = self.compute(&mut state, world);
-        GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
-        amount
-    }
-}
-
-fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut dyn BuildHost) -> i32 {
-    host.compute_amount(BuildAmount { goal, worker, preview })
 }
 
 impl BuildAmount {
@@ -1027,38 +1029,99 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     }
 }
 
+/// Resolve the build record and its related site/worker fields together.
+/// Publish a preview before asking the player's economy about affordability.
+pub struct SiteCheck {
+    goal: u64,
+    worker: u64,
+    condition: SiteCondition,
+}
+enum SiteCondition {
+    Destroyed,
+    NotPaid,
+    IsBuild,
+    RepairCost,
+    Visible,
+}
+pub enum SiteAnswer {
+    Ready(bool),
+    Repair { outer: u64, amount: i32 },
+}
+
+impl super::goal_obj::GoalMutation for SiteCheck {
+    type Pending = SiteAnswer;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let mut b = state_in(world, self.goal);
+        let answer = self.test(&mut b, world);
+        if matches!(answer, SiteAnswer::Repair { .. }) {
+            GoalUpdate::Build(b).apply_in(world.goals_mut(), self.goal);
+        }
+        answer
+    }
+}
+
+impl SiteCheck {
+    fn test(&self, b: &mut Build, records: &mut impl Construction) -> SiteAnswer {
+        let t = b.target.object();
+        let unit = self.worker;
+        SiteAnswer::Ready(match self.condition {
+            SiteCondition::Destroyed => t == 0 || records.fields(t).hit_points == 0,
+            SiteCondition::NotPaid => {
+                if t == 0 {
+                    return SiteAnswer::Ready(false);
+                }
+                let site = records.fields(t);
+                let outer = if site.first == 0 { t } else { site.first };
+                !site.paid_for && !records.can_produce(t, outer)
+            }
+            SiteCondition::IsBuild => {
+                !b.repair
+                    || (t != 0 && matches!(records.fields(t).unit_type, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY))
+            }
+            SiteCondition::RepairCost => {
+                if !b.repair {
+                    return SiteAnswer::Ready(false);
+                }
+                let first = records.fields(t).first;
+                let outer = if first == 0 { t } else { first };
+                let amount = BuildAmount { worker: unit, preview: true }.compute(b, records);
+                return SiteAnswer::Repair { outer, amount };
+            }
+            SiteCondition::Visible => {
+                if t == 0 {
+                    return SiteAnswer::Ready(false);
+                }
+                let w = records.fields(unit);
+                let scale = records.fields(t).tile_size;
+                let mut range = w.line_of_sight * w.line_of_sight;
+                range += scale as f32;
+                let p = Ge3DPoint { x: w.location[0], y: w.location[1], z: w.location[2] };
+                let c = Ge3DPoint { x: b.center[0], y: b.center[1], z: b.center[2] };
+                p.distance_to_squared(c) <= range
+            }
+        })
+    }
+}
+
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> bool {
+    let condition = match event {
+        TRIGGER_BUILDING_DESTROYED => Some(SiteCondition::Destroyed),
+        TRIGGER_BUILDING_NOT_PAID_FOR => Some(SiteCondition::NotPaid),
+        TRIGGER_GOAL_IS_BUILD => Some(SiteCondition::IsBuild),
+        TRIGGER_CANNOT_AFFORD_REPAIR => Some(SiteCondition::RepairCost),
+        TRIGGER_BUILD_SITE_VISIBLE => Some(SiteCondition::Visible),
+        _ => None,
+    };
+    if let Some(condition) = condition {
+        return match host.check_site(SiteCheck { goal, worker: unit, condition }) {
+            SiteAnswer::Ready(value) => value,
+            SiteAnswer::Repair { outer, amount } => !host.can_afford_repair(unit, outer, amount),
+        };
+    }
     let b = state(host, goal);
     let t = b.target.object();
     match event {
-        TRIGGER_BUILDING_DESTROYED => t == 0 || host.build_unit(t).hit_points == 0,
-        TRIGGER_BUILDING_NOT_PAID_FOR => {
-            // (the original read the paid flag before the building's test: no building faulted)
-            if t == 0 || host.build_unit(t).paid_for {
-                return false;
-            }
-            let outer = outermost(t, host);
-            !host.can_produce(t, outer)
-        }
-        TRIGGER_GOAL_IS_BUILD => {
-            if !b.repair {
-                return true;
-            }
-            if t == 0 {
-                return false;
-            }
-            let kind = host.build_unit(t).unit_type;
-            kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY
-        }
-        TRIGGER_CANNOT_AFFORD_REPAIR => {
-            if !b.repair {
-                return false;
-            }
-            let outer = outermost(t, host);
-            let amount = build_amount(goal, unit, true, host);
-            !host.can_afford_repair(unit, outer, amount)
-        }
         TRIGGER_REPAIR_IS_SPECIAL_UNIT => gate_open(&b, host),
         TRIGGER_BUILDING_REPAIRED => t == 0 || finish_building(goal, unit, host),
         TRIGGER_REPAIR_SITE_IN_RANGE => at_build_site(&b, unit, host),
@@ -1071,18 +1134,6 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
                 }
             }
             clear
-        }
-        TRIGGER_BUILD_SITE_VISIBLE => {
-            if t == 0 {
-                return false;
-            }
-            let w = host.build_unit(unit);
-            let scale = host.build_unit(t).tile_size;
-            let mut range = w.line_of_sight * w.line_of_sight;
-            range += scale as f32;
-            let p = Ge3DPoint { x: w.location[0], y: w.location[1], z: w.location[2] };
-            let c = Ge3DPoint { x: b.center[0], y: b.center[1], z: b.center[2] };
-            p.distance_to_squared(c) <= range
         }
         TRIGGER_BUILD_SITE_VALID => host.site_free(t, b.player, b.target_type),
         _ => base_condition(event),
@@ -1583,7 +1634,17 @@ pub(crate) mod tests {
         }
     }
 
+    fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut World) -> i32 {
+        let mut state = get(goal);
+        let amount = BuildAmount { worker, preview }.compute(&mut state, host);
+        put(goal, state);
+        amount
+    }
+
     impl Construction for World {
+        fn can_produce(&mut self, _target: u64, _outer: u64) -> bool {
+            false
+        }
         fn stop_for_work(&mut self, worker: u64, building: bool) {
             if building {
                 self.drop_path(worker);
@@ -1648,11 +1709,13 @@ pub(crate) mod tests {
             put(goal, b);
             result
         }
-        fn compute_amount(&mut self, work: BuildAmount) -> i32 {
-            let mut state = get(work.goal);
-            let amount = work.compute(&mut state, self);
-            put(work.goal, state);
-            amount
+        fn check_site(&mut self, check: SiteCheck) -> SiteAnswer {
+            let mut b = get(check.goal);
+            let answer = check.test(&mut b, self);
+            if matches!(answer, SiteAnswer::Repair { .. }) {
+                put(check.goal, b);
+            }
+            answer
         }
         fn schedule(&mut self, worker: u64, schedule: BuildSchedule) {
             schedule.apply(worker, self);
@@ -1760,9 +1823,6 @@ pub(crate) mod tests {
         }
         fn clear_site(&mut self, t: u64) {
             self.log.push(format!("clear site {t:x}"));
-        }
-        fn can_produce(&mut self, _t: u64, _o: u64) -> bool {
-            false
         }
         fn can_afford_repair(&mut self, _u: u64, _o: u64, a: i32) -> bool {
             self.log.push(format!("afford {a}"));
@@ -2087,7 +2147,8 @@ pub(crate) mod tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert_eq!(build_amount(goal, worker, true, &mut host), 8);
+        assert!(evaluate(goal, worker, TRIGGER_CANNOT_AFFORD_REPAIR, &mut host));
+        assert_eq!(state(&host, goal).first_tick_amount, 8);
         assert!(!state(&host, goal).worker_counted);
         host.world_owner().update(|world| {
             world.units_mut().get_mut(id).unwrap().complex.mNumBuilders = 0;
