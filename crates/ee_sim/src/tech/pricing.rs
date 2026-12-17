@@ -53,9 +53,8 @@ impl CostSource {
 
     fn prepare(self, world: &crate::World) -> PreparedCost {
         let view = crate::world::WorldView::from_world(world);
-        let variant_id = view.as_ref().map_or(0, |v| v.game_options().get().mVariant as usize);
         let variant = (self.product.is_some() || self.epochs_advanced.is_some()).then(|| {
-            let variant = world.data.game_variant(variant_id);
+            let variant = crate::world::view::game_variant(world);
             if view.is_some() {
                 return variant.expect("active world game variant");
             }
@@ -248,8 +247,25 @@ mod tests {
             mSecondEpochCostFactor: 0.75,
             ..Default::default()
         });
+        data.variants.push(ee_data::tables::EeDataGameVariantFields {
+            mEpochCostFactor: 4.0,
+            mFirstEpochCostFactor: 0.5,
+            mSecondEpochCostFactor: 1.25,
+            ..Default::default()
+        });
         world.install_data(std::sync::Arc::new(data));
         let configured = source().prepare(&world);
+        world.set_game_variant(1);
+        let standalone = source().prepare(&world);
+        let header = crate::world::view_tests::FakeWorld::default();
+        crate::world::game_hooks::GameSession::publish(
+            &mut world,
+            crate::world::WorldView::fixture(&header).fixture_records(),
+        );
+        let published = source().prepare(&world);
+        assert_eq!(published.epoch, configured.epoch);
+        assert_eq!((published.resource(2, 0.5), standalone.resource(2, 0.5)), (75, 250));
+        assert_eq!(standalone.epoch, Some(EpochFactors { advanced: 1, later: 4.0, first: 0.5, second: 1.25 }));
         assert_eq!(fallback.epoch, Some(EpochFactors { advanced: 1, later: 1.0, first: 1.0, second: 1.0 }));
         assert_eq!(configured.epoch, Some(EpochFactors { advanced: 1, later: 2.0, first: 0.25, second: 0.75 }));
     }

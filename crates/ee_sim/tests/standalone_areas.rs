@@ -40,7 +40,7 @@ fn session() -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
         let index = areas.manager.lock().unwrap().mTemplates.len() as u32;
         areas.append_template(&EeAreaEffectData { mID: 1, mKind: kind, ..Default::default() }, None);
-        let variant = store.inspect(|world| AreaVariant::capture(world, 0));
+        let variant = store.inspect(AreaVariant::capture);
         areas.install_generated(&store, index, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.

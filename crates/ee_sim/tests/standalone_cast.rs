@@ -773,7 +773,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.mCloaked = 1;
-        (caster.as_handle(), AreaVariant::capture(world, 0))
+        (caster.as_handle(), AreaVariant::capture(world))
     });
     session.store.shared().areas.install_generated(&session.store, CLOAK_TEMPLATE, caster, variant).unwrap();
     restore_cast(&session, 0, 7., [false; 2]);
