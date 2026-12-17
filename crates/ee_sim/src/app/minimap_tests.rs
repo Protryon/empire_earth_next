@@ -289,7 +289,10 @@ fn pixel_colours_average_the_lit_vertices_or_take_the_nearest() {
     let c = f.map.pixel_color(&mut h, light, 5, 5);
     assert_eq!(c, [0.5 * 1.0 + 0.102745101, 0.132549018 + 0.5 * 1.0, (0.188235298f32 + 0.25 * 2.0).min(1.0)]);
     f.map.redraw_pixels(&mut h, light, [5, 6, 5, 6], |bits, pitch| {
-        assert_eq!(bits[pitch * 5 + 5], ee_data::pixel::pack_float(7, c[0], c[1], c[2], 1.0) as u16);
+        assert_eq!(
+            bits[pitch * 5 + 5],
+            ee_data::pixel::pack_float(ee_data::pixel::PixelFormatId::R5G6B5, c[0], c[1], c[2], 1.0) as u16
+        );
     });
     // the nearest vertex unlit, or off the mesh: black
     assert_eq!(f.map.pixel_color(&mut h, light, 2, 2), [0.0, 0.0, 0.0]);

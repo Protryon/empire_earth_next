@@ -17,7 +17,7 @@ pub fn clear_render_objects() {
 
 /// `gGraphics->PostPushRenderObject(gU56534C)` (the UI's render object).
 pub fn push_ui_render_object() {
-    ro::post_push(ro::USER_INTERFACE);
+    ro::post_push(ro::RenderObject::UserInterface);
 }
 
 /// `EEPostGraphicsAll()`: the game's render objects posted, the UI's last.
