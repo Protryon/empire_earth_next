@@ -349,7 +349,7 @@ impl CastAdmission {
                 true
             }
             (_, Some(CastLaunch::Infection(launch))) => {
-                let mut step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
+                let mut step = UnitSpell::read(owner, class, handle, &prepared.head, capture);
                 let started = super::calamity_disease::finish_start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
@@ -996,9 +996,9 @@ impl PreparedCast<'_> {
         std::ptr::from_mut(self.head.as_mut()).expose_provenance()
     }
 
-    fn infection_step<'a>(&'a mut self, owner: &'a dyn GameWorld, capture: bool) -> InfectionStep<'a> {
+    fn infection_step<'a>(&'a mut self, owner: &'a dyn GameWorld, capture: bool) -> UnitSpell<'a> {
         let handle = self.handle();
-        InfectionStep::read(owner, self.class, handle, &self.head, capture)
+        UnitSpell::read(owner, self.class, handle, &self.head, capture)
     }
 
     fn prepare_launch(&mut self, world: &mut crate::World, owner: &dyn GameWorld, capture: bool) {
@@ -1111,49 +1111,6 @@ impl<'a> DisasterStep<'a> {
     }
 }
 
-/// Contagion helpers may synchronously damage units or start more casts.
-/// Keep the list unlocked and publish the current timers and helper id
-/// before those actions. Presentation owns the live sound links.
-pub(super) struct InfectionStep<'a> {
-    pub(super) owner: &'a dyn GameWorld,
-    pub(super) class: &'a ClassSnapshot,
-    pub(super) handle: usize,
-    pub(super) capture: bool,
-    pub(super) fields: EeCalamityFields,
-    pub(super) links: EeCalamityLinks,
-    active: Option<(&'a Calamities, usize)>,
-}
-
-impl<'a> InfectionStep<'a> {
-    fn read(
-        owner: &'a dyn GameWorld,
-        class: &'a ClassSnapshot,
-        handle: usize,
-        head: &CalamityHead,
-        capture: bool,
-    ) -> Self {
-        Self { owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
-    }
-
-    #[cfg(test)]
-    pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
-        let mut head = CalamityHead::empty();
-        head.links = links;
-        Self::read(owner, class, 1, &head, false)
-    }
-
-    fn write(&self, head: &mut CalamityHead) {
-        head.fields = self.fields;
-        head.links.mEffectHandle = self.links.mEffectHandle;
-    }
-
-    pub(super) fn commit(&self) {
-        if let Some((db, slot)) = self.active {
-            db.edit_order(slot, self.handle, |head| self.write(head));
-        }
-    }
-}
-
 /// A unit spell keeps its class and simulation fields across a callback. Presentation
 /// may have replaced either sound node while the active list was unlocked.
 pub(super) struct UnitSpell<'a> {
@@ -1187,10 +1144,21 @@ impl<'a> UnitSpell<'a> {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn fixture(owner: &'a dyn GameWorld, class: &ClassSnapshot, links: EeCalamityLinks) -> Self {
+        let mut head = CalamityHead::empty();
+        head.links = links;
+        Self::read(owner, class, 1, &head, false)
+    }
+
     fn write(&self, head: &mut CalamityHead) {
         head.fields = self.fields;
         head.links.mEffectHandle = self.links.mEffectHandle;
-        head.links.mTargetLocation = self.links.mTargetLocation;
+        // Only warp moves its target. Infection can reenter unit processing
+        // and must leave the live location and both sound nodes alone.
+        if self.class.kind == super::calamity_update::kind::TIME_WARP {
+            head.links.mTargetLocation = self.links.mTargetLocation;
+        }
     }
 
     /// Start publishes the pending record immediately after it returns.
@@ -1304,21 +1272,7 @@ impl Calamities {
         step
     }
 
-    fn infection_step<'a>(
-        &'a self,
-        owner: &'a dyn GameWorld,
-        class: &'a ClassSnapshot,
-        slot: usize,
-    ) -> InfectionStep<'a> {
-        let list = self.active.read().unwrap();
-        let record = &list[slot];
-        let head = record.owned.as_ref();
-        let mut step = InfectionStep::read(owner, class, record.handle, head, self.recording.active());
-        step.active = Some((self, slot));
-        step
-    }
-
-    fn warp_step<'a>(&'a self, owner: &'a dyn GameWorld, class: &ClassSnapshot, slot: usize) -> UnitSpell<'a> {
+    fn unit_spell<'a>(&'a self, owner: &'a dyn GameWorld, class: &ClassSnapshot, slot: usize) -> UnitSpell<'a> {
         let list = self.active.read().unwrap();
         let record = &list[slot];
         let head = record.owned.as_ref();
@@ -1347,7 +1301,7 @@ impl Calamities {
             step.commit();
         } else if INFECTIONS.contains(&kind) {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live infection class");
-            let mut step = self.infection_step(owner, &class, slot);
+            let mut step = self.unit_spell(owner, &class, slot);
             super::calamity_disease::stop(&mut step);
             step.commit();
         } else if kind == kind::TELEPORT {
@@ -1355,7 +1309,7 @@ impl Calamities {
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::TIME_WARP {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live warp class");
-            let mut step = self.warp_step(owner, &class, slot);
+            let mut step = self.unit_spell(owner, &class, slot);
             super::calamity_warp::stop(&mut step);
             step.commit();
             OrderMedia::StopSounds { handle }.emit(owner);
@@ -1581,7 +1535,7 @@ impl CalamityTick {
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
         while let Some((handle, kind, mut fields, links)) = self.db.order(self.slot) {
-            if matches!(kind, kind::LOGIC_BOMB | kind::TIME_WARP | kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
+            if unit_tick::supports(kind) {
                 if let Some(completed) = self.update_units(owner) {
                     self.finish_order(owner, completed);
                 }
@@ -1598,9 +1552,8 @@ impl CalamityTick {
                 kind,
                 kind::LINE_OF_SIGHT | kind::MORALE | kind::CLOAKING | kind::DROP_OBJECT | kind::TELEPORT
             );
-            let infection = INFECTIONS.contains(&kind);
             let disaster = DISASTERS.contains(&kind);
-            let class = (capture || timed || infection || disaster)
+            let class = (capture || timed || disaster)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
             let result = if disaster {
@@ -1610,14 +1563,6 @@ impl CalamityTick {
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),
                     _ => super::calamity_disaster::update(&mut step, elapsed),
                 };
-                step.commit();
-                fields = step.fields;
-                result
-            } else if infection {
-                // The helper observes the previous age. Each infection class
-                // publishes the new age at its own point in the update.
-                let mut step = self.db.infection_step(owner, class.as_ref().expect("infection class"), slot);
-                let result = super::calamity_disease::update(&mut step, elapsed);
                 step.commit();
                 fields = step.fields;
                 result
