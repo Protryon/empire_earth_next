@@ -113,9 +113,9 @@ pub struct Renderer {
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
-    textures: textures::Textures,
-    /// the textures materials hold (their frames in `textures`, the frame they show now, their stage)
-    animated: textures::AnimatedTextures,
+    /// the textures and the textures materials hold (their frames, the frame they show now, their stage), shared
+    /// with the game's loaders
+    textures: std::sync::Arc<textures::TextureLibrary>,
     /// the models' meshes (uploaded once), model descriptions, and their pass
     meshes: models::MeshTable,
     model_store: model_store::ModelStore,
@@ -143,6 +143,11 @@ pub struct Renderer {
 impl Renderer {
     pub fn new() -> Renderer {
         Renderer::default()
+    }
+
+    /// A renderer drawing with `textures` (the game's library, its loaders' too).
+    pub fn with_textures(textures: std::sync::Arc<textures::TextureLibrary>) -> Renderer {
+        Renderer { textures, ..Renderer::default() }
     }
 
     /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent
@@ -184,7 +189,7 @@ impl Renderer {
     pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
-            animated: &mut self.animated,
+            animated: self.textures.animated(),
             scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,
@@ -281,7 +286,7 @@ impl Renderer {
         let start = dest.pieces.len();
         let count = self
             .model_store
-            .record_model(model, draw, view, detail, state, &self.meshes, &self.animated, dest)
+            .record_model(model, draw, view, detail, state, &self.meshes, &self.textures.animated(), dest)
             .unwrap_or(0);
         let end = dest.pieces.len();
         if count > 0 {
@@ -385,14 +390,14 @@ impl Renderer {
         }
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
-            Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures, targets)),
+            Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures.textures(), targets)),
             Pass::Terrain => {
                 let Some(t) = frame.terrain.as_ref() else { return 0 };
                 self.terrain_drawn = true;
-                self.terrain.draw(t, &mut self.textures, targets)
+                self.terrain.draw(t, &mut self.textures.textures(), targets)
             }
             Pass::Water => {
-                frame.terrain.as_ref().map_or(0, |t| self.terrain.draw_water(t, &mut self.textures, targets))
+                frame.terrain.as_ref().map_or(0, |t| self.terrain.draw_water(t, &mut self.textures.textures(), targets))
             }
             _ => 0,
         }
@@ -403,7 +408,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let sampler = frame.shadows.sampler;
         let draws = frame.shadows.take_draws();
-        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets)
+        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures.textures(), targets)
     }
 
     /// The effects recorded since the last flush drawn in [`effects::EffectDraws::draw_order`] (quad batches + 3D
@@ -425,7 +430,7 @@ impl Renderer {
                         batch_indices.push(*idx);
                         i += 1;
                     }
-                    calls += self.effects.draw_batches(&draws, &batch_indices, &mut self.textures, targets);
+                    calls += self.effects.draw_batches(&draws, &batch_indices, &mut self.textures.textures(), targets);
                 }
                 effects::EffectOp::Models(range) => {
                     calls += self.models.draw_range(
@@ -433,7 +438,7 @@ impl Renderer {
                         range.clone(),
                         draws.sampler,
                         &mut self.meshes,
-                        &mut self.textures,
+                        &mut self.textures.textures(),
                         targets,
                     );
                     i += 1;
@@ -448,7 +453,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let draws = std::mem::take(&mut frame.models);
         let sampler = frame.model_sampler;
-        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets);
+        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures.textures(), targets);
         if let Some(frame) = self.frame.as_mut() {
             frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
         }
@@ -462,7 +467,7 @@ impl Renderer {
             return 0;
         }
         let draws = std::mem::take(&mut frame.world2d);
-        self.world2d.draw(&draws, &mut self.textures, targets)
+        self.world2d.draw(&draws, &mut self.textures.textures(), targets)
     }
 
     /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
@@ -472,7 +477,7 @@ impl Renderer {
             self.minimap.upload(&desc, targets.device, targets.queue);
         }
         let Some(pointer) = frame.pointer.take() else { return 0 };
-        self.pointer.draw(&pointer, &mut self.textures, targets)
+        self.pointer.draw(&pointer, &mut self.textures.textures(), targets)
     }
 
     /// Updates the pending minimap description for GPU upload (R3.8).
@@ -529,8 +534,10 @@ impl Renderer {
     }
 
     /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
-    pub fn models_parts(&mut self) -> (&mut models::MeshTable, &mut textures::Textures, Option<&mut FrameDesc>) {
-        (&mut self.meshes, &mut self.textures, self.frame.as_mut())
+    pub fn models_parts(
+        &mut self,
+    ) -> (&mut models::MeshTable, textures::TexturesHeld<'_, textures::Textures>, Option<&mut FrameDesc>) {
+        (&mut self.meshes, self.textures.textures(), self.frame.as_mut())
     }
 
     /// The terrain's lights (the classic `Light` gathered them now).
@@ -596,19 +603,9 @@ impl Renderer {
         self.points.refresh(points, &self.terrain_lights, view)
     }
 
-    /// The renderer's textures (loaded by name by the frame's builders).
-    pub fn textures_mut(&mut self) -> &mut textures::Textures {
-        &mut self.textures
-    }
-
-    /// The textures materials hold, and the frames they show.
-    pub fn animated_textures_mut(&mut self) -> &mut textures::AnimatedTextures {
-        &mut self.animated
-    }
-
-    /// Both: an animated texture's frames are made by name in `textures`.
-    pub fn texture_tables(&mut self) -> (&mut textures::Textures, &mut textures::AnimatedTextures) {
-        (&mut self.textures, &mut self.animated)
+    /// The renderer's textures and the textures materials hold, shared with the game's loaders.
+    pub fn texture_library(&self) -> &std::sync::Arc<textures::TextureLibrary> {
+        &self.textures
     }
 
     /// Draws the frame's diagnostic quads now (tests; R3's 2D pass takes them over).

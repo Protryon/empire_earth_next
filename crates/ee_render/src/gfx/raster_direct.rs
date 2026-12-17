@@ -25,7 +25,7 @@ use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexA
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::AddressMode;
 use crate::renderer::scene_state::SceneState;
-use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
+use crate::renderer::textures::{AnimatedTextures, MaterialTexture, TexturesHeld};
 
 /// A loaded model's record (its facts as loaded: R4.5b step 4; a stale handle's, a model as constructed).
 fn info(m: ModelHandle) -> std::sync::Arc<ModelInfo> {
@@ -37,7 +37,7 @@ fn info(m: ModelHandle) -> std::sync::Arc<ModelInfo> {
 /// The live ones are the renderer's ([`with_live`]); the tests' are a `LogRaster`'s own ([`TestTables`]).
 pub(crate) struct RasterTables<'a> {
     pub(crate) built: &'a mut BuiltModels,
-    pub(crate) animated: &'a mut AnimatedTextures,
+    pub(crate) animated: TexturesHeld<'a, AnimatedTextures>,
     pub(crate) scene: &'a mut SceneState,
     pub(crate) model_store: Option<&'a mut ModelStore>,
     pub(crate) media: &'a mut RoMedia,
@@ -60,7 +60,7 @@ pub(crate) fn with_live<R>(_: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
 #[derive(Default)]
 pub struct TestTables {
     pub(crate) built: BuiltModels,
-    pub(crate) animated: AnimatedTextures,
+    pub(crate) textures: crate::renderer::textures::TextureLibrary,
     pub(crate) scene: SceneState,
     pub(crate) media: RoMedia,
 }
@@ -77,7 +77,7 @@ impl TestTables {
     pub(crate) fn tables(&mut self) -> RasterTables<'_> {
         RasterTables {
             built: &mut self.built,
-            animated: &mut self.animated,
+            animated: self.textures.animated(),
             scene: &mut self.scene,
             model_store: None,
             media: &mut self.media,
@@ -112,7 +112,7 @@ impl RasterTables<'_> {
     }
 
     fn with_animated<R>(&mut self, f: impl FnOnce(&mut AnimatedTextures) -> R) -> R {
-        f(&mut *self.animated)
+        f(&mut self.animated)
     }
 
     /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust (flags 1: a vertex

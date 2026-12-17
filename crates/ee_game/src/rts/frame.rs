@@ -165,9 +165,11 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
     let load = ee_render::renderer::textures::TextureLoad::default();
     let key = ee_render::renderer::pointer::POINTER_COLOR_KEY;
     let r = g.renderer();
-    let textures = r.textures_mut();
-    let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
-    let overlay = overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n)));
+    let (texture, overlay) = {
+        let mut textures = r.texture_library().textures();
+        let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
+        (texture, overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n))))
+    };
     if let Some(f) = r.frame_mut() {
         f.pointer = Some(ee_render::renderer::pointer::PointerDesc {
             position,
