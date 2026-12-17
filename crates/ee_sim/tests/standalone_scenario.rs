@@ -1088,10 +1088,18 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     assert_eq!(round.run(&owner), Ok(0));
     assert!(!round.victory.cinematic);
     let outputs = owner.update(World::take_outputs).unwrap();
-    assert!(matches!(
-        outputs.last(),
-        Some(ee_sim::world::outputs::Output::ScenarioFade { visible: true, duration_ms: 0 })
-    ));
+    use ee_sim::world::outputs::{
+        CinematicCue::*,
+        Output::{Cinematic, ScenarioFade},
+    };
+    assert!(outputs.ends_with(&[
+        Cinematic(AudioLatency(100)),
+        Cinematic(HideMessages),
+        Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),
+        Cinematic(RestoreControls),
+        ScenarioFade { visible: true, duration_ms: 0 },
+        Cinematic(StopOneShots),
+    ]));
     assert_eq!(round.time_of_day, 0.);
     owner.inspect(|w| {
         let m = w.scenario().manager(id).unwrap();

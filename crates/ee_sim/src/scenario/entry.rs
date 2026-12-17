@@ -153,16 +153,6 @@ pub mod game {
         fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
-        fn latency(value: u32);
-        fn hide_messages();
-        fn stop_sounds();
-        fn letterbox_out();
-        fn letterbox_in();
-        fn close_main_form();
-        fn ui_state(state: u32);
-        fn cursor_lock(locked: bool);
-        fn mouse_pointer(index: i32);
-        fn center_mouse();
     }
 
     impl<'w> v::ScenarioContext<'w> {
@@ -211,20 +201,11 @@ pub mod game {
         fn set_in_cinematic(&mut self, enabled: bool) {
             v::set_in_cinematic(self.world(), enabled)
         }
-        fn latency(&mut self, ms: u32) {
-            G::latency(ms)
-        }
         fn transition<R>(&mut self, step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R) -> R {
             self.scene.edit(|edit| step(&mut edit.transition(self.manager)))
         }
-        fn post_hide(&mut self) {
-            G::hide_messages()
-        }
         fn num_players(&mut self) -> u32 {
             self.world().num_players() as u32
-        }
-        fn letterbox_out(&mut self) {
-            G::letterbox_out()
         }
         fn restore_camera(&mut self) {
             G::restore_camera(self.scene.session(), self.manager);
@@ -233,31 +214,10 @@ pub mod game {
             let speed = self.world().fields().get().mSavedGameSpeed;
             self.scene.change_speed(speed);
         }
-        fn form_ui_state(&mut self, state: u32) {
-            G::ui_state(state)
-        }
-        fn form_cursor_lock(&mut self, lock: bool) {
-            G::cursor_lock(lock)
-        }
-        fn mouse_pointer(&mut self, cursor: i32) {
-            G::mouse_pointer(cursor);
-        }
-        fn mouse_center(&mut self) {
-            G::center_mouse()
-        }
-        fn fade_in(&mut self) {
-            crate::world::outputs::MediaRequest::scenario_fade(true, 0).submit(self.scene.owner());
-        }
-        fn stop_sounds(&mut self) {
-            G::stop_sounds()
-        }
         fn save_game_speed(&mut self) {
             let view = self.world();
             let speed = view.game_speed();
             v::put_rec(view.fields(), |fields| fields.mSavedGameSpeed = speed);
-        }
-        fn close_main_form(&mut self) {
-            G::close_main_form()
         }
         fn save_camera(&mut self) {
             G::save_camera(self.scene.session(), self.manager);
@@ -270,9 +230,6 @@ pub mod game {
         }
         fn copy_selection(&mut self, index: u32) {
             v::copy_selection(self.scene, index)
-        }
-        fn letterbox_in(&mut self) {
-            G::letterbox_in()
         }
     }
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {

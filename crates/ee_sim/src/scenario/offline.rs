@@ -47,14 +47,4 @@ impl ScenarioGame for Offline {
     fn camera_path_progress(_: ScenarioSession<'_>) -> (u32, u32) {
         (0, 0)
     }
-    fn latency(_: u32) {}
-    fn hide_messages() {}
-    fn stop_sounds() {}
-    fn letterbox_out() {}
-    fn letterbox_in() {}
-    fn close_main_form() {}
-    fn ui_state(_: u32) {}
-    fn cursor_lock(_: bool) {}
-    fn mouse_pointer(_: i32) {}
-    fn center_mouse() {}
 }
