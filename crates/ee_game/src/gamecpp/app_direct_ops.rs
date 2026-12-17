@@ -97,10 +97,11 @@ mod stubs {
 mod imp {
     use core::ffi::c_void;
 
+    use crate::rts::graphics::with_lent_gx;
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
-    use ee_render::dx7::gx::{RawGx, RawHost};
+    use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
     use super::super::globals as g;
@@ -330,24 +331,28 @@ mod imp {
                     let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
-                            ee_render::dx7::scrobj::EeDx7Screen::capture(
-                                screen,
-                                &mut RawGx,
-                                &mut RawHost,
-                                super::super::game_window().expect("the game window"),
-                                full,
-                            ) as i64
+                            with_lent_gx(|gx| {
+                                ee_render::dx7::scrobj::EeDx7Screen::capture(
+                                    screen,
+                                    gx,
+                                    &mut RawHost,
+                                    super::super::game_window().expect("the game window"),
+                                    full,
+                                )
+                            }) as i64
                         })
                         .expect("capture requires a display")
                 }
                 AppCmd::ScreenReleaseWindow(sid) => {
                     rast_on(sid).with_display(|screen| {
-                        ee_render::dx7::scrobj::EeDx7Screen::release(
-                            screen,
-                            &mut RawGx,
-                            &mut RawHost,
-                            super::super::game_window().expect("the game window"),
-                        );
+                        with_lent_gx(|gx| {
+                            ee_render::dx7::scrobj::EeDx7Screen::release(
+                                screen,
+                                gx,
+                                &mut RawHost,
+                                super::super::game_window().expect("the game window"),
+                            )
+                        });
                     });
                     0
                 }
@@ -410,7 +415,7 @@ mod imp {
     }
     pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
         rast_on(sid).with_display(|screen| {
-            screen.set_mode(&mut RawGx, &mut RawHost, idx);
+            with_lent_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {

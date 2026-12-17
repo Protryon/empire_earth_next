@@ -57,6 +57,7 @@ impl Manager {
 
     fn apply(&self, update: Update<'_>) -> i32 {
         let mut path = self.access.lock().unwrap();
+        let _held = Held::enter();
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
         let manager = unsafe { &mut *self.slot.load(Ordering::Acquire) };
@@ -66,8 +67,8 @@ impl Manager {
                 FileHandle::lend_spec(file, |file| manager.dump(file));
                 0
             }
-            Update::Clear => code(manager.remove_all(&mut ee_render::ge::cppobj::outer_gx())),
-            Update::Refresh => code(manager.refresh_all(&mut ee_render::ge::cppobj::outer_gx())),
+            Update::Clear => code(lend(|gx| manager.remove_all(gx))),
+            Update::Refresh => code(lend(|gx| manager.refresh_all(gx))),
             Update::Filter(mode) => {
                 manager.update_mip_filter(mode);
                 0
@@ -79,12 +80,10 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = manager.load(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc).unwrap_or(0);
+                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc)).unwrap_or(0);
                 0
             }
-            Update::Reload(name, desc) => {
-                code(manager.reload(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc))
-            }
+            Update::Reload(name, desc) => code(lend(|gx| manager.reload(gx, name.to_bytes(), desc))),
             Update::SetPack(directory, shift, drop) => {
                 manager.pack_mut().set(directory, shift, drop);
                 0
@@ -118,8 +117,46 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { Box::from_raw(renderer) }.destroy(&mut ee_render::ge::cppobj::outer_gx());
+            lend(|gx| unsafe { Box::from_raw(renderer) }.destroy(gx));
         }
+    }
+}
+
+/// The graphics system for the manager's calls, which run off the graphics thread (lent: [`crate::rts::graphics`]).
+fn lend<R>(f: impl FnOnce(&mut dyn ee_render::dx7::api::Gx) -> R) -> R {
+    crate::rts::graphics::with_lent_gx(|gx| f(gx))
+}
+
+/// `f` with the live manager's calls held off: a texture's last reference, given back on another thread, changes its
+/// manager.
+pub(crate) fn serialized<R>(f: impl FnOnce() -> R) -> R {
+    if HELD.get() {
+        // a release inside the manager's own call: its lock is this thread's
+        return f();
+    }
+    let manager = current();
+    let _access = manager.as_ref().map(|m| m.access.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let _held = Held::enter();
+    f()
+}
+
+thread_local! {
+    /// Whether this thread holds the live manager's lock.
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// This thread holds the manager's lock while the value lives (what it held before restored after).
+struct Held(bool);
+
+impl Held {
+    fn enter() -> Self {
+        Held(HELD.replace(true))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        HELD.set(self.0);
     }
 }
 
