@@ -38,12 +38,6 @@ pub(crate) fn current_form_is_main_game() -> bool {
 // ---- the world's players and units through ee_sim's views (the builder's, the civilization capture's, the area
 // effects' hosts: the simulation or UI thread inside a call from C++, which holds the world)
 
-/// The published player at this index, including players staged for loading.
-fn player_handle(index: i64) -> usize {
-    let Ok(index) = usize::try_from(index) else { return 0 };
-    dispatch(|screen| screen.live.and_then(|w| w.player(index)).map_or(0, |p| p.handle() as usize))
-}
-
 fn current_player_handle() -> usize {
     dispatch(|screen| screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize))
 }
@@ -100,16 +94,6 @@ pub(crate) fn cbh_set_civ_chosen(value: bool) {
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool) {
     edit_current_saved(|saved| saved.mCivilizationLocked = value);
-}
-
-/// `gWorld.mNumPlayers` (the area effects' capture).
-pub(crate) fn aec_num_players() -> u64 {
-    cbh_num_players() as u64
-}
-
-/// `gWorld.mPlayers[index]`.
-pub(crate) fn aec_player(index: u64) -> usize {
-    player_handle(index as i64)
 }
 
 /// `unit->mNext`.
