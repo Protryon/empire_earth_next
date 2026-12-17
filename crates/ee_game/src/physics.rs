@@ -1684,7 +1684,7 @@ mod tests {
         let snapshot = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
-        clock.update(|saved| saved.mTicksToProcess = 1);
+        world.admit_live_batch(1);
         clock.begin_tick(&physics.shared.random, 13).unwrap();
         clock.finish_tick(15);
         let after = physics.timing_snapshot_in(&mut world).unwrap();
