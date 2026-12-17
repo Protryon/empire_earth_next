@@ -212,7 +212,7 @@ unsafe fn body_run(context: *mut c_void) {
         RAN.fetch_add(1, Ordering::SeqCst);
     }
     while !t.is_stopped() {
-        t.wait_signal(1000);
+        t.wait_signal(Some(std::time::Duration::from_secs(1)));
     }
 }
 
