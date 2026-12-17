@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 155, 2026-12-17. Simulation checkpoint `e75fbafcfa`. Fetch `origin/rust`
+Round 157, 2026-12-17. Simulation checkpoint `4eaff79f4b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -141,6 +141,7 @@ removed from the count before measuring round 65.
 | 142–143 (`c762d40f27`) | 0 | 0 | 0 | 0 | 0 |
 | 144–148 (`09071e5903`) | 0 | 0 | 0 | 0 | 0 |
 | 149–155 (`e75fbafcfa`) | 0 | 0 | 0 | 0 | 0 |
+| 156–157 (`4eaff79f4b`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -580,6 +581,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 142–143 | 47 | 33 | 80 | 1,082 |
 | 144–148 | 38 | 38 | 76 | 1,094 |
 | 149–155 | 42 | 38 | 80 | 1,094 |
+| 156–157 | 42 | 38 | 80 | 1,094 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1040,6 +1042,18 @@ distinguishes a cached checksum ID from the current registered target ID.
 Saving no longer mutates the source cast. The legacy archive has only
 one ID, so a restored pending cast can still differ until retirement.
 
+## Rounds 156–157
+
+CalamityCheckpoint preserves both IDs for an active cast. Restore links
+by class slot and registered unit in a fresh manager, including contagion
+membership. A missing link leaves the destination untouched. This is a
+simulation checkpoint for one subsystem. Legacy save bytes are unchanged.
+
+The offline AI turn checks the script catalog, tick, roster and Lua session
+before consuming replies. The scripted restore test checks the resulting
+Lua memory. An explicit clock rate lets existing storms run on an installed
+map without game publication. New routes still need roster and terrain data.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1100,6 +1114,21 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 156–157 evidence.** The Linux gate passed 8,989 tests with eight
+ignored. The simulation suite passed 4,641 tests. The fixture matched
+4b82355e with 1,782 events across three restores. Windows x64 MSVC
+cross-target Clippy and source checks passed. Live gameplay checks ran on
+round 155. The next live run includes the command changes.
+
+**Rounds 149–155 evidence.** Linux workspace gate passed with 8,984 tests
+and eight ignored. The simulation suite passed 4,636 tests. The fixture
+matched 4b82355e and 1,782 events across 4,096 ticks and three restores.
+Windows x64 MSVC cross-target Clippy, source checks, all 28 scenarios,
+editor, live tour, two-AI and LAN passed. All nine seed 2 profiles matched
+454 goldens and the previous 325 extra streams. All eight reloads met the
+existing expectations and the 686-tick continuation was identical.
+The upstream timer test guard joined after those checks.
 
 **Rounds 144–148 evidence.** Linux workspace gate passed with 8,970 tests,
 eight ignored. The simulation suite passed 4,620 tests. The 4,096-tick
