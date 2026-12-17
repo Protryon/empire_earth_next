@@ -439,7 +439,7 @@ impl From<Option<LastHolder>> for DrainStep {
 }
 
 #[cfg(not(test))]
-enum Phase {
+enum Phase<'a> {
     Placement {
         physics: bool,
         batch: Option<crate::units::placement::PlacementBatch>,
@@ -450,11 +450,11 @@ enum Phase {
     Births(Transfers, usize),
     Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
     Swaps(SwapCursor, usize),
-    Tick(Transfers),
+    Tick(Transfers, Option<&'a mut LocalChoice>),
 }
 
 #[cfg(not(test))]
-impl Phase {
+impl Phase<'_> {
     fn placement(physics: bool) -> Self {
         Self::Placement { physics, batch: None, releasing: None }
     }
@@ -514,7 +514,17 @@ impl Phase {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Tick(pending) => return pending.tick(world).into(),
+                Self::Tick(pending, local) => {
+                    if let Some(last) = pending.tick(world) {
+                        return DrainStep::Destroy(last);
+                    }
+                    // A final holder can run a destructor that changes the seat.
+                    // Sample only after every activation and removal has settled.
+                    if let Some(local) = local {
+                        local.pending = world.player(local.id).is_some_and(needs_civilization);
+                    }
+                    return DrainStep::Done;
+                }
             };
             if world.has_outputs() {
                 return DrainStep::Deliver;
@@ -544,7 +554,30 @@ impl Phase {
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Tick(Transfers::default()).run(owner);
+    Phase::Tick(Transfers::default(), None).run(owner);
+}
+
+#[cfg(not(test))]
+struct LocalChoice {
+    id: crate::ids::PlayerId,
+    pending: bool,
+}
+
+#[cfg(not(test))]
+pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
+    !player.saved.mCivilizationChosen && !player.rts.mObserverMode
+}
+
+/// Standalone ticks have a stable local seat and no output sink. The live
+/// game resolves its viewer after delivering the final activation outputs.
+#[cfg(not(test))]
+pub(crate) fn activate_for_turn(
+    store: &crate::world::game_hooks::WorldStore,
+    local: Option<crate::ids::PlayerId>,
+) -> bool {
+    let mut choice = local.map(|id| LocalChoice { id, pending: false });
+    Phase::Tick(Transfers::default(), choice.as_mut()).run(store);
+    choice.is_some_and(|choice| choice.pending)
 }
 
 /// Drain the old references before optionally rebuilding the active set.

@@ -166,3 +166,44 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     }
     assert_eq!(reference.checkpoint_turn(&live).unwrap(), resumed.checkpoint_turn(&restored).unwrap());
 }
+
+#[test]
+fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
+    use ee_sim::{
+        ids::PlayerId,
+        units::tick_driver::offline::{advance, Inputs},
+        world::{game_hooks::WorldStore, Player},
+    };
+    let store = std::sync::Arc::new(WorldStore::default());
+    let id = PlayerId::new(1).unwrap();
+    store.update(|world| {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.lists = Some(Box::default());
+        world.set_player(id, player);
+    });
+    let session = store.shared();
+    session.clock.set_standalone_rate(4, 1.);
+    session.clock.update(|s| s.mCivTimerRuns = true);
+    assert!(advance(&store, Inputs::default()).unwrap().is_none());
+    assert!(session.clock.saved().mCivTimerRuns);
+    for (local, chosen, observer, scenario_game, blink) in [
+        (Some(id), false, false, false, true),
+        (None, false, false, false, false),
+        (Some(id), true, false, false, false),
+        (Some(id), false, true, false, false),
+        (Some(id), false, false, true, false),
+    ] {
+        store.update(|world| {
+            let player = world.player_mut(id).unwrap();
+            player.saved.mCivilizationChosen = chosen;
+            player.rts.mObserverMode = observer;
+        });
+        session.clock.update(|s| {
+            s.mCivTimerRuns = true;
+            s.mTicksToProcess = 1;
+        });
+        let outcome = advance(&store, Inputs { local, scenario_game, ..Default::default() }).unwrap().unwrap();
+        assert_eq!(outcome.civilization.blink, blink);
+    }
+}

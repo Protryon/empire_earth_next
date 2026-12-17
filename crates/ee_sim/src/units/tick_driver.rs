@@ -123,11 +123,16 @@ pub struct TickCompletion<'a>(TickDriver<'a>);
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
+        let driver = Self::admit(owner, start_ms)?;
+        active::update_active_units(owner);
+        Some(driver)
+    }
+
+    fn admit(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session();
         let data = session.data();
         let timing = PhysicsTick::begin(&session, start_ms)?;
-        active::update_active_units(owner);
         Some(Self { owner, timing, data, session })
     }
 
@@ -141,9 +146,11 @@ impl<'a> TickDriver<'a> {
 
     pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
         let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
-        let needs_choice =
-            can_buy && inputs.local.is_some_and(|p| !p.saved.mCivilizationChosen && !p.rts.mObserverMode);
-        let timer = self.timing.civilization(inputs.server, can_buy, needs_choice);
+        self.civilization_timer(inputs.server, can_buy, inputs.local.is_some_and(active::needs_civilization))
+    }
+
+    fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
+        let timer = self.timing.civilization(server, can_buy, can_buy && pending);
         (ResourceCheck(self), timer)
     }
 }
