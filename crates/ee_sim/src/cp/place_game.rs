@@ -35,7 +35,6 @@ impl Selection for AreaSite {
 /// Player identity and capture session. The live placement belongs to the world.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
-    pub(crate) publication: crate::world::view::WorldPublication,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -43,15 +42,6 @@ pub struct EeCpPlaceCtx {
     pub player_id: u32,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
-}
-
-impl EeCpPlaceCtx {
-    pub(crate) fn lobby_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
-        self.publication.clone().read().view().map(|world| *world.lobby_options().get()).unwrap_or_default()
-    }
-    pub(crate) fn game_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
-        self.publication.clone().read().view().map(|world| *world.game_options().get()).unwrap_or_default()
-    }
 }
 
 use super::{place_world as pw, player_world as players, Owner};
@@ -269,9 +259,6 @@ impl PlaceHost for Game<'_> {
     fn scope_close(&mut self, scope: u64) {
         let s = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)).and_then(Option::take);
         pc::scope_end_in(self.cp.owner, s, false);
-    }
-    fn has_player0(&mut self) -> bool {
-        self.cp.select(Owner::Slot(0), |_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
         if id == crate::units::host::EE_UNIT_ID_NONE {

@@ -15,6 +15,9 @@ use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 #[derive(Debug)]
 pub(crate) struct Schedule {
     players: Vec<u64>,
+    // Only a newly installed roster can contain unstarted managers.
+    // Remove a seat after its own turn commits, including across skipped seats.
+    pending_start: Vec<u64>,
     pub(in crate::ai) installed: bool,
     interval: u32,
     cursor: SavedSchedule,
@@ -32,6 +35,7 @@ impl Schedule {
             replay_catalog: None,
             round_victory: None,
             players: Vec::new(),
+            pending_start: Vec::new(),
             installed: false,
             interval: 1000,
             cursor: SavedSchedule { next_time: 0, next_player: 0 },
@@ -48,27 +52,45 @@ pub fn collect_computer_players(world: &mut crate::World) {
     }
     schedule.players = players;
     schedule.installed = false;
+    schedule.pending_start.clear();
     schedule.cursor = SavedSchedule::default();
 }
 
+/// Schedule fresh computer seats after installing the match options, roster,
+/// technology trees, lists and placement. Each active seat runs its own
+/// civilization selection and initial grants on its first scheduled turn.
+pub fn start_installed_players(world: &mut crate::World) -> Result<(), &'static str> {
+    install(world, None)
+}
+
 /// Rebuild an already started match in slot order without a game header.
-/// Technology, placement and unit lists must be installed before the first
-/// turn. First-time lobby and civilization setup still use the game path.
 pub fn restore_installed_players(world: &mut crate::World, saved: SavedSchedule) -> Result<(), &'static str> {
+    install(world, Some(saved))
+}
+
+fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(), &'static str> {
     if WorldView::from_world(world).is_some() {
         return Err("AI replay already has a published roster");
     }
     let mut players = Vec::new();
     for (slot, p) in world.players() {
         if p.computer().is_some() && slot.index() != 0 {
-            check_installed(world, slot, p)?;
+            check_installed(world, slot, p, saved.is_none())?;
             players.push(p.as_handle());
         }
     }
     let mut cursor = SavedSchedule::default();
-    cursor.restore(saved, players.len())?;
+    cursor.restore(saved.unwrap_or_default(), players.len())?;
+    if saved.is_none() {
+        // Do not construct name records until the full roster validates.
+        for &handle in &players {
+            let player = world.player_by_handle_mut(handle).expect("validated computer seat");
+            player.names.mCivilizationFile.ensure_allocated();
+        }
+    }
     let schedule = &mut world.ai_schedule;
     schedule.interval = 1000 / players.len() as u32;
+    schedule.pending_start = if saved.is_none() { players.clone() } else { Vec::new() };
     schedule.players = players;
     schedule.installed = true;
     schedule.cursor = cursor;
@@ -79,12 +101,16 @@ fn check_installed(
     world: &crate::World,
     slot: crate::ids::PlayerId,
     player: &crate::world::Player,
+    starting: bool,
 ) -> Result<(), &'static str> {
     let cp = player.computer().expect("computer seat");
     if player.raw_id() as usize != slot.index() || slot.index() == 0 {
         return Err("AI replay computer slot mismatch");
     }
-    if !cp.fields.mIsStarted
+    if starting && (world.standalone_options.is_none() || world.population_rules.is_none()) {
+        return Err("AI startup requires installed match options and population rules");
+    }
+    if cp.fields.mIsStarted == starting
         || cp.fields.mLists.is_none()
         || cp.objects.placement.is_none()
         || player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).is_none()
@@ -243,7 +269,8 @@ impl Tick {
                 return Err("AI replay computer slot mismatch");
             }
             if scheduled && schedule.installed {
-                check_installed(world, slot, player)?;
+                let starting = schedule.pending_start.contains(&player.as_handle());
+                check_installed(world, slot, player, starting)?;
             } else if scheduled || (micro && view.is_some()) {
                 let published =
                     view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
@@ -305,7 +332,6 @@ enum Phase<'a> {
     Active {
         turn: Box<crate::cp::player_game::Update<'a>>,
         scripts: ScriptInputs<'a>,
-        bonus: Option<bool>,
         activity_scope: Option<&'static str>,
     },
     Report,
@@ -370,7 +396,7 @@ impl<'a> Run<'a> {
         let time = self.tick.time;
         match &mut self.phase {
             Phase::Micro(micro) => micro.advance_in(world, time),
-            Phase::Active { turn, scripts, bonus, activity_scope } => {
+            Phase::Active { turn, scripts, activity_scope } => {
                 // Lua can replace the roster. Resolve the seat again before
                 // reading its kill queue, and only yield if a report is due.
                 if let Some(saved) = *activity_scope {
@@ -388,12 +414,13 @@ impl<'a> Run<'a> {
                 }
                 let s = &world.ai_schedule;
                 let (cursor, seats, interval) = (s.cursor, s.players.len(), s.interval);
-                if let Some(action) = turn.advance_in(world, time, bonus.take(), *scripts) {
+                if let Some(action) = turn.advance_in(world, time, *scripts) {
                     return Some(Work::Player(action));
                 }
                 let p = world.player_by_handle_mut(self.player.0).expect("registered player");
                 let fields = &mut p.computer_mut().expect("computer player").fields;
                 world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
+                world.ai_schedule.pending_start.retain(|&handle| handle != self.player.0);
                 Some(Work::Finish)
             }
             Phase::Commit => {
@@ -437,7 +464,7 @@ impl<'a> Run<'a> {
                     }
                 }
                 Work::Player(action) => {
-                    let Phase::Active { turn, scripts, activity_scope, .. } = &mut self.phase else { unreachable!() };
+                    let Phase::Active { turn, scripts, activity_scope } = &mut self.phase else { unreachable!() };
                     match turn.dispatch(action, *scripts) {
                         Some(TurnPause::Civilization(path)) => {
                             return Break(Some(Request::Civilization { player: self.player.0, path }))
@@ -447,7 +474,7 @@ impl<'a> Run<'a> {
                     }
                 }
                 Work::Activity(report) => {
-                    let Phase::Active { turn, scripts, activity_scope, .. } = &mut self.phase else { unreachable!() };
+                    let Phase::Active { turn, scripts, activity_scope } = &mut self.phase else { unreachable!() };
                     let previous = scope(session, "cp");
                     report.write_losses(session, self.player);
                     let population =
@@ -472,10 +499,9 @@ impl<'a> Run<'a> {
         }
         if let Phase::Prepare(seat) = &mut self.phase {
             let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
-            self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None, activity_scope: None };
+            self.phase = Phase::Active { turn: Box::new(turn), scripts, activity_scope: None };
         }
         match &mut self.phase {
-            Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
             Phase::Report => return Break(Some(Request::EndProfile)),
             Phase::Done => return Break(None),
             _ => {}
@@ -493,7 +519,7 @@ pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, 
     }
     let mut handles = schedule.players.iter();
     for (id, player) in world.players().filter(|(_, p)| p.computer().is_some()) {
-        check_installed(world, id, player)?;
+        check_installed(world, id, player, false)?;
         if handles.next().copied() != Some(player.as_handle()) {
             return Err("AI schedule roster changed");
         }

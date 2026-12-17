@@ -206,7 +206,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
     let flags = layout.map_flags.unwrap_or_default();
     let water = water_map(flags);
     let town = layout.town();
-    if !h.has_player0() || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
+    if !layout.has_gaia || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return;
     }
     let (units, count) = resources_near_town(h, town, water);

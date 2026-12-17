@@ -121,6 +121,7 @@ impl PlaceHost for Fake {
     }
     fn layout(&mut self) -> Layout {
         Layout {
+            has_gaia: true,
             epoch: self.epoch,
             drop_off_distance: 6,
             tower_spacing: 1.0,
@@ -173,9 +174,6 @@ impl PlaceHost for Fake {
     }
     fn center_set_order(&mut self, center: u64, ids: &[u32]) {
         self.centers[(center - 0x1000) as usize].0 = ids.to_vec();
-    }
-    fn has_player0(&mut self) -> bool {
-        true
     }
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
