@@ -183,7 +183,10 @@ pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::Sha
         return;
     }
     #[cfg(not(test))]
-    crate::physics::refresh_playback_rate(physics);
+    {
+        let (owner, interval) = (worker.owner, worker.rts.mSpeed);
+        crate::physics::set_frame_rate(physics, owner, session, interval);
+    }
 }
 
 fn admit_playback(

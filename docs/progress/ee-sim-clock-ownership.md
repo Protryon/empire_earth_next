@@ -103,12 +103,19 @@ This precedes the input count read even for an idle or empty batch. A
 replacement session rejects a delayed rate. There is no timer callback,
 network access or frame acquisition inside the edit.
 
-Init still refreshes the rate after releasing the queue locks. The
-RecordFrames message checks the receiving session before changing slow
-playback and refreshing the rate. Both use the receiving worker's clock
-and records-only header, since these routes can run outside a frame.
-They must retain synchronous ordering with save and checksum through the
-final cutover. Neither stop nor start needs this route.
+The RecordFrames message checks the receiving session before changing
+slow playback. It uses the same frame admission as a live batch. All
+three production routes hold the gate. The batch driver already holds
+the frame. Game `gamecpp/server.rs::execute` and `execute_selection`
+both acquire `WorldScope::read` before dispatch. Local playback already
+reads the current player's slot through this owner before running the
+action. The lock order against graphics and client notifications is
+unchanged.
+
+Init still refreshes the rate after releasing the queue locks. Queued
+Init can run outside a frame and still needs the receiving worker's
+clock. Preserve synchronous ordering with save and checksum through
+the final cutover. Neither stop nor start needs this route.
 
 ## Cutover status at round 222
 
@@ -135,7 +142,7 @@ step unchanged.
   session without keeping a clock alive. RNG tracing still observes the
   weak millisecond publication.
 * The former RTS timing callback has been removed. See the ordered
-  rate input update above for the two outstanding off-frame paths.
+  rate input update above for the remaining off-frame path.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
   after the last creation. The saved-state writers in the driver, game,
