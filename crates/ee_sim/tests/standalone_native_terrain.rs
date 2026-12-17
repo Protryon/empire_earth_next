@@ -61,6 +61,10 @@ struct Native {
     weather: Vec<u8>,
 }
 
+// EE-SIM starts with display weather disabled. This runtime setting is
+// absent from the archive and determines whether the manager draws storms.
+const DISPLAY_WEATHER: bool = false;
+
 struct Catalog {
     ai: native_ai::ScriptsData,
     objects: world_save::NativeCatalog,
@@ -266,7 +270,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             load(chunk, &database.engines).unwrap().stage(World::new(), directory, header, &[]).err(),
             Some("native players require a fresh class world")
         );
-        let setup = chunks.stage(database.world(), catalog, &database.tech, &database.engines, true).unwrap();
+        let setup =
+            chunks.stage(database.world(), catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
         assert!(setup.weather().is_some());
         let world_save::SavedOrder::Units { chain: installed, steps: active } = setup.unit_order() else {
             unreachable!()
@@ -560,7 +565,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         // diagnostics above. The candidate must already be fully repaired.
         let mut candidate = database.world();
         database.ai.install(&mut candidate, chunks.seed);
-        let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, true).unwrap();
+        let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
         assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
         assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
         assert_eq!(prepared.gameplay_seed(), clock.shared.random.seed());
@@ -803,7 +808,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             let mut altered = world_save::NativeChunks::read(&bytes).unwrap();
             altered.checksum.add_value(1);
             assert_eq!(
-                altered.prepare(db.world(), &db.objects, &db.tech, &db.engines, true).err(),
+                altered.prepare(db.world(), &db.objects, &db.tech, &db.engines, DISPLAY_WEATHER).err(),
                 Some("native save checksum mismatch")
             );
         }
