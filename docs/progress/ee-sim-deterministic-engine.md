@@ -6,6 +6,28 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
+## Current implementation through round 130
+
+The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
+use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
+replay starts from a constructed fixture. It interleaves sessions, commands
+collision settings, requests purchases and initiates fires. The simulation
+decides affordability, payment, refunds and spread. It compares state and
+ordered events every tick with presentation immediate, delayed by up to
+13 ticks, and off. Its in-memory checkpoint covers fixture state. It cannot
+yet load and advance a complete match by itself.
+
+The [output audit](ee-sim-output-audit.md) records where game delivery can
+still change the next tick. Start with [conscription](ee-sim-calamity-boundary.md).
+The start operation runs via the game's capture helper even when capture is
+off. Moving the price calculation into simulation did not remove this
+dependency. Test without a game consumer before retiring that path.
+
+Keep accepted farm commands separate from outgoing proposals. Record the
+tick and logical ID of a dialog completion. Rendering never decides when
+the simulation leaves cinematic mode. The game can continue drawing its
+letterbox while the simulation resumes. Preserve the existing trigger delay.
+
 ## Why the boundary matters
 
 At rust revision `59593393fe`, the dependency direction is correct. The

@@ -171,7 +171,8 @@ impl MarkerSource {
                     (unit, id, queue)
                 }
             };
-            world.show_group_marker(ag::GroupMarker { group, target, player_id, command, queue });
+            let order = ag::MarkerOrder { group, target, player_id, command, queue };
+            order.publish(world);
         })
     }
 }

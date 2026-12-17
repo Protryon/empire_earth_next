@@ -35,11 +35,8 @@ pub enum EeSimDriverSim {
     ClassStep,
     ClassWaterImpact,
     ClassGroundImpact,
-    // the capture and its sweeps
-    DialogShowing = Self::ClassGroundImpact as u32 + 4,
-    ShowDialogMessage,
     // the state dump (dump.rs)
-    DmWorldFirstUnit = Self::ShowDialogMessage as u32 + 9,
+    DmWorldFirstUnit = Self::ClassGroundImpact as u32 + 14,
 
     DmUnitPlayerId = 66,
     DmCxCommand,
@@ -89,15 +86,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::DerefMessage => {
             crate::lle::nemsg::release(p);
-            0
-        }
-        O::ShowDialogMessage => {
-            crate::sim_world::WorldScope::with_current(|scope| {
-                crate::physics::show_dialog(
-                    scope.owner.expect("live scenario owner"),
-                    scope.view().expect("live scenario world"),
-                )
-            });
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)

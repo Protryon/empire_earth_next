@@ -21,7 +21,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let draws = RandomStream::default();
     draws.set_seed(123);
     let mut yaw = 0.;
-    let mut stock = 0;
+    let mut stock = 24;
     let [first, second] = AMBIENT;
     let mut remaining = DECAY_MS;
     for n in 1..=TICKS {
@@ -66,17 +66,55 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         let (angle, wind) = actual.clock.advance_wind(yaw, &draws);
         assert_eq!((actual.weather.yaw, actual.weather.wind), (angle, wind));
         yaw = angle;
-        stock += draws.generate_int(10, 20) - if actual.area_due { 12 } else { 0 };
+        if n % 8 == 1 {
+            stock = 24;
+        }
+        let purchase = n.is_multiple_of(2).then_some(stock >= 12);
+        if purchase == Some(true) {
+            stock -= 12;
+        }
+        assert_eq!(actual.purchase, purchase);
+        assert_eq!(actual.reservations, ((24 - stock) / 12) as u32);
+        if n.is_multiple_of(8) {
+            let spread = draws.generate() <= 0.75;
+            assert_eq!(actual.events.len(), 1 + usize::from(spread));
+        }
         assert_eq!(actual.stock, stock);
         assert_eq!(actual.seed, draws.seed());
         if n == 24 {
-            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(5)), Event::Ignite(1, EffectHandle(6))]);
+            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(4)), Event::Ignite(1, EffectHandle(5))]);
             standalone = Driver::restore(standalone.checkpoint(&actual));
         } else if n == 25 {
-            assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
+            assert_eq!(actual.events, [Event::Finish(EffectHandle(5)), Event::Finish(EffectHandle(4))]);
         }
     }
     assert!(TickDriver::begin(&standalone.store, 99_000).is_none());
+}
+
+#[test]
+fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tick() {
+    let mut immediate = Driver::new(123);
+    let mut delayed = Driver::new(123);
+    let mut disabled = Driver::new(123);
+    let mut inbox = Vec::new();
+    for n in 1..=TICKS {
+        let expected = immediate.step(true);
+        let queued = delayed.step(true);
+        let headless = disabled.step(false);
+        assert_eq!(queued, expected, "delayed tick {n}");
+        assert_eq!(headless, expected, "headless tick {n}");
+        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        assert_eq!(immediate.present(n * 1000, expected.events), live);
+        inbox.extend(queued.events);
+        if n == 25 {
+            // Six notifications for the first two ignitions and their
+            // finishes, then four more across the checkpoint boundary.
+            assert_eq!(inbox.len(), 10);
+            assert_eq!(delayed.present(1, inbox.drain(..)), 0);
+        }
+    }
+    assert_eq!(delayed.present(2, inbox), 0);
+    assert_eq!(disabled.store.shared().clock.presentation_ms(), 0);
 }
 
 #[test]
@@ -223,7 +261,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
             .after_area()
             .update_units(None);
         capture.unwrap();
-        let ai = tick.after_log(time, true, &7).expect("unscheduled computer");
+        let (tick, ai) = tick.after_effects().after_calamities().after_log(true, &7);
+        let ai = ai.expect("unscheduled computer");
         assert!(ai.trace_line().is_none());
 
         // Interleave another session before the restored computer consumes
@@ -239,7 +278,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
             .after_area()
             .update_units(None);
         capture.unwrap();
-        assert!(unrelated.after_log(time, false, &8).is_none());
+        let (unrelated, ai_other) = unrelated.after_effects().after_calamities().after_log(false, &8);
+        assert!(ai_other.is_none());
         unrelated.finish(time + 2);
 
         // A restored computer can have micro work before collection. With no
@@ -304,6 +344,8 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     capture.unwrap();
     assert_eq!(store.inspect(World::tick_count), 1);
     assert_eq!(shared.clock.saved().mNumTicksDone, 0);
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
     completion.finish(10);
     assert_eq!(shared.clock.saved().mNumTicksDone, 1);
     assert!(TickDriver::begin(&store, 11).is_none());
@@ -360,6 +402,8 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     assert_eq!(result.environment_ms, Some(265_000));
     let (completion, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
     completion.finish(10);
     assert_eq!(untouched.random.seed(), seed);
     assert_eq!(untouched.clock.saved().mGameClock, 240_000.);
@@ -376,5 +420,50 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     assert_eq!(result.environment_ms, None);
     let (completion, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
     completion.finish(10);
+}
+
+#[test]
+fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
+    use ee_sim::tech::calamity_record::EeCalamityFields;
+    let store = WorldStore::new(World::new());
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| clock.mTicksToProcess = 1);
+    let tick = TickDriver::begin(&store, 5000).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let (units, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+
+    // Effect delivery changes the elapsed time and installs a live cast.
+    shared.clock.update(|clock| clock.mTickTime = 250.);
+    shared.environment.calamities.add_active(81, 1);
+    let mut phase = units.after_effects();
+    let (cast, env, elapsed) = phase.current().unwrap();
+    assert_eq!((cast.handle, cast.slot(), elapsed), (81, 0, 250.));
+    env.calamities.add_active(82, 2);
+    let fields = EeCalamityFields::default();
+    let retirement = cast.updated(0., &fields, 1., 7).unwrap();
+    assert_eq!(retirement.handle(), 81);
+    retirement.finish();
+
+    // The new cast occupies slot zero. Its update sees the same elapsed
+    // time, but the next phase must use the latest game time.
+    shared.clock.update(|clock| {
+        clock.mTickTime = 120.;
+        clock.mGameTime = 750;
+    });
+    let (cast, _, elapsed) = phase.current().unwrap();
+    assert_eq!((cast.handle, cast.slot(), elapsed), (82, 0, 250.));
+    assert!(cast.updated(0., &fields, 1., 0).is_none());
+    let log = phase.after_calamities();
+    assert_eq!(shared.environment.calamities.active_count(), 1);
+    shared.clock.update(|clock| clock.mGameTime = 800);
+    assert_eq!(log.time(), 750);
+    let (completion, ai) = log.after_log(false, &0);
+    assert!(ai.is_none());
+    completion.finish(5010);
 }

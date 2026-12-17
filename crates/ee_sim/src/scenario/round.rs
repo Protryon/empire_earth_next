@@ -1,6 +1,6 @@
 //! `EEScenarioManager::Update`, each physics tick: the dialog queue, the clocks, and every 500 ms while a human
 //! plays the trigger round (each trigger's `Evaluate`, the due timed effects run once each, the run ones erased,
-//! the chat text cleared), then the end of a cinematic once its letterbox is gone. The manager state is read again after
+//! the chat text cleared), then any pending cinematic exit. The manager state is read again after
 //! every callback (an effect may start or end a cinematic, show a dialog, schedule or re-arm a timed effect).
 
 #![allow(clippy::unnecessary_cast)]
@@ -178,7 +178,7 @@ impl Update {
     ) -> Work {
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
-            if !manager.messages.items.is_empty() && !manager.fields.mIsShowingDialog {
+            if !manager.messages.items.is_empty() && manager.fields.mShowingDialog.is_none() {
                 *self = Self::AfterDialog;
                 return Work::Dialog;
             }
@@ -218,14 +218,11 @@ impl Update {
     }
 }
 
-/// Capture is delivered before the final manager read. Only a live end
-/// request needs the display's current letterbox position. Clearing the
-/// request and restoring the UI must straddle a release of the world borrow.
+/// Capture and its callbacks precede the final manager edit. The game
+/// restores the UI and speed only after releasing the world borrow.
 enum Ending {
     Playing,
     Check,
-    Waiting,
-    Clear,
     Exit,
     Done,
 }
@@ -235,31 +232,17 @@ pub enum RoundAction<'a> {
     Dialog,
     Camera,
     CheckEnding(EndCheck<'a>),
-    Letterbox(Letterbox<'a>),
-    ClearEnding(EndClear<'a>),
 }
 
 pub struct EndCheck<'a>(&'a mut Ending, crate::ids::ScenarioManagerId);
-pub struct Letterbox<'a>(&'a mut Ending);
-pub struct EndClear<'a>(&'a mut Ending, crate::ids::ScenarioManagerId);
 
 impl EndCheck<'_> {
-    pub fn read(self, world: &crate::World) {
-        let ending = world.scenario().manager(self.1).expect("live manager").fields.mIsEndingCinematic;
-        *self.0 = if ending { Ending::Waiting } else { Ending::Done };
-    }
-}
-
-impl Letterbox<'_> {
-    pub fn report(self, position: f32) {
-        *self.0 = if position == 1. { Ending::Clear } else { Ending::Done };
-    }
-}
-
-impl EndClear<'_> {
     pub fn apply(self, world: &mut crate::World) {
-        world.scenario_mut().manager_mut(self.1).expect("live manager").fields.mIsEndingCinematic = false;
-        *self.0 = Ending::Exit;
+        let f = &mut world.scenario_mut().manager_mut(self.1).expect("live manager").fields;
+        // EE-SIM skips render frames, so the original zoom check always
+        // passed here. Use that same end-of-update boundary for every host.
+        // The 3 s transition remains in trigger scheduling and graphics.
+        *self.0 = if std::mem::take(&mut f.mIsEndingCinematic) { Ending::Exit } else { Ending::Done };
     }
 }
 
@@ -268,8 +251,6 @@ impl Schedule {
         match self.ending {
             Ending::Playing => Some(RoundAction::Advance),
             Ending::Check => Some(RoundAction::CheckEnding(EndCheck(&mut self.ending, manager))),
-            Ending::Waiting => Some(RoundAction::Letterbox(Letterbox(&mut self.ending))),
-            Ending::Clear => Some(RoundAction::ClearEnding(EndClear(&mut self.ending, manager))),
             Ending::Exit | Ending::Done => None,
         }
     }
@@ -282,9 +263,27 @@ pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usiz
     Some((i, !msg.mSound.bytes().is_empty()))
 }
 
-pub(super) fn finish_dialog(manager: &mut ScenarioManager, index: usize) {
+/// Logical presentation order in this simulation. The UI's queue key never
+/// enters the world, so replay can submit the same ID without a display.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DialogId(pub(super) u64);
+
+impl DialogId {
+    /// Accept once, before the pause check. A paused game leaves the next
+    /// message queued until a later round can present it.
+    pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
+        let Some(m) = world.scenario_mut().manager_mut(manager) else { return false };
+        if m.fields.mShowingDialog != Some(self) {
+            return false;
+        }
+        m.fields.mShowingDialog = None;
+        true
+    }
+}
+
+fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.messages.erase(index);
-    manager.fields.mIsShowingDialog = true;
+    manager.fields.mShowingDialog = Some(id);
 }
 
 /// A posted message may replace its own queue slot. Keep only the index
@@ -317,7 +316,10 @@ impl Dialog {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
         let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
         if let DialogAction::Finish(index) = action {
-            finish_dialog(world.scenario_mut().manager_mut(manager).expect("live manager"), index);
+            let store = world.scenario_mut();
+            store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
+            let id = DialogId(store.dialog_serial);
+            finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
         }
         action
     }
@@ -443,51 +445,66 @@ mod tests {
         assert_eq!(first.difficulty(), 2);
     }
     #[test]
-    fn completed_and_idle_ticks_wait_for_the_live_letterbox_and_exit_once() {
+    fn completed_and_idle_ticks_exit_once_without_any_render_frames() {
         use crate::scenario::world_views::{ScenarioContext, TestOwner};
         use crate::world::{view_tests::FakeWorld, WorldView};
-        let header = FakeWorld::default();
+        let mut header = FakeWorld::default();
+        header.fields.mInCinematic = true;
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
         let scene = ScenarioContext::from(WorldView::fixture(&header));
         let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
-        let ending = || owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.mIsEndingCinematic);
 
-        for (completed, position) in [(true, 0.99), (false, f32::NAN), (false, 1.)] {
-            let mut schedule = Schedule::new(1., 0.1);
+        for (completed, requested) in [(true, true), (false, false), (false, true), (false, false)] {
+            let mut schedule = Schedule::new(2., 0.1);
             if completed {
                 schedule.cursor = Update::Scanning(TriggerRound { triggers: 0..0, next_effect: 0 });
-            }
-            assert!(matches!(schedule.next(manager), Some(RoundAction::Advance)));
-            let (work, _) = owner.update(|world| host.resume(world, &mut schedule));
-            assert_eq!(work, if completed { Work::CompletedRound } else { Work::Idle });
-            // An output delivered between scheduler release and the final
-            // manager read can request the end of the cinematic.
-            if completed {
+                // A triggered effect has requested the end. Capture must
+                // still observe the pending bit on the issuing round.
                 owner.update(|world| {
                     world.scenario_mut().manager_mut(manager).unwrap().fields.mIsEndingCinematic = true
                 });
             }
-            let Some(RoundAction::CheckEnding(check)) = schedule.next(manager) else { panic!("check") };
-            owner.inspect(|world| check.read(world));
-            let Some(RoundAction::Letterbox(request)) = schedule.next(manager) else { panic!("letterbox") };
-            request.report(position);
-            assert!(ending());
-            assert!(!schedule.take_exit());
-            if position == 1. {
-                let Some(RoundAction::ClearEnding(clear)) = schedule.next(manager) else { panic!("clear") };
-                owner.update(|world| clear.apply(world));
-                assert!(!ending());
-                assert!(schedule.take_exit());
+            assert!(matches!(schedule.next(manager), Some(RoundAction::Advance)));
+            let (work, _) = owner.update(|world| host.resume(world, &mut schedule));
+            assert_eq!(work, if completed { Work::CompletedRound } else { Work::Idle });
+            if requested && !completed {
+                // A callback can also request exit after scheduling.
+                owner.update(|world| {
+                    world.scenario_mut().manager_mut(manager).unwrap().fields.mIsEndingCinematic = true
+                });
             }
-            assert!(schedule.next(manager).is_none());
+            let ending = || owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.mIsEndingCinematic);
+            assert_eq!(ending(), requested);
             assert!(!schedule.take_exit());
+            let Some(RoundAction::CheckEnding(check)) = schedule.next(manager) else { panic!("check") };
+            owner.update(|world| check.apply(world));
+            assert!(!ending());
+            assert_eq!(schedule.take_exit(), requested);
+            assert!(!schedule.take_exit());
+            assert!(schedule.next(manager).is_none());
         }
-        let mut schedule = Schedule::new(1., 0.1);
-        let _ = owner.update(|world| host.resume(world, &mut schedule));
-        let Some(RoundAction::CheckEnding(check)) = schedule.next(manager) else { panic!("check") };
-        owner.inspect(|world| check.read(world));
-        assert!(schedule.next(manager).is_none());
+    }
+
+    #[test]
+    fn a_late_camera_update_cannot_repeat_or_delay_the_exit() {
+        let mut world = crate::World::new();
+        let id = world.scenario_mut().new_manager();
+        let manager = world.scenario_mut().manager_mut(id).unwrap();
+        manager.fields.mTime = 95_037.5;
+        manager.fields.mIsEndingCinematic = true;
+        let mut ending = Ending::Check;
+        EndCheck(&mut ending, id).apply(&mut world);
+        assert!(matches!(ending, Ending::Exit));
+        let manager = world.scenario_mut().manager_mut(id).unwrap();
+        manager.fields.mSavedZoom = 0.5;
+        // The very next physics tick uses normal speed, even while the
+        // visual transition has most of its duration remaining.
+        let _ = advance(manager, 100., 2., false, false);
+        assert_eq!(manager.fields.mTime, 95_137.5);
+        let mut later = Ending::Check;
+        EndCheck(&mut later, id).apply(&mut world);
+        assert!(matches!(later, Ending::Done));
     }
 
     #[test]
@@ -745,6 +762,41 @@ mod tests {
     }
 
     #[test]
+    fn acknowledgments_are_ordered_across_pauses_resets_and_replacements() {
+        fn present(world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> DialogId {
+            let mut dialog = Dialog::Choose;
+            assert!(matches!(dialog.resume(world, manager, false), DialogAction::Post(_)));
+            assert!(world.scenario().manager(manager).unwrap().fields.mShowingDialog.is_none());
+            assert!(matches!(dialog.resume(world, manager, false), DialogAction::Finish(0)));
+            world.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap()
+        }
+        let mut world = crate::World::new();
+        let mid = world.scenario_mut().new_manager();
+        world.scenario_mut().manager_mut(mid).unwrap().messages.resize(3);
+        let first = present(&mut world, mid);
+        assert!(first.complete(&mut world, mid));
+        // The game pauses before presenting again. No second dismissal or
+        // queue mutation can occur as a side effect of a repeated input.
+        assert!(!first.complete(&mut world, mid));
+        assert_eq!(world.scenario().manager(mid).unwrap().messages.items.len(), 2);
+        let second = present(&mut world, mid);
+        assert!(!first.complete(&mut world, mid));
+        assert_eq!(world.scenario().manager(mid).unwrap().fields.mShowingDialog, Some(second));
+        let m = world.scenario_mut().manager_mut(mid).unwrap();
+        crate::scenario::manager::reset(&mut m.fields, &mut m.timed);
+        let third = present(&mut world, mid);
+        assert!(!second.complete(&mut world, mid));
+        world.scenario_mut().remove_manager(mid);
+        let other = world.scenario_mut().new_manager();
+        world.scenario_mut().manager_mut(other).unwrap().messages.resize(1);
+        let fourth = present(&mut world, other);
+        assert!(!third.complete(&mut world, mid));
+        assert!(!third.complete(&mut world, other));
+        assert!(fourth.complete(&mut world, other));
+        assert!(!fourth.complete(&mut world, other));
+    }
+
+    #[test]
     fn a_voice_stop_and_camera_clear_each_refresh_the_live_slot() {
         use DialogAction::*;
         let mut m = manager();
@@ -769,8 +821,8 @@ mod tests {
         m.messages.items[1].mFields.mScrollSpeed = 4;
         assert!(matches!(dialog.next(&m, true, u64::from), Move { unit: 13, speed: 4, facing: true }));
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
-        finish_dialog(&mut m, 1);
-        assert!(m.fields.mIsShowingDialog);
+        finish_dialog(&mut m, 1, DialogId(1));
+        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
         assert_eq!(m.messages.items.len(), 1);
     }
 
@@ -798,9 +850,9 @@ mod tests {
         assert_eq!((i, voiced), (1, true));
         // Simulate a callback inserting a different trailing record.
         m.messages.items[2].mFields.mUnitID = 42;
-        finish_dialog(&mut m, i);
+        finish_dialog(&mut m, i, DialogId(1));
         assert_eq!(m.messages.items.len(), 2);
         assert_eq!(m.messages.items[1].mFields.mUnitID, 42);
-        assert!(m.fields.mIsShowingDialog);
+        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
     }
 }

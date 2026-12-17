@@ -225,11 +225,15 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
-        if let Some(edit) = execute(self, message, kind, slot, fields, list) {
-            let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
-            if let Some(notice) = notice {
-                notice.deliver(self);
+        match execute(self, message, kind, slot, fields, list) {
+            Some(AcceptedEdit::Player(edit)) => {
+                let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
+                if let Some(notice) = notice {
+                    notice.deliver(self);
+                }
             }
+            Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
+            None => {}
         }
     }
 }

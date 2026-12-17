@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
-use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickCompletion, TickDriver, WeatherStep};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -220,10 +220,10 @@ mod answers {
                 object(p).members.mLastOutOfSynchChecksum = a[0] as u32;
                 0
             }
-            // mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0
+            // The first payload identifies a HUD dialog. Other posts default to zero.
             O::ThreadPost => {
                 if let Some(thread) = &object(p).rts.mThread {
-                    thread.post(a[0] as u32, 0, 0, true);
+                    thread.post(a[0] as u32, a[1] as usize, 0, true);
                 }
                 0
             }
@@ -315,12 +315,16 @@ fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
 }
 
-pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'_>) {
+pub(crate) fn show_dialog(
+    owner: &crate::sim_world::WorldCell,
+    view: WorldView<'_>,
+    id: ee_sim::scenario::round::DialogId,
+) {
     #[cfg(test)]
-    let _ = (view, owner);
+    let _ = (view, owner, id);
     #[cfg(not(test))]
     {
-        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view));
+        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view), id);
     }
     #[cfg(test)]
     panic!("no world in the tests");
@@ -943,7 +947,10 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             if let Some(view) = scope.view().filter(|view| {
                 !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)
             }) {
-                show_dialog(scope.owner.expect("live scenario owner"), view);
+                let owner = scope.owner.expect("live scenario owner");
+                if let Some(id) = owner.dialog_for(parameter1) {
+                    show_dialog(owner, view, id);
+                }
             }
         }),
         0x509 => init(p),
@@ -1030,7 +1037,6 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 // still reads the current slot after any preceding callback.
 fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let view = frame.world;
-    let r = p;
     let inputs = if tick.civilization_pending() {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
@@ -1058,7 +1064,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
         check_shift_mode(p, view);
     }
     let shared = object(p).shared.clone();
-    let (completion, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
+    let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(
@@ -1067,31 +1073,21 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
             crate::gamecpp::fx_world::tick(),
         )
     });
-    {
-        let owner = object(p).owner;
-        crate::gamecpp::calamity_objects::calamity_update_all(
-            owner,
-            &object(p).shared.environment.clone(),
-            get!(r, mTickTime),
-        );
-    }
-    finish_tick(p, frame, completion);
+    let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
+    finish_tick(p, frame, log);
 }
 
 /// The published World record stays in place throughout the physics write
 /// scope. Read its current fields again after AI and scenario callbacks.
-fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
+fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     let view = frame.world;
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
-    let ai_time = get!(r, mGameTime) as u32;
     let game_log = object(p).shared.log.clone();
-    crate::game_log::ee_game_log_tick(frame.owner, &game_log, ai_time, &view);
-    #[cfg(not(test))]
-    let ai_tick = {
-        let log = game_log.is_open();
-        completion.after_log(ai_time, log, &object(p).members.mInputMessagesProcessed)
-    };
+    crate::game_log::ee_game_log_tick(frame.owner, &game_log, tick_log.time(), &view);
+    let (completion, ai_tick) = tick_log.after_log(game_log.is_open(), &object(p).members.mInputMessagesProcessed);
+    #[cfg(test)]
+    let _ = ai_tick;
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
         if let Some(line) = tick.trace_line() {
@@ -1105,7 +1101,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
                 crate::cp_engine::ais(),
             );
             use ee_sim::units::tick_driver::ai::Request;
-            let Some(mut decisions) = tick.start(frame.owner.llm.take_response()) else { return };
+            let reply = frame.owner.llm.take_response(tick.input_tick());
+            let Some(mut decisions) = tick.start(reply) else { return };
             let mut profile = None;
             while let Some(request) = decisions.run(scripts) {
                 match request {
@@ -1155,7 +1152,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
         || frame.owner.inspect(std::panic::Location::caller(), |world| {
-            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mIsShowingDialog
+            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mShowingDialog.is_some()
         })
     {
         return;
@@ -1582,7 +1579,14 @@ pub fn ee_physics_queue_message(p: *mut c_void, message: P) {
     queue_message(this(p), message)
 }
 
-/// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
+/// UI completion of the displayed message, including explicit dismissal.
+#[cfg(not(test))]
+pub(crate) fn post_dialog_completion(key: usize) -> u32 {
+    let p = crate::gamecpp::globals::get!(gPhysics);
+    h(O::ThreadPost, this(p), &[0x508, key as i64]) as u32
+}
+
+/// `PostAutoSave` (0x50a), `PostInit` (0x509): the message posted to the physics
 /// thread -> the post's result (0 with no thread).
 pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
     h(O::ThreadPost, this(p), &[message as i64]) as i32

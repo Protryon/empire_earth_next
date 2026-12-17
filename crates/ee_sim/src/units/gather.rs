@@ -823,7 +823,7 @@ fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn GatherHost) {
 }
 
 /// `GetGoalLocation`: the waiting area while waiting with no current target, else the destination.
-fn location(g: Gather) -> [f32; 3] {
+pub(super) fn location(g: Gather) -> [f32; 3] {
     let target = (g.gathering && g.resource != Held::None) || (!g.gathering && g.storage != Held::None);
     if !target && g.waiting {
         g.waiting_area

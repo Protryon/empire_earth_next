@@ -415,8 +415,8 @@ fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
     first.update_world(|world| {
         crate::formations::units::replace_group_in(world, a as u64, crate::formations::units::FormationSource::New(6))
     });
-    assert_eq!(first.inspect(|w, _| (references(w, a), marker_assets(w, a as u64).0)), (2, 6));
-    assert_eq!(second.inspect(|w, _| (references(w, b), marker_assets(w, b as u64).0)), (1, 0));
+    assert_eq!(first.inspect(|w, _| (references(w, a), marker_formation(w, a as u64))), (2, 6));
+    assert_eq!(second.inspect(|w, _| (references(w, b), marker_formation(w, b as u64))), (1, 0));
 
     dereference(&mut second, b);
     assert!(second.inspect(|w, _| w.formations.is_empty()));
@@ -453,7 +453,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_eq!(w.inspect(|world, _| marker_assets(world, g as u64)).0, 0);
+        assert_eq!(w.inspect(|world, _| marker_formation(world, g as u64)), 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
@@ -894,9 +894,9 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     copy_units(&mut w, copied, source);
     fill(&mut w, active, copied, 1, 1);
     dereference(&mut w, source);
-    assert_eq!(w.inspect(|world, _| marker_assets(world, copied as u64)).0, 6);
+    assert_eq!(w.inspect(|world, _| marker_formation(world, copied as u64)), 6);
     dereference(&mut w, copied);
-    assert_eq!(w.inspect(|world, _| marker_assets(world, active as u64)).0, 6);
+    assert_eq!(w.inspect(|world, _| marker_formation(world, active as u64)), 6);
     dereference(&mut w, active);
 }
 

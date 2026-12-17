@@ -138,6 +138,15 @@ impl EeGfxEffectManager {
         Arc::clone(&self.session.areas)
     }
 
+    /// Copy the visual identity before any callback can alter the store.
+    /// A caller retaining it across updates must first acquire a reference.
+    pub fn visual(&self, handle: u32) -> Option<std::ptr::NonNull<obj::EeGfxEffectHead>> {
+        if handle == 0 {
+            return None;
+        }
+        std::ptr::NonNull::new(ep(self.store.find(handle)))
+    }
+
     /// The effects manager survives editor resets and owns the session
     /// from which the replacement weather manager is created.
     pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
@@ -450,12 +459,13 @@ pub unsafe fn ee_gfx_manager_create(
     m: *mut EeGfxEffectManager,
     args: *const EeGfxEffectArgs,
     out_handle: *mut u32,
+    reserved: Option<ee_sim::world::effects::EffectHandle>,
 ) -> i32 {
     let session = session(m);
     let token = EffectScope { world, session: &session };
 
     // SAFETY: the function's contract
-    create(token, m, unsafe { &*args }, out_handle, None)
+    create(token, m, unsafe { &*args }, out_handle, reserved.map(|h| h.0))
 }
 
 fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EeGfxEffectManager) -> R) -> R {
@@ -571,13 +581,14 @@ pub unsafe fn ee_gfx_manager_save(
     file: *const EeGfxEffectFile,
     major: u32,
     minor: u32,
+    missing_storms: Vec<super::effect_storm::ArchivedStorm>,
 ) -> i32 {
     let session = session(m);
     let token = EffectScope { world, session: &session };
 
     // SAFETY: the function's contract
     let mut f = File(unsafe { &*file });
-    effect_manager::save(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f)
+    effect_manager::save(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f, missing_storms)
 }
 
 /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish), then the

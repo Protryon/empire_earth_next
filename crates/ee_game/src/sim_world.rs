@@ -137,6 +137,9 @@ pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
+    // Map only the current UI queue entry to the session's logical dialog.
+    // The physics thread publishes this after the camera callbacks finish.
+    dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
@@ -165,6 +168,14 @@ impl std::fmt::Debug for WorldCell {
 }
 
 impl WorldCell {
+    pub(crate) fn route_dialog(&self, key: Option<usize>, id: ee_sim::scenario::round::DialogId) {
+        *self.dialog.lock().unwrap() = key.map(|key| (key, id));
+    }
+
+    pub(crate) fn dialog_for(&self, key: usize) -> Option<ee_sim::scenario::round::DialogId> {
+        self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
+    }
+
     /// Build the publication from this owner's clock and the game's stable
     /// record addresses. No arena borrow is needed during nested callbacks.
     #[cfg(not(test))]
@@ -203,6 +214,7 @@ impl WorldCell {
             #[cfg(not(test))]
             llm: Default::default(),
             voices: Default::default(),
+            dialog: Default::default(),
             farms: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
@@ -229,6 +241,7 @@ impl WorldCell {
         Self {
             gate: RwGate::new(),
             voices: Default::default(),
+            dialog: Default::default(),
             farms: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
@@ -609,7 +622,7 @@ impl WorldCell {
         outputs: &[ee_sim::world::outputs::Output],
     ) -> Option<crate::gamecpp::session_objs::FarmTransport> {
         use ee_sim::world::outputs::Output;
-        if outputs.iter().any(|o| matches!(o, Output::Replant { .. })) {
+        if outputs.iter().any(|o| matches!(o, Output::ProposeReplant { .. })) {
             self.farms.capture()
         } else {
             None
@@ -680,6 +693,7 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
+                Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
@@ -706,9 +720,9 @@ impl WorldCell {
                 Output::WonderStarted { player, name_id } => {
                     crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
                 }
-                Output::Replant { unit_id } => {
+                Output::ProposeReplant { unit_id } => {
                     if let Some(sender) = &batch.transport {
-                        sender.replant(unit_id);
+                        sender.propose_replant(unit_id);
                     }
                 }
                 Output::MayNotUnpack => {
@@ -717,7 +731,7 @@ impl WorldCell {
                 Output::UpdateJit => crate::gamecpp::msg_direct::ui_update_jit(),
                 Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair),
                 Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair),
-                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(marker),
+                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(self, marker),
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
             }
         }
@@ -884,6 +898,35 @@ mod tests {
             assert!(w.groups().is_empty());
             assert!(w.patrol_groups().is_empty());
         });
+    }
+
+    #[test]
+    fn dialog_posts_cannot_cross_replacement_sessions_or_messages() {
+        use ee_sim::scenario::round::{Dialog, DialogAction};
+        fn post(owner: &WorldCell, key: usize) -> ee_sim::scenario::round::DialogId {
+            let id = owner.update(Location::caller(), |world| {
+                let mid = world.scenario_mut().new_manager();
+                world.scenario_mut().manager_mut(mid).unwrap().messages.resize(1);
+                let mut dialog = Dialog::Choose;
+                assert!(matches!(dialog.resume(world, mid, false), DialogAction::Post(_)));
+                assert!(matches!(dialog.resume(world, mid, false), DialogAction::Finish(0)));
+                world.scenario().manager(mid).unwrap().fields.mShowingDialog.unwrap()
+            });
+            owner.route_dialog(Some(key), id);
+            id
+        }
+        let first = WorldCell::isolated();
+        let other = WorldCell::isolated();
+        let id = post(&first, 41);
+        assert_eq!(id, post(&other, 42));
+        assert_eq!(other.dialog_for(41), None);
+        assert_eq!(first.dialog_for(41), Some(id));
+        let next = post(&first, 43);
+        assert_ne!(id, next);
+        assert_eq!(first.dialog_for(41), None);
+        assert_eq!(first.dialog_for(43), Some(next));
+        first.route_dialog(None, next);
+        assert_eq!(first.dialog_for(43), None);
     }
 
     #[test]

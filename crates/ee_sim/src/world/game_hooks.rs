@@ -585,7 +585,7 @@ fn commit_publishes_team_presence_before_delivery_and_retains_the_store_lock() {
             assert!(!first.has_teams());
         });
     });
-    assert_eq!(batch.into_records(), [Output::Replant { unit_id: 17 }]);
+    assert_eq!(batch.into_records(), [Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(17) }]);
     first.update(|w| w.teams = Arc::new(vec![vec![3]]));
     assert!(first.has_teams());
     assert!(!other.has_teams());
@@ -661,7 +661,10 @@ mod phase_tests {
         notify(owner, 2);
         assert!(session.delivered.lock().unwrap().is_empty());
         owner.update(|world| world.request_replant(3));
-        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1), notice(2), Output::Replant { unit_id: 3 }]]);
+        assert_eq!(
+            *session.delivered.lock().unwrap(),
+            [vec![notice(1), notice(2), Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(3) }]]
+        );
         notify(owner, 4);
         assert_eq!(phase.take_pending(), Some(vec![notice(4)]));
         assert_eq!(phase.take_pending(), None);

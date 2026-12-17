@@ -98,7 +98,7 @@ pub const EE_SCREENS_MF_OP_MD_MOUSE_AT: u32 = 184;
 /// `gISKeyboard->GetEntity(a, key)`: `EE_SCREENS_MF_KEY_*` bits (the entity found, `GetValue()`, `JustPressed()`).
 pub const EE_SCREENS_MF_OP_MD_KEY: u32 = 185;
 /// The cinematic's calls (`EE_SCREENS_MF_CINE_*` a): the end-cinematic event posted, the scenario manager's
-/// `mIsEndingCinematic`, the pause screen event posted, `PostScreenShot(-1, true, false)`.
+/// pending cinematic exit, the pause screen event posted, `PostScreenShot(-1, true, false)`.
 pub const EE_SCREENS_MF_OP_MD_CINEMATIC: u32 = 186;
 
 /// The key's bits (`EE_SCREENS_MF_OP_MD_KEY`).

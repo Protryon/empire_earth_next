@@ -140,6 +140,10 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     assert!(l.manager().fields.mIsEndingCinematic);
     assert_eq!(l.manager().fields.mCinematicStartTime, 0.0);
     assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5)]);
+    // A second request in the same round cannot shift timers again.
+    end_cinematic(&mut l);
+    assert!(l.manager().fields.mIsEndingCinematic);
+    assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5), Check]);
 }
 #[test]
 fn dropped_messages_go_from_the_last() {
