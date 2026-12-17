@@ -561,3 +561,60 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
     retire(&live, player);
     retire(&restored, other);
 }
+
+#[path = "../examples/support/opponent.rs"]
+mod opponent;
+
+#[test]
+fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
+    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, tick_driver::offline};
+    use opponent::Opponent;
+
+    fn roster() -> Arc<WorldStore> {
+        let mut world = World::new();
+        for index in [1u8, 2] {
+            let slot = PlayerId::new(index).unwrap();
+            let mut p = Box::new(if index == 2 { Player::new_computer() } else { Player::new() });
+            p.rts.mPlayerID = u32::from(index);
+            p.rts.mSlot = index;
+            p.kind.mKind = if index == 2 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
+            p.lists = Some(Box::default());
+            world.set_player(slot, p);
+            world.initialize_player_groups(slot);
+        }
+        world.shared.clock.set_standalone_rate(1, 1.);
+        world.shared.clock.publish();
+        Arc::new(WorldStore::new(world))
+    }
+
+    fn step(store: &Arc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
+        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
+        offline::advance(store, inputs).unwrap().unwrap();
+        drop(store.update(World::take_outputs));
+        if tick == 16 {
+            // The trigger is delivered after AI. Wood belongs to the round.
+            store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
+        }
+        opponent.check_tick(tick);
+        let mut words = Vec::new();
+        opponent.observe(|w| words.push(w));
+        words
+    }
+
+    let live = roster();
+    let mut original = Opponent::install(&live, None).unwrap();
+    for tick in 1..=24 {
+        step(&live, &mut original, tick);
+    }
+    let bytes = original.save().unwrap();
+    assert!(Opponent::install(&roster(), Some(&bytes[..bytes.len() - 1])).is_err());
+    let resumed = roster();
+    resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    resumed.shared().random.set_seed(live.shared().random.seed());
+    resumed.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
+    let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
+    for tick in 25..=275 {
+        assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
+    }
+}
