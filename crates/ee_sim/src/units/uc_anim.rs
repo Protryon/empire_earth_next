@@ -336,13 +336,45 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
     }
 }
 
-/// The turrets' turn for one tick (turret.rs): aim at (`x`, `y`) or turn back; each angle stored back where it
-/// differs.
-fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f32, y: f32) {
-    h.turn_mounts(unit, EeUnitsTurretsIn { aim, target_x: x, target_y: y, ..Default::default() });
-}
-
 impl super::step::UnitStep<'_> {
+    /// The catalog lookup pins a single immutable layout. It never takes
+    /// the renderer's mutable storage lock or calls the goal under this borrow.
+    pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<u64> {
+        let unit = self.world.units().get(self.key?)?;
+        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
+        let row = self.world.shared.graphics.lookup(handle)?;
+        let mounts = row.turret_mounts();
+        if mounts.is_empty() {
+            return None;
+        }
+        let aim = point.map_or_else(|| TurretAim::read(self.world, Some(unit)), TurretAim::Point);
+        let mut input = match aim.input() {
+            Ok(input) => input,
+            Err(goal) => return Some(goal),
+        };
+        input.alive = unit.unit.mHitPoints > 0;
+        if !input.aim && !input.alive {
+            return None;
+        }
+        if let Some(stats) = unit.unit.mStats.and_then(|id| self.world.upgrade(id.raw_u64())) {
+            input.scale = stats.fields.mScale;
+            input.turn_rate = stats.fields.mTurretMaxAngularVelocity;
+        }
+        input.tick_seconds = self.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
+        input.location = unit.physical_model.location.m;
+        let mut parts: Vec<_> = mounts
+            .iter()
+            .map(|part| super::turret::EeUnitsTurretPart {
+                position: part.position,
+                transform: part.transform,
+                angle: 0.,
+            })
+            .collect();
+        self.turn_mounts(&input, &mut parts);
+        None
+    }
+
     pub(super) fn turn_mounts(self, input: &EeUnitsTurretsIn, parts: &mut [super::turret::EeUnitsTurretPart]) {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
         let angles = &mut unit.complex.mTurretAngles;
@@ -394,17 +426,24 @@ impl TurretAim {
         }
     }
 
-    /// Resolve dynamic locations only after the model has confirmed it has turrets.
-    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64) {
+    fn input(self) -> Result<EeUnitsTurretsIn, u64> {
         match self {
-            Self::Rest => turn_turrets_toward(h, unit, false, 0., 0.),
-            Self::Point([x, y]) => turn_turrets_toward(h, unit, true, x, y),
-            Self::Location(goal) => {
-                let mut target = [0.; 3];
-                h.read_goal_location(goal, &mut target);
-                turn_turrets_toward(h, unit, true, target[0], target[1]);
+            Self::Rest => Ok(EeUnitsTurretsIn::default()),
+            Self::Point([target_x, target_y]) => {
+                Ok(EeUnitsTurretsIn { aim: true, target_x, target_y, ..Default::default() })
             }
+            Self::Location(goal) => Err(goal),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64) {
+        let input = self.input().unwrap_or_else(|goal| {
+            let mut target = [0.; 3];
+            h.read_goal_location(goal, &mut target);
+            Self::Point([target[0], target[1]]).input().unwrap()
+        });
+        h.turn_mounts(unit, input);
     }
 }
 

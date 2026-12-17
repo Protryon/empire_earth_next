@@ -817,49 +817,9 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
+    #[cfg(test)]
     fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
-        #[cfg(not(test))]
-        {
-            let mut input = input;
-            let model =
-                super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-                    let u = target.unit()?;
-                    input.alive = u.unit.mHitPoints > 0;
-                    if !input.aim && !input.alive {
-                        return None;
-                    }
-                    if let Some(stats) = target.stats() {
-                        input.scale = stats.mScale;
-                        input.turn_rate = stats.mTurretMaxAngularVelocity;
-                    }
-                    input.tick_seconds = target.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
-                    input.location = u.physical_model.location.m;
-                    Some(super::host_fwd::UnitModel::linked(target.world, Some(u)))
-                });
-            let Some(model) = model else { return };
-            // Geometry locks are outside World. Re-read the angles only after
-            // resolving the parts and apply the resulting turns together.
-            let graphics = &model.assets.graphics;
-            let mut parts: Vec<_> = (0..graphics.turret_count(model.handle))
-                .map(|index| {
-                    let mut part = super::turret::EeUnitsTurretPart::default();
-                    if let Some(geometry) = graphics.turret(model.handle, index) {
-                        part.position = geometry.position;
-                        part.transform = geometry.transform;
-                    }
-                    part
-                })
-                .collect();
-            if !parts.is_empty() {
-                super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-                    step.turn_mounts(&input, &mut parts)
-                });
-            }
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected turret motion for {unit}: {input:?}");
-        }
+        panic!("unexpected turret motion for {unit}: {input:?}");
     }
     #[cfg(test)]
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
@@ -1889,15 +1849,16 @@ pub(crate) mod game {
     pub(crate) use SessionGame as Game;
 
     impl<'a> SessionGame<'a> {
-        /// Resolve the model and aim together before taking the graphics lock.
+        /// Only goals with dynamic locations need a callback. Re-resolve
+        /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: u64) {
-            let (model, aim) = self.map_records(|world| {
-                let entry = world.units().get_by_handle(unit);
-                let model = crate::units::host_fwd::UnitModel::linked(world, entry);
-                (model, crate::units::uc_anim::TurretAim::read(world, entry))
-            });
-            if model.assets.graphics.turret_count(model.handle) != 0 {
-                aim.turn(self, unit);
+            let mut point = None;
+            while let Some(goal) =
+                crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.aim_turrets(point))
+            {
+                let mut target = [0.; 3];
+                self.read_goal_location(goal, &mut target);
+                point = Some([target[0], target[1]]);
             }
         }
 

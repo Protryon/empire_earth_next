@@ -65,6 +65,41 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 }
 
 #[test]
+fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angles() {
+    use crate::geom::{
+        graphic::TurretLayout,
+        graphic_store::{GraphicAllocation, GraphicTable},
+        model_info::{self, ModelInfo},
+    };
+    use crate::units::step::UnitStep;
+    use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let (mut model, shared) = model_info::tests::sample();
+    model.sub_models[0].name = b"turret_base".to_vec();
+    let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
+    let mut row = GraphicAllocation {
+        record: Default::default(),
+        names: Box::new(std::array::from_fn(|_| Box::default())),
+        parts: Default::default(),
+    };
+    row.record.fields.mMediaIndex = 7;
+    let mut table = GraphicTable::default();
+    let handle = table.push_with_layout(row, &world.shared.collision, layout);
+    drop(world.shared.graphics.replace(table, |_| {}));
+    let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mGoalState = Some(goal);
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (id, _) = world.units_mut().insert(unit, false);
+    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal.to_raw()));
+    world.units_mut().get_mut(id).unwrap().unit.mStats = None;
+    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(Some([8., 4.])), None);
+    assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), None);
+}
+
+#[test]
 fn turrets_aim_at_a_simple_target_tile() {
     let mut world = crate::World::new();
     let mut simple = Box::new(crate::world::Unit::new(false));
