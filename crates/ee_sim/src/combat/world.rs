@@ -872,46 +872,41 @@ impl ShotTrigger {
     /// Resolve the animation, timer writes and firing mode on either side of
     /// each physics draw. The tags belong to the animation at entry.
     fn timing(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, Option<ShotLaunch>) {
-        enum Phase {
-            Start(ShotTrigger),
-            Install(crate::units::cu_world::ReloadTimer),
-        }
-        let mut phase = Phase::Start(self);
+        use crate::units::{cu_world::Reload, step::UnitStep};
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        let mut trigger = Some(self);
         let mut frame = 0;
         let mut launch = None;
-        loop {
-            let draw = crate::units::step::UnitStep::with_world(owner, unit, |mut step| {
-                let reload = match phase {
-                    Phase::Start(trigger) => {
-                        let (current, start) = trigger.prepare(&mut step);
-                        frame = current;
-                        match start {
-                            ShotStart::MissingClass => None,
-                            ShotStart::Reload(draw) => Some(draw),
-                            ShotStart::Stored { class } => {
-                                launch = Some(ShotLaunch { class, tags: None });
-                                None
-                            }
-                            ShotStart::Fire { class, tags, draw } => {
-                                launch = Some(ShotLaunch { class, tags: Some(tags) });
-                                draw
-                            }
+        let result = owner.draw_phase(|world, resumed: Option<(Reload, f32)>| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let mut pending = match resumed {
+                Some((reload, value)) => reload.sampled(value).commit(&mut step),
+                None => {
+                    let (current, start) = trigger.take().expect("one shot start").prepare(&mut step);
+                    frame = current;
+                    match start {
+                        ShotStart::MissingClass => None,
+                        ShotStart::Reload(draw) => Some(draw),
+                        ShotStart::Stored { class } => {
+                            launch = Some(ShotLaunch { class, tags: None });
+                            None
+                        }
+                        ShotStart::Fire { class, tags, draw } => {
+                            launch = Some(ShotLaunch { class, tags: Some(tags) });
+                            draw
                         }
                     }
-                    Phase::Install(timer) => timer.commit(&mut step),
-                }?;
-                let mut reload = reload;
-                loop {
-                    match step.world.try_gameplay_draw() {
-                        Ok(draw) => reload = reload.sampled(draw).commit(&mut step)?,
-                        Err(wait) => return Some((reload, wait)),
-                    }
                 }
-            });
-            let Some((reload, wait)) = draw else { return (frame, launch) };
-            let Some(draw) = wait.finish(owner) else { return (frame, None) };
-            phase = Phase::Install(reload.sampled(draw));
-        }
+            };
+            while let Some(reload) = pending {
+                match step.world.try_gameplay_draw() {
+                    Ok(draw) => pending = reload.sampled(draw).commit(&mut step),
+                    Err(wait) => return Wait(reload, wait),
+                }
+            }
+            Done(launch.take())
+        });
+        (frame, result)
     }
 
     #[cfg(not(test))]
