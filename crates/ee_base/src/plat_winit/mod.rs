@@ -64,7 +64,17 @@ pub fn dispatch_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) 
 #[derive(Default)]
 struct InputQueue(VecDeque<Event>);
 impl InputQueue {
+    /// A pointer move right after a waiting one replaces it, as Win32 keeps a single WM_MOUSEMOVE: the newest
+    /// position and keys, with the relative movements added up. Winit reports every move (a gaming mouse sends
+    /// a thousand a second on Windows), and the UI thread takes one window event per pass, so they would queue up.
     fn push(&mut self, event: Event) {
+        if let Event::MouseMove { x, y, dx, dy, modifiers } = event {
+            if let Some(Event::MouseMove { dx: waiting_dx, dy: waiting_dy, .. }) = self.0.back() {
+                let (dx, dy) = (dx.saturating_add(*waiting_dx), dy.saturating_add(*waiting_dy));
+                *self.0.back_mut().expect("a waiting move") = Event::MouseMove { x, y, dx, dy, modifiers };
+                return;
+            }
+        }
         self.0.push_back(event);
     }
     #[cfg(any(windows, test))]
@@ -247,6 +257,7 @@ pub fn start_text_input() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plat_ui::event::{Modifiers, MouseButton, MouseButtonEvent};
 
     #[test]
     fn input_order_survives_ime_fragments_focus_and_close() {
@@ -279,6 +290,40 @@ mod tests {
         }
         assert!(queue.poll().is_none());
         assert!(!minimized);
+    }
+
+    fn moved(x: i32, (dx, dy): (i32, i32)) -> Event {
+        Event::MouseMove { x, y: 0, dx, dy, modifiers: Modifiers::default() }
+    }
+
+    #[test]
+    fn waiting_pointer_moves_merge_into_the_newest_with_their_deltas_added() {
+        let mut queue = InputQueue::default();
+        queue.push(moved(10, (1, 0)));
+        queue.push(moved(12, (2, -1)));
+        queue.push(moved(15, (3, 0)));
+        assert_eq!(queue.poll().unwrap(), moved(15, (6, -1)));
+        assert!(queue.poll().is_none());
+    }
+
+    #[test]
+    fn pointer_moves_do_not_merge_across_other_input() {
+        let mut queue = InputQueue::default();
+        let down = Event::MouseDown(MouseButtonEvent {
+            x: 1,
+            y: 0,
+            button: MouseButton::Left,
+            clicks: 1,
+            modifiers: Modifiers::default(),
+        });
+        queue.push(moved(1, (1, 1)));
+        queue.push(down.clone());
+        queue.push(moved(2, (1, 1)));
+        queue.push(moved(4, (2, 0)));
+        for expected in [moved(1, (1, 1)), down, moved(4, (3, 1))] {
+            assert_eq!(queue.poll().unwrap(), expected);
+        }
+        assert!(queue.poll().is_none());
     }
 
     #[test]

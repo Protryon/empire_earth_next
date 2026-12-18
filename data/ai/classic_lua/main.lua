@@ -143,6 +143,18 @@ local function enable_managers(view, memory)
     cp.next_enable = now + b.enable_interval_k   -- SetEnableTime: mEnableInterval seconds
 end
 
+-- the difficulty's modifier of the attack timer in thousandths: the first attack's delay modifier, then the
+-- frequency's (the deathmatch's own)
+local function attack_modifier_k(memory, first)
+    local t, b = memory.t, memory.t.behavior
+    if first then
+        return t.deathmatch and T.by_difficulty(memory, b.dm_initial_attack_modifier_easy_k,
+            b.dm_initial_attack_modifier_medium_k, b.dm_initial_attack_modifier_hard_k) or T.attack_delay_modifier_k(memory)
+    end
+    return t.deathmatch and T.by_difficulty(memory, b.dm_attack_frequency_modifier_easy_k,
+        b.dm_attack_frequency_modifier_medium_k, b.dm_attack_frequency_modifier_hard_k) or T.attack_frequency_modifier_k(memory)
+end
+
 -- SetNextAttackTime: the first attack after the initial delay (minutes, + per epoch of the game's span) x the
 -- difficulty's delay modifier, clamped; later ones after the frequency
 local function set_next_attack(view, memory)
@@ -153,21 +165,38 @@ local function set_next_attack(view, memory)
     local minutes
     if not cp.started then
         minutes = T.random(b.initial_attack_delay_min, b.initial_attack_delay_max) + b.initial_attack_delay_per_epoch * epochs
-        local k = t.deathmatch and T.by_difficulty(memory, b.dm_initial_attack_modifier_easy_k,
-            b.dm_initial_attack_modifier_medium_k, b.dm_initial_attack_modifier_hard_k) or T.attack_delay_modifier_k(memory)
-        minutes = (minutes * k + 500) // 1000
+        minutes = (minutes * attack_modifier_k(memory, true) + 500) // 1000
         minutes = math.max(b.attack_delay_floor, math.min(b.attack_delay_ceiling, minutes))
     else
         minutes = T.random(b.attack_frequency_min, b.attack_frequency_max) + (b.attack_frequency_per_epoch_k * epochs + 500) // 1000
-        local k = t.deathmatch and T.by_difficulty(memory, b.dm_attack_frequency_modifier_easy_k,
-            b.dm_attack_frequency_modifier_medium_k, b.dm_attack_frequency_modifier_hard_k) or T.attack_frequency_modifier_k(memory)
-        minutes = (minutes * k + 500) // 1000
+        minutes = (minutes * attack_modifier_k(memory, false) + 500) // 1000
         minutes = math.max(b.attack_frequency_floor, math.min(b.attack_frequency_ceiling, minutes))
         cp.attack_started = true
     end
     cp.next_attack = view.time + minutes * 60000
 end
 M.set_next_attack = set_next_attack
+
+-- port: the difficulty changed in the game (Diplomacy, ai.difficulty()): the attack, epoch and expansion timers
+-- already running scaled by the new difficulty's modifier over the old one's (`before`: the tuning before the
+-- change), so that the change shows at once; the time already waited stays waited (the original's scenario effect
+-- leaves the timers)
+local function retime(view, memory, before)
+    local now, old = view.time, {t = before}
+    local function scale(at, new_k, old_k)
+        if at > now and old_k > 0 then
+            return now + (at - now) * new_k // old_k
+        end
+        return at
+    end
+    local cp, civ = memory.cp, CIV.state(memory)
+    local first = not cp.attack_started
+    cp.next_attack = scale(cp.next_attack, attack_modifier_k(memory, first), attack_modifier_k(old, first))
+    civ.next_advance = scale(civ.next_advance, T.epoch_frequency_modifier_k(memory), T.epoch_frequency_modifier_k(old))
+    cp.next_expansion = scale(cp.next_expansion, T.expansion_timer(memory), T.expansion_timer(old))
+    print(string.format("classic_lua difficulty %d -> %d: next attack %d, advance %d, expansion %d", before.difficulty,
+        memory.t.difficulty, cp.next_attack, civ.next_advance, cp.next_expansion))
+end
 
 -- ChooseFavoriteLandType, ChooseFavoriteSeaType and ChooseFavoriteSpaceType (EnterEpoch): EEAIFOFavoriteUnitScreener
 -- with an epoch span of 0 (only the classes of the current epoch, moving, attacking, not citizens, their node not
@@ -443,7 +472,11 @@ end
 function M.step(view, memory)
     R.begin_step(view)
     local cp = memory.cp
+    local before = memory.t
     local t = T.load(memory)
+    if t ~= before and cp.started then
+        retime(view, memory, before)
+    end
     R.sees_all = t.sees_all == true and ai.enemy_near ~= nil
     if not cp.started then
         if nomad_needed(view) then

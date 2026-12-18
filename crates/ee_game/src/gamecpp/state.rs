@@ -530,9 +530,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             );
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
+            let seat = crate::gamecpp::records::options_player(l.slot.0);
             let [engine, seed, slot, id] =
-                [crate::gamecpp::records::options_player(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]
-                    .map(|v| v as u32 as u64);
+                [seat.mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as u32 as i64;
             crate::ai_host::engine_set(
                 owner,
@@ -540,6 +540,12 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 choice as u64,
             );
             engines[i as usize] = choice as u32 as i32;
+            if let Some(difficulty) = seat.mComputerDifficulty {
+                // port: the seat's own difficulty in place of the game's (the record is made; the AI starts later)
+                owner.update(std::panic::Location::caller(), |world| {
+                    ee_sim::cp::difficulty::set_in(world, computer as u64, Some(difficulty));
+                });
+            }
             pl = computer;
         } else {
             if kind == 2 {

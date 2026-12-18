@@ -41,6 +41,7 @@ pub const EE_SCREENS_GAME_DS_TEAMS_LOCKED: u32 = 0x272; // -> gWorld.GetTeamsLoc
 pub const EE_SCREENS_GAME_DS_RESOURCES: u32 = 0x279; // (player, resource, amount, add) EEMAddRemoveResources
 pub const EE_SCREENS_GAME_DS_STANCE: u32 = 0x27a; // (player, enemy) EEMSetDiplomaticStance
 pub const EE_SCREENS_GAME_DS_CHAT: u32 = 0x27b; // (player, selected) EEMSelectCustomPlayerForChat
+pub const EE_SCREENS_GAME_DS_COMPUTER: u32 = 0x27c; // port: (player, engine, difficulty) EEMComputerAI
 /// Player names and civilizations.
 pub const EE_SCREENS_TEXT_DS_NAME: u32 = 0x7b; // (player) its name
 pub const EE_SCREENS_TEXT_DS_CIVILIZATION: u32 = 0x7c; // (player) its civilization's name
@@ -58,6 +59,8 @@ pub struct EeScreensDiplomacyPlayer {
     pub enemies: [u32; 17],
     pub send_chat: [bool; 17],
     pub tribute_fee: f32,
+    /// port: a computer's AI (its lobby engine choice) and difficulty (its own, else the game's); None for a human
+    pub computer: Option<crate::computer_menu::ComputerChoice>,
 }
 
 // the controls (ee/EEUIManager.h), triggers (lle/UIControl.h), strings
@@ -98,6 +101,14 @@ pub trait DiplomacyHost {
     fn string(&mut self, id: u32) -> Vec<u8>;
     /// `EEMPayTribute` to player `to`: food, wood, gold, stone, iron (the message's argument order).
     fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]);
+    /// port: the AIs a computer's menu offers (crate::computer_menu; none: the dialog offers no change of AI)
+    fn computer_ais(&mut self) -> Vec<crate::computer_menu::ComputerAi> {
+        Vec::new()
+    }
+    /// port: the game's Lock Difficulty holds (crate::computer_menu::difficulty_locked): the dialog offers no change
+    fn difficulty_locked(&mut self) -> bool {
+        false
+    }
 }
 
 fn op<H: DiplomacyHost + ?Sized>(h: &mut H, op: u32, a: u32) -> u32 {

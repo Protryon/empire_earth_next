@@ -2090,7 +2090,6 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for ClippedLabel {
         if pieces.is_empty() {
             return;
         }
-        let inner_w = (bounds.width - self.pad_x * 2.0).max(1.0);
         let tx = match self.align_x {
             text::Alignment::Left => bounds.x + self.pad_x,
             text::Alignment::Right => bounds.x + bounds.width - self.pad_x,
@@ -2100,7 +2099,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for ClippedLabel {
         for piece in pieces {
             let text_val = iced_core::Text {
                 content: self.content.clone(),
-                bounds: Size::new(inner_w, bounds.height),
+                // iced's text cache lays the text out at this width and does not read `wrapping` (iced_graphics
+                // 0.14 text/cache.rs): a label shaping a pixel wider than it was measured lost its last word to a
+                // second line the clip hid. Unbounded it stays on one line (placed by its own width) and the clip
+                // cuts it at the label.
+                bounds: Size::new(f32::INFINITY, bounds.height),
                 size: Pixels(self.text_size),
                 line_height: text::LineHeight::default(),
                 font: self.font,

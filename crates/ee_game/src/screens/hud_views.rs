@@ -23,6 +23,7 @@ use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
 
+use crate::computer_menu::ComputerChoice;
 use crate::screens::diplomacy::EeScreensDiplomacyPlayer;
 use crate::screens::hot_keys::*;
 use crate::screens::hud::EeScreensHudUnit;
@@ -573,16 +574,29 @@ pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Opti
         let saved = &p.player().saved;
         let caps: [i32; 7] = saved.mResourceCaps;
         let enemies: [u32; 17] = saved.mEnemies;
+        let human = human();
+        // port: a computer's AI, as the lobby's engine choice (an AI the manifest does not list: the classic's), and
+        // its difficulty (its own, else the game's)
+        let game_difficulty = || u8::try_from(crate::gamecpp::records::lobby_options().mDifficulty).unwrap_or(0);
+        let computer = (!human && p.player().computer.is_some()).then(|| {
+            let ai = ee_sim::ai::next_game::engine_ai_of(p.player());
+            let engine = crate::cp_engine::choice_of(&ai).and_then(|c| u8::try_from(c).ok());
+            ComputerChoice {
+                engine: engine.unwrap_or(crate::cp_engine::CHOICE_CLASSIC as u8),
+                difficulty: Some(ee_sim::cp::difficulty::own(p.player()).unwrap_or_else(game_difficulty)),
+            }
+        });
         Some(EeScreensDiplomacyPlayer {
             player_id: p.id(),
             game_result: saved.mGameResult,
             observer: p.observer(),
-            human: human(),
+            human,
             slot: p.slot(),
             resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
             enemies,
             send_chat: saved.mSendChatMessage,
             tribute_fee: p.player().fields.mTributeFee,
+            computer,
         })
     })
 }

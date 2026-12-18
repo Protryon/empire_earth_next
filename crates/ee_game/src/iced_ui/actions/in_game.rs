@@ -29,7 +29,9 @@ impl InGameAction {
             ) | InGameAction::PauseMenuEvent(_)
                 | InGameAction::ChatEvent(_)
                 | InGameAction::DebugSound(debug_sound::Message::Close)
-                | InGameAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })
+                | InGameAction::Diplomacy(
+                    diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. } | diplomacy::Action::Ok { .. }
+                )
                 | InGameAction::ChatInput(chat_input::Action::Event(_))
         )
     }

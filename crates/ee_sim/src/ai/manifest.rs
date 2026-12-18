@@ -33,6 +33,9 @@ pub struct Entry {
     pub fills_garrison: bool,
     /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/AI_LUA_UNITS.md section 11)
     pub classic: bool,
+    /// port: "lobby_difficulties": the LAN lobby's player menu offers this AI at these difficulties (gameoptions.yaml
+    /// `difficulties` ids, in this order); none: the menu does not offer it
+    pub lobby_difficulties: Vec<Vec<u8>>,
 }
 
 /// Saved seat identifiers match complete manifest ids, including their case.
@@ -163,6 +166,23 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
                         b"fills_garrison" => ai.fills_garrison = *b,
                         _ => ai.classic = *b,
                     }
+                }
+                b"lobby_difficulties" => {
+                    let ids = match v {
+                        Value::Array(items) => items
+                            .iter()
+                            .map(|i| match i {
+                                Value::String(id) => Some(id.clone()),
+                                _ => None,
+                            })
+                            .collect::<Option<Vec<_>>>(),
+                        _ => None,
+                    };
+                    let Some(ids) = ids else {
+                        problem = cat(&[key, b" must be an array of difficulty ids"]);
+                        break;
+                    };
+                    ai.lobby_difficulties = ids;
                 }
                 _ => m.log.push(cat(&[&where_, b": unknown key \"", cs(key), b"\" ignored"])),
             }

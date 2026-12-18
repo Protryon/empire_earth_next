@@ -322,6 +322,17 @@ fn slots_follow_who_may_change_what() {
     games.update_slot(&game, &host.id, 2, &computer, &mut out).unwrap();
     assert!(out.events.is_empty(), "a change that does not show is not announced");
 
+    // port: a computer's AI goes with it, and changes on a computer (the host's) without resetting its difficulty
+    let engine = SlotPatch { computer_engine: Some(4), ..SlotPatch::default() };
+    assert_eq!(code(games.update_slot(&game, &guest.id, 2, &engine, &mut out)), ProblemCode::Forbidden);
+    assert_eq!(code(games.update_slot(&game, &host.id, 3, &engine, &mut out)), ProblemCode::Invalid, "not a computer");
+    let staging = games.update_slot(&game, &host.id, 2, &engine, &mut out).unwrap();
+    let slot = &staging.slots[2];
+    assert_eq!((slot.kind, slot.computer_engine, slot.computer_difficulty), (SlotKind::Computer, Some(4), Some(3)));
+    let open = SlotPatch { kind: Some(SlotKind::Open), ..SlotPatch::default() };
+    let staging = games.update_slot(&game, &host.id, 2, &open, &mut out).unwrap();
+    assert_eq!(staging.slots.get(2).and_then(|s| s.computer_engine), None, "an open slot keeps no AI");
+
     assert_eq!(slot_index("15"), Ok(15));
     assert_eq!(slot_index("16").unwrap_err().code(), Some(ProblemCode::Invalid));
     assert_eq!(slot_index("x").unwrap_err().code(), Some(ProblemCode::Invalid));

@@ -156,6 +156,8 @@ impl ReplyCheckpoint {
                 sees_all: bits & 2 != 0,
                 fills_garrison: bits & 4 != 0,
                 classic: bits & 8 != 0,
+                // port: the lobby's menu only (not in a checkpoint)
+                lobby_difficulties: Vec::new(),
             });
         }
         if !input.0.is_empty() {
@@ -197,6 +199,7 @@ mod tests {
                 sees_all: false,
                 fills_garrison: true,
                 classic: false,
+                lobby_difficulties: Vec::new(),
             }]),
         };
         saved.answer_seq[0] = 2;

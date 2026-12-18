@@ -9,14 +9,16 @@ use iced_core::{Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{image, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
+use crate::computer_menu::{self, ComputerAi, ComputerChoice};
 use crate::screens::diplomacy::{
-    DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_OK, EE_SCREENS_DS_TRIBUTE_LOWER,
-    EE_SCREENS_DS_TRIBUTE_RAISE, EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS,
-    EE_SCREENS_GAME_DS_TEAMS_LOCKED, EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
+    DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_TRIBUTE_LOWER, EE_SCREENS_DS_TRIBUTE_RAISE,
+    EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS, EE_SCREENS_GAME_DS_TEAMS_LOCKED,
+    EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
 };
-use crate::screens::settings_form::EE_SCREENS_OP_CHECKBOX;
+use crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
+use crate::screens::settings_form::{EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_DIPLOMACY: u32 = 27;
@@ -40,6 +42,24 @@ const SLOT_NONE: u8 = 0xff;
 const CHAT_KEYS: [&str; DS_MAX_ROWS] = [
     "chat_0", "chat_1", "chat_2", "chat_3", "chat_4", "chat_5", "chat_6", "chat_7", "chat_8", "chat_9", "chat_10",
     "chat_11", "chat_12", "chat_13", "chat_14",
+];
+/// port: the computer rows' menus (their name cells)
+const COMPUTER_KEYS: [&str; DS_MAX_ROWS] = [
+    "computer_0",
+    "computer_1",
+    "computer_2",
+    "computer_3",
+    "computer_4",
+    "computer_5",
+    "computer_6",
+    "computer_7",
+    "computer_8",
+    "computer_9",
+    "computer_10",
+    "computer_11",
+    "computer_12",
+    "computer_13",
+    "computer_14",
 ];
 const ALLY_KEYS: [&str; DS_MAX_ROWS] = [
     "ally_0", "ally_1", "ally_2", "ally_3", "ally_4", "ally_5", "ally_6", "ally_7", "ally_8", "ally_9", "ally_10",
@@ -146,6 +166,11 @@ pub struct OpponentRow {
     pub custom_chat: bool,
     /// Pending tribute amounts `[Food, Wood, Stone, Gold, Iron]`.
     pub tributes: [u32; 5],
+    /// port: a computer's AI and difficulty (the difficulty an index into [`Snapshot::difficulties`]); None for a
+    /// human
+    pub computer: Option<ComputerChoice>,
+    /// port: the dialog's choice of them (OK sends it where it differs)
+    pub chosen: Option<ComputerChoice>,
 }
 
 /// Snapshot of the diplomacy dialog's labels, local player info, and opponent rows (read on the UI thread).
@@ -167,9 +192,29 @@ pub struct Snapshot {
     pub local_resources: [i32; 5],
     pub teams_locked: bool,
     pub rows: Vec<OpponentRow>,
+    /// port: the difficulties' names (gameoptions.yaml `difficulties`)
+    pub difficulties: Vec<String>,
+    /// port: the AIs a computer's menu offers (the LAN lobby's player menu's)
+    pub computer_ais: Vec<ComputerAi>,
+    /// port: whether this player may change the computers' AI and difficulty (the host of a multiplayer game without
+    /// Lock Difficulty, a single player)
+    pub computer_changes: bool,
 }
 
 impl Snapshot {
+    /// port: a computer row's name cell: "<name> (<difficulty>)" for the classic, "<AI> (<difficulty>)" for another
+    /// AI (the lobby's names, the player's name for the classic's); a human's name.
+    fn name_label(&self, row: &OpponentRow) -> String {
+        let Some(c) = row.chosen else { return row.name.clone() };
+        let difficulty = c.difficulty.and_then(|d| self.difficulties.get(usize::from(d))).map_or("", String::as_str);
+        computer_menu::label(&self.computer_ais, c.engine, &row.name, difficulty)
+    }
+
+    /// port: the computers a computer row's menu offers (each AI at each of its difficulties)
+    fn computer_menu(&self) -> Vec<ComputerChoice> {
+        computer_menu::choices(&self.computer_ais)
+    }
+
     pub fn read(host: &mut impl DiplomacyHost) -> Snapshot {
         let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
         let title = string(IDS_TITLE);
@@ -183,9 +228,17 @@ impl Snapshot {
         let cancel_label = string(IDS_CANCEL);
         let friendly_label = string(IDS_FRIENDLY);
         let hostile_label = string(IDS_HOSTILE);
+        let name_ids: Vec<i32> =
+            ee_data::ffi::game_rules().game_options.difficulties.iter().map(|d| d.name_id).collect();
+        let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32)).collect();
 
         let current_index = host.call(EE_SCREENS_GAME_DS_CURRENT, 0, 0, 0, 0);
         let teams_locked = host.call(EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, 0, 0, 0) != 0;
+        let multiplayer = host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0, 0) != 0;
+        // the host's (or a single player's), and none under Lock Difficulty
+        let computer_changes =
+            (!multiplayer || host.call(EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0) != 0) && !host.difficulty_locked();
+        let computer_ais = host.computer_ais();
         let num_players = host.call(EE_SCREENS_GAME_DS_PLAYERS, 0, 0, 0, 0);
 
         let Some(local) = host.player(current_index) else {
@@ -202,6 +255,9 @@ impl Snapshot {
                 friendly_label,
                 hostile_label,
                 teams_locked,
+                difficulties,
+                computer_ais,
+                computer_changes,
                 ..Default::default()
             };
         };
@@ -249,6 +305,8 @@ impl Snapshot {
                             allied,
                             custom_chat,
                             tributes,
+                            computer: p.computer,
+                            chosen: p.computer,
                         });
                     }
                 }
@@ -276,6 +334,9 @@ impl Snapshot {
             local_resources,
             teams_locked,
             rows,
+            difficulties,
+            computer_ais,
+            computer_changes,
         }
     }
 }
@@ -285,8 +346,18 @@ impl Snapshot {
 pub enum Message {
     ToggleChat(usize, bool),
     ToggleAlly(usize, bool),
-    RaiseTribute { row: usize, resource: usize },
-    LowerTribute { row: usize, resource: usize },
+    RaiseTribute {
+        row: usize,
+        resource: usize,
+    },
+    LowerTribute {
+        row: usize,
+        resource: usize,
+    },
+    /// port: a computer row's menu opened (closed when open)
+    ToggleComputerMenu(usize),
+    /// port: a computer row's menu's line chosen (row, line)
+    ChooseComputer(usize, usize),
     Ok,
     ClearTributes,
     Cancel,
@@ -300,8 +371,11 @@ pub enum Action {
     ToggleCheckbox { control: u32, checked: bool },
     /// Dispatch a tribute raise/lower event with the target button control as the event entity.
     TributeClick { control: u32, event: u32 },
-    /// Dispatch a form-level diplomacy event (`EE_SCREENS_DS_OK`, `CLEAR`, `CANCEL`).
+    /// Dispatch a form-level diplomacy event (`EE_SCREENS_DS_CLEAR`, `CANCEL`).
     Event(u32),
+    /// OK: port: each changed computer sent (player, AI and difficulty: `EE_SCREENS_GAME_DS_COMPUTER`), then the
+    /// `EE_SCREENS_DS_OK` event.
+    Ok { computers: Vec<(u32, ComputerChoice)> },
 }
 
 /// Graphics assets (`EEGenericBack` panel skin, `uicontrols` checkbox skin, resource icons, and network status icon).
@@ -311,6 +385,8 @@ pub struct Assets {
     checkbox: ToggleSkin,
     resource_icons: [iced_core::image::Handle; 5],
     status_icon: iced_core::image::Handle,
+    /// port: the combo box arrow (`uicontrols`) a computer's name cell shows its menu by
+    combo_arrow: iced_core::image::Handle,
     /// The controls' fonts (their `dbuicontrols` records).
     fonts: ScreenFonts,
 }
@@ -336,6 +412,7 @@ impl Assets {
                 swatch(120, 135, 155),
             ],
             status_icon: swatch(180, 180, 180),
+            combo_arrow: swatch(160, 160, 170),
             fonts: fonts(&UiDb::repo()).expect("form 27's fonts"),
         }
     }
@@ -352,7 +429,11 @@ impl Assets {
         let net_sheet = theme::texture("network")?;
         let ns = (net_sheet.width / 128).max(1);
         let status_icon = net_sheet.cut(0..24 * ns, 0..24 * ns).handle();
-        Ok(Assets { panel, checkbox, resource_icons, status_icon, fonts: fonts(db)? })
+        // the combo box arrow, as Random Map Setup's boxes cut it
+        let controls = theme::texture("uicontrols")?;
+        let cs = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
+        let combo_arrow = controls.cut(100 * cs..120 * cs, 20 * cs..40 * cs).handle();
+        Ok(Assets { panel, checkbox, resource_icons, status_icon, combo_arrow, fonts: fonts(db)? })
     }
 }
 
@@ -362,6 +443,8 @@ pub struct DiplomacyDialog {
     snapshot: Snapshot,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
+    /// port: the computer row whose menu is open
+    open_menu: Option<usize>,
 }
 
 /// The dialog's text controls (`dbuicontrols` form 27): the title, the column headings (1..=5), the local player's
@@ -420,12 +503,13 @@ impl DiplomacyDialog {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        DiplomacyDialog { assets, snapshot, fonts: FontCache::default() }
+        DiplomacyDialog { assets, snapshot, fonts: FontCache::default(), open_menu: None }
     }
 
     /// Replaces the snapshot when form 27 opens or refreshes after a tribute/clear action.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
+        self.open_menu = None;
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -434,6 +518,8 @@ impl DiplomacyDialog {
 
     /// Processes a widget message; returns an [`Action`] for the UI thread.
     pub fn update(&mut self, message: Message) -> Option<Action> {
+        // port: any other press closes a computer's open menu
+        let open_menu = self.open_menu.take();
         match message {
             Message::ToggleChat(idx, checked) => {
                 let row = self.snapshot.rows.get_mut(idx)?;
@@ -468,7 +554,27 @@ impl DiplomacyDialog {
                     event: EE_SCREENS_DS_TRIBUTE_LOWER,
                 })
             }
-            Message::Ok => Some(Action::Event(EE_SCREENS_DS_OK)),
+            Message::ToggleComputerMenu(idx) => {
+                let row = self.snapshot.rows.get(idx)?;
+                let offered = self.snapshot.computer_changes && !self.snapshot.computer_ais.is_empty();
+                if offered && row.computer.is_some() && open_menu != Some(idx) {
+                    self.open_menu = Some(idx);
+                }
+                None
+            }
+            Message::ChooseComputer(idx, line) => {
+                let choice = *self.snapshot.computer_menu().get(line)?;
+                let row = self.snapshot.rows.get_mut(idx)?;
+                if row.computer.is_some() {
+                    row.chosen = Some(choice);
+                }
+                None
+            }
+            Message::Ok => {
+                let changed = self.snapshot.rows.iter().filter(|r| r.chosen != r.computer);
+                let computers = changed.filter_map(|r| Some((r.player_id, r.chosen?))).collect();
+                Some(Action::Ok { computers })
+            }
             Message::ClearTributes => {
                 for row in &mut self.snapshot.rows {
                     row.tributes = [0; 5];
@@ -599,8 +705,35 @@ impl DiplomacyDialog {
                 .on_press(Message::ToggleChat(idx, !row.custom_chat));
             layers.push(theme::place(chat_cb, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
 
-            // Name, Civilization, and Stance (`tahoma_14`, white, centered)
-            layers.push(place_cell(row.name.clone(), row.row_control + 2, COL_NAME, y0, y1));
+            // Name, Civilization, and Stance (`tahoma_14`, white, centered); port: a computer's name with its AI and
+            // difficulty, for a player who may change them a box with the combo arrow that opens their menu
+            // (highlighted when changed)
+            let name = self.snapshot.name_label(row);
+            if row.computer.is_some() && self.menu_offered() {
+                let nr = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y1], size);
+                let mut skin = tribute_skin.clone();
+                if row.chosen != row.computer {
+                    skin.text_color = theme::BUTTON_FOCUS_COLOR;
+                    skin.border_color = theme::BUTTON_FOCUS_COLOR;
+                }
+                let key = COMPUTER_KEYS.get(row.row_index).copied().unwrap_or("computer");
+                let arrow_w = (20.0 * sy).round();
+                let text_rect = Rectangle { width: nr.width - arrow_w, ..nr };
+                // port: in the names' font at their size (the cell's height, no border), centred as they are
+                let name_font = cell_font(&tk, font(row.row_control + 2), nr);
+                let label = tk.label(&name, text_rect, name_font, 0.0, Align::Center, false, skin.text_color);
+                let button =
+                    FlatButton::new(skin, key, name).placed_label(label).on_press(Message::ToggleComputerMenu(idx));
+                layers.push(theme::place(button, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
+                let arrow = image(self.assets.combo_arrow.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill);
+                let ax = nr.x + nr.width - arrow_w;
+                layers.push(theme::place(arrow, ax, nr.y, Length::Fixed(arrow_w), Length::Fixed(nr.height)));
+            } else {
+                layers.push(place_cell(name, row.row_control + 2, COL_NAME, y0, y1));
+            }
             layers.push(place_cell(row.civilization.clone(), row.row_control + 3, COL_CIV, y0, y1));
             let stance_text = if row.their_stance_friendly {
                 self.snapshot.friendly_label.clone()
@@ -673,7 +806,55 @@ impl DiplomacyDialog {
             Length::Fixed(canr.height),
         ));
 
+        // port: a computer's open menu over everything (the toolkit's drop-down under its name cell)
+        if let Some(popup) = self.open_menu.and_then(|idx| self.computer_menu_popup(idx, size, &tk)) {
+            layers.push(popup);
+        }
+
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
+    }
+
+    /// port: whether the computers' name cells open their menu (a player who may change them, AIs to offer).
+    fn menu_offered(&self) -> bool {
+        self.snapshot.computer_changes && !self.snapshot.computer_ais.is_empty()
+    }
+
+    /// port: computer row `idx`'s open menu: the lobby's computers ("<AI> (<difficulty>)"), its choice selected.
+    fn computer_menu_popup<'a, R: UiRenderer + 'static>(
+        &self,
+        idx: usize,
+        size: Size,
+        tk: &TextLayout<'_>,
+    ) -> Option<Element<'a, Message, R>> {
+        let row = self.snapshot.rows.get(idx)?;
+        let menu = self.snapshot.computer_menu();
+        let lines: Vec<String> =
+            menu.iter().map(|&c| self.snapshot.name_label(&OpponentRow { chosen: Some(c), ..row.clone() })).collect();
+        let selected = row.chosen.and_then(|c| menu.iter().position(|&m| m == c));
+        let y0 = FIRST_ROW_Y0 + (row.row_index as f32) * ROW_STEP_Y;
+        let rect = theme::scale_frac_rect([COL_NAME[0], y0, COL_NAME[1], y0 + ROW_HEIGHT], size);
+        // port: the names' font at their size, a line as high as a name cell
+        let font = cell_font(tk, self.assets.fonts.of(FORM_DIPLOMACY, row.row_control + 2), rect);
+        super::drop_list::drop_list_pitched(
+            rect,
+            size,
+            &lines,
+            selected,
+            tk,
+            font,
+            rect.height,
+            "computer_menu",
+            move |line| Message::ChooseComputer(idx, line),
+        )
+    }
+}
+
+/// port: `font` fixed at the size a name cell `rect` (no border) gives it, so a computer's menu box and its list draw
+/// as large as the players' names whatever their own boxes' heights.
+fn cell_font(tk: &TextLayout<'_>, font: ControlFont, rect: Rectangle) -> ControlFont {
+    match tk.fonts.control_px(font, rect, 0.0, tk.window_height, tk.designed_height) {
+        Some(px) => ControlFont { px, scale: FontScale::Table, ..font },
+        None => font,
     }
 }
 

@@ -48,6 +48,7 @@ impl NativeHeader {
                 mB36: file.flag()?,
                 mEngine: file.number()?,
                 mTransferID: 0,
+                mComputerDifficulty: None,
             };
         }
         let mut options = EeAppOptionsFields {

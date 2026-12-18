@@ -8,7 +8,7 @@
 
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, column, container, image, mouse_area, row, scrollable, Space, Stack};
+use iced_widget::{button, image, mouse_area, row, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
@@ -98,13 +98,6 @@ const CITIZENS_KEYS: [&str; VISIBLE_SLOTS] =
     ["citizens_0", "citizens_1", "citizens_2", "citizens_3", "citizens_4", "citizens_5", "citizens_6", "citizens_7"];
 const ENGINE_KEYS: [&str; VISIBLE_SLOTS] =
     ["engine_0", "engine_1", "engine_2", "engine_3", "engine_4", "engine_5", "engine_6", "engine_7"];
-
-/// The toolkit's combo box drop-down at 1024 x 768 (measured): its line pitch, its sunken bevel, the lines it shows
-/// before scrolling, and the selection's colour.
-const LIST_LINE_PITCH: f32 = 17.0;
-const LIST_BEVEL: f32 = 2.0;
-const LIST_MAX_LINES: usize = 10;
-const LIST_SELECTION: Color = Color::from_rgb(0.0, 0.0, 1.0);
 
 /// Metadata for one Game Options combo box (in toolkit control order).
 #[derive(Clone, Copy, Debug)]
@@ -869,7 +862,6 @@ impl RandomMap {
         &self,
         id: ComboId,
         size: Size,
-        sy: f32,
     ) -> Option<Element<'a, Message, R>> {
         let (rect, options, selected): (Rectangle, &[String], usize) = match id {
             ComboId::PlayerType(s) => (
@@ -896,67 +888,17 @@ impl RandomMap {
                 (theme::scale_rect(spec.box_rect, size), &combo.options, combo.selected)
             }
         };
-        if options.is_empty() {
-            return None;
-        }
-        // the toolkit's drop-down (UIComboBox's list, a UILBString), measured at 1024 x 768: right under the text
-        // box, one pixel in on the left, a 2 px sunken bevel around a black list, a line every 17 px from 2 px in,
-        // the selection pure blue from the line's top for 16 px, white text in the combo box's font
-        let line = LIST_LINE_PITCH * sy;
-        let border = LIST_BEVEL * sy;
-        let shown = LIST_MAX_LINES.min(options.len());
-        let popup_h = shown as f32 * line + 3.0 * border;
-        let (x, w) = (rect.x + sy, rect.width - sy);
-        let y = if rect.y + rect.height + popup_h <= size.height {
-            rect.y + rect.height
-        } else {
-            (rect.y - popup_h).max(0.0)
-        };
-        let font = self.font(combo_font_control(id));
         let layout = self.text_layout(size);
-        let mut layers: Vec<Element<'a, Message, R>> = vec![BevelRect::new(Color::BLACK, border, false).into()];
-        let mut scroll_rows = Vec::new();
-        for (idx, opt) in options.iter().enumerate() {
-            let item_rect = Rectangle { x: 0.0, y: 0.0, width: w - border, height: line };
-            let label = placed(layout.combo(opt, item_rect, font, 0.0, Color::WHITE));
-            let mut item = Stack::new();
-            if idx == selected {
-                item = item.push(
-                    container(Space::new())
-                        .width(Length::Fill)
-                        .height(Length::Fixed(line - sy))
-                        .style(|_| container::Style { background: Some(LIST_SELECTION.into()), ..Default::default() }),
-                );
-            }
-            let item = button(item.push(label).width(Length::Fill).height(Length::Fill))
-                .on_press(Message::SelectCombo(id, idx))
-                .padding(0)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_theme, _status| button::Style { background: None, ..Default::default() });
-            if shown < options.len() {
-                scroll_rows.push(item.height(Length::Fixed(line)).into());
-            } else {
-                let top = border + idx as f32 * line;
-                layers.push(theme::place(item, sy, top, Length::Fixed(w - border - sy), Length::Fixed(line)));
-            }
-        }
-        // Keep the bevel fixed around a long list. The whole column is in lobby order so a scrolled
-        // click still sends the original selection index (for instance, 19 for twenty starting citizens).
-        if !scroll_rows.is_empty() {
-            let list = scrollable(column(scroll_rows).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
-            layers.push(theme::place(
-                list,
-                sy,
-                border,
-                Length::Fixed(w - border - sy),
-                Length::Fixed(shown as f32 * line),
-            ));
-        }
-        let list = Stack::with_children(layers).width(Length::Fixed(w)).height(Length::Fixed(popup_h));
-        // probed as `combo_popup`: the fixture tells the open drop-down from the closed screen by it
-        let list = ProbeWrap::new("combo_popup", options.get(selected).cloned().unwrap_or_default(), list);
-        Some(theme::place(list, x, y, Length::Fixed(w), Length::Fixed(popup_h)))
+        super::drop_list::drop_list(
+            rect,
+            size,
+            options,
+            Some(selected),
+            &layout,
+            self.font(combo_font_control(id)),
+            "combo_popup",
+            |idx| Message::SelectCombo(id, idx),
+        )
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
@@ -1237,7 +1179,7 @@ impl RandomMap {
 
         // Floating dropdown popup on top of everything when a combo box is open
         if let Some(open_id) = self.open_combo {
-            if let Some(popup) = self.open_combo_popup(open_id, size, sy) {
+            if let Some(popup) = self.open_combo_popup(open_id, size) {
                 layers.push(popup);
             }
         }

@@ -588,6 +588,16 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
+/// port: `ai.difficulty()` -> the seat's AI level now (0 easy .. 2 hard, `EEComputerPlayer::mDifficulty`): a change in
+/// the game (crate::cp::difficulty) moves it; `ai.tuning()`'s `difficulty` and `cheats` are the ones at that call
+pub(super) fn lua_difficulty(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let _state = StateRef::charged(l, input.player, COST_CALL);
+    let Some(g) = input.command_seat(l) else { return 0 };
+    let Some(cp) = g.me.player().computer().map(|c| &c.fields) else { return 0 };
+    l.push_integer(i64::from(cp.mDifficulty));
+    1
+}
+
 /// `ai.tuning()` -> what the classic computer player reads from data for this seat (floats as thousandths, keys
 /// ending in _k)
 pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
