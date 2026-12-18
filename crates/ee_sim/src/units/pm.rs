@@ -99,6 +99,21 @@ pub struct EeUnitsPmTick {
     pub height_epsilon: f32,
 }
 
+/// The route's command and yaw precede any carrier move. Its pose and
+/// scale belong to the aircraft that survives the tile and dock callbacks.
+#[derive(Clone, Copy, Default)]
+pub struct AircraftStart {
+    pub command: u32,
+    pub yaw_rate: f32,
+    pub pose: GeTransformation,
+}
+
+impl AircraftStart {
+    pub(super) fn from_route(route: &AirRoute) -> Self {
+        Self { command: route.command, yaw_rate: route.yaw_rate, ..Self::default() }
+    }
+}
+
 /// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
 pub struct AirRoute {
@@ -693,7 +708,7 @@ pub trait PmHost {
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
     /// Read the pose after any deck movement and scale from its altitude.
-    fn carrier_pose(&mut self, obj: u64, animal: bool) -> GeTransformation;
+    fn aircraft_start(&mut self, obj: u64, follow: bool) -> AircraftStart;
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
@@ -2359,6 +2374,8 @@ pub(super) enum StepStart {
     Flight(super::pm_flight::FlightRecord),
     Movement(EeUnitsPmTick),
     #[cfg(not(test))]
+    Aircraft(EeUnitsPmTick, AircraftStart),
+    #[cfg(not(test))]
     Contacts(EeUnitsPmTick, AfterMotion),
     #[cfg(not(test))]
     Push(EeUnitsPmTick, PushMotion),
@@ -2398,7 +2415,7 @@ impl StepStart {
         origin: StepOrigin,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
     ) -> Option<PhysicsStep> {
-        let mut host = super::pm_host::Game { owner, recording };
+        let mut host = super::pm_host::Game { owner, recording, aircraft: None };
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
@@ -2406,6 +2423,19 @@ impl StepStart {
             Self::Collapse(part) => return Some(PhysicsStep::Collapse { origin, part: part.draw(owner) }),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
             Self::Flight(record) => record.publish(&mut host, obj),
+            Self::Movement(t) if origin.aircraft().is_some() => {
+                let unit = host.view(obj);
+                let mut flight = AircraftStart::default();
+                if origin.aircraft().is_some_and(|a| a.follow) {
+                    flight = super::pm_air::follow_route(&mut Ctx { h: &mut host, t }, unit);
+                }
+                return Some(PhysicsStep::Carrier { origin, tick: t, flight });
+            }
+            Self::Aircraft(t, flight) => {
+                host.aircraft = Some(flight);
+                let unit = host.view(obj);
+                step_action(&mut Ctx { h: &mut host, t }, kind, unit, origin.work.unwrap_or(ModelWork::Advance));
+            }
             Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
@@ -2468,7 +2498,26 @@ struct StepOrigin {
 type StepResult = Option<std::ops::ControlFlow<super::pm_note::PmStepOut, (StepStart, StepOrigin)>>;
 
 #[cfg(not(test))]
+struct CarrierStep {
+    follow: bool,
+    animal: bool,
+}
+
+#[cfg(not(test))]
 impl StepOrigin {
+    fn aircraft(self) -> Option<CarrierStep> {
+        if !matches!(self.kind, Kind::Airplane | Kind::AirAnimal) {
+            return None;
+        }
+        let work = self.work.unwrap_or(ModelWork::Advance);
+        let follow = match work {
+            ModelWork::Advance | ModelWork::Brake => true,
+            ModelWork::Turn | ModelWork::Fall => false,
+            _ => return None,
+        };
+        Some(CarrierStep { follow, animal: self.kind == Kind::AirAnimal && work == ModelWork::Advance })
+    }
+
     fn finish(self, step: super::step::UnitStep<'_>, noting: bool) -> StepResult {
         if !noting || step.key != self.key {
             return None;
@@ -2499,6 +2548,7 @@ enum PhysicsStep {
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
     Push { origin: StepOrigin, tick: EeUnitsPmTick, limit: PushLimit },
+    Carrier { origin: StepOrigin, tick: EeUnitsPmTick, flight: AircraftStart },
     Record(StepOrigin),
 }
 
@@ -2535,6 +2585,10 @@ impl PhysicsStep {
                 let push = step.push_motion(limit, &tick);
                 return Some(ControlFlow::Continue((StepStart::Push(tick, push), origin)));
             }
+            Self::Carrier { origin, tick, mut flight } => {
+                flight.pose = step.carrier_pose(origin.aircraft().expect("aircraft continuation").animal);
+                return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
+            }
             Self::Record(origin) => return origin.finish(step, recording.is_some()),
         };
         *recording = step.capture.then(|| step.world.shared.recording.clone());
@@ -2552,6 +2606,20 @@ impl PhysicsStep {
             }
             let tick = EeUnitsPmTick::from_world(step.world);
             return origin.contacts(step, tick, true, recording.is_some());
+        }
+        // With no dock callbacks, scale and sample the aircraft in this edit.
+        if let Some(air) = origin.aircraft().filter(|_| !step.world.has_outputs()) {
+            let route = if air.follow {
+                AirRoute::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world))
+            } else {
+                AirRoute::default()
+            };
+            if !route.may_dock() {
+                let tick = EeUnitsPmTick::from_world(step.world);
+                let mut flight = AircraftStart::from_route(&route);
+                flight.pose = step.carrier_pose(air.animal);
+                return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
+            }
         }
         let start = StepStart::prepare(step, kind, action);
         Some(ControlFlow::Continue((start, origin)))

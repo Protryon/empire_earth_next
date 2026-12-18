@@ -214,8 +214,12 @@ impl PmHost for World {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
     }
-    fn carrier_pose(&mut self, obj: u64, _animal: bool) -> GeTransformation {
-        self.u(obj).location
+    fn aircraft_start(&mut self, obj: u64, follow: bool) -> AircraftStart {
+        let unit = self.view_of(obj);
+        let mut flight =
+            if follow { crate::units::pm_air::follow_route(&mut self.ctx(), unit) } else { AircraftStart::default() };
+        flight.pose = self.u(obj).location;
+        flight
     }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);

@@ -172,6 +172,7 @@ fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
 
 /// The game's host: the C++ functions.
 pub struct Game<'a> {
+    pub(super) aircraft: Option<super::pm::AircraftStart>,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) recording: Option<&'a std::sync::Arc<crate::app::capture::Recording>>,
 }
@@ -195,8 +196,10 @@ impl PmHost for Game<'_> {
         if obj == 0 {
             return;
         }
-        crate::units::step::UnitStep::with_world(self.owner, obj, |step| {
-            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+        // The movement algorithm can edit either participant after a
+        // collision or a capture callback. Resolve it only at this write.
+        self.owner.update(|world| {
+            if let Some(unit) = rec::unit_mut_in(world, obj) {
                 f(&mut unit.complex);
             }
         });
@@ -283,8 +286,8 @@ impl PmHost for Game<'_> {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
     }
-    fn carrier_pose(&mut self, obj: u64, animal: bool) -> GeTransformation {
-        super::step::UnitStep::with_world(self.owner, obj, |step| step.carrier_pose(animal))
+    fn aircraft_start(&mut self, _: u64, _: bool) -> super::pm::AircraftStart {
+        self.aircraft.take().expect("prepared aircraft motion")
     }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
         with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()
