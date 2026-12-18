@@ -18,7 +18,7 @@ impl Drop for Worker {
 /// configured it. The rendezvous also confirms the worker has started.
 pub(crate) fn new(
     owner: &'static crate::sim_world::WorldCell,
-    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    preview: Arc<ee_sim::app::ghosts::GhostPreview>,
 ) -> usize {
     let inbox = Inbox::new();
     let id = inbox.id();
@@ -26,7 +26,7 @@ pub(crate) fn new(
     let run = move || {
         let Ok(worker) = ready.recv() else { return };
         worker.0.set_priority(ThreadPriority::AboveNormal);
-        super::editor_selt_ffi::run_worker(inbox, owner, &session);
+        super::editor_selt_ffi::run_worker(inbox, owner, &preview);
     };
     let Ok(thread) = SCHEDULER.spawn(0, run) else {
         const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
