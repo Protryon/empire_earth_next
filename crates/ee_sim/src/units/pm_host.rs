@@ -266,14 +266,8 @@ impl PmHost for Game<'_> {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
     }
-    fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.scale_on_carrier(z, animal));
-    }
-    fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        read_unit(self.owner, obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
-    }
-    fn orientation(&mut self, obj: u64) -> GeOrientation {
-        read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
+    fn carrier_pose(&mut self, obj: u64, animal: bool) -> GeTransformation {
+        super::step::UnitStep::for_owner(self.owner, obj, |step| step.carrier_pose(animal))
     }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
         with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()

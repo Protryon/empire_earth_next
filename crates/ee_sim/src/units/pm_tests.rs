@@ -215,16 +215,13 @@ impl PmHost for World {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
     }
-    fn carrier_scale(&mut self, _obj: u64, _z: f32, _animal: bool) {}
-    fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).cx.mAngularVelocity
-    }
-    fn orientation(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).cx.mOrientation
+    fn carrier_pose(&mut self, obj: u64, _animal: bool) -> GeTransformation {
+        self.u(obj).location
     }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
         MotionSample {
+            angular_velocity: u.cx.mAngularVelocity,
             speed: u.cx.mVelocity,
             linear: Rates {
                 max: u.stats.max_velocity,
@@ -424,6 +421,7 @@ impl PmHost for World {
     fn air_route(&mut self, obj: u64) -> AirRoute {
         let unit = self.u(obj);
         let mut route = AirRoute {
+            yaw_rate: unit.cx.mAngularVelocity.yaw,
             carrier: unit.home,
             location: unit.location,
             traffic: unit.air_traffic_type,
@@ -1322,6 +1320,24 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
 }
 
 #[test]
+fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
+    use crate::units::{step::UnitStep, unit_queries::UnitQueries};
+    let mut world = crate::World::new();
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.complex.mAngularVelocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
+    plane.physical_model.location.m[2][3] = 6.;
+    let (key, unit) = world.units_mut().insert(plane, false);
+    let route = AirRoute::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let plane = world.units_mut().get_mut(key).unwrap();
+    plane.complex.mAngularVelocity.yaw = 4.;
+    plane.physical_model.location.m[2][3] = 1.;
+    let pose = UnitStep::for_tick(&mut world, unit).carrier_pose(false);
+    let motion = MotionSample::read(&world, world.units().get(key).unwrap(), None);
+    assert_eq!((route.yaw_rate, route.location.z()), (1., 6.));
+    assert_eq!((motion.angular_velocity.yaw, motion.angular_velocity.pitch, pose.z()), (4., 2., 1.));
+}
+
+#[test]
 fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_bank() {
     use crate::units::step::UnitStep;
     let mut w = crate::World::new();
@@ -1338,7 +1354,9 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (id, obj) = w.units_mut().insert(u, true);
     for (z, animal, expected) in [(5., true, 3.), (-5., false, 2.), (-5., true, 1.), (20., false, 4.)] {
-        UnitStep::new(&mut w, obj, false).scale_on_carrier(z, animal);
+        w.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = z;
+        let pose = UnitStep::new(&mut w, obj, false).carrier_pose(animal);
+        assert_eq!(pose.z(), z);
         assert_eq!(w.units().get(id).unwrap().physical_model.scale, expected);
     }
     let facing = GeOrientation { yaw: 1., pitch: 2., roll: 3. };

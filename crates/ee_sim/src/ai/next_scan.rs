@@ -181,18 +181,8 @@ impl<'t> Scan<'t> {
         Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
     }
 
-    /// Advance along player links: read the successor before processing
-    /// the current unit. Skip nonmatches under the same borrow and release
-    /// the World before the caller can invoke a host callback.
-    pub(super) fn next_matching<R>(
-        &mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mut select: impl FnMut(&crate::World, UnitView<'t>) -> Option<R>,
-    ) -> Option<R> {
-        if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
-            return None;
-        }
-        self.read_for(owner, |world, mut units| units.find_map(|unit| select(world, unit)))?
+    pub(super) fn exhausted(&self) -> bool {
+        matches!(self, Self::Head(_, 0) | Self::Next(None))
     }
 }
 
@@ -260,6 +250,7 @@ fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let owner: &dyn crate::world::game_hooks::GameWorld = &local;
     RecordRead::scope(|token| {
         let mut player = crate::world::Player::new();
+        assert!(Scan::new(token, &PlayerView::from_player(&player)).exhausted());
         player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree as usize);
         let view = PlayerView::from_player(&player);
         let mut first = Scan::new(token, &view);
@@ -271,7 +262,11 @@ fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
             })
         });
         assert_eq!(pair, Some((Some(soldier), Some(tree))));
-        assert_eq!(second.next_matching(owner, |_, u| Some(u.handle())), Some(soldier));
+        assert!(first.exhausted());
+        assert!(!second.exhausted());
+        let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.handle()));
+        assert_eq!(remaining, Some(soldier));
+        assert!(second.exhausted());
     });
 }
 

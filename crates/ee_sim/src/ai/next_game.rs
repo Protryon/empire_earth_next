@@ -143,11 +143,6 @@ pub(super) fn capabilities_of(player: &crate::world::Player) -> Option<Capabilit
     LiveNext::existing(&player.computer().expect("computer player").objects)?.apply(|s| s.capabilities)
 }
 
-/// The persisted id selects capabilities even when a script override is active.
-pub(super) fn capabilities_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Capabilities> {
-    LiveNext::existing_for(owner, me)?.apply(|s| s.capabilities)
-}
-
 pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
     display_engine(engine_ai_in(owner, me))
 }

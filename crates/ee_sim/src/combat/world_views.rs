@@ -4,12 +4,6 @@ use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 use ee_base::math::types::Ge3DPoint;
 
-/// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
-#[cfg(not(test))]
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
-    w.units().id_of_handle(handle)
-}
-
 /// Resolve a unit's current upgrade in the same world, including after a class change.
 pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crate::world::view::StatsView<'w>> {
     let h = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);

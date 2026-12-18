@@ -371,18 +371,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         edit.apply(self.world, self.view, id, self.offline.map(|o| o.manager));
     }
 
-    pub(super) fn start_indexed(
+    pub(super) fn start_scan<T>(
         self,
-        index: u32,
         include_dead: bool,
         seed: Option<u32>,
-    ) -> Option<(super::objeval::Start, super::objeval::Scan, super::objeval::Boundary)> {
-        use super::objeval::{Resume, Scan, Start};
+        select: impl FnOnce(ScenarioRecords<'_>, Option<u32>) -> Option<(super::objeval::Start, T)>,
+    ) -> Option<super::objeval::Evaluation<T>> {
+        use super::objeval::{Evaluation, Resume, Scan};
         let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
-        let start = Start::at(&records.current_lists(), index, seed)?;
+        let (start, inputs) = select(records, seed)?;
         let mut scan = Scan::new(include_dead, &start.fields);
         let boundary = self.evaluate_object(start.id, &mut scan, Resume::Start(start.fields), seed.is_some());
-        Some((start, scan, boundary))
+        Some(Evaluation { start, scan, boundary, inputs })
     }
 
     /// Fixed rosters and area membership are pure until capture or a draw

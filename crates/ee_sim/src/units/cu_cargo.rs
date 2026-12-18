@@ -1084,7 +1084,7 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
 
 /// Each kill may change the manifest and replacement lists. Account for
 /// that death before choosing the next passenger from the live tail.
-enum CargoLoss {
+pub(super) enum CargoLoss {
     Garrison(u64),
     Passengers { killed: Option<u64> },
 }
@@ -1102,7 +1102,7 @@ impl CargoLoss {
         }
     }
 
-    fn advance(self, step: UnitStep<'_>) -> Option<u64> {
+    pub(super) fn advance(&self, step: UnitStep<'_>) -> Option<u64> {
         use super::cu_records::RecordQuery;
         if let Some(count) = self.count(|swap| swap.resolve(step.world, step.handle)) {
             count.apply(step.world, step.handle);
@@ -1115,11 +1115,14 @@ impl CargoLoss {
         Some(units.handle_of_opt(*tail))
     }
 
+    #[cfg(not(test))]
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        super::cu_world::UnitRelease::Cargo { loss: self, dying: false }.run_release(h, unit.into());
+    }
+
+    #[cfg(test)]
     fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         loop {
-            #[cfg(not(test))]
-            let next = UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step));
-            #[cfg(test)]
             let next = {
                 if let Some(count) = self.count(|swap| h.read_record(unit, swap)) {
                     h.record_death(unit, count);
@@ -2318,6 +2321,14 @@ pub(super) enum BuildOrder {
 enum BuildAction {
     Append,
     Repair,
+    AfterDelivery,
+    Prioritize,
+}
+
+struct Repair {
+    worker: u64,
+    target: u64,
+    finished: Option<(super::goals::QueuePass, Option<super::goals::Callback>)>,
 }
 
 impl BuildOrder {
@@ -2330,7 +2341,7 @@ impl BuildOrder {
         }
     }
 
-    fn prepare(self, step: UnitStep<'_>, action: BuildAction) -> Option<(u64, u64)> {
+    fn prepare(self, step: UnitStep<'_>, action: BuildAction) -> Option<Repair> {
         let part = step.handle;
         let worker = if matches!(self, Self::Linked { .. }) {
             if part == 0 {
@@ -2355,23 +2366,44 @@ impl BuildOrder {
                 }
                 None
             }
-            BuildAction::Repair => {
-                queue.save_current();
-                Some((worker, target))
+            BuildAction::Repair | BuildAction::AfterDelivery => {
+                if matches!(action, BuildAction::Repair) {
+                    queue.save_current();
+                    // Pending outputs can change the queue before DropFinishedGoals.
+                    if queue.world.has_outputs() {
+                        return Some(Repair { worker, target, finished: None });
+                    }
+                }
+                let finished = super::goals::QueuePass::begin_finished(queue.world, worker);
+                Some(Repair { worker, target, finished: Some(finished) })
+            }
+            BuildAction::Prioritize => {
+                queue.prioritize(target);
+                None
             }
         }
     }
 
-    fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, action: BuildAction) -> Option<(u64, u64)> {
+    fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, action: BuildAction) -> Option<Repair> {
         UnitStep::for_owner(owner, self.source(), |step| self.prepare(step, action))
     }
     pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         let _ = self.issue(owner, BuildAction::Append);
     }
     #[cfg(not(test))]
-    pub(super) fn repair(self, h: &mut (impl CuHost + ?Sized)) {
-        if let Some((worker, target)) = self.issue(h.world_owner(), BuildAction::Repair) {
-            finish_repair(h, worker, target);
+    pub(super) fn repair(mut self, h: &mut (impl CuHost + ?Sized)) {
+        let mut action = BuildAction::Repair;
+        while let Some(Repair { worker, target, finished }) = self.issue(h.world_owner(), action) {
+            // Callbacks can replace either saved ID. Keep the resolved
+            // handles, but re-read queue contents after each interruption.
+            self = Self::Direct { unit: worker, target };
+            let Some((pass, callback)) = finished else {
+                action = BuildAction::AfterDelivery;
+                continue;
+            };
+            pass.resume(h.world_owner(), worker, callback);
+            interrupt_worker(h, worker);
+            action = BuildAction::Prioritize;
         }
     }
 }
@@ -2382,20 +2414,17 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     #[cfg(test)]
     {
         (&mut *h, unit).save_current();
-        finish_repair(h, unit, target);
+        h.drop_finished_goals(unit);
+        interrupt_worker(h, unit);
+        (h, unit).prioritize(target);
     }
     #[cfg(not(test))]
     BuildOrder::Direct { unit, target }.repair(h);
 }
-fn finish_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    h.drop_finished_goals(unit);
+fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);
     h.action_changed(unit);
-    #[cfg(test)]
-    (h, unit).prioritize(target);
-    #[cfg(not(test))]
-    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.prioritize(target));
 }
 
 /// `AddBuildTarget(target)`: append unless already queued.

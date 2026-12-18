@@ -105,11 +105,6 @@ pub struct UnitMembership {
 }
 
 impl UnitMembership {
-    /// UI callers outside a simulation phase need a short read of the current unit and set.
-    pub fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        owner.inspect(|world| self.resolve(world))
-    }
-
     pub fn resolve(self, world: &crate::World) -> bool {
         let kind = world
             .units()

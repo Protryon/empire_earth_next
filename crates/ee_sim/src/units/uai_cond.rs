@@ -312,27 +312,38 @@ pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     use std::ops::ControlFlow::{Break, Continue};
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
     let interval = |draw: f32| draw * (1.25 - 0.75) + 0.75;
-    let result = owner.prepare_update(|world| {
-        let record = query.resolve(world).unit();
-        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return Break(Ok(true));
-        }
-        let goal = record.and_then(|u| u.complex.mActiveGoal);
-        // The old read-only probe never flushed earlier outputs. Keep them
-        // queued through the draw and dispatch only after the wait check.
-        if world.has_outputs() {
-            return Break(Err((goal, world.defer_gameplay_draw())));
-        }
-        Continue(move |world: &mut crate::World| {
-            let draw = world.try_gameplay_draw().map_err(|wait| (goal, wait))?;
-            Ok(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, interval(draw)))
-        })
-    });
-    match result {
-        Ok(expired) => expired,
-        Err((goal, wait)) => {
-            let Some(draw) = wait.finish(owner) else { return false };
-            UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, interval(draw)))
+    let mut resumed: Option<(_, crate::world::game_hooks::DeliveredDraw)> = None;
+    loop {
+        let result = owner.prepare_update(|world| {
+            let (goal, delivered) = if let Some((goal, draw)) = resumed.take() {
+                (goal, Some(draw.resume(world)?))
+            } else {
+                let record = query.resolve(world).unit();
+                if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+                    return Break(Some(Ok(true)));
+                }
+                let goal = record.and_then(|u| u.complex.mActiveGoal);
+                // Keep earlier outputs queued through the draw, until the wait check.
+                if world.has_outputs() {
+                    return Break(Some(Err((goal, world.defer_gameplay_draw()))));
+                }
+                (goal, None)
+            };
+            Continue(move |world: &mut crate::World| {
+                let draw = delivered.map_or_else(|| world.try_gameplay_draw(), Ok);
+                Some(
+                    draw.map(|value| UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, interval(value)))
+                        .map_err(|wait| (goal, wait)),
+                )
+            })
+        });
+        match result {
+            Some(Ok(expired)) => return expired,
+            Some(Err((goal, wait))) => {
+                let Some(draw) = wait.deliver(owner) else { return false };
+                resumed = Some((goal, draw));
+            }
+            None => return false,
         }
     }
 }

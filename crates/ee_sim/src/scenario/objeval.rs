@@ -84,6 +84,15 @@ pub(crate) struct Start {
     pub before: Option<super::sm_capture::EeScenarioCapObjectBefore>,
 }
 
+/// The object and the next operation are sampled in the same world edit.
+/// The caller may keep other inputs (such as the dialogue speed) over callbacks.
+pub(super) struct Evaluation<T> {
+    pub start: Start,
+    pub scan: Scan,
+    pub boundary: Boundary,
+    pub inputs: T,
+}
+
 impl Start {
     pub(super) fn at(lists: &super::store::ScenarioLists<'_>, index: u32, seed: Option<u32>) -> Option<Self> {
         let id = *lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize)?;
@@ -339,11 +348,7 @@ pub(super) trait ObjectHost: Host {
 
 #[cfg(test)]
 pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -> bool {
-    let fields = h.selection(None).fields;
-    evaluate_from(h, include_dead, fields)
-}
-
-pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeScenarioObjectFields) -> bool {
+    let f = h.selection(None).fields;
     let mut scan = Scan::new(include_dead, &f);
     let first = h.advance(&mut scan, Resume::Start(f));
     finish(h, scan, first)

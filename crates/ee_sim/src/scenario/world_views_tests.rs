@@ -725,12 +725,22 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
     let start = |world: &mut crate::World, seed| {
         let mut phase = ScenarioEdit::new(world, None);
         phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
-        phase.start_indexed(0, false, seed).unwrap()
+        phase
+            .start_scan(false, seed, |records, seed| {
+                let lists = records.current_lists();
+                let selected = crate::scenario::objeval::Start::at(&lists, 0, seed)?;
+                Some((selected, lists.object(0)?.mUnits.items.len()))
+            })
+            .unwrap()
     };
-    let (snapshot, _, boundary) = start(&mut world, Some(51));
-    assert!(snapshot.before.is_some());
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(7);
+    let crate::scenario::objeval::Evaluation { start: snapshot, scan, boundary, inputs } = start(&mut world, Some(51));
+    assert_eq!(inputs, 1);
+    assert_eq!(scan.area, snapshot.fields.mArea);
+    assert_eq!(snapshot.before.unwrap().mCount, 1);
+    assert!(world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.is_empty());
     assert!(matches!(boundary, Boundary::Owners { from_parent: false, choice: 7 }));
-    assert!(matches!(start(&mut world, None).2, Boundary::Complete(false)));
+    assert!(matches!(start(&mut world, None).boundary, Boundary::Complete(false)));
     world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
-    assert!(matches!(start(&mut world, None).2, Boundary::Owners { from_parent: false, choice: 5 }));
+    assert!(matches!(start(&mut world, None).boundary, Boundary::Owners { from_parent: false, choice: 5 }));
 }

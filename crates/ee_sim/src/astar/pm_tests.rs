@@ -2572,6 +2572,32 @@ fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits
 }
 
 #[test]
+fn empty_waypoint_refresh_and_collision_reset_share_the_queue_edit() {
+    use crate::units::{cls_condition::WaypointCheck, waypoints::waypoint_step};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (key, unit) = owner.update(|world| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mUnitID = 17;
+        u.complex.mCollisionState = 2;
+        u.waypoints = Some(Box::default());
+        world.units_mut().insert(u, false)
+    });
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    assert!(waypoint_step(&probe, unit, WaypointCheck::Empty));
+    assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+    assert_eq!(owner.inspect(|world| world.units().get(key).unwrap().complex.mCollisionState), 0);
+
+    // A busy manager supplies no answer. The original pending check
+    // still needs to finish against the unit that survived the call.
+    with_manager(owner, |_, _| {
+        assert!(!waypoint_step(&probe, unit, WaypointCheck::Next));
+    })
+    .unwrap();
+}
+
+#[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = install_for_test();

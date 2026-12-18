@@ -459,27 +459,88 @@ impl Speaker {
         }
     }
 
+    #[cfg(not(test))]
+    pub(super) fn queue(self, world: &mut crate::World, player: u64, cue: Sound) {
+        use ee_data::world_constants::EEWorldConstant;
+        if cue == Sound::Acknowledgement {
+            let (active, last) = crate::units::player::with_player_in(world, player, |p| {
+                (
+                    p.objects.mActiveGroup.raw() as u64,
+                    (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
+                )
+            })
+            .unwrap_or_default();
+            let change = go::change_time_of(world, active);
+            let now = world.shared.clock.presentation_ms();
+            let delay = if change == last.0 {
+                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+            } else {
+                0
+            };
+            if !acknowledgement_due(last, change, now, delay) {
+                return;
+            }
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                p.fields.mLastAcknowledgedGroup = change;
+                p.fields.mLastAcknowledgementTime = now as i32;
+            });
+        }
+        let unit = self.resolve(world);
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
+    }
+
     pub(super) fn play(self, h: &mut impl SelectionHost, player: u64) {
         h.play_sound(player, self, Sound::Acknowledgement);
     }
 }
 
 /// Draw exactly once for each nonempty group, even during the acknowledgement delay.
-pub(super) fn acknowledgement_member(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) -> Option<Speaker> {
-    let (count, pending) = owner.inspect(|world| {
-        let count = go::len(world, group as G);
-        (count != 0).then(|| (count, world.defer_gameplay_draw()))
-    })?;
-    let draw = pending.finish(owner)?;
-    let index = ee_base::random::RandomStream::integer_from_draw(draw, 0, (count - 1) as i32) as usize;
-    Some(Speaker::Member { group, index })
+pub(super) fn acknowledgement_member<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    apply: impl Fn(&mut crate::World, Speaker) -> R,
+) -> Option<R> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut observed: Option<(usize, crate::world::game_hooks::DeliveredDraw)> = None;
+    let apply = &apply;
+    loop {
+        let next = owner.prepare_update(|world| {
+            let (count, draw) = if let Some((count, draw)) = observed.take() {
+                (count, Some(draw.resume(world)?))
+            } else {
+                let count = go::len(world, group as G);
+                if count == 0 {
+                    return Break(None);
+                }
+                // The original probe was read-only. Do not flush earlier
+                // outputs until the selected member's cue has been queued.
+                if world.has_outputs() {
+                    return Break(Some(Err((count, world.defer_gameplay_draw()))));
+                }
+                (count, None)
+            };
+            Continue(move |world: &mut crate::World| {
+                let draw = draw.map_or_else(|| world.try_gameplay_draw(), Ok);
+                Some(
+                    draw.map(|value| {
+                        let index =
+                            ee_base::random::RandomStream::integer_from_draw(value, 0, (count - 1) as i32) as usize;
+                        apply(world, Speaker::Member { group, index })
+                    })
+                    .map_err(|wait| (count, wait)),
+                )
+            })
+        })?;
+        match next {
+            Ok(result) => return Some(result),
+            Err((count, wait)) => observed = Some((count, wait.deliver(owner)?)),
+        }
+    }
 }
 
 #[cfg(not(test))]
 pub(super) fn acknowledge_group(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, group: u64) {
-    if let Some(speaker) = acknowledgement_member(owner, group) {
-        speaker.play(&mut super::group_host::GameGroups::for_owner(owner), player);
-    }
+    acknowledgement_member(owner, group, |world, speaker| speaker.queue(world, player, Sound::Acknowledgement));
 }
 
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.

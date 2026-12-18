@@ -144,11 +144,20 @@ impl Search {
     }
 
     fn run(mut self, owner: &dyn GameWorld) -> Option<(bool, [f32; 2])> {
-        let mut resumed = None;
+        use std::ops::ControlFlow::Continue;
+        let mut resumed: Option<crate::world::game_hooks::DeliveredDraw> = None;
         loop {
-            match owner.update(|world| self.advance(world, resumed)) {
+            let search = &mut self;
+            let progress = owner.prepare_update(|world| {
+                let distance = match resumed.take() {
+                    Some(draw) => Some(radius(draw.resume(world)?)),
+                    None => None,
+                };
+                Continue(move |world: &mut crate::World| Some(search.advance(world, distance)))
+            })?;
+            match progress {
                 Ok(result) => return Some(result),
-                Err(wait) => resumed = Some(radius(wait.finish(owner)?)),
+                Err(wait) => resumed = Some(wait.deliver(owner)?),
             }
         }
     }

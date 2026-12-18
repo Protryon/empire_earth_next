@@ -262,32 +262,29 @@ pub mod game {
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
     pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
-        let seed = scene.capturing().then(|| scene.seed());
-        let (start, scan, boundary) = scene.edit(|edit| edit.start_indexed(index, include_dead, seed))?;
-        Some(finish_object(scene, start, include_dead, Some((scan, boundary))))
+        evaluate_selected(scene, include_dead, |records, seed| {
+            Some((objeval::Start::at(&records.current_lists(), index, seed)?, ()))
+        })
+        .map(|(result, ())| result)
     }
 
-    pub(crate) fn evaluate_object(scene: v::ScenarioContext<'_>, start: objeval::Start, include_dead: bool) -> bool {
-        finish_object(scene, start, include_dead, None)
-    }
-
-    fn finish_object(
+    /// Resolve token IDs, dialogue speakers or indexed objects together with
+    /// their first scan. Resume outside the edit for draws and nested effects.
+    pub(in crate::scenario) fn evaluate_selected<T>(
         scene: v::ScenarioContext<'_>,
-        start: objeval::Start,
         include_dead: bool,
-        first: Option<(objeval::Scan, objeval::Boundary)>,
-    ) -> bool {
-        let objeval::Start { id, fields, before } = start;
-        let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
+        select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, T)>,
+    ) -> Option<(bool, T)> {
+        let seed = scene.capturing().then(|| scene.seed());
+        let objeval::Evaluation { start, scan, boundary, inputs } =
+            scene.edit(|edit| edit.start_scan(include_dead, seed, select))?;
+        let mut ctx = EeScenarioHostContext { object: elem_ptr(start.id), ..Default::default() };
         let mut h = host(&mut ctx, scene.for_object());
-        let result = match first {
-            Some((scan, boundary)) => objeval::finish(&mut h, scan, boundary),
-            None => objeval::evaluate_from(&mut h, include_dead, fields),
-        };
-        if let Some(before) = before {
-            cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
+        let result = objeval::finish(&mut h, scan, boundary);
+        if let Some(before) = start.before {
+            cap::ee_scenario_cap_object_end(scene, start.id, include_dead, result, &before);
         }
-        result
+        Some((result, inputs))
     }
 
     /// `EESMObject::PickUnitType`.

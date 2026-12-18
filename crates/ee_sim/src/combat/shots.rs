@@ -101,19 +101,20 @@ pub(super) struct ShotStart {
 
 #[derive(Clone, Copy)]
 pub(super) enum ShotAnimation {
-    Impact,
+    Impact(Option<ImpactEffect>),
     Rotting,
 }
 
 impl ShotAnimation {
     pub(super) fn index(self) -> i32 {
         match self {
-            Self::Impact => 4,
+            Self::Impact(_) => 4,
             Self::Rotting => 5,
         }
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum ImpactEffect {
     Splash { graphic: u64, at: [f32; 3] },
     Death { graphic: u64, at: [f32; 3], project: bool },
@@ -131,11 +132,10 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
     } else {
         None
     };
-    shot.begin_impact(effect);
-    shot.animate(ShotAnimation::Impact)
+    shot.animate(ShotAnimation::Impact(effect))
 }
 
-fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
+fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
         A_UNIT_ROTTING => {
@@ -167,9 +167,10 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
         }
         _ => shot.base_action(),
     }
+    ShotEnd::Action
 }
 
-fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
+fn missile_action(shot: &mut Shot<'_>, start: ShotStart) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
@@ -188,7 +189,7 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
             {
                 shot.start_action(A_DEAD);
                 shot.action_changed();
-                shot.retire_missile();
+                return ShotEnd::Retire;
             }
         }
         A_SELECT_NEW_TARGET => {
@@ -202,9 +203,16 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
         }
         _ => shot.base_action(),
     }
+    ShotEnd::Action
 }
 
-fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer) {
+pub(super) enum ShotEnd {
+    Action,
+    Retire,
+    Motion(FlightTimer),
+}
+
+fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer) -> ShotEnd {
     if tile_x != OFF_MAP {
         shot.step_physics();
     }
@@ -213,9 +221,7 @@ fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer) {
     }
     shot.effects();
     shot.refresh_sound();
-    if let Some(transform) = shot.finish_motion(timer) {
-        shot.water_plane(transform);
-    }
+    ShotEnd::Motion(timer)
 }
 
 #[derive(Clone, Copy)]
@@ -362,19 +368,12 @@ pub(crate) mod game {
         ) {
             let (capture, outer) = scope.shot(false);
             let mut shot = Shot { owner, unit, class, capture, action: Some(entry) };
-            let func = match kind {
-                Action::Missile => {
-                    missile_action(&mut shot, self.start);
-                    EE_COMBAT_SO_MISSILE_ACTION
-                }
-                Action::Projectile => {
-                    projectile_action(&mut shot, self.start);
-                    EE_COMBAT_SO_PROJECTILE_ACTION
-                }
+            let (func, end) = match kind {
+                Action::Missile => (EE_COMBAT_SO_MISSILE_ACTION, missile_action(&mut shot, self.start)),
+                Action::Projectile => (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start)),
             };
-            if outer {
-                finish(owner, entry.capture.as_deref(), func, unit, self.before);
-            }
+            let recording = if outer { entry.capture.as_deref() } else { None };
+            finish(&shot, end, recording, func, self.before);
         }
     }
 
@@ -389,26 +388,31 @@ pub(crate) mod game {
         ) {
             let (capture, _) = CaptureScope::default().shot(true);
             let mut shot = Shot { owner, unit, class, capture, action: None };
-            advance(&mut shot, self.tile_x, timer);
+            let end = advance(&mut shot, self.tile_x, timer);
             let func = match timer {
                 FlightTimer::Missile => EE_COMBAT_SO_MISSILE_UPDATE,
                 FlightTimer::Torpedo => EE_COMBAT_SO_TORPEDO_UPDATE,
                 FlightTimer::Projectile => EE_COMBAT_SO_PROJECTILE_UPDATE,
             };
-            finish(owner, recording, func, unit, self.before);
+            finish(&shot, end, recording, func, self.before);
         }
     }
 
     fn finish(
-        owner: &dyn GameWorld,
+        shot: &Shot<'_>,
+        end: ShotEnd,
         recording: Option<&crate::app::capture::Recording>,
         func: u32,
-        unit: u64,
         before: u32,
     ) {
+        use crate::combat::capture_units::game::ShotCapture;
+        let sample = shot.finish(end, recording.is_some());
+        if let Some(transform) = sample.water {
+            shot.water_plane(transform);
+        }
         if let Some(recording) = recording {
-            use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
-            capture_shot_for(owner, recording, ShotCapture { func, unit, before });
+            let capture = ShotCapture { func, unit: shot.unit, before };
+            capture.commit(shot.owner, recording, sample.facts);
         }
     }
 }
