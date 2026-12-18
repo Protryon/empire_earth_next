@@ -148,8 +148,8 @@ impl Shot<'_> {
         }
     }
 
-    pub(super) fn attack_ground(&mut self, at: [f32; 3], flag: bool) {
-        self.events.push(Ground(at, flag));
+    pub(super) fn attack_ground(&mut self, at: [f32; 3]) {
+        self.events.push(Ground(at, false));
     }
     pub(super) fn retarget(&mut self, goal: u64, target: u64) {
         self.events.push(Retarget(goal, target));
@@ -157,9 +157,9 @@ impl Shot<'_> {
     pub(super) fn base_action(&mut self) {
         self.events.push(BaseAction);
     }
-    pub(super) fn goal_location(&self, goal: u64) -> ([f32; 3], bool) {
+    pub(super) fn switch_to_ground(&mut self, goal: u64) {
         assert_eq!(goal, self.target.goal);
-        self.attack_location
+        self.events.push(Ground(self.attack_location.0, self.attack_location.1));
     }
     pub(super) fn retire_missile(&mut self) {
         if self.charge > 0 {

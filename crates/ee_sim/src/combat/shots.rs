@@ -162,7 +162,7 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
         A_SELECT_NEW_TARGET => {
             let target = start.target;
             if target.health < 1 {
-                shot.attack_ground(target.tile, false);
+                shot.attack_ground(target.tile);
             } else {
                 shot.retarget(target.goal, target.container);
             }
@@ -175,8 +175,7 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
     let initial = start.flight;
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
-            let (location, flag) = shot.goal_location(start.target.goal);
-            shot.attack_ground(location, flag);
+            shot.switch_to_ground(start.target.goal);
             shot.start_action(A_ADVANCE);
             shot.action_changed();
         }

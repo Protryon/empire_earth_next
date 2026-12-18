@@ -828,6 +828,7 @@ pub(crate) enum CombatOrder {
     Cast { target: u64, tile: [i32; 2], technology: i32 },
     Launch { target: u64, point: [f32; 3] },
     Ground { point: [f32; 3], flag: bool },
+    SwitchToGround { point: [f32; 3], previous: u64 },
     Attack { target: u64, flag: bool },
     ForcedMove([f32; 3]),
     Retaliate { target: u64, location: Option<[f32; 3]> },
@@ -872,6 +873,11 @@ impl CombatOrder {
             }
             Self::Launch { target: 0, point } => (GoalSeed::Ground(point), false),
             Self::Ground { point, flag } => (GoalSeed::Ground(point), flag),
+            // A location handler can retire the source goal. Sample the flag
+            // from the original generation immediately before allocation.
+            Self::SwitchToGround { point, previous } => {
+                (GoalSeed::Ground(point), goal_obj::goal_b1c_in(world, previous))
+            }
             Self::Retaliate { location: Some(location), .. } => {
                 (GoalSeed::Location(super::location::EeUnitsLocationGoal { location, ..Default::default() }), false)
             }
@@ -1470,6 +1476,31 @@ mod tests {
         assert_eq!(row.owned_goal_queue(0).unwrap().goals, [order.goal]);
         assert_eq!(row.complex.mGoalState, crate::ids::GoalId::from_raw(order.goal));
         assert_eq!(row.complex.mActiveGoal, row.complex.mGoalState);
+    }
+
+    #[test]
+    fn switching_to_ground_copies_the_flag_only_from_the_original_goal() {
+        use crate::world::{GoalKind, Unit};
+        for retired in [false, true] {
+            let mut w = crate::World::new();
+            w.goals_mut().enable_fixture_orders();
+            let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+            let previous = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0).to_raw();
+            let point = [1.5, 2.25, -0.];
+            if retired {
+                goal_obj::dealloc_in(&mut w, previous);
+                let replacement = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+                assert_ne!(previous, replacement.to_raw());
+            }
+            let order = CombatOrder::SwitchToGround { point, previous }.begin(&mut w, unit);
+            assert!(!order.needs_callback());
+            assert_eq!(goal_obj::goal_b1c_in(&w, order.goal), !retired);
+            let Some(GoalKind::AttackGround(state)) = w.goals().kind_state(order.goal) else {
+                panic!("expected ground order");
+            };
+            assert_eq!(state.target, point.map(f32::to_bits));
+        }
     }
 
     #[test]
