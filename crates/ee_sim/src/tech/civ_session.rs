@@ -294,13 +294,8 @@ struct Session<'a> {
     assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
-fn research_target(
-    world: &crate::World,
-    player: &Player,
-    prerequisite: i32,
-    tech: i32,
-) -> Option<(BoundTree, TechNodeId)> {
-    let tree = active_tree(world, player.as_handle())?;
+fn research_target(world: &crate::World, player: u64, prerequisite: i32, tech: i32) -> Option<(BoundTree, TechNodeId)> {
+    let tree = active_tree(world, player)?;
     let required = world.tech().tree_get(tree, prerequisite)?;
     if !world.tech().fields(required).mIsResearched {
         return None;
@@ -364,13 +359,13 @@ impl StatWalk<'_> {
 
 /// A single callback-free phase. Resolve slots again after any game call,
 /// while explicit buyer handles can name players still being installed.
-pub(super) struct CivilizationEdit<'a> {
+struct CivilizationEdit<'a> {
     world: &'a mut crate::World,
     player: u64,
 }
 
 impl<'a> CivilizationEdit<'a> {
-    pub(super) fn new(world: &'a mut crate::World, source: Roster) -> Self {
+    fn new(world: &'a mut crate::World, source: Roster) -> Self {
         let player = resolve_player(world, source);
         Self { world, player }
     }
@@ -456,9 +451,10 @@ impl<'a> CivilizationEdit<'a> {
     /// A disallowed technology can recursively obsolete other nodes. Bind the
     /// tree while changing its flag, then leave the arena before the walk.
     fn change(self, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
-        let Self { world, player: handle } = self;
         match change {
+            PlayerChange::Media(media) => self.add_media(media),
             PlayerChange::Technology { technology, allow } => {
+                let Self { world, player: handle } = self;
                 let tree = active_tree(world, handle)?;
                 let node = world.tech().tree_get(tree, technology)?;
                 world.tech_mut().fields_mut(node).mIsAllowed = allow;
@@ -466,7 +462,7 @@ impl<'a> CivilizationEdit<'a> {
                     return Some((BoundTree::of_node(world, node)?, node));
                 }
             }
-            PlayerChange::MiningLimit(n) => world.player_by_handle_mut(handle)?.fields.mMiningLimit = n,
+            PlayerChange::MiningLimit(n) => self.world.player_by_handle_mut(self.player)?.fields.mMiningLimit = n,
         }
         None
     }
@@ -504,31 +500,20 @@ impl SightWalk {
 
 impl Session<'_> {
     fn player(&self, index: i32) -> u64 {
-        self.read(index, |_, p| p.as_handle())
+        self.read(index, |world, handle| world.player_by_handle(handle).map_or(0, Player::as_handle))
     }
 
     fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool) -> Vec<u8> {
-        super::store::with_in(self.owner, |_, world| {
-            before.finish(world, resolve_player(world, Roster::Slot(index as usize)), result)
-        })
+        self.read(index, |world, player| before.finish(world, player, result))
     }
 
-    fn read<R: Default>(&self, index: i32, f: impl FnOnce(&crate::World, &Player) -> R) -> R {
-        super::store::with_in(self.owner, |_, world| {
-            crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(index as usize)), |p| {
-                f(world, p)
-            })
-            .unwrap_or_default()
-        })
+    // Capture also needs to observe an absent player after an effect.
+    fn read<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R) -> R {
+        self.owner.inspect(|world| f(world, resolve_player(world, Roster::Slot(index as usize))))
     }
 
     fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
-        super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(index as usize)).change(change))
-    }
-
-    #[cfg(not(test))]
-    fn add_media(&self, player: i32, handle: usize) {
-        super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(player as usize)).add_media(handle));
+        self.owner.update(|world| CivilizationEdit::new(world, Roster::Slot(index as usize)).change(change))
     }
 }
 
@@ -539,16 +524,15 @@ use {super::civ_apply::CivHost, crate::units::group_host::GameGroups};
 impl CivHost for Session<'_> {
     fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32> {
         self.read(player, |w, p| {
-            EeTechCivStats::for_player(w, p.as_handle().into(), unit)?;
+            EeTechCivStats::for_player(w, p.into(), unit)?;
             Some(value.resolve(|| crate::units::player_civ::variant_factor(w, unit as u32)))
         })
     }
     fn apply_stats(&mut self, player: i32, batch: civ_apply::StatBatch<'_>) {
         let mut walk = StatWalk { batch, active: None };
         while walk.pending() {
-            let next = super::store::edit_in(self.owner, |edit| {
-                walk.advance(edit.civilization(Roster::Slot(player as usize)))
-            });
+            let next =
+                self.owner.update(|world| walk.advance(CivilizationEdit::new(world, Roster::Slot(player as usize))));
             match next {
                 Some(Resume::Health(post)) => post.apply(self.owner),
                 Some(Resume::Area(group)) => {
@@ -560,7 +544,7 @@ impl CivHost for Session<'_> {
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
         let mut walk = SightWalk { player: player as usize, kind: unit as u32, previous: None };
-        while let Some((sight, at)) = super::store::with_in(self.owner, |_, world| {
+        while let Some((sight, at)) = self.owner.inspect(|world| {
             while let Some(current) = walk.next(world) {
                 if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
                     return Some(prepared);
@@ -577,7 +561,7 @@ impl CivHost for Session<'_> {
         }
     }
     fn research(&mut self, player: i32, tech: i64) {
-        let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p.as_handle())?));
+        let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p)?));
         if let Some(tree) = tree {
             tree.walk_in(self.owner).research(tech as i32, None);
         }
@@ -595,7 +579,7 @@ impl CivHost for Session<'_> {
         let sound = sounds.handle(id as u32);
         if sound != 0 {
             sounds.load_media(self.owner, sound, true);
-            self.add_media(player, sound);
+            self.change_player(player, PlayerChange::Media(sound));
         }
     }
     fn load_effect(&mut self, player: i32, id: i64) {
@@ -605,7 +589,7 @@ impl CivHost for Session<'_> {
         let effect = assets.graphic_effects.get(id as u32);
         if effect != 0 {
             assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false);
-            self.add_media(player, effect);
+            self.change_player(player, PlayerChange::Media(effect));
         }
     }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
@@ -835,7 +819,7 @@ mod tests {
         let session = Session { owner };
         assert!(session.edit(2, PlayerChange::MiningLimit(19)).is_none());
         app.advance(ChoiceStep::AfterEffects(None)).unwrap();
-        assert_eq!(session.read(2, |_, p| p.fields.mMiningLimit), 19);
+        assert_eq!(session.read(2, |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit), 19);
         owner.inspect(|world| {
             let p = world.player(slot).unwrap();
             assert_eq!(p.civilization.mName.bytes_vec(), b"Local");
@@ -943,11 +927,11 @@ mod tests {
         assert!(host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
         assert_eq!(host.edit(2, allow(false)).map(|(_, id)| id), Some(node));
         assert!(!host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
-        assert_eq!(host.read(5, |_, p| p.fields.mShareBonus), 0);
+        assert_eq!(host.read(5, |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.mShareBonus)), 0);
         assert!(host.edit(2, PlayerChange::MiningLimit(12)).is_none());
-        assert_eq!(host.read(2, |_, p| p.saved.mHighGroundBonus), 3.5);
+        assert_eq!(host.read(2, |w, p| w.player_by_handle(p).unwrap().saved.mHighGroundBonus), 3.5);
         assert!(Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55)).is_none());
-        assert_eq!(host.read(2, |_, p| p.fields.mMiningLimit), 12);
+        assert_eq!(host.read(2, |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit), 12);
     }
 
     #[test]
