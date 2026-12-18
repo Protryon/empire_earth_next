@@ -880,12 +880,12 @@ impl PlayerMutation for ReleaseGroup {
 
     fn apply_in(self, world: &mut World) -> Self::Output {
         let clear = self.begin(world)?;
-        let group = group_in(world, self.0);
+        let group = group_in(world, clear.group);
         if clear.needs_callback() || (clear.kind == GroupKind::Active && group.goal != 0) || !group.requests.is_empty()
         {
             return Some(clear);
         }
-        RetireGroup::Drain { group: raw_of(self.0), kind: clear.kind }.apply_in(world);
+        RetireGroup::Drain { group: raw_of(clear.group), kind: clear.kind }.apply_in(world);
         None
     }
 }
