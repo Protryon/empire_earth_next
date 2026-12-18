@@ -692,10 +692,24 @@ mod match_effects {
                 mSpreadTime: 1000,
                 ..Default::default()
             };
+            let cloak = EeCalamityClassFields { mClassEnum: 23, mLifeTime: 10., ..Default::default() };
+            let template = world.shared.areas.template_from_parts(
+                ee_sim::tech::area_effect::EeAreaEffectTemplateFields {
+                    mKind: ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING,
+                    mRadius: 4.,
+                    mShape: 2,
+                    mMode: 1,
+                    ..Default::default()
+                },
+                Default::default(),
+            );
+            world.area_templates.resize(0x2f, None);
+            world.area_templates[0x2e] = Some(template);
             world.shared.environment.calamities.replace_classes(vec![
                 morale(1, true, 1500, 5000.),
                 morale(2, false, 2500, 7000.),
                 Some(ClassSnapshot::read(3, &plague)),
+                Some(ClassSnapshot::read(4, &cloak)),
             ]);
             let id = ClassId::new(5);
             let mut class = UnitClass::new();
@@ -764,9 +778,56 @@ mod match_effects {
         }
     }
 
+    fn tick(game: &Match, elapsed: f32) {
+        use ee_sim::tech::calamity_record::CalamityTick;
+        let shared = game.store.shared();
+        CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref());
+    }
+
+    #[test]
+    fn cloak_expires_once_without_removing_other_areas_or_camouflage() {
+        let live = fixture();
+        let admission = live.store.update(|world| {
+            world.start_offline_projectiles();
+            let target = &mut world.units_mut().get_mut(live.target).unwrap().complex;
+            target.mIsCloakable = true;
+            target.mIsCloaked = true;
+            target.mCanBeHidden = true;
+            target.mCamouflageTimer = 91;
+            target.mU32C = 103;
+            CastOrder { class: 3, caster: ID, player: 2, target: CastTarget::Global }.issue(world)
+        });
+        assert!(admission.finish(live.store.as_ref()));
+        tick(&live, 7.);
+        let server = Server::default();
+        let (replay, replay_server) = resume(&save(&live, &server, MatchUnits::All).unwrap());
+        for game in [&live, &replay] {
+            tick(game, 2.);
+            game.store.inspect(|world| {
+                let caster = &world.units().get(game.generator).unwrap().complex;
+                assert_eq!(caster.mCloaked, 1);
+                assert_eq!(caster.mAreaEffects.items.len(), 4);
+                assert_eq!(world.units().holders(game.generator), Some(5));
+            });
+            tick(game, 1.);
+            game.store.inspect(|world| {
+                let caster = &world.units().get(game.generator).unwrap().complex;
+                assert_eq!(caster.mCloaked, 0);
+                assert_eq!(caster.mAreaEffects.items.len(), 3);
+                assert_eq!(world.units().holders(game.generator), Some(3));
+                let target = &world.units().get(game.target).unwrap().complex;
+                assert!(target.mCanBeHidden && target.mIsCloakable && target.mIsCloaked);
+                assert_eq!((target.mCamouflageTimer, target.mU32C), (91, 103));
+            });
+        }
+        assert_eq!(
+            save(&live, &server, MatchUnits::All).unwrap(),
+            save(&replay, &replay_server, MatchUnits::All).unwrap()
+        );
+    }
+
     #[test]
     fn plague_target_and_helper_hold_separate_references_through_restoration() {
-        use ee_sim::tech::calamity_record::CalamityTick;
         let live = fixture();
         live.retire();
         let admission = live.store.update(|world| {
@@ -779,10 +840,6 @@ mod match_effects {
         });
         assert!(admission.finish(live.store.as_ref()));
         let server = Server::default();
-        let tick = |game: &Match, elapsed| {
-            let shared = game.store.shared();
-            CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref());
-        };
         tick(&live, 9.);
         let bytes = save(&live, &server, MatchUnits::All).unwrap();
         let (replay, restored_server) = resume(&bytes);
