@@ -661,7 +661,7 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action
 impl super::step::UnitStep<'_> {
     /// Install the new link only after any actions and releases finish.
     /// The holder and user count both refer to this arena generation.
-    pub(super) fn acquire_resource(self, resource: u64) {
+    pub(super) fn acquire_resource(&mut self, resource: u64) {
         let units = self.world.units_mut();
         let id = units.id_of_handle(resource);
         if let Some(worker) = self.key.and_then(|key| units.get_mut(key)) {
@@ -724,7 +724,7 @@ enum ResourcePause {
 impl super::step::UnitStep<'_> {
     /// Trace callbacks may have changed waiting goals. With no worker to wake,
     /// detach the current resource in this same edit.
-    fn detach_after_search(self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
+    fn detach_after_search(&mut self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
         if let Some(WaitingSearch { old, units, sample }) = search {
             let waiting = super::uu_body::waiting_gatherer(&mut super::uu_cases::View(self.world), old, units, sample);
             if waiting != 0 {
@@ -736,7 +736,7 @@ impl super::step::UnitStep<'_> {
 
     /// Waking a worker can change the resource. Release the current link
     /// and keep it visible through the previous resource's destructor.
-    pub(super) fn detach_resource(self, resource: u64) -> Option<super::cu_records::FinalRelease> {
+    pub(super) fn detach_resource(&mut self, resource: u64) -> Option<super::cu_records::FinalRelease> {
         let old = Query::Gathered.get(self.world, self.handle) as u64;
         if let Some(last) = super::cu_records::FinalRelease::take(self.world, old) {
             return Some(last);
@@ -745,7 +745,7 @@ impl super::step::UnitStep<'_> {
         None
     }
 
-    pub(super) fn install_resource(mut self, resource: u64) {
+    pub(super) fn install_resource(&mut self, resource: u64) {
         self.change(Change::Link(Link::GatheredResource, 0));
         if resource != 0 {
             self.acquire_resource(resource);
@@ -763,23 +763,61 @@ pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, source: super::ste
 #[cfg(not(test))]
 pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     h: &mut H,
-    mut source: super::step::StepUnit,
+    source: super::step::StepUnit,
     resource: u64,
     admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
 ) -> Result<u64, E> {
+    edit_claim(h.world_owner(), source, Some(resource), admit, |step| step.handle).map(Option::unwrap_or_default)
+}
+
+/// A trigger only checks capacity. An arriving worker must first stop counting
+/// against the resource's limit and finish any wake or destructor callbacks.
+pub(super) fn gather_room(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    worker: u64,
+    resource: u64,
+    arrival: Option<super::gather::Arrival>,
+) -> bool {
+    edit_claim(
+        owner,
+        worker.into(),
+        arrival.map(|_| 0),
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |step| match arrival {
+            Some(arrival) => arrival.approach(step.world, worker, resource),
+            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(worker),
+        },
+    )
+    .unwrap()
+    .unwrap_or_default()
+}
+
+/// None leaves the claim alone. Some(0) releases it. The completion runs
+/// in the edit that publishes the new claim, unless the world was replaced.
+fn edit_claim<R, E>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut source: super::step::StepUnit,
+    replacement: Option<u64>,
+    admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
+    finish: impl Fn(super::step::UnitStep<'_>) -> R,
+) -> Result<Option<R>, E> {
     use super::step::{StepUnit, UnitStep};
     use super::uu_ffi::ResourceSearch;
-    use std::ops::ControlFlow::{Break, Continue};
     enum Stage<F> {
         Begin(F),
         Detach(Option<WaitingSearch>),
         AfterRelease,
     }
+    enum Next<R> {
+        Search(ResourceSearch, crate::world::game_hooks::PendingDraw),
+        Pause(ResourcePause),
+        Done(R),
+    }
     let mut stage = Stage::Begin(admit);
     loop {
-        let owner = h.world_owner();
-        let (unit, pause) = UnitStep::for_owner(owner, source, |mut step| {
+        let (unit, next) = UnitStep::for_owner(owner, source, |mut step| {
             let unit = step.handle;
+            let Some(resource) = replacement else { return Ok((unit, Next::Done(finish(step)))) };
             let search = match stage {
                 Stage::Begin(admit) => {
                     admit(&mut step)?;
@@ -788,35 +826,47 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
                             if resource != 0 {
                                 step.acquire_resource(resource);
                             }
-                            return Ok((unit, Break(None)));
+                            return Ok((unit, Next::Done(finish(step))));
                         }
-                        Some(Some(search)) => return Ok((unit, Continue((search, step.world.defer_gameplay_draw())))),
+                        Some(Some(search)) => {
+                            return Ok((unit, Next::Search(search, step.world.defer_gameplay_draw())))
+                        }
                         Some(None) => None,
                     }
                 }
                 Stage::Detach(search) => search,
                 Stage::AfterRelease => {
                     step.install_resource(resource);
-                    return Ok((unit, Break(None)));
+                    return Ok((unit, Next::Done(finish(step))));
                 }
             };
-            Ok((unit, Break(step.detach_after_search(resource, search))))
+            let next = match step.detach_after_search(resource, search) {
+                Some(pause) => Next::Pause(pause),
+                None => Next::Done(finish(step)),
+            };
+            Ok((unit, next))
         })?;
         source = StepUnit::Handle(unit);
-        stage = match pause {
-            Continue((search, wait)) => {
+        stage = match next {
+            Next::Done(value) => return Ok(Some(value)),
+            Next::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
-                let Some(sample) = wait.finish(owner) else { return Ok(0) };
+                let Some(sample) = wait.finish(owner) else { return Ok(None) };
                 Stage::Detach(Some(WaitingSearch { old, units, sample }))
             }
-            Break(None) => return Ok(unit),
-            Break(Some(ResourcePause::Wake(waiting))) => {
-                wake_worker(h, unit, waiting);
+            Next::Pause(ResourcePause::Wake(waiting)) => {
+                #[cfg(not(test))]
+                wake_worker(&mut super::cu_body::game::Game::for_owner(owner), unit, waiting);
+                #[cfg(test)]
+                let _ = waiting;
                 Stage::Detach(None)
             }
-            Break(Some(ResourcePause::Release(last))) => {
-                last.finish(h.world_owner());
+            Next::Pause(ResourcePause::Release(last)) => {
+                #[cfg(not(test))]
+                last.finish(owner);
+                #[cfg(test)]
+                let _ = last;
                 Stage::AfterRelease
             }
         };
