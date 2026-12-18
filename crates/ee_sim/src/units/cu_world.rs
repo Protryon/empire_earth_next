@@ -1168,7 +1168,8 @@ impl HeldRelease {
     pub(super) fn finish_reset(self, session: &dyn crate::world::game_hooks::GameWorld) {
         let (owner, phase, release) = self.into_parts();
         release.finish(session);
-        HolderCleanup::Reset.run(session, super::step::StepUnit::Retained(owner), phase);
+        UnitRelease::Holders(HolderCleanup::Reset, phase)
+            .run_holders(&mut super::cu_body::game::Game::for_owner(session), super::step::StepUnit::Retained(owner));
     }
 
     fn into_parts(self) -> (crate::ids::UnitId, HolderPhase, FinalRelease) {
@@ -1183,7 +1184,7 @@ pub(super) enum HolderCleanup {
     Reset,
 }
 
-enum HolderPhase {
+pub(super) enum HolderPhase {
     Start,
     ReleaseParent(LinkDrain),
     Children { before: usize, reciprocal: Option<crate::ids::UnitId> },
@@ -1238,31 +1239,96 @@ impl HolderCleanup {
         }
         Break(false)
     }
+}
 
-    #[cfg(not(test))]
-    pub(super) fn start(self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        self.run(session, super::step::StepUnit::Handle(unit), HolderPhase::Start)
-    }
+/// Invalidation clears the ordinary links, detached contacts and both
+/// sides of the holder relationship in order. Resume detached contacts
+/// even if the owner disappears. Once holder cleanup starts, only the
+/// retained generation may receive subsequent writes.
+pub(super) enum UnitRelease {
+    Links(LinkDrain),
+    Invalidate(LinkDrain),
+    Contacts(ContactDrain),
+    Holders(HolderCleanup, HolderPhase),
+}
 
-    #[cfg(not(test))]
-    fn run(
-        self,
-        session: &dyn crate::world::game_hooks::GameWorld,
-        mut source: super::step::StepUnit,
-        mut phase: HolderPhase,
-    ) -> bool {
+impl UnitRelease {
+    pub(super) fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+        slots: &[LinkSlot],
+    ) -> std::ops::ControlFlow<bool, (super::step::StepUnit, FinalRelease)> {
+        use super::step::{StepUnit, UnitStep};
+        use std::ops::ControlFlow::{Break, Continue};
+        let unit = step.handle;
         loop {
-            let next = super::step::UnitStep::for_owner(session, source, |step| self.advance(step, phase));
-            match next {
-                std::ops::ControlFlow::Break(sound) => return sound,
-                std::ops::ControlFlow::Continue((owner, next, last)) => {
-                    last.finish(session);
-                    source = super::step::StepUnit::Retained(owner);
-                    phase = next;
+            match self {
+                Self::Links(links) => {
+                    return match links.advance(step, slots) {
+                        Some(last) => Continue((StepUnit::Handle(unit), last)),
+                        None => Break(false),
+                    }
+                }
+                Self::Invalidate(links) => {
+                    if let Some(last) = links.advance(UnitStep::for_tick(step.world, unit), slots) {
+                        return Continue((StepUnit::Handle(unit), last));
+                    }
+                    *self = match step.detach_contacts() {
+                        Some(contacts) => Self::Contacts(contacts),
+                        None => Self::Holders(HolderCleanup::Invalidate, HolderPhase::Start),
+                    };
+                }
+                Self::Contacts(contacts) => {
+                    if let Some(last) = contacts.advance(step.world, unit) {
+                        return Continue((StepUnit::Handle(unit), last));
+                    }
+                    *self = Self::Holders(HolderCleanup::Invalidate, HolderPhase::Start);
+                }
+                Self::Holders(kind, phase) => {
+                    return match kind.advance(step, std::mem::replace(phase, HolderPhase::Start)) {
+                        Break(sound) => Break(sound),
+                        Continue((key, next, last)) => {
+                            *phase = next;
+                            Continue((StepUnit::Retained(key), last))
+                        }
+                    };
                 }
             }
         }
     }
+}
+
+#[test]
+fn invalidation_drains_contacts_before_removing_live_holder_links() {
+    use super::step::{StepUnit, UnitStep};
+    use crate::world::Unit;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (holder, parent) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().add_contact_head(peer);
+    let mut plain = UnitRelease::Links(LinkDrain::default());
+    assert!(matches!(plain.advance(UnitStep::for_tick(&mut world, unit), &[LinkSlot::Owner]), Break(false)));
+    assert_eq!(world.units().get(key).unwrap().contacts(), &[peer]);
+    let mut pass = UnitRelease::Invalidate(LinkDrain::default());
+    let Continue((StepUnit::Handle(original), last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+        panic!("expected contact destruction");
+    };
+    assert_eq!((original, last.unit), (unit, peer));
+    assert!(world.units().get(key).unwrap().contacts().is_empty());
+    // The contact destructor installs a holder. The resumed edit must
+    // account for that link before clearing ignored units and sound.
+    world.units_mut().get_mut(key).unwrap().complex.mHolder = Some(holder);
+    world.units_mut().get_mut(holder).unwrap().complex.mHeldUnits.push(Some(key));
+    world.units_mut().set_holders(key, 2);
+    let Continue((StepUnit::Retained(original), last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
+        panic!("expected parent destruction");
+    };
+    assert_eq!((original, last.unit), (key, parent));
+    assert!(world.units().get(holder).unwrap().complex.mHeldUnits.is_empty());
+    assert!(matches!(pass.advance(UnitStep::retained(&mut world, key), &[]), Break(false)));
+    assert!(world.units().get(key).unwrap().complex.mHolder.is_none());
 }
 
 #[cfg(test)]
