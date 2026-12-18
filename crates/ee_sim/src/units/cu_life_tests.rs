@@ -972,13 +972,9 @@ fn random_heading_is_drawn_once_even_without_a_class() {
     let mut expected = ee_base::random::URandom::new(23);
     world.shared.random.set_seed(expected.seed);
     let pending = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Effects { released: None });
-    let Some(ResetBoundary::Draw { has_class, has_stats }) = pending else { panic!("expected heading draw") };
-    assert!(!has_class && !has_stats);
-    assert_eq!(world.shared.random.seed(), expected.seed);
-    let heading = world.shared.random.generate() * TWO_PI;
+    assert!(matches!(pending, Some(ResetBoundary::Model(_))));
+    let heading = world.units().get_by_handle(handle).unwrap().complex.mF220;
     assert_eq!(heading.to_bits(), (expected.generate() * TWO_PI).to_bits());
-    let next = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Record { has_class, has_stats, heading });
-    assert!(matches!(next, Some(ResetBoundary::Model(_))));
     assert_eq!(world.shared.random.seed(), expected.seed);
 }
 
@@ -1124,7 +1120,8 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     let unit = world.units().get(key).unwrap();
     assert!(unit.complex.mAreaEffects.items.is_empty());
     assert_eq!(unit.complex.mUnitVariables, [19]);
-    let ResetBoundary::Draw { has_class, has_stats } =
+    world.shared.random.set_trace(Some(std::sync::Arc::new(|stream, _| stream.set_trace(None))));
+    let ResetBoundary::Draw { has_class, has_stats, wait } =
         advance(ResetStage::Effects { released: Some(Affecting) }, &mut world)
     else {
         panic!("random heading")
@@ -1133,7 +1130,9 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     assert!(unit.complex.mAffectingAreaEffects.items.is_empty());
     assert_eq!(unit.complex.mUnitVariables, [0; 3]);
     assert!(has_class && !has_stats);
-    let heading = world.shared.random.generate() * TWO_PI;
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let heading = wait.finish(&owner).unwrap() * TWO_PI;
+    let mut world = owner.0.into_inner().unwrap();
     world.class_mut(class).unwrap().fields.mInitialGarrisonCount = 9;
     let ResetBoundary::Model(reset) = advance(ResetStage::Record { has_class, has_stats, heading }, &mut world) else {
         panic!("model cleanup")
