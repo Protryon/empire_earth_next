@@ -12,8 +12,11 @@
 //! the full match turn, as do generated and affecting area links. Live
 //! healing, conversion and fire graphic handles remain unsupported.
 //! Full archives retain pooled slot ownership and the free lists used by later creations.
-//! Aircraft without airport links require the matching controller slots on
+//! Aircraft and airports require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
+#[path = "offline_units/airports.rs"]
+mod airports;
+use airports::Airports;
 #[path = "offline_units/flight.rs"]
 mod flight;
 #[path = "offline_units/group_lists.rs"]
@@ -113,6 +116,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::{BTreeMap, BTreeSet};
 
+const AIRPORTS: u32 = u32::from_le_bytes(*b"EEUV");
 // Pending tile search identities only. The turn owns both walker
 // references and the complete search frontier, even under installed weather.
 const WALKERS: u32 = u32::from_le_bytes(*b"EEUW");
@@ -200,6 +204,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    airports: Airports,
     walkers: BTreeSet<SavedUnitId>,
     launches: Launches,
     held: Held,
@@ -532,6 +537,11 @@ impl UnitArchive {
                 *count = count.checked_sub(2).ok_or("missing tile search holders")?;
             }
         }
+        let airports = Airports::capture(world, ids, player)?;
+        for target in airports.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing airport reference")?;
+            *count = count.checked_sub(1).ok_or("missing airport reference")?;
+        }
         for target in launches.targets() {
             let (count, _) = extra.get_mut(&target).ok_or("missing projectile owner holder")?;
             *count = count.checked_sub(1).ok_or("missing projectile owner holder")?;
@@ -578,6 +588,7 @@ impl UnitArchive {
         queued.check_counts(world, ids, &selections, extra, &mut rows, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
+            airports,
             walkers,
             launches,
             held,
@@ -631,6 +642,7 @@ impl UnitArchive {
                 return Err("invalid pending walker");
             }
         }
+        self.airports.validate(self)?;
         self.launches.validate(self)?;
         self.held.validate(self)?;
         self.citizens.validate(self)?;
@@ -799,7 +811,8 @@ impl UnitArchive {
         if self.player.is_none() {
             self.herds.preflight(world, self, Some(&current.herds))?;
         }
-        if !self.launches.accepts(&current.launches)
+        if !self.airports.accepts(&current.airports)
+            || !self.launches.accepts(&current.launches)
             || !self.citizens.accepts(&current.citizens)
             || !self.parts.accepts(&current.parts)
             || !self.contacts.accepts(&current.contacts)
@@ -869,6 +882,7 @@ impl UnitArchive {
     }
 
     fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        self.airports.restore(world, ids, prior.map(|a| &a.airports));
         self.launches.restore(world, ids, prior.map(|a| &a.launches));
         self.held.restore(world, ids, prior.map(|a| &a.held));
         self.citizens.restore(world, ids, prior.map(|a| &a.citizens));
@@ -1018,6 +1032,9 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        if self.airports.present() {
+            file.write_u32(AIRPORTS).map_err(|_| "cannot write airport header")?;
+        }
         if !self.walkers.is_empty() {
             file.write_u32(WALKERS).map_err(|_| "cannot write walker header")?;
         }
@@ -1161,12 +1178,17 @@ impl UnitArchive {
                 file.write_u32(id.raw()).map_err(|_| "cannot write walker")?;
             }
         }
+        if self.airports.present() {
+            self.airports.write(&mut file).map_err(|_| "cannot write airports")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_airports = first == AIRPORTS;
+        let first = if has_airports { file.read_u32().map_err(|_| "missing airport payload")? } else { first };
         let has_walkers = first == WALKERS;
         let first = if has_walkers { file.read_u32().map_err(|_| "missing walker payload")? } else { first };
         let has_launches = first == LAUNCHES;
@@ -1335,10 +1357,16 @@ impl UnitArchive {
                 walkers.insert(id);
             }
         }
+        let airports = if has_airports {
+            Airports::read(&mut file, rows.len()).map_err(|_| "invalid airports")?
+        } else {
+            Airports::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
         let archive = Self {
+            airports,
             walkers,
             launches,
             held,

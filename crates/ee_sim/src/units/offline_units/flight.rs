@@ -34,7 +34,7 @@ pub(super) fn supports(class: &UnitClass) -> bool {
             || crate::units::pm::model_kind_of_raw(class.links.mPhysicsModel.raw())
                 == Some(crate::units::pm::Kind::AirAnimal as i32))
 }
-fn landable(category: u32) -> bool {
+pub(super) fn landable(category: u32) -> bool {
     category == Category::kUnitCategoryAirplane as u32 || category == Category::kUnitCategoryPlanetSpaceship as u32
 }
 
@@ -128,6 +128,9 @@ impl Flight {
             weight: f.read_i32()?,
         })
     }
+    pub(super) fn uses_control(&self, index: u8) -> bool {
+        self.traffic == i32::from(index) + 1
+    }
     pub(super) fn valid(&self, category: u32) -> bool {
         domain(category).is_some()
             && matches!(self.exiting, -1 | 0)
@@ -140,8 +143,8 @@ impl Flight {
     }
 }
 impl UnitArchive {
-    // A complete seat owns every debit on each controller used here. An
-    // airport, queue, shared slot or unrelated weight needs a wider archive.
+    // A complete seat owns every weight debit, including flights waiting
+    // for clearance. Queue holders are independent of aircraft weight.
     pub(super) fn flight_controls(&self, w: &World, install: bool) -> Result<BTreeMap<AtcId, i32>, &'static str> {
         let mut totals = BTreeMap::<AtcId, i32>::new();
         for row in self.rows.values() {
@@ -178,12 +181,12 @@ impl UnitArchive {
             let total = totals.entry(id).or_default();
             *total = total.checked_add(flight.weight).ok_or("aircraft weight overflow")?;
         }
+        self.airports.check_content(w, self, &mut totals)?;
         for (&id, &total) in &totals {
             let control = w.atcs().get(id).ok_or("stale air traffic controller")?;
             let slots = w.players().flat_map(|(_, p)| p.objects.mAirTraffic).filter(|key| *key == Some(id)).count();
             if slots != 1
-                || !control.slots.is_empty()
-                || control.max_cargo != 0
+                || (install && (!control.slots.is_empty() || control.max_cargo != 0))
                 || control.used_cargo != if install { 0 } else { total }
             {
                 return Err("unsupported air traffic state");
