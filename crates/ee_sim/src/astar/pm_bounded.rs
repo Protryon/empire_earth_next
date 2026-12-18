@@ -359,24 +359,19 @@ impl BoundedRoute {
     }
 }
 
-/// `FindPath(unit, map, ...)`: a bounded search of at most 200 steps (a window around `from` when `bounds` is
-/// empty) into the C++ vectors `out_path` and `out_visited` (0: none). `bounds` is bottom, left, right, top.
-#[allow(clippy::too_many_arguments)]
+/// Search the admitted route, deriving an empty window from the original
+/// start. Return the path and optional visited tiles before resetting the machine.
 pub(super) fn find_path(
     host: &mut dyn PathHost,
-    unit: u64,
     route: BoundedRoute,
-    bounds: [i32; 4],
-    out_path: &mut Vec<crate::astar::continent_grid::TilePoint>,
-    kind: i64,
-    revs: i64,
-    modifier: Option<crate::astar::modifier_obj::TilePlan>,
-    out_visited: Option<&mut Vec<crate::astar::continent_grid::TilePoint>>,
-) {
-    let mut b = bounds;
+    search: super::pm_entry::WindowSearch,
+) -> (Vec<crate::astar::continent_grid::TilePoint>, Vec<crate::astar::continent_grid::TilePoint>) {
+    let super::pm_entry::WindowSearch { unit, window, kind, revs, modifier, visited, .. } = search;
+    let mut b = [window.bottom, window.left, window.right, window.top];
+    let revs = i64::from(revs);
     let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map);
-    host.bind_bounded(unit, kind, modifier, None);
+    host.bind_bounded(unit, i64::from(kind), modifier, None);
     let (revs, size) = host.bounded_window(map, [from, to], BoundedBudget::Find { unit, requested: revs });
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
@@ -399,16 +394,11 @@ pub(super) fn find_path(
         }
     }
     if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] })) {
-        return;
+        return Default::default();
     }
-    {
-        let (path, visited) = host.bounded_path(out_visited.is_some());
-        out_path.extend(path);
-        if let Some(v) = out_visited {
-            v.extend(visited);
-        }
-    }
+    let path = host.bounded_path(visited);
     host.reset_bounded();
+    path
 }
 
 /// `FindBoundedPath`: a bounded search within `margin` tiles of `from`; when it reaches `to`, its path (start

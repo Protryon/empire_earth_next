@@ -949,8 +949,18 @@ fn bounded_readers_skip_a_replacement_after_asrn() {
             let result = pm_bounded::find_bounded_path(&mut host, 0, route, 1, 6);
             assert_eq!(result, (false, Vec::new()));
         } else {
-            let mut path = Vec::new();
-            pm_bounded::find_path(&mut host, 0, route, [0; 4], &mut path, 1, 6, None, None);
+            let search = crate::astar::pm_entry::WindowSearch {
+                unit: 0,
+                from: (1, 3),
+                to: (6, 3),
+                window: Default::default(),
+                kind: 1,
+                revs: 6,
+                modifier: None,
+                visited: false,
+            };
+            let (path, seen) = pm_bounded::find_path(&mut host, route, search);
+            assert!(seen.is_empty());
             assert!(path.is_empty());
         }
         assert_eq!(owner.inspect(|world| tile_info_in(world, 1, false).machine_type), 77);
