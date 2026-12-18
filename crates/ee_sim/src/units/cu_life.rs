@@ -715,7 +715,7 @@ enum ResetStage {
 enum ResetBoundary {
     Cleanup(crate::ids::UnitId, QueueCleanup),
     Release(UnitEffectList, AreaLinks),
-    Draw { has_class: bool, has_stats: bool },
+    Draw { has_class: bool, has_stats: bool, wait: crate::world::game_hooks::PendingDraw },
     Model(PendingModelRelease),
 }
 
@@ -756,10 +756,15 @@ impl ResetStage {
                     }
                     LifeUpdate::ResetMapState.apply(&mut step.world.units_mut().get_mut(step.key?)?.complex);
                     let (has_class, has_stats) = ResetHeading.resolve(step.world, unit);
-                    if random {
-                        return Some(ResetBoundary::Draw { has_class, has_stats });
-                    }
-                    Self::Record { has_class, has_stats, heading: TWO_PI }
+                    let heading = if random {
+                        match step.world.try_gameplay_draw() {
+                            Ok(draw) => draw * TWO_PI,
+                            Err(wait) => return Some(ResetBoundary::Draw { has_class, has_stats, wait }),
+                        }
+                    } else {
+                        TWO_PI
+                    };
+                    Self::Record { has_class, has_stats, heading }
                 }
                 Self::Record { has_class, has_stats, heading } => {
                     let mut input = EeUnitsComplexResetIn { heading, ..Default::default() };
@@ -858,16 +863,12 @@ impl UnitReset {
         identity: Option<(u64, u64)>,
     ) -> u64 {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
-        let installed = owner.gameplay_random();
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
-            let (unit, pending, random) = records.records(|world| {
+            let (unit, pending) = records.records(|world| {
                 let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
-                let pending = self.advance(world, unit, stage);
-                let random = (installed.is_none() && matches!(pending, Some(ResetBoundary::Draw { .. })))
-                    .then(|| world.shared.random.clone());
-                (unit, pending, random)
+                (unit, self.advance(world, unit, stage))
             });
             let Some(boundary) = pending else { return unit };
             stage = match boundary {
@@ -895,11 +896,10 @@ impl UnitReset {
                     links.release(owner);
                     ResetStage::Effects { released: Some(list) }
                 }
-                ResetBoundary::Draw { has_class, has_stats } => ResetStage::Record {
-                    has_class,
-                    has_stats,
-                    heading: installed.or(random.as_deref()).expect("heading draw").generate() * TWO_PI,
-                },
+                ResetBoundary::Draw { has_class, has_stats, wait } => {
+                    let Some(draw) = wait.finish(owner) else { return 0 };
+                    ResetStage::Record { has_class, has_stats, heading: draw * TWO_PI }
+                }
                 ResetBoundary::Model(reset) => {
                     let cleared = reset.clear_model();
                     ResetStage::Appearance(reset, cleared)

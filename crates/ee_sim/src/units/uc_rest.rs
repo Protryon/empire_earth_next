@@ -411,20 +411,12 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
 /// buildings' host).
-pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    #[cfg(not(test))] installed: Option<&ee_base::random::RandomStream>,
-) -> bool {
+pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     use ee_base::math::um::floor;
     let s = UnitContext { h, class, unit };
     #[cfg(not(test))]
-    let (site, pinned) = s.h.map_records(|world| {
-        (VolcanoSite::read(world, unit), installed.is_none().then(|| world.shared.random.clone()))
-    });
-    #[cfg(not(test))]
-    let random = installed.or(pinned.as_deref()).expect("eruption stream");
+    let (site, session) =
+        s.h.map_records(|world| (VolcanoSite::read(world, unit), std::sync::Arc::downgrade(&world.shared)));
     #[cfg(test)]
     let site = s.h.volcano_site(unit);
     let site = site.unwrap_or_else(|| {
@@ -434,7 +426,13 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
     let point = loop {
         #[cfg(not(test))]
-        let draws = [random.generate(), random.generate()];
+        let draws = {
+            let Some(session) = session.upgrade() else { return false };
+            let owner = s.h.action_owner();
+            let Some(angle) = owner.draw_after_delivery(&session) else { return false };
+            let Some(distance) = owner.draw_after_delivery(&session) else { return false };
+            [angle, distance]
+        };
         #[cfg(test)]
         let draws = [s.h.volcano_draw(), s.h.volcano_draw()];
         let [x, y] = site.candidate(draws);
@@ -850,7 +848,7 @@ pub mod game {
     }
 
     pub(crate) fn erupt_volcano(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        super::erupt_volcano(&mut Game::for_owner(owner), class, unit, owner.gameplay_random())
+        super::erupt_volcano(&mut Game::for_owner(owner), class, unit)
     }
     pub fn distance_3d(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::for_owner(owner), unit, point)
