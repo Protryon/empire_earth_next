@@ -50,12 +50,20 @@ impl NativeSetup {
                     continue;
                 }
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
-                let source = if unit.complex.mIsFoundation { ModelSource::Foundation } else { ModelSource::Animation };
+                let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class).raw();
+                let mounts = self.world.shared.graphics.lookup(graphic).map(|row| row.turret_mounts().len());
+                let source = if unit.complex.mIsFoundation {
+                    ModelSource::Foundation
+                } else {
+                    ModelSource::Part(graphic as u64, unit.complex.mAnimation as usize)
+                };
                 let target = source.resolve(&self.world, unit.as_handle()).ok_or("missing native model target")?;
                 // This candidate is private. ModelReader owns collision
                 // references and has no renderer or gameplay callback.
                 let (id, placement) = target.replace();
-                placement.install(self.world.units_mut().get_mut(id).ok_or("stale native model owner")?);
+                let unit = self.world.units_mut().get_mut(id).ok_or("stale native model owner")?;
+                placement.install_restored(unit, mounts);
             }
         }
         Ok(())
@@ -124,8 +132,7 @@ impl NativeSetup {
 
     /// Replay the first-tick per-unit overrides after FinishLoad. The
     /// owner bucket is the live lookup used by the game's deferred pass.
-    /// The standalone candidate retains the saved turret layout, without
-    /// replacing it from a presentation model.
+    /// Copy saved angles only into slots retained by the installed layout.
     pub fn apply_unit_overrides(mut self) -> Result<Self, &'static str> {
         if self.phase != Phase::Finished {
             return Err("native unit overrides require finished units");

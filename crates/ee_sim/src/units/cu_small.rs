@@ -105,6 +105,15 @@ impl ModelPlacement {
         Self { model, collision }
     }
 
+    /// Match pointer repair before a shot or turn can index a mount.
+    /// A setup without a graphics catalog still has its serialized angles.
+    pub(super) fn install_restored(self, unit: &mut crate::world::Unit, mounts: Option<usize>) {
+        self.install(unit);
+        if let Some(parts) = mounts {
+            super::dop_repair::resize_turrets(&mut unit.complex, parts);
+        }
+    }
+
     pub(super) fn install(self, unit: &mut crate::world::Unit) {
         unit.physical_model.model = self.model;
         unit.physical_model.collision_model = self.collision;
@@ -582,6 +591,20 @@ mod tests {
         assert_eq!(unit.physical_model.collision_model, id);
         assert_eq!(unit.physical_model.scale, 1.25);
         assert_eq!(models.read().get(model).unwrap().references, 3);
+    }
+
+    #[test]
+    fn restored_turrets_preserve_saved_angles_and_initialize_new_mounts() {
+        let mut unit = crate::world::Unit::new(true);
+        unit.complex.mNumTurretAngles = 1;
+        unit.complex.mTurretAngles = vec![1.25];
+        ModelPlacement::cleared().install_restored(&mut unit, None);
+        assert_eq!(unit.complex.mTurretAngles, [1.25]);
+        ModelPlacement::cleared().install_restored(&mut unit, Some(2));
+        assert_eq!(unit.complex.mTurretAngles, [1.25, 0.]);
+        assert_eq!(unit.complex.mNumTurretAngles, 1);
+        ModelPlacement::cleared().install_restored(&mut unit, Some(0));
+        assert!(unit.complex.mTurretAngles.is_empty());
     }
 
     #[test]
