@@ -661,6 +661,40 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
 }
 
 #[test]
+fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
+    let (world, [(id, source), (old, target)]) = fixture(false);
+    let store = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
+    let replacement = store.update(|world| {
+        let handle = world
+            .create_effect(EffectRequest {
+                graphic_effect: world.shared.graphic_effects.get(2) as u64,
+                place: EffectPlace::BetweenUnits { from: source, to: target },
+            })
+            .handle;
+        assert!(!handle.is_none());
+        world.destroy_effect(handle);
+        assert_eq!([id, old].map(|key| world.units().holders(key)), [Some(2), Some(2)]);
+
+        let payload = world.units_mut().remove(old).unwrap().unit;
+        let (key, address) = world.units_mut().insert(payload, false);
+        assert_eq!(address, target);
+        assert_ne!(key, old);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().register_saved_id(SavedUnitId::new(2), key);
+        world.units_mut().add_holder(key).unwrap();
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() });
+        key
+    });
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    store.inspect(|world| {
+        assert_eq!(world.units().holders(id), Some(1));
+        assert_eq!(world.units().holders(replacement), Some(2));
+    });
+}
+
+#[test]
 fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
     fn words(bytes: &mut Vec<u8>, values: &[u32]) {
         bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
