@@ -220,15 +220,15 @@ impl OfflineRun<'_> {
                         if check.is_none() {
                             world.scenario().manager(round.victory.manager).ok_or(RoundError::MissingManager)?;
                         }
-                        let (_, schedule) = state.get_or_insert_with(|| {
+                        let (before, schedule) = state.get_or_insert_with(|| {
                             world.bind_offline_round(Some(round.victory));
                             round.speed = round.current_speed(world);
                             (
-                                round.victory.before(world),
+                                Some(round.victory.before(world)),
                                 Schedule::offline(round.speed, world.saved_physics().mTickSeconds),
                             )
                         });
-                        Some((round, schedule))
+                        Some((round, before, schedule))
                     }
                 };
                 loop {
@@ -239,7 +239,7 @@ impl OfflineRun<'_> {
                             Break(_) => check = None,
                         }
                     }
-                    let (round, schedule) = scheduled.as_mut().expect("scheduled scenario work");
+                    let (round, before, schedule) = scheduled.as_mut().expect("scheduled scenario work");
                     let id = round.victory.manager;
                     if let Some(active) = effect.take() {
                         let selected = active.id;
@@ -284,7 +284,7 @@ impl OfflineRun<'_> {
                                 round.victory.cinematic = false;
                                 super::cinematic::exit_offline(world, id, &mut round.speed);
                             }
-                            let (before, _) = state.take().expect("one result phase");
+                            let before = before.take().expect("one result phase");
                             return Ok(Break(Completed::Round(round.victory.resolve(world, before))));
                         }
                         Selection::Dialog => unreachable!("standalone dialogs commit locally"),
