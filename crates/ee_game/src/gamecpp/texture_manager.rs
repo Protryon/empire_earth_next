@@ -17,6 +17,7 @@ use std::{
 static LIVE: Mutex<Option<Arc<Manager>>> = Mutex::new(None);
 
 pub(super) struct Manager {
+    graphics: Arc<ee_render::renderer::system::Graphics>,
     /// The GE manager (None once given back, as the owner drops). The screen and the textures hold its shell.
     manager: Option<OwnedManager>,
     /// The search path the renderer's manager was given (it holds its own reference): the texture
@@ -25,13 +26,13 @@ pub(super) struct Manager {
 }
 
 impl Manager {
-    fn new() -> Arc<Self> {
+    fn new(graphics: Arc<ee_render::renderer::system::Graphics>) -> Arc<Self> {
         let path = super::startup::data_path();
         // GE holds its own reference to the startup path. It loads through the texture pack the settings ask for
         // (EESetTextureResolution's).
         let pack = super::preferences::settings_texture_pack();
         let manager = OwnedManager::new(path.as_ref(), pack);
-        Arc::new(Self { manager: Some(manager), access: Mutex::new(path) })
+        Arc::new(Self { graphics, manager: Some(manager), access: Mutex::new(path) })
     }
 
     /// The `GETextureManager*` the screen and the textures hold.
@@ -63,8 +64,8 @@ impl Manager {
                 FileHandle::lend_spec(file, |file| manager.dump(file));
                 0
             }
-            Update::Clear => code(lend(|gx| manager.remove_all(gx))),
-            Update::Refresh => code(lend(|gx| manager.refresh_all(gx))),
+            Update::Clear => code(self.graphics.with_gx(|gx| manager.remove_all(gx))),
+            Update::Refresh => code(self.graphics.with_gx(|gx| manager.refresh_all(gx))),
             Update::Filter(mode) => {
                 manager.update_mip_filter(mode);
                 0
@@ -76,10 +77,10 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc));
+                *texture = self.graphics.with_gx(|gx| manager.load(gx, name.to_bytes(), desc));
                 0
             }
-            Update::Reload(name, desc) => code(lend(|gx| manager.reload(gx, name.to_bytes(), desc))),
+            Update::Reload(name, desc) => code(self.graphics.with_gx(|gx| manager.reload(gx, name.to_bytes(), desc))),
             Update::SetPack(directory, shift, drop) => {
                 manager.pack_mut().set(directory, shift, drop);
                 0
@@ -111,14 +112,9 @@ impl Drop for Manager {
     fn drop(&mut self) {
         // only the last owner gives the GE manager back
         if let Some(manager) = self.manager.take() {
-            lend(|gx| manager.destroy(gx));
+            self.graphics.with_gx(|gx| manager.destroy(gx));
         }
     }
-}
-
-/// The graphics system for the manager's calls, which run off the graphics thread (lent: [`crate::rts::graphics`]).
-fn lend<R>(f: impl FnOnce(&mut dyn ee_render::dx7::api::Gx) -> R) -> R {
-    crate::graphics_owner::with_gx(|gx| f(gx))
 }
 
 /// `f` with the live manager's calls held off: a texture's last reference, given back on another thread, changes its
@@ -158,11 +154,11 @@ pub(super) fn current() -> Option<Arc<Manager>> {
     LIVE.lock().unwrap().clone()
 }
 
-pub(super) fn start() {
+pub(super) fn start(graphics: Arc<ee_render::renderer::system::Graphics>) {
     // A screen may retain the address until graphics shutdown. A repeated
     // startup must never replace the slot underneath that screen.
     if current().is_none() {
-        let manager = Manager::new();
+        let manager = Manager::new(graphics);
         let mut live = LIVE.lock().unwrap();
         if live.is_none() {
             *live = Some(manager);
@@ -255,8 +251,8 @@ mod tests {
 
     #[test]
     fn a_screen_cannot_use_another_managers_path() {
-        let first = Manager::new();
-        let other = Manager::new();
+        let first = Manager::new(crate::graphics_owner::start());
+        let other = Manager::new(crate::graphics_owner::start());
         let retained = first.clone();
         let shell = first.shell();
         drop(first);
@@ -270,7 +266,7 @@ mod tests {
 
     #[test]
     fn the_manager_loads_through_its_own_pack() {
-        let manager = Manager::new();
+        let manager = Manager::new(crate::graphics_owner::start());
         let read = |manager: &Manager| {
             let mut pack = TexturePack::default();
             manager.apply(Update::ReadPack(&mut pack));

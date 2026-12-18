@@ -343,7 +343,7 @@ pub struct EeGfxEffectRefs<'a> {
 /// during teardown and reentrant callbacks, independently of arena reads.
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
-    pub models: &'a std::sync::Arc<ModelCache>,
+    pub graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
     pub world: &'a ee_sim::world::WorldRead<'a>,
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
@@ -412,7 +412,7 @@ impl<'w> EffectViews<'w> {
 impl Ask<'_> {
     /// The models the effect reads: its scope's media's.
     fn media_models(&self) -> &ModelCache {
-        self.unit.token.models
+        &self.unit.token.graphics.media().models
     }
     fn models(&self) -> CacheModels<'_> {
         CacheModels(self.media_models())
@@ -1050,7 +1050,7 @@ impl Ask<'_> {
         }
         place.has_tags = list.is_some();
         place.position = position;
-        (place, GlowPlace { models: self.unit.token.models.clone(), list, frame, location })
+        (place, GlowPlace { models: self.unit.token.graphics.media().models.clone(), list, frame, location })
     }
 }
 

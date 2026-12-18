@@ -67,10 +67,10 @@ pub fn configure(owner: &crate::sim_world::WorldCell) {
 }
 
 /// The fixture's start (EETestFixtureStart): the frame hook, the game's test hooks, the poll thread.
-pub fn start() {
+pub fn start(owner: &crate::sim_world::WorldCell) {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    crate::graphics_owner::active().settings().set_capture_hook(Some(present_hook));
+    owner.graphics().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go();
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {

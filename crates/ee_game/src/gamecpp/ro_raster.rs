@@ -79,7 +79,6 @@ fn can_modulate_alpha() -> bool {
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
-    graphics: crate::graphics_owner::active,
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
     camera,
@@ -108,7 +107,7 @@ pub fn raster_table() -> &'static EeGfxRaster {
 
 /// Run a media operation outside a frame, keeping its builds and replay in the same renderer.
 pub(crate) fn media<T>(f: impl FnOnce(&mut ee_render::gfx::draw_list::DrawList) -> T) -> T {
-    (RASTER.graphics)().access(|g| RASTER.drawn_in(g, false, f))
+    crate::sim_world::cell().graphics().access(|g| RASTER.drawn_in(g, false, f))
 }
 
 #[cfg(test)]

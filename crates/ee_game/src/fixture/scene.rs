@@ -155,20 +155,13 @@ pub fn freeze(ms: Option<u32>) {
 /// frames' times since the game began), and the water's animation runs again from time 0 and frame 0 (its last
 /// step time is shared by every mesh the process made: the menu's, an earlier game's), so its frame is the frozen
 /// time's own.
-pub fn pin_render_clock() {
+pub fn pin_render_clock(restart_frame_clocks: impl FnOnce(u32)) {
     let ms = FROZEN_MS.load(Ordering::SeqCst);
     ee_base::time::pin_time(u32::try_from(ms).ok());
     if ms >= 0 && RESTART.swap(false, Ordering::SeqCst) {
         restart_frame_clocks(ms as u32);
     }
 }
-
-#[cfg(not(test))]
-fn restart_frame_clocks(now: u32) {
-    crate::gamecpp::render_object::restart_frame_clocks(now);
-}
-#[cfg(test)]
-fn restart_frame_clocks(_: u32) {}
 
 /// The camera updates a `camera` command runs: the halted simulation runs none (the camera's update is the tick's),
 /// and a zoom or a move eases in over several.
@@ -244,12 +237,12 @@ mod tests {
     #[test]
     fn a_frozen_clock_reads_the_pinned_time_on_this_thread_only() {
         freeze(Some(123_456));
-        pin_render_clock();
+        pin_render_clock(|_| {});
         assert_eq!(ee_base::time::current_time(), 123_456);
         let other = std::thread::spawn(ee_base::time::current_time).join().unwrap();
         assert_ne!(other, 123_456);
         freeze(None);
-        pin_render_clock();
+        pin_render_clock(|_| {});
         assert_ne!(ee_base::time::current_time(), 123_456);
     }
 }

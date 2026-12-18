@@ -1,4 +1,4 @@
-//! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
+//! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): each frame begins
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
@@ -32,8 +32,8 @@ pub fn end(g: &mut System) {
 }
 
 /// The active map is destroyed: the graphics thread's next frame drops the dynamic meshes it made ([`begin`]).
-pub fn release_map() {
-    crate::graphics_owner::active().settings().release_map();
+pub fn release_map(owner: &crate::sim_world::WorldCell) {
+    owner.graphics().settings().release_map();
 }
 
 /// Runs `pass` on the wgpu renderer into the current frame's targets.

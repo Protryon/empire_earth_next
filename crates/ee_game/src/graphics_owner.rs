@@ -1,43 +1,41 @@
-//! Graphics lifetime shared by the window loop and its workers.
+//! The driver lends its graphics resources to the game for one run.
+//! The published WorldCell outlives the driver. Detach before returning from
+//! the driver, including early returns from initialization.
 use ee_render::renderer::system::Graphics;
-use std::sync::Arc;
-
-// Legacy startup and platform callbacks have no graphics record. Keep only a weak registration
-// here so the driver and its worker determine the lifetime of the display and caches.
-static ACTIVE: std::sync::Mutex<std::sync::Weak<Graphics>> = std::sync::Mutex::new(std::sync::Weak::new());
+use std::sync::{Arc, Mutex};
 
 pub(crate) fn start() -> Arc<Graphics> {
-    let media = ee_render::media::GameMedia::new();
-    let owner = Arc::new(Graphics::new(media));
-    let mut slot = ACTIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    assert_eq!(slot.strong_count(), 0, "a graphics run is already active");
-    *slot = Arc::downgrade(&owner);
-    owner
+    Arc::new(Graphics::new(ee_render::media::GameMedia::new()))
 }
 
-#[cfg(not(test))]
-pub(crate) fn active() -> Arc<Graphics> {
-    ACTIVE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .upgrade()
-        .expect("graphics callback outside the game run")
-}
+pub(crate) struct RunGraphics(Mutex<Option<Arc<Graphics>>>);
 
-#[cfg(test)]
-pub(crate) fn active() -> Arc<Graphics> {
-    thread_local! {
-        static OWNER: Arc<Graphics> = Arc::new(Graphics::new(ee_render::media::GameMedia::new()));
+impl RunGraphics {
+    pub(crate) fn new(owner: Arc<Graphics>) -> Self {
+        Self(Mutex::new(Some(owner)))
     }
-    OWNER.with(Arc::clone)
+
+    pub(crate) fn retain(&self) -> Arc<Graphics> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .expect("graphics after driver shutdown")
+            .clone()
+    }
+
+    pub(crate) fn driver(&self) -> Driver<'_> {
+        Driver(self)
+    }
 }
 
-pub(crate) fn media() -> ee_render::media::GameMedia {
-    active().media().clone()
-}
+pub(crate) struct Driver<'a>(&'a RunGraphics);
 
-pub(crate) fn with_gx<R>(f: impl FnOnce(&mut ee_render::dx7::gx::SystemGx<'_>) -> R) -> R {
-    active().access(|system| f(&mut system.gx()))
+impl Drop for Driver<'_> {
+    fn drop(&mut self) {
+        let owner = self.0 .0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        drop(owner);
+    }
 }
 
 #[cfg(test)]

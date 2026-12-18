@@ -214,10 +214,6 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
     GeRectangle { bottom: end[1], left: origin[0], right: end[0], top: origin[1] }
 }
 
-// the shutdown routines whose argument is not read (EEGraphicsShutdown)
-fn graphics_shutdown(_shutdown: bool) {
-    ee_gamecpp_startup_graphics_shutdown();
-}
 fn verify(ok: bool, line: i64) {
     crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
 }
@@ -231,7 +227,7 @@ fn screen() -> i64 {
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
 /// fog type, the projection mode and the vsync.
-fn render_states(screen: i64, projection: bool) {
+fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, projection: bool) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
@@ -241,7 +237,7 @@ fn render_states(screen: i64, projection: bool) {
     }
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
-    super::rast::scene(|s| {
+    super::rast::scene(graphics, |s| {
         s.fog_state = 0;
         s.set_fog_color([0.0; 3]);
         s.fog.kind = 0;
@@ -321,9 +317,9 @@ pub fn ee_gamecpp_startup_part1(
     ee_gamecpp_startup_thread_fp();
     ee_base::time::system_initialize();
     ee_gamecpp_startup_thread_fp();
-    let initialized = ee_gamecpp_startup_display();
+    let initialized = ee_gamecpp_startup_display(cell);
     if initialized {
-        ee_gamecpp_startup_graphics(&session.shared.camera);
+        ee_gamecpp_startup_graphics(cell.graphics(), &session.shared.camera);
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
@@ -355,25 +351,29 @@ pub fn ee_gamecpp_startup_part1(
 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
-pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::CameraTargets) {
-    super::texture_manager::start();
+pub fn ee_gamecpp_startup_graphics(
+    graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
+    super::texture_manager::start(graphics.clone());
     verify(super::texture_manager::current().is_some(), 1332);
     ee_gamecpp_startup_video_mode(
+        &graphics,
         640,
         480,
         (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
         true,
     );
     super::app_direct_ops::window_resize(640, 480);
-    let r = super::app_direct_ops::rast_activate_screen(false, ee_render::gestate::PixelFormatId::ZPrefer16);
+    let r = super::app_direct_ops::rast_activate_screen(&graphics, false, ee_render::gestate::PixelFormatId::ZPrefer16);
     verify(r == KESE_OK, 1346);
     set_game_view(camera, START_VIEW);
-    render_states(screen(), true);
+    render_states(&graphics, screen(), true);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
     *HEIGHTS.lock().unwrap() = heights;
-    register_shutdown(graphics_shutdown);
+    register_shutdown(move |_| ee_gamecpp_startup_graphics_shutdown(&graphics));
 }
 
 /// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
@@ -510,7 +510,7 @@ pub fn ee_gamecpp_startup_data_paths() {
     replace_data_path(Some(data.into_shared()));
 }
 
-/// Give up the game’s path reference once, even after a partial startup.
+/// Give up the gameÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢s path reference once, even after a partial startup.
 pub(crate) fn release_data_path() {
     replace_data_path(None);
 }
@@ -568,13 +568,19 @@ pub fn ee_gamecpp_startup_threads(
     });
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let preload = shared.preload.clone();
-    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&preload));
+    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(owner, &preload));
     crate::sim_world::set_enforce_guard(true);
 }
 
 /// EESetVideoMode: the screen switched to the mode of that size and depth (optionally the lowest refresh above
 /// 60 Hz), the window resized and both surfaces cleared; nothing when the mode is already active.
-pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_refresh: bool) {
+pub fn ee_gamecpp_startup_video_mode(
+    graphics: &ee_render::renderer::system::Graphics,
+    width: u32,
+    height: u32,
+    bits: u32,
+    prefer_refresh: bool,
+) {
     let screen = screen();
     let count = super::app_direct_ops::screen_mode_count(screen as u32);
     let mut refresh: u32 = 0;
@@ -611,7 +617,7 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         }
     }
     verify(index < count, 2477);
-    super::app_direct_ops::screen_set_mode(screen as u32, index as u32);
+    super::app_direct_ops::screen_set_mode(graphics, screen as u32, index as u32);
     super::app_direct_ops::window_resize(width as u32, height as u32);
     let point = super::app_direct_ops::window_client_origin();
     let origin = [point.x, point.y];
@@ -620,10 +626,10 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         origin[1] + super::gfxops_direct::window_size(true) as f32,
     ];
     if super::rast::rast_on(screen as u32).primary_surface().is_some() {
-        super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
+        super::rast_clear(graphics, false, screen as u32, &window_rect(&origin, &end));
     }
     if super::rast::rast_on(screen as u32).secondary_surface().is_some() {
-        super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
+        super::rast_clear(graphics, true, screen as u32, &window_rect(&origin, &end));
     }
     let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
@@ -691,8 +697,10 @@ pub fn ee_gamecpp_startup_menu_screen(
         k.resume();
     }
     let r = super::rast::rast_on(screen as u32);
-    r.clear_black(&window_rect(&[0.0, 0.0], &[640.0, 480.0]));
-    r.show_scene();
+    owner.graphics().with_gx(|gx| {
+        r.clear_black_on(gx, &window_rect(&[0.0, 0.0], &[640.0, 480.0]));
+        r.show_scene_on(gx);
+    });
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
     ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false);
@@ -707,20 +715,24 @@ pub fn ee_gamecpp_startup_menu_screen(
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
-pub fn ee_gamecpp_startup_graphics_shutdown() {
+pub fn ee_gamecpp_startup_graphics_shutdown(graphics: &ee_render::renderer::system::Graphics) {
     // a root someone still holds stays cached
-    let _ = crate::graphics_owner::media().models.remove_all();
+    let _ = graphics.media().models.remove_all();
     super::texture_manager::clear();
-    super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
-    super::app_direct_ops::screen_release_window();
+    super::app_direct_ops::screen_set_mode(
+        graphics,
+        screen() as u32,
+        ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32,
+    );
+    super::app_direct_ops::screen_release_window(graphics);
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
-    crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
+    graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
-    let _ = crate::graphics_owner::media().models.remove_all();
+    let _ = graphics.media().models.remove_all();
 }
 
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
@@ -737,7 +749,10 @@ fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), de
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading and graphics threads shut down and deleted, the music manager and the user
 /// interface deleted.
-pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::PreloadQueue) {
+pub fn ee_gamecpp_startup_shutdown_threads(
+    owner: &crate::sim_world::WorldCell,
+    preload: &ee_sim::world::preload::PreloadQueue,
+) {
     stop_physics_timer();
     super::comm_delete(false);
     pause_graphics();
@@ -768,7 +783,7 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::gfx_delete();
     super::music_io::shutdown();
     super::app_direct_ops::user_interface_delete();
-    crate::gamecpp::sim_calls::picker_reset();
+    crate::gamecpp::sim_calls::picker_reset(owner);
     crate::sim_world::set_enforce_guard(false);
 }
 
@@ -787,20 +802,22 @@ pub fn ee_gamecpp_startup_change_screen(
     let window_end = |o: &[f32; 2]| {
         [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
     };
+    let graphics = owner.graphics();
     let old_end = window_end(&origin);
     let precision = fp::precision();
     if super::rast::rast().is_activated() {
-        super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end));
-        super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
-        super::app_direct_ops::screen_release_window();
+        super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &old_end));
+        super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &old_end));
+        super::app_direct_ops::screen_release_window(&graphics);
         ee_render::gfx::effect_batch::release_vertices();
-        crate::graphics_owner::with_gx(|gx| super::rast::rast().deactivate(gx));
+        graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
     }
-    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
+    let r = graphics.with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 2978);
-    let r = super::app_direct_ops::screen_capture();
+    let r = super::app_direct_ops::screen_capture(&graphics);
     verify(r == KESE_OK, 2987);
     ee_gamecpp_startup_video_mode(
+        &graphics,
         width,
         height,
         (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
@@ -812,7 +829,7 @@ pub fn ee_gamecpp_startup_change_screen(
     } else {
         ee_render::gestate::PixelFormatId::ZPrefer32
     };
-    let r = super::app_direct_ops::rast_activate_screen(full_screen, format);
+    let r = super::app_direct_ops::rast_activate_screen(&graphics, full_screen, format);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
         #[cfg(not(test))]
@@ -829,11 +846,11 @@ pub fn ee_gamecpp_startup_change_screen(
     host.set_zoom(1.);
     host.set_changed();
     set_game_view(camera, START_VIEW);
-    render_states(screen, false);
+    render_states(&graphics, screen, false);
     let end = window_end(&origin);
-    super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
+    super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end));
     let end = window_end(&origin);
-    super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
+    super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &end));
     super::app_direct_ops::mouse_set_window_bounds();
     let r = i64::from(super::texture_manager::refresh());
     verify(r == KESE_OK, 3070);
@@ -858,10 +875,11 @@ fn rasterizer_count() -> i64 {
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[inline(never)]
-pub fn ee_gamecpp_startup_display() -> bool {
-    let r = super::app_direct_ops::ge_initialize();
+pub fn ee_gamecpp_startup_display(owner: &crate::sim_world::WorldCell) -> bool {
+    let graphics = owner.graphics();
+    let r = super::app_direct_ops::ge_initialize(&graphics);
     verify(r == KESE_OK, 3369);
-    super::utilities::enumerate_display_devices();
+    super::utilities::enumerate_display_devices(&graphics);
     let count = rasterizer_count() as u32;
     let mut k: u32 = 0;
     while k < count {
@@ -877,7 +895,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         select_rasterizer(0);
         super::app_direct_ops::pref_set_rasterizer_name();
     }
-    let r = crate::graphics_owner::with_gx(|gx| super::rast::rast().activate(gx));
+    let r = graphics.with_gx(|gx| super::rast::rast().activate(gx));
     verify(r == KESE_OK, 3402);
     let screens = super::rast::rast().screen_count() as i64;
     let screen_id = crate::gamecpp::records::with_settings_mut(|s| {
@@ -962,7 +980,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
     verify(r == KESE_OK, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
     super::window_os_op(3);
-    let r = super::app_direct_ops::screen_capture();
+    let r = super::app_direct_ops::screen_capture(&graphics);
     verify(r == KESE_OK, 3527);
     ORIGINAL_VIDEO_MODE.store(super::app_direct_ops::screen_current_mode_index(), Ordering::Relaxed);
     true
@@ -1328,7 +1346,7 @@ fn ee_gamecpp_startup_database(
         load_table(k, load, line);
         k += 1;
     }
-    let r = i64::from(super::db_media::colors_load());
+    let r = i64::from(super::db_media::colors_load(&cell.graphics()));
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, load, line);

@@ -10,6 +10,6 @@ pub fn ee_fixture_configure(owner: &crate::sim_world::WorldCell) {
 }
 
 /// The fixture's start (EETestFixtureStart, after the engine is initialised).
-pub fn ee_fixture_start() {
-    super::poll::start();
+pub fn ee_fixture_start(owner: &crate::sim_world::WorldCell) {
+    super::poll::start(owner);
 }

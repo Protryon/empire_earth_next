@@ -29,7 +29,7 @@ mod stubs {
     pub(crate) fn screen_mode_count(_: u32) -> u32 {
         0
     }
-    pub(crate) fn screen_set_mode(_: u32, _: u32) {}
+    pub(crate) fn screen_set_mode(_: &ee_render::renderer::system::Graphics, _: u32, _: u32) {}
     pub(crate) fn screen_current_mode_index() -> i64 {
         0
     }
@@ -68,17 +68,21 @@ mod stubs {
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
     }
-    pub(crate) fn rast_activate_screen(_: bool, _: ee_render::gestate::PixelFormatId) -> i64 {
+    pub(crate) fn rast_activate_screen(
+        _: &ee_render::renderer::system::Graphics,
+        _: bool,
+        _: ee_render::gestate::PixelFormatId,
+    ) -> i64 {
         0
     }
-    pub(crate) fn screen_capture() -> i64 {
+    pub(crate) fn screen_capture(_: &ee_render::renderer::system::Graphics) -> i64 {
         0
     }
-    pub(crate) fn screen_release_window() {}
+    pub(crate) fn screen_release_window(_: &ee_render::renderer::system::Graphics) {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
     pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell) {}
     pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap) {}
-    pub(crate) fn ge_initialize() -> i64 {
+    pub(crate) fn ge_initialize(_: &ee_render::renderer::system::Graphics) -> i64 {
         0
     }
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32) -> i64 {
@@ -97,7 +101,6 @@ mod stubs {
 mod imp {
     use core::ffi::c_void;
 
-    use crate::graphics_owner::with_gx;
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
@@ -156,11 +159,11 @@ mod imp {
         WSetEffectManager(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
-        RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
-        ScreenCapture,
-        ScreenReleaseWindow(u32),
+        RastActivateScreen(&'a ee_render::renderer::system::Graphics, bool, ee_render::gestate::PixelFormatId),
+        ScreenCapture(&'a ee_render::renderer::system::Graphics),
+        ScreenReleaseWindow(&'a ee_render::renderer::system::Graphics, u32),
         WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
-        GeInitialize,
+        GeInitialize(&'a ee_render::renderer::system::Graphics),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
         StDeleteMap(&'a crate::sim_world::WorldCell, P),
@@ -306,7 +309,7 @@ mod imp {
                     });
                     i64::from(eq)
                 }
-                AppCmd::RastActivateScreen(full, format) => {
+                AppCmd::RastActivateScreen(graphics, full, format) => {
                     let (base, dx7) = crate::gamecpp::rast::rasterizer_objects();
                     let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
@@ -314,7 +317,7 @@ mod imp {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
                     let manager = manager.shell();
-                    with_gx(|gx| {
+                    graphics.with_gx(|gx| {
                         (*dx7).activate_screen(
                             gx,
                             &mut *base,
@@ -329,11 +332,11 @@ mod imp {
                         )
                     }) as i64
                 }
-                AppCmd::ScreenCapture => {
+                AppCmd::ScreenCapture(graphics) => {
                     let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
-                            with_gx(|gx| {
+                            graphics.with_gx(|gx| {
                                 ee_render::dx7::scrobj::EeDx7Screen::capture(
                                     screen,
                                     gx,
@@ -345,9 +348,9 @@ mod imp {
                         })
                         .expect("capture requires a display")
                 }
-                AppCmd::ScreenReleaseWindow(sid) => {
+                AppCmd::ScreenReleaseWindow(graphics, sid) => {
                     rast_on(sid).with_display(|screen| {
-                        with_gx(|gx| {
+                        graphics.with_gx(|gx| {
                             ee_render::dx7::scrobj::EeDx7Screen::release(
                                 screen,
                                 gx,
@@ -364,7 +367,9 @@ mod imp {
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => with_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
+                AppCmd::GeInitialize(graphics) => {
+                    graphics.with_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64
+                }
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let title = "Empire Earth: The Art of Conquest";
                     match ee_render::ge::game_hosts::create_game_window(x, y, w, h, title, flags) {
@@ -411,9 +416,9 @@ mod imp {
     pub(crate) fn screen_mode_count(sid: u32) -> u32 {
         rast_on(sid).with_display(|screen| screen.mode_count()).unwrap_or_default()
     }
-    pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
+    pub(crate) fn screen_set_mode(graphics: &ee_render::renderer::system::Graphics, sid: u32, idx: u32) {
         rast_on(sid).with_display(|screen| {
-            with_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
+            graphics.with_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
@@ -495,17 +500,21 @@ mod imp {
     pub(crate) fn rasterizer_is_preferred() -> bool {
         exec(AppCmd::RasterizerIsPreferred) != 0
     }
-    pub(crate) fn rast_activate_screen(full: bool, format: ee_render::gestate::PixelFormatId) -> i64 {
-        exec(AppCmd::RastActivateScreen(full, format))
+    pub(crate) fn rast_activate_screen(
+        graphics: &ee_render::renderer::system::Graphics,
+        full: bool,
+        format: ee_render::gestate::PixelFormatId,
+    ) -> i64 {
+        exec(AppCmd::RastActivateScreen(graphics, full, format))
     }
-    pub(crate) fn screen_capture() -> i64 {
-        exec(AppCmd::ScreenCapture)
+    pub(crate) fn screen_capture(graphics: &ee_render::renderer::system::Graphics) -> i64 {
+        exec(AppCmd::ScreenCapture(graphics))
     }
-    pub(crate) fn screen_release_window() {
-        release_window_on(gobj::with_settings(|p| p.mScreenID as u32));
+    pub(crate) fn screen_release_window(graphics: &ee_render::renderer::system::Graphics) {
+        release_window_on(graphics, gobj::with_settings(|p| p.mScreenID as u32));
     }
-    pub(crate) fn release_window_on(screen: u32) {
-        exec(AppCmd::ScreenReleaseWindow(screen));
+    pub(crate) fn release_window_on(graphics: &ee_render::renderer::system::Graphics, screen: u32) {
+        exec(AppCmd::ScreenReleaseWindow(graphics, screen));
     }
     pub(crate) fn st_delete_scenario(owner: &crate::sim_world::WorldCell, p: P) {
         if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
@@ -521,8 +530,8 @@ mod imp {
     pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap) {
         exec(AppCmd::WCreateMiniMap(minimap));
     }
-    pub(crate) fn ge_initialize() -> i64 {
-        exec(AppCmd::GeInitialize)
+    pub(crate) fn ge_initialize(graphics: &ee_render::renderer::system::Graphics) -> i64 {
+        exec(AppCmd::GeInitialize(graphics))
     }
     pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32) -> i64 {
         exec(AppCmd::CreateGameWindow(x, y, w, h, flags))

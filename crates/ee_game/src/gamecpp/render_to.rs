@@ -321,7 +321,8 @@ pub(crate) fn render_to(
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
         };
-        let (result, held) = super::gfxops_direct::create_surface(Some(screen as u32), &mut description);
+        let (result, held) =
+            super::gfxops_direct::create_surface(&owner.graphics(), Some(screen as u32), &mut description);
         let result = result as i64;
         capture.surface = CaptureSurface::created(held);
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
@@ -377,7 +378,7 @@ pub(crate) fn render_to(
                     destination.right = description.mWidth as f32;
                 }
                 #[cfg(not(test))]
-                crate::graphics_owner::with_gx(|gx| {
+                owner.graphics().with_gx(|gx| {
                     crate::rts::ge_direct::surf_copy(
                         gx,
                         super::rast::rast_on(screen as u32).render_target().expect("a render target"),

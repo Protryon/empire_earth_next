@@ -102,7 +102,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             super::render_object::initialise_scene(&session.camera);
         }
         0x504 => {
-            super::render_object::release_scene();
+            super::render_object::release_scene(owner);
         }
         0x50b => crate::frame::request_redraw(),
         0x505 => screenshot(owner, g, p1, session),
@@ -177,7 +177,7 @@ fn screenshot(
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
         file.handle().with(|file| {
-            crate::graphics_owner::with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
+            owner.graphics().with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
         });
     }
     capture.complete(id);

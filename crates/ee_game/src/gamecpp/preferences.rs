@@ -241,12 +241,15 @@ pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::Tex
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
 pub fn apply_port_g_prefs() {
+    apply_port(&crate::sim_world::cell().graphics());
+}
+fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
     let s = gobj::settings_snapshot();
     crate::gamecpp::globals::set!(gCameraMaxZoom, s.mMaximumZoomOut as f32 / 100.0f32);
-    sys::render_percent(s.mRenderResolution as _);
-    sys::frame_limit(s.mFrameRateLimit);
-    sys::brightness(s.mBrightness as f32 / 100.0f32);
-    sys::render_stats();
+    sys::render_percent(graphics, s.mRenderResolution as _);
+    sys::frame_limit(graphics, s.mFrameRateLimit);
+    sys::brightness(graphics, s.mBrightness as f32 / 100.0f32);
+    sys::render_stats(graphics);
     sys::master_volume(s.mMasterVolume as f32 / 100.0f32);
     sys::output_device(&settings::audio_device_name(&s));
 }
@@ -273,7 +276,7 @@ pub(crate) fn mute_in_background() -> bool {
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
 /// game options -> their result.
 pub fn load_g_prefs(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     effects: &ee_sim::world::graphic_effects::GraphicEffects,
 ) -> i32 {
     let s = gobj::settings_addr();
@@ -306,7 +309,7 @@ pub fn load_g_prefs(
         narrow::assign(m, ee_base::ustring::startup_path(directory).bytes());
         narrow::upper(m);
     }
-    apply_port_g_prefs();
+    apply_port(&owner.graphics());
     apply_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
     read_settings(epochs, true);
     0
@@ -346,20 +349,19 @@ pub fn init_defaults() {
 #[cfg(not(test))]
 mod sys {
 
-    use crate::graphics_owner::active;
-    pub fn render_percent(percent: u32) {
-        active().settings().set_render_percent(percent)
+    pub fn render_percent(graphics: &ee_render::renderer::system::Graphics, percent: u32) {
+        graphics.settings().set_render_percent(percent)
     }
-    pub fn frame_limit(frames_per_second: i32) {
-        active().settings().set_frame_limit(i64::from(frames_per_second))
+    pub fn frame_limit(graphics: &ee_render::renderer::system::Graphics, frames_per_second: i32) {
+        graphics.settings().set_frame_limit(i64::from(frames_per_second))
     }
-    pub fn brightness(gamma: f32) {
-        active().settings().set_brightness(gamma)
+    pub fn brightness(graphics: &ee_render::renderer::system::Graphics, gamma: f32) {
+        graphics.settings().set_brightness(gamma)
     }
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
-    pub fn render_stats() {
+    pub fn render_stats(graphics: &ee_render::renderer::system::Graphics) {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        active().settings().set_stats_every(every);
+        graphics.settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::real::SPIMSetMasterVolume(volume)
@@ -373,16 +375,16 @@ mod sys {
 #[cfg(test)]
 mod sys {
 
-    pub fn render_percent(_: u32) {
+    pub fn render_percent(_: &ee_render::renderer::system::Graphics, _: u32) {
         panic!("no renderer in the tests")
     }
-    pub fn frame_limit(_: i32) {
+    pub fn frame_limit(_: &ee_render::renderer::system::Graphics, _: i32) {
         panic!("no renderer in the tests")
     }
-    pub fn brightness(_: f32) {
+    pub fn brightness(_: &ee_render::renderer::system::Graphics, _: f32) {
         panic!("no renderer in the tests")
     }
-    pub fn render_stats() {
+    pub fn render_stats(_: &ee_render::renderer::system::Graphics) {
         panic!("no renderer in the tests")
     }
     pub fn master_volume(_: f32) {

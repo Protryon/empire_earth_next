@@ -37,7 +37,7 @@ pub fn load_animated(
 /// load.
 pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
     #[cfg(not(test))]
-    crate::graphics_owner::media().textures.animated().release_loaded(texture);
+    crate::sim_world::cell().graphics().media().textures.animated().release_loaded(texture);
     #[cfg(test)]
     let _ = texture;
 }
@@ -368,7 +368,8 @@ mod live {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        let library = &crate::graphics_owner::media().textures;
+        let graphics = crate::sim_world::cell().graphics();
+        let library = &graphics.media().textures;
         let used = library.animated().use_loaded(cache_name);
         if let Some(id) = used {
             library.animated().set_stage(id, stage);

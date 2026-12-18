@@ -27,7 +27,12 @@ mod stubs {
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
-    pub(crate) fn surface_lock(_: ee_render::ge::cppobj::SurfaceShell, _: bool) {}
+    pub(crate) fn surface_lock(
+        _graphics: &ee_render::renderer::system::Graphics,
+        _: ee_render::ge::cppobj::SurfaceShell,
+        _: bool,
+    ) {
+    }
     pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
         (0, 0)
     }
@@ -40,15 +45,20 @@ mod stubs {
     }
     pub(crate) fn set_viewport_ortho_rect(_: &ee_sim::world::camera_targets::CameraTargets, _: &GeRectangle) {}
     pub(crate) fn create_surface(
+        _graphics: &ee_render::renderer::system::Graphics,
         _: Option<u32>,
         _: &mut ee_render::dx7::api::SurfaceDescription,
     ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
         (0, None)
     }
-    pub(crate) fn load_texture(_: Option<ee_render::ge::cppobj::SurfaceShell>, _: &CStr) -> Result<i32, i32> {
+    pub(crate) fn load_texture(
+        _graphics: &ee_render::renderer::system::Graphics,
+        _: Option<ee_render::ge::cppobj::SurfaceShell>,
+        _: &CStr,
+    ) -> Result<i32, i32> {
         Ok(0)
     }
-    pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
+    pub(crate) fn gobj_frame_count(_: &ee_sim::geom::model_library::ModelReader, _: P, _: usize) -> u32 {
         0
     }
     pub(crate) fn dx7_screen_info(
@@ -158,26 +168,33 @@ mod imp {
 
     /// The status and the new surface (one reference, the caller's to give back).
     pub(crate) fn create_surface(
+        _graphics: &ee_render::renderer::system::Graphics,
         screen: Option<u32>,
         desc: &mut ee_render::dx7::api::SurfaceDescription,
     ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
-        crate::graphics_owner::with_gx(|gx| {
-            ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc)
-        })
+        _graphics.with_gx(|gx| ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc))
     }
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
-    pub(crate) fn load_texture(surface: Option<ee_render::ge::cppobj::SurfaceShell>, name: &CStr) -> Result<i32, i32> {
+    pub(crate) fn load_texture(
+        _graphics: &ee_render::renderer::system::Graphics,
+        surface: Option<ee_render::ge::cppobj::SurfaceShell>,
+        name: &CStr,
+    ) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name)?;
-        Ok(crate::graphics_owner::with_gx(|gx| ge::surf_load_png(gx, surface, &file)))
+        Ok(_graphics.with_gx(|gx| ge::surf_load_png(gx, surface, &file)))
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
         crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
     }
     /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
-    pub(crate) fn surface_lock(surface: ee_render::ge::cppobj::SurfaceShell, lock: bool) {
-        crate::graphics_owner::with_gx(|gx| ge::surface_lock(gx, surface, lock));
+    pub(crate) fn surface_lock(
+        _graphics: &ee_render::renderer::system::Graphics,
+        surface: ee_render::ge::cppobj::SurfaceShell,
+        lock: bool,
+    ) {
+        _graphics.with_gx(|gx| ge::surface_lock(gx, surface, lock));
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {
@@ -194,8 +211,11 @@ mod imp {
         let world = crate::gamecpp::records::PublishedWorld::capture();
         world.owner.expect("effect terrain owner").terrain_views.read(world.map).visible_rows().len() as u32
     }
-    pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
-        ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, Gobj(gobj).model(idx))
+    pub(crate) fn gobj_frame_count(models: &ee_sim::geom::model_library::ModelReader, gobj: P, idx: usize) -> u32 {
+        Gobj(gobj)
+            .model(idx)
+            .and_then(|id| models.info(id))
+            .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed)
             .frame_count()
     }
     pub(crate) fn dx7_screen_info(

@@ -953,7 +953,7 @@ fn verify(ok: bool, line: u32) {
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
-pub fn colors_load() -> i32 {
+pub fn colors_load(graphics: &ee_render::renderer::system::Graphics) -> i32 {
     let mut description = SurfaceDescription {
         mType: ee_render::gestate::SurfaceType::SystemMemory,
         mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
@@ -962,15 +962,15 @@ pub fn colors_load() -> i32 {
         mPixelDepth: 32,
         ..Default::default()
     };
-    let (created, held) = super::gfxops_direct::create_surface(None, &mut description);
+    let (created, held) = super::gfxops_direct::create_surface(graphics, None, &mut description);
     verify(created == 0, 76);
     // the original's .tga as PNG (RUST_PLAN D9)
-    let loaded = super::gfxops_direct::load_texture(held.as_ref().map(|held| held.shell()), DB_PALETTE);
+    let loaded = super::gfxops_direct::load_texture(graphics, held.as_ref().map(|held| held.shell()), DB_PALETTE);
     verify(loaded.is_ok(), 81);
     verify(loaded.is_ok(), 82);
     let result = loaded.unwrap_or_else(|error| error) as i64;
     verify(result == DB_OK, 84);
-    let pixels = held.as_ref().and_then(|held| locked_pixels(held.shell()));
+    let pixels = held.as_ref().and_then(|held| locked_pixels(graphics, held.shell()));
     if result == DB_OK {
         let Some(pixels) = pixels else {
             if let Some(held) = held {
@@ -997,10 +997,13 @@ pub fn colors_load() -> i32 {
 }
 
 /// The pixels of `surface`, locked for the read (the loaders' palette and volcano reads).
-pub(crate) fn locked_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
-    super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_pixels(surface);
-    super::gfxops_direct::surface_lock(surface, false);
+pub(crate) fn locked_pixels(
+    _graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::SurfaceShell,
+) -> Option<Vec<u32>> {
+    super::gfxops_direct::surface_lock(_graphics, surface, true);
+    let pixels = super::surface_pixels(_graphics, surface);
+    super::gfxops_direct::surface_lock(_graphics, surface, false);
     pixels
 }
 

@@ -98,10 +98,10 @@ pub fn start_of(args: &[&[u8]]) -> Start {
 
 /// The POSIX `main`'s start after EE-SIM's turn: `Ok(command_line)` to run the game (`entry::run`), else `Err(code)`
 /// (the smoke test's exit code, 3 for no game data, 1 when the data root cannot be entered).
-pub fn posix_start(args: &[String]) -> Result<String, i32> {
+pub fn posix_start(args: &[String], graphics: &ee_render::renderer::system::Graphics) -> Result<String, i32> {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let line = match start_of(&byte_args) {
-        Start::SmokeTest => return Err(smoke_test()),
+        Start::SmokeTest => return Err(smoke_test(graphics)),
         Start::Game(line) => line,
     };
     let (present, root) = data_present();
@@ -120,22 +120,22 @@ pub fn posix_start(args: &[String]) -> Result<String, i32> {
 /// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry, and
 /// `--smoke-test`.
 #[cfg(unix)]
-pub fn run(args: &[String]) -> i32 {
+pub fn run(args: &[String], graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let skip = sim_skip(&byte_args);
     let mut game_args = args;
     if skip >= 0 {
-        let result = crate::sim_driver::ffi::sim_main(&args[skip as usize..]);
+        let result = crate::sim_driver::ffi::sim_main(&args[skip as usize..], &graphics);
         if result != -1 {
             return result;
         }
         game_args = &args[..1.min(args.len())]; // the simulation's own options are not the game's command line
     }
-    let line = match posix_start(game_args) {
+    let line = match posix_start(game_args, &graphics) {
         Ok(line) => line,
         Err(code) => return code,
     };
-    let result = super::entry::run(&line);
+    let result = super::entry::run(&line, graphics);
     if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }
@@ -143,8 +143,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[cfg(not(test))]
-fn smoke_test() -> i32 {
-    use crate::graphics_owner::with_gx;
+fn smoke_test(graphics: &ee_render::renderer::system::Graphics) -> i32 {
     use ee_render::dx7::api::{Gx, IRect, PixelFormat, SurfaceDesc};
     use ee_render::dx7::gx::SystemGx;
     use ee_render::gx::abi::*;
@@ -164,7 +163,7 @@ fn smoke_test() -> i32 {
         }
     };
     // the whole test holds the graphics system: nothing below locks it again
-    let failed = match with_gx(|gx| -> Result<bool, i32> {
+    let failed = match graphics.with_gx(|gx| -> Result<bool, i32> {
         let Ok(dd) = gx.create_display() else {
             eprintln!("smoke test: no wgpu device (no GPU adapter)");
             return Err(2);
@@ -269,7 +268,7 @@ pub fn menu_height() -> u32 {
 }
 
 #[cfg(test)]
-fn smoke_test() -> i32 {
+fn smoke_test(_: &ee_render::renderer::system::Graphics) -> i32 {
     9
 }
 
@@ -314,7 +313,7 @@ mod tests {
     #[test]
     fn the_smoke_test_and_no_data() {
         let args = ["ee-aoc".to_owned(), "--smoke-test".to_owned()];
-        assert_eq!(posix_start(&args), Err(9));
+        assert_eq!(posix_start(&args, &crate::graphics_owner::start()), Err(9));
         assert_eq!(sim_skip(&[b"ee-aoc", b"--smoke-test"]), -1);
     }
 }

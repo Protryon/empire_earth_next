@@ -537,7 +537,9 @@ pub(crate) fn delete_resource() {
 /// TEST ONLY: on Windows, the test profile's build (`test_profile` feature, `tools/build_game.py --test-profile`)
 /// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
 /// such load.
-pub fn run(command_line: &str) -> i32 {
+pub fn run(command_line: &str, graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
+    let owner = crate::sim_world::install(graphics);
+    let _driver = owner.graphics_run.driver();
     let command_line = CString::new(command_line).unwrap_or_default();
 
     // Install debugger and stderr output before initialization. The process hook
@@ -545,7 +547,7 @@ pub fn run(command_line: &str) -> i32 {
     let panic_log = std::sync::Arc::new(std::sync::OnceLock::new());
     let sink = panic_log.clone();
     let (world, session) =
-        crate::init_game(move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
+        crate::init_game(owner, move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
     panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
@@ -614,7 +616,7 @@ pub fn run(command_line: &str) -> i32 {
                 let shared = session.shared.clone();
                 super::startup::ee_gamecpp_startup_menu_screen(world, &shared.camera);
                 super::startup::ee_gamecpp_startup_part2(world, session.shared);
-                crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
+                crate::fixture::ffi::ee_fixture_start(world); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }

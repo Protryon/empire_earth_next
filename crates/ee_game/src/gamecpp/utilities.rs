@@ -181,7 +181,7 @@ pub fn display_clear() {
 
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
-pub fn enumerate_display_devices() {
+pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphics) {
     let mut last = EeGamecppVideoMode {
         pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
         ..EeGamecppVideoMode::default()
@@ -193,7 +193,7 @@ pub fn enumerate_display_devices() {
     display_clear();
     for i in 0..list::count() as i64 {
         let rasterizer = list::get(i as usize);
-        if crate::graphics_owner::with_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
+        if graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
             continue;
         }
         let name = super::rast::rast_of(rasterizer, 0).name();
@@ -202,7 +202,7 @@ pub fn enumerate_display_devices() {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let memory = on_screen.total_video_memory();
+            let memory = graphics.with_gx(|gx| on_screen.total_video_memory(gx));
             let known = memory.is_some();
             let memory = memory.unwrap_or(0).max(VIDEO_MEMORY_MINIMUM);
             for (k, mode) in modes {
@@ -216,7 +216,7 @@ pub fn enumerate_display_devices() {
             screens.push(screen);
         }
         display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        crate::graphics_owner::with_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
+        graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
     }
 }
 

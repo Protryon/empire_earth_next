@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! The game's Rust static library. `include/rust/ee_rust.h` is generated from the `extern "C"` items here
 //! (`cargo run -p xtask -- cbindgen`).
 
@@ -106,19 +107,18 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
-    #[cfg(not(test))]
-    sim_world::init_embedded();
-    let (owner, session) = init_game(log);
+    let owner = sim_world::install(graphics_owner::start());
+    let (owner, session) = init_game(owner, log);
     session.ai.configure_modules(cp_engine::lua_modules());
     (owner, session)
 }
 
 /// The game entry keeps the same owner for its startup and shutdown work.
 fn init_game(
+    owner: &'static sim_world::WorldCell,
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     ee_base::panic::install(log);
-    let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = owner.publish();
     #[cfg(not(test))]
@@ -212,37 +212,37 @@ pub mod test_fixture;
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
-    let _graphics = graphics_owner::start();
+    let graphics = graphics_owner::start();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
-        return gamecpp::posix_main::run(args);
+        return gamecpp::posix_main::run(args, graphics);
     }
     let args = args.to_owned();
-    ee_base::plat_winit::run(move || run_windowed(&args), rts::graphics::redraw_requested)
+    ee_base::plat_winit::run(move || run_windowed(&args, graphics), rts::graphics::redraw_requested)
 }
 
-fn run_windowed(args: &[String]) -> i32 {
+fn run_windowed(args: &[String], graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> i32 {
     #[cfg(windows)]
     {
         let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };
-        gamecpp::entry::run(&cmd)
+        gamecpp::entry::run(&cmd, graphics)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(args, graphics)
     }
 }
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
-    let _graphics = graphics_owner::start();
+    let graphics = graphics_owner::start();
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(args)
+        sim_driver::ffi::sim_main(args, &graphics)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(args, graphics)
     }
 }

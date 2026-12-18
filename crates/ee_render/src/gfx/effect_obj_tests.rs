@@ -139,7 +139,6 @@ fn world_once() {
             terrain,
             // a raster table of answers never called (the tests draw nothing)
             raster: Box::leak(Box::new(EeGfxRaster {
-                graphics: || crate::gfx::raster::no_system::locked(),
                 lighting: unused(),
                 model_draw: unused(),
                 camera: unused(),
@@ -247,7 +246,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let graphics = std::sync::Arc::downgrade(&session.graphics);
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -291,8 +290,9 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
 #[test]
 fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let (_l, _g, _o) = setup();
-    let cache = crate::media::GameMedia::new().models;
-    let e = EffectId::new(&MockUnits, cache.clone());
+    let owner_graphics = std::sync::Arc::new(crate::gfx::raster::Graphics::default());
+    let cache = owner_graphics.media().models.clone();
+    let e = EffectId::new(&MockUnits, owner_graphics);
     e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = 0x51);
     fx(e, |o| o.head.rumble = 0x52);
@@ -372,7 +372,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -411,7 +411,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
@@ -450,7 +450,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -526,7 +526,7 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     let arena: &'static _ = Box::leak(Box::new(crate::gfx::effect_reads::tests::TestArena::new()));
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(arena),
         session: session.effect_resources(),
     };
@@ -567,7 +567,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -683,7 +683,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
-    let token = EffectScope { models: &Default::default(), world: &read, session: session.effect_resources() };
+    let token = EffectScope { graphics: &Default::default(), world: &read, session: session.effect_resources() };
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
@@ -742,7 +742,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
-    let token = EffectScope { models: &Default::default(), world: &read, session: session.effect_resources() };
+    let token = EffectScope { graphics: &Default::default(), world: &read, session: session.effect_resources() };
     let table = &session.graphic_effects;
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -786,7 +786,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -849,7 +849,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -883,7 +883,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -923,7 +923,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
@@ -975,7 +975,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
