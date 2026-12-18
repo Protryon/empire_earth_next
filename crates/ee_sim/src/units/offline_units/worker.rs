@@ -18,6 +18,7 @@ use ee_base::{
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const AMBIENT: u32 = EEUnitCategory::kUnitCategoryAmbient as u32;
 const PROJECTILE: u32 = EEUnitCategory::kUnitCategoryProjectile as u32;
 const BUILDING: u32 = EEUnitCategory::kUnitCategoryBuilding as u32;
 const GATE: u32 = EEUnitCategory::kUnitCategoryGate as u32;
@@ -106,12 +107,19 @@ impl Contact {
 }
 
 // Units created by a scenario have motion fields before starting a
-// movement command. Path points have no movement script at all.
+// movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
     class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || class.fields.mCategory == LAND
 }
 
 fn supports(class: &UnitClass) -> bool {
+    // Native patrol points have complex state and a registered idle command
+    // even though the database row is ambient and has no physics model.
+    if class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+        return class.fields.mCategory == AMBIENT
+            && class.fields.mIsComplex == 0
+            && class.links.mPhysicsModel.raw() == 0;
+    }
     if class.fields.mIsComplex != 1 {
         return false;
     }
@@ -223,12 +231,24 @@ impl Worker {
             return false;
         }
         if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
-            return self.ship.is_none() && !self.citizen && self.command.is_none();
+            return self.ship.is_none()
+                && !self.citizen
+                && self
+                    .command
+                    .is_none_or(|(action, _)| category == AMBIENT && action == EEUnitActionID::kActionIdle as u32);
         }
         use EEUnitActionID::*;
         match category {
             CITIZEN => self.command.is_none_or(|(kind, _)| {
-                ![kActionUnloadTransport, kActionFly, kActionCircle, kActionClosed].map(|id| id as u32).contains(&kind)
+                ![
+                    kActionUnloadTransport,
+                    kActionFly,
+                    kActionCircle,
+                    kActionClosed,
+                    kActionShouldIReturnToInitialContactLocation,
+                ]
+                .map(|id| id as u32)
+                .contains(&kind)
             }),
             PROJECTILE => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionAdvance as u32),
             FISHER => self.command.is_none_or(|(kind, _)| {
@@ -267,6 +287,7 @@ impl Worker {
                                 ]
                                 .iter()
                                 .any(|&action| action as u32 == kind))
+                            || (category == LAND && kind == kActionShouldIReturnToInitialContactLocation as u32)
                             || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
@@ -361,6 +382,9 @@ impl Worker {
             kActionResourcesRotting,
             kActionResourcesDepleting,
             kActionIdle,
+            // Land units can run this decision during disengagement.
+            // The original contact is in the movement row, independent of a goal.
+            kActionShouldIReturnToInitialContactLocation,
             kActionFaceEnemyUnit,
             kActionLookForEnemies,
             kActionWaitForReload,
