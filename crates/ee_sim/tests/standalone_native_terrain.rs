@@ -622,6 +622,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(&lists, steps);
         let mut session = prepared.into_session(Default::default()).unwrap();
         if let Some(expected) = native_reference::first_ct(path, &clock.saved_physics(), header.speed).unwrap() {
+            assert_eq!(
+                session.sample(),
+                expected.loaded,
+                "loaded state before communications tick {} in {}",
+                expected.ct,
+                path.display()
+            );
             let mut replies = ee_sim::ai::llm::ReplyReplay::default();
             for index in 0..expected.header.ticks {
                 let mut messages = [];
@@ -641,20 +648,12 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert!(result.skipped_dumps.is_empty());
                 assert!(result.tick.unwrap().is_some());
             }
-            let actual = session.sample();
             assert_eq!(
-                actual,
-                world_save::NativeSample {
-                    tick: expected.tick,
-                    completed: expected.tick,
-                    ms: expected.ms,
-                    rng: expected.rng,
-                    oos: expected.oos,
-                    units: expected.units,
-                    ai: expected.ai,
-                },
-                "first continued communications tick {}",
-                expected.ct
+                session.sample(),
+                expected.resumed,
+                "first continued communications tick {} in {}",
+                expected.ct,
+                path.display()
             );
         }
     }

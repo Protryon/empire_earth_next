@@ -1,6 +1,9 @@
 //! Match a current save to its continued EE-SIM run. The trace has one
 //! row per advancing communications tick and omits the actual packets.
-use ee_sim::{netmsg::batch::TickHeader, units::physics_save::EeUnitsPhysicsSaved};
+use ee_sim::{
+    netmsg::batch::TickHeader,
+    units::{physics_save::EeUnitsPhysicsSaved, world_save::NativeSample},
+};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -9,14 +12,10 @@ use std::{
 #[derive(Debug, PartialEq, Eq)]
 pub struct Expected {
     pub ct: u32,
-    pub tick: u32,
-    pub ms: i32,
-    pub rng: u32,
-    pub oos: u32,
+    pub loaded: NativeSample,
+    pub resumed: NativeSample,
     pub header: TickHeader,
     pub ticks_per_second: u32,
-    pub units: (u32, u32),
-    pub ai: u32,
 }
 
 fn sidecar(path: &Path) -> Option<PathBuf> {
@@ -49,6 +48,22 @@ struct Row {
     units: (u32, u32),
     ai: u32,
     inputs: u32,
+}
+
+impl Row {
+    fn sample(self) -> NativeSample {
+        NativeSample {
+            tick: self.tick,
+            completed: self.pt,
+            ms: self.ms,
+            rng: self.rng,
+            // Load resets the processed input count. Subtract the original
+            // count at both boundaries, as in tools/sim_oracle.py.
+            oos: self.oos.wrapping_sub(self.inputs),
+            units: self.units,
+            ai: self.ai,
+        }
+    }
 }
 
 fn row(line: &str) -> Option<Row> {
@@ -100,15 +115,10 @@ fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32) -> Result<Expec
     let speed_divisor = u8::try_from(ticks_per_second).ok().filter(|&n| n != 0).ok_or("invalid saved rate")?;
     Ok(Expected {
         ct: next.ct,
-        tick: next.tick,
-        ms: next.ms,
-        rng: next.rng,
-        // Like tools/sim_oracle.py, remove the input counter reset on load.
-        oos: next.oos.wrapping_sub(next.inputs),
+        loaded: at.sample(),
+        resumed: next.sample(),
         header: TickHeader { inputs: 0, ticks, speed_divisor },
         ticks_per_second,
-        units: next.units,
-        ai: next.ai,
     })
 }
 
@@ -138,14 +148,26 @@ mod tests {
             expected(LOG, &clock(), 2.5).unwrap(),
             Expected {
                 ct: 1144,
-                tick: 16016,
-                ms: 1001000,
-                rng: 0x5071cac4,
-                oos: 0x70c4b588,
+                loaded: NativeSample {
+                    tick: 16002,
+                    completed: 16002,
+                    ms: 1000125,
+                    rng: 0x77b0754e,
+                    oos: 0xca91002a,
+                    units: (231, 0x1a121a06),
+                    ai: 0x38ce3254,
+                },
+                resumed: NativeSample {
+                    tick: 16016,
+                    completed: 16016,
+                    ms: 1001000,
+                    rng: 0x5071cac4,
+                    oos: 0x70c4b588,
+                    units: (230, 0xe78479e0),
+                    ai: 0x38ce3254,
+                },
                 header: TickHeader { inputs: 0, ticks: 14, speed_divisor: 40 },
                 ticks_per_second: 40,
-                units: (230, 0xe78479e0),
-                ai: 0x38ce3254,
             }
         );
     }
