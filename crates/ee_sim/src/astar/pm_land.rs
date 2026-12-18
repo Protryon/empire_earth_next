@@ -359,7 +359,9 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
         }
         let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
         let handle = world.units().handle_of(walker.key).ok_or(Error::Failed)?;
-        let saved = PathSearch::save_route(world, node, handle, walker.machine).ok_or(Error::Failed)?;
+        let saved = PathSearch::checked_route(world, node, handle, walker.machine)
+            .and_then(|search| search.save_route(node))
+            .ok_or(Error::Failed)?;
         saved.write(&mut bytes);
         bytes.put(Item::I32(node.l34));
     }

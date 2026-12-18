@@ -677,10 +677,9 @@ impl PathSearch {
         Some(search)
     }
 
-    pub(super) fn save_route(world: &crate::World, node: &Node, unit: u64, kind: i32) -> Option<SavedSearch> {
-        let search = Self::checked_route(world, node, unit, kind)?;
+    pub(super) fn save_route(&self, node: &Node) -> Option<SavedSearch> {
         let mut saved = SavedSearch::from_node(node);
-        search.save(&mut saved.m, &mut saved.lists).then_some(saved)
+        self.save(&mut saved.m, &mut saved.lists).then_some(saved)
     }
 
     /// Construct detached machines before retaining any units or allocating
