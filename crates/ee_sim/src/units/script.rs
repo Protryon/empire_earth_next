@@ -454,11 +454,11 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
         .map_or(0, |a| action_addr(a))
 }
 
-/// Bind a moving worker to the destination's linked script. Include the
+/// Bind a unit to the destination's linked script. Include the
 /// instruction order and branch targets in the definition fingerprint.
 /// Script addresses are checked locally but never written to the archive.
 #[cfg(not(test))]
-pub(super) fn movement_command(
+pub(super) fn command_signature(
     world: &crate::World,
     class: &crate::world::UnitClass,
     kind: u32,
