@@ -17,7 +17,6 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
-#[cfg(not(test))]
 use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Mutex};
 
@@ -96,7 +95,6 @@ impl PauseState {
 /// A waiter keeps its own reference and never holds the sender lock while waiting.
 #[derive(Default)]
 pub(crate) struct GraphicsSignals {
-    #[cfg(not(test))]
     owner: Option<Arc<Graphics>>,
     pause: PauseState,
     render_now: Option<Event>,
@@ -188,7 +186,7 @@ pub(crate) fn release(release: Release) {
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| crate::graphics_owner::with_gx(|gx| release.run(gx)));
+    crate::gamecpp::texture_manager::serialized(|| crate::sim_world::cell().graphics().with_gx(|gx| release.run(gx)));
 }
 
 /// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
@@ -198,7 +196,7 @@ fn drain_releases(state: &GraphicsSignals) {
         return;
     }
     crate::gamecpp::texture_manager::serialized(|| {
-        crate::graphics_owner::with_gx(|gx| {
+        state.owner.as_ref().expect("queued releases belong to a worker").with_gx(|gx| {
             for release in pending {
                 release.run(gx);
             }
@@ -273,7 +271,7 @@ fn frame_access<R>(_: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
 
 #[cfg(not(test))]
 fn frame_access<R>(id: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
-    let owner = signals(id).and_then(|state| state.owner.clone()).unwrap_or_else(crate::graphics_owner::active);
+    let owner = gf(&mut Ffi, id).signals.owner.clone().expect("frame with no graphics worker");
     owner.access(f)
 }
 
@@ -298,7 +296,6 @@ ee_base::seam! {
     fn objects_push(graphics: GraphicsId, object: usize) = rust::objects_push;
     fn objects_pop(graphics: GraphicsId) = rust::objects_pop;
     fn objects_clear(graphics: GraphicsId) = rust::objects_clear;
-    fn raster_restore_all(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = rust::raster_restore_all;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
@@ -312,7 +309,6 @@ ee_base::seam! {
     fn raster_overdraw(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
     fn raster_no_texture(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
     fn raster_clear_view(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_clear_view;
-    fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) = crate::rts::ge_direct::raster_clear_rect;
     fn raster_begin(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
     fn raster_end(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
     fn raster_show(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
@@ -365,10 +361,6 @@ mod rust {
     }
     pub fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, graphics, draw_mouse, show_scene)
-    }
-    /// The screen's surfaces restored on the graphics thread, which does not hold the system there yet.
-    pub fn raster_restore_all(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-        crate::graphics_owner::with_gx(|gx| crate::rts::ge_direct::raster_restore_all(gx, rasterizer, screen))
     }
     pub fn game_restore_surfaces(graphics: GraphicsId) -> i32 {
         game::ee_gamecpp_gfx_restore_surfaces(graphics)
@@ -451,8 +443,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let done = Some(Event::new(true));
     let queue_done = Some(Event::new(true));
     let state = Arc::new(GraphicsSignals {
-        #[cfg(not(test))]
-        owner: Some(crate::graphics_owner::active()),
+        owner: Some(session.0.graphics()),
         render_now,
         created,
         done,
@@ -683,8 +674,6 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
 /// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked; lost surfaces
 /// restored on failure.
 pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
-    // TEST ONLY: the reference scenes' frozen clock (fixture `freeze`; it pins nothing unless asked)
-    crate::fixture::scene::pin_render_clock();
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
     let pointer = draw_mouse.then(|| super::frame::pointer(c.mouse(graphics))).flatten();
@@ -699,6 +688,10 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     let result = frame_access(graphics, |system| {
         #[cfg(all(feature = "test_profile", not(test)))]
         let entered = std::time::Instant::now();
+        #[cfg(not(test))]
+        crate::fixture::scene::pin_render_clock(|now| crate::gamecpp::render_object::restart_frame_clocks(system, now));
+        #[cfg(test)]
+        crate::fixture::scene::pin_render_clock(|_| {});
         #[cfg(not(test))]
         super::frame::begin(system);
         let f = gf(c, graphics);
@@ -947,7 +940,8 @@ pub fn construct_direct(
 #[cfg(not(test))]
 pub fn destruct_direct(graphics: GraphicsId) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
-    crate::gamecpp::render_object::release_scene();
+    let owner = gf(&mut Ffi, graphics).session.as_ref().expect("graphics session").0;
+    crate::gamecpp::render_object::release_scene(owner);
     destruct(&mut Ffi, graphics, |thread| {
         if let Some(thread) = thread {
             let _ = ee_base::ts::SCHEDULER.unregister(&thread);
@@ -961,7 +955,7 @@ pub fn destruct_direct(graphics: GraphicsId) {
 pub fn restore_surfaces_direct(graphics: GraphicsId) -> i32 {
     let screen = gf(&mut Ffi, graphics).mScreen;
     let rasterizer = Ffi.rasterizer(graphics);
-    Ffi.raster_restore_all(rasterizer, screen)
+    frame_access(graphics, |g| super::ge_direct::raster_restore_all(&mut g.gx(), rasterizer, screen))
 }
 
 /// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.

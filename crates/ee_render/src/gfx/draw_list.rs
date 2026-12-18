@@ -80,11 +80,7 @@ pub struct SceneReads {
 pub enum Resources {
     /// The renderer's: the built models in its tables, textures loaded by
     /// `load_texture`, the screen's 32-bit texture support.
-    Live {
-        graphics: fn() -> std::sync::Arc<crate::gfx::raster::Graphics>,
-        load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture,
-        texture_32bit: fn() -> bool,
-    },
+    Live { load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture, texture_32bit: fn() -> bool },
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
@@ -380,7 +376,10 @@ pub struct DrawList<'s> {
 }
 
 /// The graphics system a list is made in, lent for each build or read.
-struct Held<'s>(std::cell::RefCell<&'s mut System>);
+enum Held<'s> {
+    Frame(std::cell::RefCell<&'s mut System>),
+    Outside(&'s crate::gfx::raster::Graphics),
+}
 
 impl std::fmt::Debug for Held<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -401,15 +400,23 @@ impl DrawList<'static> {
 }
 
 impl<'s> DrawList<'s> {
+    pub(crate) fn outside_frame(
+        resources: Resources,
+        reads: Option<SceneReads>,
+        graphics: &'s crate::gfx::raster::Graphics,
+    ) -> Self {
+        Self { resources, reads, items: Vec::new(), held: Some(Held::Outside(graphics)) }
+    }
+
     /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
     /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
-        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
+        DrawList { resources, reads, items: Vec::new(), held: Some(Held::Frame(std::cell::RefCell::new(system))) }
     }
 
     /// Consume the same borrow used for the list's reads and builds.
     pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
-        let Held(system) = self.held.take().expect("held list");
+        let Some(Held::Frame(system)) = self.held.take() else { unreachable!("held list") };
         self.replay(table, system.into_inner());
     }
 }
@@ -561,9 +568,10 @@ impl DrawList<'_> {
     /// log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
-            Resources::Live { graphics, .. } => match &self.held {
-                Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
-                None => graphics().access(|g| f(&mut g.renderer().raster_tables())),
+            Resources::Live { .. } => match &self.held {
+                Some(Held::Frame(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
+                None => unreachable!("live list needs a graphics owner"),
+                Some(Held::Outside(graphics)) => graphics.access(|g| f(&mut g.renderer().raster_tables())),
             },
             #[cfg(test)]
             Resources::Log { tables, .. } => f(&mut tables.borrow_mut().tables()),

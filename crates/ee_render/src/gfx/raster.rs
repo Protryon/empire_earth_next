@@ -207,8 +207,6 @@ impl EeGfxTextureLoad {
 /// holds (`DrawList::replay`) and lock nothing; the reads and the texture loads stay plain (a list takes them while
 /// it is made, outside the system).
 pub struct EeGfxRaster {
-    /// The game's graphics owner for work initiated outside a frame.
-    pub graphics: fn() -> std::sync::Arc<Graphics>,
     /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
     pub lighting: fn(system: &mut System, kind: EeGfxLighting),
     /// `Draw(model, screen, opacity, gOrthographicView)`
@@ -318,21 +316,20 @@ impl EeGfxRaster {
 
     /// How a draw list builds models and loads textures.
     pub fn resources(&self) -> Resources {
-        Resources::Live { graphics: self.graphics, load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
     }
 
     /// An effect operation outside the frame. Its host may itself need graphics access, so borrow the
     /// owner's system only for table operations and replay. Most steps produce no items at all.
-    pub(crate) fn effect<T>(&self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
-        let mut list = if draws {
-            let state = (self.graphics)().access(|g| g.renderer().scene_state_mut().clone());
-            DrawList::new(self.resources(), self.scene_reads_from(state))
-        } else {
-            DrawList::unread(self.resources())
-        };
+    pub(crate) fn effect<T>(&self, graphics: &Graphics, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
+        let reads = draws.then(|| {
+            let state = graphics.access(|g| g.renderer().scene_state_mut().clone());
+            self.scene_reads_from(state)
+        });
+        let mut list = DrawList::outside_frame(self.resources(), reads, graphics);
         let result = f(&mut list);
         if !list.items().is_empty() {
-            (self.graphics)().access(|system| list.replay(self, system));
+            graphics.access(|system| list.replay(self, system));
         }
         result
     }
@@ -390,11 +387,15 @@ pub(crate) mod no_system {
         unreachable!("the tests have no graphics system")
     }
 
-    pub enum Graphics {}
+    #[derive(Default)]
+    pub struct Graphics(crate::media::GameMedia);
 
     impl Graphics {
+        pub fn media(&self) -> &crate::media::GameMedia {
+            &self.0
+        }
         pub fn access<R>(&self, _: impl FnOnce(&mut System) -> R) -> R {
-            match *self {}
+            locked()
         }
     }
 }

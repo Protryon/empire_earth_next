@@ -79,7 +79,7 @@ impl ee_sim::world::game_hooks::GameWorld for TestArena {
 }
 
 struct World<'a> {
-    models: std::sync::Arc<crate::model_cache::ModelCache>,
+    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
@@ -205,7 +205,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
-        models: Default::default(),
+        graphics: Default::default(),
         session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
         owner,
         token: ee_sim::world::WorldRead::unpublished_for(owner),
@@ -247,7 +247,7 @@ fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize
         owner: w.owner,
         refs: EeGfxEffectRefs { head: r, unit_graphic },
         unit: EffectUnit {
-            token: EffectScope { models: &w.models, world: &w.token, session: &w.session },
+            token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
             handle: w.unit_handles[unit],
             id: Some(w.unit_ids[unit]),
         },
@@ -283,12 +283,15 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     let handle = w.unit_handles[0];
     let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
     for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
-        let unit =
-            EffectUnit { token: EffectScope { models: &w.models, world: &w.token, session: &w.session }, handle, id };
+        let unit = EffectUnit {
+            token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
+            handle,
+            id,
+        };
         assert_eq!(unit.read(|_, u| u.unit_id()), Some(w.unit_ids[0]));
     }
     let missing = EffectUnit {
-        token: EffectScope { models: &w.models, world: &w.token, session: &w.session },
+        token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
         handle: 0,
         id: Some(w.unit_ids[0]),
     };
@@ -301,7 +304,7 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
     let w = world(&owner, EffectKind(0x40));
     let id = w.unit_ids[0];
     let unit = EffectUnit {
-        token: EffectScope { models: &w.models, world: &w.token, session: &w.session },
+        token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
         handle: w.unit_handles[0],
         id: Some(id),
     };
@@ -504,7 +507,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
 
     // Picking a point on a nonzero target consults the effect's unit owner.
     // Doing that inside the record edit would borrow the same arena slot twice.
-    let token = EffectScope { models: &w.models, world: &w.token, session: &w.session };
+    let token = EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::BetweenUnits,
         graphic_effect: w.effect.id(),
@@ -526,6 +529,6 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
 
     assert_eq!(tracer.weapon_tag_point, 7);
     assert_eq!(tracer.target_point, Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
-    // Both models use their default point, from (10,20,3) to (13,24,3).
+    // Both graphics use their default point, from (10,20,3) to (13,24,3).
     assert!((tracer.length - 5.0).abs() < 0.001);
 }

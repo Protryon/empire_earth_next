@@ -17,8 +17,7 @@ pub struct System {
     pub(crate) presenter: Presenter,
 }
 
-/// The graphics worker retains its run's owner. Startup, shutdown and legacy callbacks without a worker
-/// borrow the same owner through a weak registration. The registration never retains media or GPU resources.
+/// The graphics worker retains its run's owner. Startup and shutdown borrow the same owner.
 pub struct Graphics {
     system: Mutex<Option<System>>,
     media: crate::media::GameMedia,
@@ -36,6 +35,10 @@ impl Graphics {
 
     pub fn media(&self) -> &crate::media::GameMedia {
         &self.media
+    }
+
+    pub fn with_gx<R>(&self, f: impl FnOnce(&mut crate::dx7::gx::SystemGx<'_>) -> R) -> R {
+        self.access(|system| f(&mut system.gx()))
     }
 
     pub fn access<R>(&self, f: impl FnOnce(&mut System) -> R) -> R {

@@ -35,9 +35,9 @@ pub(crate) fn check_capture(
     }
 }
 
-fn owned_world() -> WorldStore {
+fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
-    let mut world = World::with_models(crate::graphics_owner::media().models.model_reader());
+    let mut world = World::with_models(graphics.media().models.model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -133,9 +133,7 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
-    // The library entry has no window loop or sim driver to retain the run for its callbacks.
-    #[cfg(not(test))]
-    embedded_graphics: Option<std::sync::Arc<ee_render::renderer::system::Graphics>>,
+    pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
@@ -219,17 +217,20 @@ impl WorldCell {
             .clone()
     }
 
-    fn new() -> Self {
+    pub(crate) fn graphics(&self) -> std::sync::Arc<ee_render::renderer::system::Graphics> {
+        self.graphics_run.retain()
+    }
+
+    fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> Self {
         #[cfg(not(test))]
-        let world = owned_world();
+        let world = owned_world(&graphics);
         #[cfg(not(test))]
         let shared = world.shared();
         Self {
             gate: RwGate::new(),
             #[cfg(not(test))]
             llm: Default::default(),
-            #[cfg(not(test))]
-            embedded_graphics: None,
+            graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
@@ -254,7 +255,8 @@ impl WorldCell {
 
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
-        let access = WorldStore::new(World::new());
+        let graphics = crate::graphics_owner::start();
+        let access = WorldStore::new(World::with_models(graphics.media().models.model_reader()));
         let shared = access.shared();
         Self {
             gate: RwGate::new(),
@@ -265,6 +267,7 @@ impl WorldCell {
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
+            graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             world: Some(access),
             shared: Some(shared),
             lock_ready: AtomicBool::new(false),
@@ -275,15 +278,11 @@ impl WorldCell {
 
 static WORLD: OnceLock<WorldCell> = OnceLock::new();
 
-/// The library entry owns its graphics resources for the same lifetime as its published world.
-#[cfg(not(test))]
-pub(super) fn init_embedded() {
-    WORLD.get_or_init(|| {
-        let graphics = crate::graphics_owner::start();
-        let mut owner = WorldCell::new();
-        owner.embedded_graphics = Some(graphics);
-        owner
-    });
+/// Publish the same model registry that the driver and its workers use.
+/// The legacy engine publishes one world per process.
+pub(super) fn install(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> &'static WorldCell {
+    WORLD.set(WorldCell::new(graphics)).expect("game world initialized twice");
+    cell()
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -300,7 +299,10 @@ thread_local! {
 }
 
 pub(crate) fn cell() -> &'static WorldCell {
-    WORLD.get_or_init(WorldCell::new)
+    #[cfg(test)]
+    return WORLD.get_or_init(|| WorldCell::new(crate::graphics_owner::start()));
+    #[cfg(not(test))]
+    WORLD.get().expect("game callback before world initialization")
 }
 
 pub(crate) fn installed_cell() -> Option<&'static WorldCell> {
@@ -528,7 +530,7 @@ impl WorldScope {
     }
 }
 
-/// RAII guard marking Graphics Passes 1–3 (`scene_starting`, `render_scene`, `frame_done`), during
+/// RAII guard marking Graphics Passes 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 (`scene_starting`, `render_scene`, `frame_done`), during
 /// which the graphics thread holds no [`World`] lock and must never read [`World`].
 pub struct RenderDrawPassGuard {
     prev: bool,
@@ -541,7 +543,7 @@ impl Drop for RenderDrawPassGuard {
     }
 }
 
-/// Marks the current thread as executing Graphics Passes 1–3 until the returned guard drops.
+/// Marks the current thread as executing Graphics Passes 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 until the returned guard drops.
 pub fn enter_render_draw_pass() -> RenderDrawPassGuard {
     let prev = IN_RENDER_DRAW_PASS.with(|c| {
         let old = c.get();
@@ -678,8 +680,9 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
+                    let graphics = self.graphics();
                     let token = EffectScope {
-                        models: &crate::graphics_owner::media().models,
+                        graphics: &graphics,
                         world: &effect_world(),
                         session: self.shared.effect_resources(),
                     };
@@ -687,8 +690,9 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::AreaIcon(icon) => {
+                    let graphics = self.graphics();
                     let token = EffectScope {
-                        models: &crate::graphics_owner::media().models,
+                        graphics: &graphics,
                         world: &effect_world(),
                         session: self.shared.effect_resources(),
                     };
@@ -1149,7 +1153,7 @@ mod tests {
     fn a_world_rejects_nested_reads_and_writes_and_recovers_after_unwind() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
 
-        let world = owned_world();
+        let world = owned_world(&crate::graphics_owner::start());
         let outer = Location::caller();
         let inner = Location::caller();
         for write in [false, true] {

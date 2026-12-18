@@ -1387,7 +1387,7 @@ pub(crate) fn md_preview(call: &FormCallHead) {
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
-/// Latest value of the local player’s statistics series 5.
+/// Latest value of the local playerâ€™s statistics series 5.
 pub(crate) fn group_conversions() -> i32 {
     crate::gamecpp::world_stats::player_last(
         crate::gamecpp::records::user_interface().owner,
@@ -1770,7 +1770,7 @@ pub(crate) fn conductor_volume() -> f32 {
 
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
 pub(crate) fn rasterizer_release_screen(index: u32) {
-    crate::gamecpp::app_direct_ops::release_window_on(index);
+    crate::gamecpp::app_direct_ops::release_window_on(&crate::sim_world::cell().graphics(), index);
 }
 
 /// `ESVERIFY_AT(result == keseOK, 252)`.

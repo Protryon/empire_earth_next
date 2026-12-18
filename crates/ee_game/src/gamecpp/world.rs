@@ -305,7 +305,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     if !ee_base::util::system::shutdown_in_progress() && map() != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
-        crate::gamecpp::sim_calls::picker_reset();
+        crate::gamecpp::sim_calls::picker_reset(owner);
         super::picker::lock_default(false);
     }
     if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
@@ -556,13 +556,13 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) 
 
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn ee_gamecpp_world_dump_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     w: *mut c_void,
     file: ee_base::fs::FileHandle,
     leaks: bool,
 ) {
     let w = w as P;
-    let (report, effects) = owner.inspect(|world| {
+    let (report, effects) = owner.inspect(std::panic::Location::caller(), |world| {
         let players = (0..num_players()).map(|i| player(w, i) as u64);
         (ee_sim::units::player_rest::MediaReport::capture(world, players, leaks), world.shared.graphic_effects.clone())
     });
@@ -577,7 +577,7 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file);
     super::db_media::terrain_dump(file);
-    super::app_direct::dump_textures_and_models(file);
+    super::app_direct::dump_textures_and_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
@@ -960,7 +960,7 @@ pub(crate) fn ee_gamecpp_world_start_game(
     #[cfg(not(test))]
     super::scenario_host::graphics_post(0x503, 0);
     super::picker::lock_default(true);
-    crate::gamecpp::sim_calls::picker_reset();
+    crate::gamecpp::sim_calls::picker_reset(owner);
     super::picker::lock_default(false);
     super::minimap::ee_gamecpp_minimap_refresh();
     super::app_direct::path_manager_call(5);

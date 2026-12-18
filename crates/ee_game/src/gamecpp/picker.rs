@@ -72,16 +72,20 @@ pub(crate) fn pick_default_at(
     unit
 }
 
-fn set_entry_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    crate::graphics_owner::media().models.set_placed_model(slot, model)
+fn set_entry_model(
+    owner: &crate::sim_world::WorldCell,
+    slot: &mut Option<ModelHandle>,
+    model: Option<ModelHandle>,
+) -> CollisionModelId {
+    owner.graphics().media().models.set_placed_model(slot, model)
 }
 
 /// Release the previous frame's models and adopt the current frame's view.
-pub fn reset() {
+pub fn reset(owner: &crate::sim_world::WorldCell) {
     let mut k = unit_picker();
     let n = k.count as usize;
     for e in &mut k.entries[..n] {
-        e.collision_model = set_entry_model(&mut e.model, None);
+        e.collision_model = set_entry_model(owner, &mut e.model, None);
     }
     k.count = 0;
     k.models = WeakCollisionStore::default();
@@ -138,7 +142,7 @@ pub fn add_unit(
     let entry = &mut picker.entries[index as usize];
     entry.unit_id = id;
     if let Some((model, volumes, collision_model, scale, frame)) = model {
-        let _ = set_entry_model(&mut entry.model, model);
+        let _ = set_entry_model(owner, &mut entry.model, model);
         entry.volumes = volumes;
         entry.collision_model = collision_model;
         entry.scale = scale;
@@ -148,7 +152,7 @@ pub fn add_unit(
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
         let model = ee_render::gfx::effect_reads::Gobj(object as usize).model(0);
-        entry.collision_model = set_entry_model(&mut entry.model, model);
+        entry.collision_model = set_entry_model(owner, &mut entry.model, model);
         entry.volumes = None;
         let scale = scale.expect("live unit stats for picker scale");
         entry.location = *loc;
@@ -233,7 +237,7 @@ impl PickHost for Walk<'_> {
                 self.orthographic,
             );
         }
-        let info = ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, entry.model);
+        let info = ee_render::gfx::effect_reads::model_info_in(&self.owner.graphics().media().models, entry.model);
         ee_sim::geom::visibility::placed_pixel_size(
             &entry.location,
             entry.scale,

@@ -254,7 +254,11 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 enum HostCmd<'a> {
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
-    RastClear(Option<ee_render::ge::cppobj::SurfaceShell>, ee_base::math::types::GeRectangle),
+    RastClear(
+        &'a ee_render::renderer::system::Graphics,
+        Option<ee_render::ge::cppobj::SurfaceShell>,
+        ee_base::math::types::GeRectangle,
+    ),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -266,10 +270,10 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     match cmd {
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
-        HostCmd::RastClear(surf, rect) => {
+        HostCmd::RastClear(graphics, surf, rect) => {
             use ee_render::dx7::gx::RawHost;
             let surface = surf.expect("a surface").surface();
-            crate::graphics_owner::with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
+            graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
             0
         }
         #[cfg(not(test))]
@@ -742,15 +746,20 @@ pub(crate) fn screen_supports_32(target: ColorTarget, sid: u32) -> bool {
 }
 
 /// Clears the primary (`secondary=false`) or secondary (`secondary=true`) surface of `screen` to black.
-pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::types::GeRectangle) {
+pub(crate) fn rast_clear(
+    graphics: &ee_render::renderer::system::Graphics,
+    secondary: bool,
+    screen: u32,
+    rect: &ee_base::math::types::GeRectangle,
+) {
     #[cfg(not(test))]
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
-        exec_host(HostCmd::RastClear(surf, *rect));
+        exec_host(HostCmd::RastClear(graphics, surf, *rect));
     }
     #[cfg(test)]
-    let _ = (secondary, screen, rect);
+    let _ = (graphics, secondary, screen, rect);
 }
 
 /// Loads or unloads a player's unit-class upgrade media.
@@ -979,10 +988,13 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.
-pub(crate) fn surface_pixels(surface: ee_render::ge::cppobj::SurfaceShell) -> Option<Vec<u32>> {
+pub(crate) fn surface_pixels(
+    _graphics: &ee_render::renderer::system::Graphics,
+    surface: ee_render::ge::cppobj::SurfaceShell,
+) -> Option<Vec<u32>> {
     #[cfg(not(test))]
     {
-        crate::rts::ge_direct::surf_pixels(surface)
+        crate::rts::ge_direct::surf_pixels(_graphics, surface)
     }
     #[cfg(test)]
     {

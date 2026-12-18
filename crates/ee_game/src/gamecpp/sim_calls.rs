@@ -23,8 +23,8 @@ pub fn create_unit_classes(owner: &crate::sim_world::WorldCell) {
 }
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`
-pub fn picker_reset() {
-    super::picker::reset();
+pub fn picker_reset(owner: &crate::sim_world::WorldCell) {
+    super::picker::reset(owner);
 }
 
 /// Database teardown releases template slots first. Effects retain their

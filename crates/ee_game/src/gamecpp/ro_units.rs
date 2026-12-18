@@ -41,13 +41,13 @@ impl Opacity<'_> {
 impl OpacityHost for Opacity<'_> {
     fn model_center(&mut self, unit: UnitId, index: u32) -> Ge3DPoint {
         ee_render::gfx::effect_reads::model_center(
-            &crate::graphics_owner::media().models,
+            &self.owner.graphics().media().models,
             self.unit_model_part(unit, index),
         )
     }
     fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32 {
         ee_render::gfx::effect_reads::model_radius(
-            &crate::graphics_owner::media().models,
+            &self.owner.graphics().media().models,
             self.unit_model_part(unit, index),
             frame as usize,
         )

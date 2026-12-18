@@ -67,7 +67,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        models: &Default::default(),
+        graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };

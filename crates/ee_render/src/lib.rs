@@ -5,6 +5,7 @@
 // `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
 // only those.
+#![recursion_limit = "256"]
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 /// The DX7 plug-in's emulation (R4 deletes it).

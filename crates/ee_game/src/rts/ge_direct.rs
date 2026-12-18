@@ -66,10 +66,6 @@ pub fn raster_clear_view(g: &mut ee_render::renderer::system::System, rasterizer
     let r = rs(rasterizer, screen).view_rectangle();
     rs(rasterizer, screen).clear_black_on(&mut g.gx(), &r);
 }
-/// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
-pub fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) {
-    rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
-}
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(
     g: &mut ee_render::renderer::system::System,
@@ -133,8 +129,11 @@ pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
     let surface = checked(surface);
     [surface.logical_size(false), surface.logical_size(true)]
 }
-pub(crate) fn surf_pixels(surface: SurfaceShell) -> Option<Vec<u32>> {
-    crate::graphics_owner::with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
+pub(crate) fn surf_pixels(
+    _graphics: &ee_render::renderer::system::Graphics,
+    surface: SurfaceShell,
+) -> Option<Vec<u32>> {
+    _graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
 }
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
 pub fn surf_copy(
