@@ -970,6 +970,7 @@ fn fill_live(
         }
     }
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
     if candidate.tree {
         fill_object_at(out).object = source as u64;
     } else {
@@ -1019,7 +1020,6 @@ fn fill_live(
         Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
     })
     .expect("a live render candidate");
-    let graphic = Gobj::of(&owner.shared().graphics, source);
     match filled {
         Filled::Tree { selected, transformation } => {
             if selected {
@@ -1027,9 +1027,9 @@ fn fill_live(
             }
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
-            insert(RenderMap::Objects(layer), graphic.as_ref().and_then(|g| g.texture(index as usize)), out);
+            insert(RenderMap::Objects(layer), graphic.texture(index as usize), out);
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(RenderMap::Objects(Layer::Shadow), graphic.as_ref().and_then(|g| g.shadow_texture()), out);
+            insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
             set_object_count(pool_index + 1);
         }
         Filled::Unit { fighting, circle_draw, is_foundation } => {
@@ -1044,9 +1044,9 @@ fn fill_live(
                 super::media_load(source2, true);
             }
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(RenderMap::Units(layer), graphic.as_ref().and_then(|g| g.texture(animation as usize)), out);
+            insert(RenderMap::Units(layer), graphic.texture(animation as usize), out);
             if complex != 0 && !is_foundation {
-                insert(RenderMap::Units(Layer::Shadow), graphic.as_ref().and_then(|g| g.shadow_texture()), out);
+                insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
             }
             set_unit_count(pool_index + 1);
         }

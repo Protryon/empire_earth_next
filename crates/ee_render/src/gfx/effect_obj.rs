@@ -1495,7 +1495,7 @@ pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map_or(0, |o| o.0 as u64);
+    let object = token.graphic(g).object().map_or(0, |o| o.handle() as u64);
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
