@@ -6,28 +6,31 @@ This is where the next coordinator of the idiomatic-renderer work starts. The wo
 
 ## State
 
-- **`rust` (`origin/rust`)** holds batches 1 to 9. The last push was batch 9, `9e9d252ecb`.
-- **`render-batch`** (local branch, worktree `.dev/worktree/sharp-canyon`) is batch 10: `rust` plus the tips below.
-  It builds, and workspace clippy `-D warnings` and rustfmt are clean. Batch 10 has **not** had its full checks; that
-  is the first job (see "Next steps").
+- **`rust` (`origin/rust`)** holds batches 1 to 10. Batch 10 was pushed as `e5126f5a62`, merged with `origin/rust`
+  (480 commits from the other lanes; clean merge, workspace clippy `-D warnings` and rustfmt clean).
+- Batch 10 passed the full checks at `2a2dd6a9a6`, before p0-gamecpp's last slice and the `origin/rust` merge:
+  - the rust gate (9,877 tests);
+  - both builds;
+  - oracle seed 2 identical (7,879 lines);
+  - render_compare core: 27 of 27 shots at 0.0000% against batch 9. The new reference run is
+    `build/render_compare/runs/20261217-194708-batch10-2a2d` in the sharp-canyon worktree;
+  - `GATES PASS`;
+  - the ratchet, with no rises;
+  - eemodel cppgate, 7,104 of 7,104 digests equal.
 - Batch 10 holds these tips:
 
   | Lane | Tip | What |
   |---|---|---|
-  | p0-gamecpp | `ce2a71c3cf` | Save chunks and checksum sets behind their own locks; `at_head_mut` users 79 → 59 |
+  | p0-gamecpp | `459247ac2a` | Save chunks, checksum sets and the save header behind their own locks (`with_header` / `edit_header`); `at_head_mut` users 79 → 46. The last slice (`2c4b49eb52`..`459247ac2a`) passed the lane gate only |
   | r4-dx7 | `e2bce81786` | `GameMedia { models, textures }` behind one temporary static; gobj_media, effect_reads and raster_direct take the model cache as a parameter |
-  | r4-ge | `17d0c1c63b` | The rasterizer record behind two closures; the texobj test replay without a raw pointer |
-  | r4-gfx | `668e4c6954`, `35ff8059b7` | Effect-queue draw, queue fill and units passes run in the held `System`; typed effect batches, tag kinds, decals and goals |
+  | r4-ge | `f065c8762c` | Typed GE surfaces and rasterizers end to end: no `from_handle` left, GE has 0 unsafe fns |
+  | r4-gfx | `35ff8059b7` | Effect-queue draw, queue fill and units passes run in the held `System`; typed effect batches, tag kinds, decals and goals |
+  | r4-gx | `727deba8bb` | Render passes on the held `System`, the `EffectQueue` enum, the step (d) section of the plan |
 
-- Tips gated but **not** in batch 10. Merge them into `render-batch` before running the checks:
-  - **r4-gx `04217c2963` or later:** step (d) prep, and `EffectQueue` (`9b5691323c`). It clears the one-point
-    ee_game `int_dispatch` rise (787 → 788) that r4-gfx's `effect_queues_draw_in(g, kind: u32)` brought in.
-    Expect overlap with r4-gfx in `rts/render_objects.rs`, `ro_terrain.rs` and `shadows.rs`.
-  - **r4-ge:** its latest gate (typed GE surfaces and rasterizers) was still running at handoff. Use the branch tip
-    only if its report says the gate passed; otherwise `17d0c1c63b` is its last gated tip.
-  - **p0-gamecpp:** the persist-helpers slice, if it reported a gated tip. Otherwise `ce2a71c3cf`.
-- Each lane has a worktree at `C:/Users/max/Desktop/empire_earth_next-<lane>`, on branches `r4-gx`, `r4-ge`,
-  `r4-gfx`, `r4-dx7`, `r4-geval-3` and `p0-gamecpp`. Remove them once their tips are on `rust`.
+- No lane has unmerged work. The lane worktrees (`C:/Users/max/Desktop/empire_earth_next-<lane>`: `r4-gx`, `r4-ge`,
+  `r4-gfx`, `r4-dx7`, `r4-geval-3`, `p0-gamecpp`) can be removed with their branches; everything on them is on `rust`.
+- The next coordinator starts new lanes from `origin/rust`. Run the next batch's full checks against the batch 10
+  render reference above.
 
 ## The goal and how far it got
 
