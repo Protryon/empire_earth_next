@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
+use ee_render::renderer::system::System;
 use ee_sim::ids::UnitId;
 
 use super::ro_raster::raster_table as raster;
@@ -75,17 +76,17 @@ pub(super) fn unit_opacity(
     )
 }
 
-/// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
-fn ru_units_effects() {
+/// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture, in the held graphics system.
+fn ru_units_effects(g: &mut System) {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
     #[cfg(not(test))]
-    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
-    // SAFETY: the graphics thread's frame
-    super::effect_queues_draw(5);
+    crate::rts::frame::flush_world2d(g);
+    super::effect_queues_draw_in(g, 5);
 }
 
-/// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
-pub fn ee_gamecpp_ru_draw(session: &ee_sim::world::game_hooks::SharedWorld, labels: bool) {
+/// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
+/// graphics system the caller holds (`g`).
+pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::SharedWorld, labels: bool) {
     let camera = &session.camera;
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
@@ -116,23 +117,23 @@ pub fn ee_gamecpp_ru_draw(session: &ee_sim::world::game_hooks::SharedWorld, labe
         debug_unit: 0,
         debug_text: &[],
         draw_effects: &ru_units_effects,
-        models: super::ro_models::scene_models,
+        models: super::ro_models::held::scene_models,
     };
     super::ro_lists::with_view(Some(&session.graphics), |frame| {
-        super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels)
+        super::gfxops_direct::draw_unit_lists(raster(), g, &frame, scene, labels)
     });
 }
 
-/// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
-pub fn ee_gamecpp_ru_frame_done(session: &ee_sim::world::game_hooks::SharedWorld) {
+/// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
+/// caller holds (`g`).
+pub fn ee_gamecpp_ru_frame_done(g: &mut System, session: &ee_sim::world::game_hooks::SharedWorld) {
     if !super::ro_views::snapshot().in_cinematic {
-        ee_gamecpp_ru_draw(session, true);
+        ee_gamecpp_ru_draw(g, session, true);
     }
-    // SAFETY: the graphics thread's frame
-    super::effect_queues_draw(3);
+    super::effect_queues_draw_in(g, 3);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     #[cfg(not(test))]
-    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
+    crate::rts::frame::flush_world2d(g);
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
