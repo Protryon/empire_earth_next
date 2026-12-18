@@ -49,6 +49,13 @@ pub struct MatchArchive<'a> {
     round: Option<&'a [u8]>,
 }
 
+fn check_improvements(world: &World) -> Result<(), &'static str> {
+    for (_, player) in world.players() {
+        player.fields.mQueued.check_classes(world, player)?;
+    }
+    Ok(())
+}
+
 impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
     /// same borrow as the turn and weather. Lua checkpoints run after release.
@@ -58,6 +65,7 @@ impl<'a> MatchArchive<'a> {
                 return Err("drain match outputs before saving");
             }
             let roster = Roster::capture(world)?;
+            check_improvements(world)?;
             if sections.round.and_then(|r| r.victory.local).is_some_and(|id| world.player(id).is_none()) {
                 return Err("missing local player");
             }
@@ -174,6 +182,7 @@ impl<'a> MatchArchive<'a> {
     /// seat order and all saved units before changing the clock or RNG.
     /// A seat-only archive leaves other seats' units to the caller.
     pub(super) fn check_installed(&self, world: &World) -> Result<(), &'static str> {
+        check_improvements(world)?;
         if Roster::capture(world)? != self.roster {
             return Err("restore the roster before the server turn");
         }

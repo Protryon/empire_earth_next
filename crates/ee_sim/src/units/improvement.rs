@@ -5,6 +5,39 @@
 
 use crate::world::{UnitClass, UnitClassUpgrade};
 
+impl crate::world::player_fields::EeUnitsQueued {
+    /// The native and portable codecs both retain empty entries until the
+    /// next advance. Repeated orders are distinct. Stat 13 has no upgrade.
+    pub(crate) fn validate_saved(&self) -> Result<(), &'static str> {
+        for (&key, (time, orders)) in &self.map {
+            if u16::try_from(key).is_err() {
+                return Err("invalid improvement class");
+            }
+            if !time.is_finite() || *time < 0.0 || orders.iter().any(|&index| index == 13 || index as usize >= LEVELS) {
+                return Err("invalid improvement queue");
+            }
+        }
+        Ok(())
+    }
+
+    /// The portable roster is installed before its upgrade table. Bind
+    /// the saved indices once that table exists, before resuming the turn.
+    pub(crate) fn check_classes(
+        &self,
+        world: &crate::World,
+        player: &crate::world::Player,
+    ) -> Result<(), &'static str> {
+        for &key in self.map.keys() {
+            let class = crate::ids::ClassId::new(key.try_into().map_err(|_| "invalid improvement class")?);
+            let upgrade = player.objects.upgrades.get(class.index()).and_then(|&link| world.upgrade(link));
+            if upgrade.and_then(|u| u.class_id()) != Some(class) {
+                return Err("missing improvement class");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A live improvement record. Only records carrying a save stream can perform I/O.
 pub struct Record<'a, File> {
     pub upgrade: &'a mut UnitClassUpgrade,

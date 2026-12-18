@@ -280,3 +280,32 @@ fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
     roster.seats[0].id = id(0);
     assert!(roster.encode().is_err());
 }
+
+#[test]
+fn improvements_reject_bad_order_ids_and_malformed_lengths() {
+    let mut seat = Seat::human(id(1));
+    seat.improvements.map.insert(1, (0., vec![]));
+    seat.improvements.map.insert(3, (9.25, vec![9, 2, 9]));
+    let roster = Roster { seats: vec![seat], teams: vec![] };
+    let bytes = roster.encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x06"));
+    assert_eq!(Roster::decode(&bytes).unwrap(), roster);
+    // Two queue rows followed by the team count. Only the last row has orders.
+    let mut duplicate = bytes.clone();
+    let end = bytes.len();
+    duplicate[end - 14..end - 12].copy_from_slice(&1u16.to_le_bytes());
+    assert!(Roster::decode(&duplicate).is_err());
+    for timer in [f32::NAN, f32::INFINITY, -1.] {
+        let mut bad = bytes.clone();
+        bad[end - 12..end - 8].copy_from_slice(&timer.to_le_bytes());
+        assert!(Roster::decode(&bad).is_err());
+    }
+    for index in [13, 16, u8::MAX] {
+        let mut bad = bytes.clone();
+        bad[end - 2] = index;
+        assert!(Roster::decode(&bad).is_err());
+    }
+    let mut bad = bytes;
+    bad[end - 8..end - 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Roster::decode(&bad).is_err());
+}
