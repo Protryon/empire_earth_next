@@ -57,43 +57,6 @@ impl SitePhase {
     }
 }
 
-/// Keep pricing and the owner's optional computer modifier from the same
-/// world. Emit the cost trace outside the borrow, before applying the modifier.
-#[derive(Clone, Copy)]
-struct GoalCost(crate::ids::TechNodeId);
-
-impl RecordQuery for GoalCost {
-    type Value = (crate::tech::pricing::PreparedCost, Option<crate::cp::player::CostScale>);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let cost = crate::tech::pricing::PreparedCost::in_world(world, self.0, 0x20);
-        let scale = rec::unit_in(world, unit)
-            .and_then(|u| world.player_by_handle(rec::player_handle_in(world, u.rts.mPlayer)))
-            .and_then(|p| p.computer.as_deref())
-            .map(|cp| cp.fields.cost_scale());
-        (cost, scale)
-    }
-}
-
-pub(super) fn cancel_foundation(owner: &dyn GameWorld, (outer, worker): (u64, u64), node: u64) {
-    super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), outer, false, false, false);
-    // A TCST trace runs outside the edit. Apply that credit to the
-    // then-live owner before preparing the next resource's price.
-    let node = crate::tech::tree_objects::from_handle(node as i64).expect("a live tech node");
-    let mut resources = 2..7;
-    let mut credit = None;
-    while let Some((resource, (pricing, computer))) = UnitStep::for_owner(owner, worker, |step| {
-        let world = step.world;
-        if let Some((index, amount)) = credit {
-            let player = rec::player_handle_in(world, rec::unit_in(world, worker).and_then(|u| u.rts.mPlayer));
-            super::player_kind::add_resource_in(world, player, index, amount);
-        }
-        resources.next().map(|index| (index, GoalCost(node).resolve(world, worker)))
-    }) {
-        let cost = pricing.resource(resource, 1.0);
-        credit = Some((resource, computer.map_or(cost, |scale| scale.apply(cost))));
-    }
-}
-
 fn announce_wonder(world: &mut crate::World, outer: u64, target: u64, node: u64) -> bool {
     let wonder =
         crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
