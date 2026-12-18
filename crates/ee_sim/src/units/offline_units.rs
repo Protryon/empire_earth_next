@@ -540,7 +540,7 @@ impl UnitArchive {
                 *count = count.checked_sub(1).ok_or("missing tile reference")?;
             }
         }
-        queued.check_counts(world, ids, &selections, extra)?;
+        queued.check_counts(world, ids, &selections, extra, &mut rows, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
             launches,

@@ -12,6 +12,7 @@ pub(super) struct Scalars {
     launch_yaw: u32,
     opacity: u32,
     regrowing: bool,
+    pub(super) prior_attackers: u32,
 }
 
 impl Scalars {
@@ -29,6 +30,7 @@ impl Scalars {
             launch_yaw: cx.mLaunchYaw.to_bits(),
             opacity: cx.mOpacity.to_bits(),
             regrowing: cx.mIsRegrowing,
+            prior_attackers: 0,
         })
     }
 
@@ -43,6 +45,7 @@ impl Scalars {
         fields.mLaunchYaw = f32::from_bits(self.launch_yaw);
         fields.mOpacity = f32::from_bits(self.opacity);
         fields.mIsRegrowing = self.regrowing;
+        fields.mNumAttackers = self.prior_attackers;
     }
 
     fn mask(self) -> u8 {
@@ -58,6 +61,12 @@ impl Scalars {
 
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         let mask = self.mask();
+        // An empty mask was invalid in the original scalar block. Use it
+        // as a prefix only when the native target has an independent count.
+        if self.prior_attackers != 0 {
+            file.write_u8(0)?;
+            file.write_u32(self.prior_attackers)?;
+        }
         file.write_u8(mask)?;
         let values = [
             self.graze_time,
@@ -77,7 +86,15 @@ impl Scalars {
     }
 
     pub(super) fn read(file: &mut MemoryBuffer, base: Option<u32>) -> Result<Self> {
-        let mask = file.read_u8()?;
+        let mut mask = file.read_u8()?;
+        let mut prior_attackers = 0;
+        if mask == 0 {
+            prior_attackers = file.read_u32()?;
+            if prior_attackers == 0 {
+                return Err(Error::Failed);
+            }
+            mask = file.read_u8()?;
+        }
         let mut next = |flag: u8| (mask & flag != 0).then(|| file.read_u32()).transpose();
         let saved = Self {
             graze_time: next(1)?.unwrap_or_default(),
@@ -88,9 +105,9 @@ impl Scalars {
             launch_yaw: next(32)?.unwrap_or_default(),
             opacity: next(64)?.unwrap_or_default(),
             regrowing: mask & 128 != 0,
+            prior_attackers,
         };
-        if mask == 0
-            || mask != saved.mask()
+        if mask != saved.mask()
             || saved
                 .growth
                 .is_some_and(|bits| base.is_none_or(|default| default == bits) || !f32::from_bits(bits).is_finite())

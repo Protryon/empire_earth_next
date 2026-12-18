@@ -107,6 +107,10 @@ pub(super) struct Status {
 }
 
 impl Status {
+    pub(super) fn set_prior_attackers(&mut self, count: u32) {
+        self.scalars.prior_attackers = count;
+    }
+
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         file.write_u32(self.opening)?;
         file.write_u32(self.direction)?;

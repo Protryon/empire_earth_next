@@ -1911,3 +1911,25 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
     source.units_mut().get_mut(key).unwrap().complex.mTurretAngles[0] = f32::NAN;
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn prior_attack_count_survives_queue_rebinding_without_a_phantom_holder() {
+    let source = attack_order(|_| {});
+    let bytes = source.update(|world| {
+        let key = world.units().id_by_saved(victim_id()).unwrap();
+        world.units_mut().get_mut(key).unwrap().complex.mNumAttackers = 7;
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    archive.install(&mut dest).unwrap();
+    let key = dest.units().id_by_saved(victim_id()).unwrap();
+    let holds = dest.units().holders(key);
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        assert_eq!(dest.units().get(key).unwrap().complex.mNumAttackers, 7);
+        assert_eq!(dest.units().holders(key), holds);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+}

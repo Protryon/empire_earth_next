@@ -155,6 +155,8 @@ impl QueuedGoals {
         ids: &UnitsById,
         groups: &super::Selections,
         mut extra: BTreeMap<SavedUnitId, (u32, u32)>,
+        rows: &mut BTreeMap<SavedUnitId, Row>,
+        complete: bool,
     ) -> std::result::Result<(), &'static str> {
         for target in self.queues.values().flatten().flat_map(|entry| entry.body.targets()).flatten() {
             let (holds, _) = extra.get_mut(&target).ok_or("goal target not retained")?;
@@ -170,8 +172,18 @@ impl QueuedGoals {
             let count = counts.entry(owner.player().ok_or("missing attack player")?).or_insert(0i32);
             *count = count.checked_add(i32::from(attack.player_counted)).ok_or("attack count overflow")?;
         }
-        if extra.values().any(|&v| v != (0, 0)) {
-            return Err("unaccounted unit references");
+        // Native files save mNumAttackers independently. StartAttack can
+        // charge the original target before redirecting the goal to a part.
+        // Only the goal retains a unit. Keep any historical count separate
+        // from the counts that bind() will recreate for today's orders.
+        for (id, (holds, prior)) in extra {
+            if holds != 0 || (!complete && prior != 0) {
+                return Err("unaccounted unit references");
+            }
+            if prior != 0 {
+                let idle = rows.get_mut(&id).and_then(|row| row.idle.as_mut()).ok_or("missing attack target state")?;
+                idle.status.set_prior_attackers(prior);
+            }
         }
         for (player, count) in counts {
             if world.player(player).is_none_or(|p| p.fields.mNumAttacks != count) {
