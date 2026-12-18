@@ -491,7 +491,7 @@ fn in_reach(
             use crate::units::{uu_body, uu_fill::AttachPose, uu_line};
             let owner = h.action_session();
             let mut line = uu_line::game::Game::for_owner(owner);
-            let (attempt, pose) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (attempt, pose) = UnitStep::with_world(owner, unit, |mut step| {
                 let attempt = WeaponCycle::select_in(cycle, &mut step);
                 (attempt, AttachPose::read(&line, step.world, unit))
             });

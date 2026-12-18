@@ -76,7 +76,7 @@ fn attach_launcher(
     let mut retained = None;
     loop {
         let source = retained.map_or(StepUnit::ComplexOf(part), StepUnit::Retained);
-        match UnitStep::for_owner(owner, source, |step| {
+        match UnitStep::with_world(owner, source, |step| {
             let id = step.key?;
             if retained.is_none() {
                 let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
@@ -121,7 +121,7 @@ fn spawn(
         return;
     }
     u12a_small::set_location(&mut game, meteor, [start.x, start.y, start.z], true);
-    if let Some(pose) = UnitStep::for_owner(owner, StepUnit::Retained(id), |step| orient(step, start.z)) {
+    if let Some(pose) = UnitStep::with_world(owner, StepUnit::Retained(id), |step| orient(step, start.z)) {
         uu_body::game::update_tile(owner, meteor, &pose.m);
     }
 }

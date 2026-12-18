@@ -259,7 +259,7 @@ fn unit_id(
     h: u64,
     binding: Option<super::request::NodeRequests>,
 ) -> u32 {
-    let (id, missing) = UnitStep::for_owner(owner, h, |step| {
+    let (id, missing) = UnitStep::with_world(owner, h, |step| {
         if let Some(requests) = binding {
             requests.apply(step.world);
         }
@@ -596,7 +596,7 @@ impl PathUnits for PathServices<'_> {
             PathWalker::Handle(h) => StepUnit::Handle(h),
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
-        let (start, missing) = UnitStep::for_owner(self.owner, source, |step| {
+        let (start, missing) = UnitStep::with_world(self.owner, source, |step| {
             if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
                 return None;
             }

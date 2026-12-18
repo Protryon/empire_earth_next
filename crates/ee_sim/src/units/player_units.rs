@@ -466,7 +466,7 @@ pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool 
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
 pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    super::step::UnitStep::for_owner(owner, unit, |step| queue_kill_key(step.world, player, step.key?, force));
+    super::step::UnitStep::with_world(owner, unit, |step| queue_kill_key(step.world, player, step.key?, force));
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
@@ -1264,7 +1264,7 @@ impl RosterEdit {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> Option<RemovalCall> {
         let mut pending: Option<wonders::Pending> = None;
         loop {
-            match super::step::UnitStep::for_owner(owner, unit, |step| {
+            match super::step::UnitStep::with_world(owner, unit, |step| {
                 if let Some(call) = pending.take().and_then(|power| power.advance(step.world)) {
                     return RosterResult::Wonder(call);
                 }
@@ -1484,7 +1484,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let (complex, foundation) = match &self.backing {
             PlayerBacking::World(player) => {
                 let Some(placement) =
-                    super::step::UnitStep::for_owner(self.h.live().owner, x, |step| note_placement(step, *player))
+                    super::step::UnitStep::with_world(self.h.live().owner, x, |step| note_placement(step, *player))
                 else {
                     return;
                 };
@@ -1661,7 +1661,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             let player = *player;
             let mut phase = Completion::Register(None);
             loop {
-                let next = super::step::UnitStep::for_owner(owner, c, |mut step| {
+                let next = super::step::UnitStep::with_world(owner, c, |mut step| {
                     if let Completion::Register(pending) = &mut phase {
                         let (kind, first) = match register_completion(&mut step, player, pending.take()) {
                             Continue(call) => return Continue(Callback::Power(call)),

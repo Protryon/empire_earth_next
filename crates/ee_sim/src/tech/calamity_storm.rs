@@ -64,7 +64,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target) -> i32
             Target::Created(unit) => unit,
             _ => previous,
         };
-        let pause = UnitStep::for_owner(step.owner, target, |mut actor| {
+        let pause = UnitStep::with_world(step.owner, target, |mut actor| {
             if publish_timer {
                 step.commit_in(actor.world);
                 publish_timer = false;

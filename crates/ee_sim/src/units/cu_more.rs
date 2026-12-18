@@ -156,7 +156,7 @@ pub(crate) fn place_on_ground<H: CuMoreHost + ?Sized>(
     unit: impl Into<super::step::StepUnit>,
     point: [f32; 3],
 ) {
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.settle_on_ground(Some(point)));
+    super::step::UnitStep::with_world(h.world_owner(), unit, |step| step.settle_on_ground(Some(point)));
 }
 
 #[cfg(test)]
@@ -334,7 +334,7 @@ pub mod game {
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
     pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.settle_on_ground(None));
+        crate::units::step::UnitStep::with_world(owner, unit, |step| step.settle_on_ground(None));
     }
 
     /// Safe internal entry for `AddCenterOffset`.

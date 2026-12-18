@@ -880,7 +880,7 @@ impl ShotTrigger {
         let mut frame = 0;
         let mut launch = None;
         loop {
-            let draw = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let draw = crate::units::step::UnitStep::with_world(owner, unit, |mut step| {
                 let reload = match phase {
                     Phase::Start(trigger) => {
                         let (current, start) = trigger.prepare(&mut step);
@@ -989,7 +989,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
-            let sample = crate::units::step::UnitStep::for_owner(self.action_session(), unit, |mut step| {
+            let sample = crate::units::step::UnitStep::with_world(self.action_session(), unit, |mut step| {
                 if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
                     ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
                 } else {

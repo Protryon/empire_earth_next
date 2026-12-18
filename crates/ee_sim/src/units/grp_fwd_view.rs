@@ -86,7 +86,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
         use super::step::{StepUnit, UnitStep};
         let mut notes = super::gather_world::FarmNotes::default();
-        UnitStep::for_owner(self.0, StepUnit::Live(unit), |step| {
+        UnitStep::with_world(self.0, StepUnit::Live(unit), |step| {
             super::uh_body::collect_farm_ids(step.handle, out, |ring| {
                 let farm = notes.free_farm(step.world, step.handle, ring);
                 (farm != 0).then(|| step.world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))

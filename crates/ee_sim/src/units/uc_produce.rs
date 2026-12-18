@@ -523,7 +523,7 @@ pub(crate) mod game {
         fn finish_placement(&mut self, product: UnitQueries, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             let mut alignment = SpawnAlignment::Ship;
             let created = product.unit;
-            while let Some(transform) = crate::units::step::UnitStep::for_owner(self.records.owner, created, |step| {
+            while let Some(transform) = crate::units::step::UnitStep::with_world(self.records.owner, created, |step| {
                 let world = step.world;
                 if let Some(transform) = alignment.next_transform(world, product, placement) {
                     return Some(transform);

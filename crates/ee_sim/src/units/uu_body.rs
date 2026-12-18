@@ -1746,7 +1746,7 @@ pub mod game {
         // utility note alive through all callbacks and drop it outside the borrow.
         let mut pending = None;
         loop {
-            let (update, movement) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (update, movement) = UnitStep::with_world(owner, unit, |mut step| {
                 let (update, movement) = match pending.take() {
                     Some(update) => (update, TileMove::Snapped),
                     None => TileUpdate::prepare(&mut step, matrix),
@@ -1841,7 +1841,7 @@ pub mod game {
 
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
             use crate::units::cu_body;
-            let state = UnitStep::for_owner(self.owner, new, |step| step.conversion_state(unit, class));
+            let state = UnitStep::with_world(self.owner, new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::for_owner(self.owner);
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1942,7 +1942,7 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            UnitStep::for_owner(self.owner, unit, |mut step| {
+            UnitStep::with_world(self.owner, unit, |mut step| {
                 step.change(Change::Field(Field::ProductionTime(0)));
                 !step.world.unit_class(unit).wall
             })
@@ -2117,7 +2117,7 @@ pub mod game {
         }
 
         pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step))
+            crate::units::step::UnitStep::with_world(owner, unit, |step| self.prepare(step))
                 .map_or(0, |search| search.run(owner, unit))
         }
     }

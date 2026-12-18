@@ -27,7 +27,7 @@ impl RunwayHost for ClsGame<'_> {
     fn finish(&mut self, chain: super::cls_level::RunwayChain) {
         use super::step::UnitStep;
         let mut construction = chain.construction();
-        while let Some(last) = UnitStep::for_owner(self.owner, chain.airport, |step| construction.advance(step.world)) {
+        while let Some(last) = UnitStep::with_world(self.owner, chain.airport, |step| construction.advance(step.world)) {
             last.finish(self.owner);
         }
     }

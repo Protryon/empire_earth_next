@@ -345,7 +345,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo
 
 /// `SelectUnitToRelease` (note 30).
 pub fn ee_units_ucn_select_to_release(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let (mut n, choice) = super::step::UnitStep::for_owner(owner, unit, |step| {
+    let (mut n, choice) = super::step::UnitStep::with_world(owner, unit, |step| {
         let mut n = note(step.world, CaptureTag::SelectUnitToRelease);
         if n.is_on() {
             n.c(step.world, class).u(step.world, unit);
@@ -439,7 +439,7 @@ impl Flight {
 
         let landing = matches!(self, Self::Approach(_) | Self::CarrierApproach(_));
         let owner = h.action_owner();
-        let plan = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let plan = super::step::UnitStep::with_world(owner, unit, |step| {
             let world = &*step.world;
             let route = match self {
                 Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
@@ -548,7 +548,7 @@ impl<'a> ResourceSearch<'a> {
         let mut fallback: Option<(ResourceOrigin, u64)> = None;
         let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
         loop {
-            let (n, mut search, more, shuffle) = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let (n, mut search, more, shuffle) = super::step::UnitStep::with_world(owner, unit, |step| {
                 let world = step.world;
                 let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
                     // Each reach query (including any planet assignment) ends
@@ -654,7 +654,7 @@ impl super::rust_goal::StorageRequest {
 
         let mut phase = Phase::Start(self);
         loop {
-            let event = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let event = super::step::UnitStep::with_world(owner, unit, |step| {
                 let world = step.world;
                 let (mut n, result) = match phase {
                     Phase::Start(request) => {

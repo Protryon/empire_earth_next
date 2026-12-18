@@ -683,7 +683,7 @@ pub mod game {
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         let ui =
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| set_points_key(step.world, step.key?, points));
+            crate::units::step::UnitStep::with_world(owner, unit, |step| set_points_key(step.world, step.key?, points));
         if let Some(ui) = ui {
             ui.deliver();
         }

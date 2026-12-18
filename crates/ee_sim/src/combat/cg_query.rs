@@ -605,7 +605,7 @@ impl ReachRequest<'_> {
         use std::ops::ControlFlow::{Break, Continue};
         let mut completed = None;
         loop {
-            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let result = crate::units::step::UnitStep::with_world(owner, unit, |step| {
                 self.advance(step, target, completed.take())
             });
             match result {

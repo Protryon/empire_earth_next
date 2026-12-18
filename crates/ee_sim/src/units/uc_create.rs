@@ -966,7 +966,7 @@ impl Projectile {
         let mut recipient = StepUnit::ComplexOf(shot);
         loop {
             let (complex, next) =
-                UnitStep::for_owner(owner, recipient, |step| (step.handle, arming.advance(step, stage)));
+                UnitStep::with_world(owner, recipient, |step| (step.handle, arming.advance(step, stage)));
             recipient = StepUnit::Handle(complex);
             stage = match next {
                 ArmResult::Release(link, last) => {

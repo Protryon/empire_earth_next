@@ -723,7 +723,7 @@ impl AreaRecords {
             || variant.morale_bonus(),
             |asset| asset.apply(session, self),
         )?;
-        let (effect, installed) = crate::units::step::UnitStep::for_owner(session, unit, |step| {
+        let (effect, installed) = crate::units::step::UnitStep::with_world(session, unit, |step| {
             let effect =
                 AreaEffectHandle::from_raw(step.world.area_effects.effects.insert(head)).expect("allocated area");
             let at = step

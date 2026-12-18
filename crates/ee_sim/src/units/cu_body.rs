@@ -640,7 +640,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) -> [bool; N] {
         #[cfg(not(test))]
         {
-            super::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
+            super::step::UnitStep::with_world(self.world_owner(), unit, |mut step| {
                 changes.map(|change| step.change(change))
             })
         }
@@ -1221,7 +1221,7 @@ impl UnitRelease {
         let mut source = source.into();
         let mut pass = DeathPass::default();
         loop {
-            let (unit, call) = super::step::UnitStep::for_owner(h.world_owner(), source, |mut step| loop {
+            let (unit, call) = super::step::UnitStep::with_world(h.world_owner(), source, |mut step| loop {
                 let unit = step.handle;
                 match &mut before {
                     BeforeDrain::Death { killed, suppress } => {
@@ -1642,7 +1642,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut phase = ProductionPhase::Start;
     loop {
         #[cfg(not(test))]
-        let (action, citizen_draw) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        let (action, citizen_draw) = super::step::UnitStep::with_world(h.world_owner(), unit, |mut step| {
             let action = phase.advance(&mut step);
             let draw = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
                 .then(|| step.world.try_gameplay_draw());
@@ -1864,7 +1864,7 @@ impl Completion {
         let site = media.map(|(player, _)| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = super::step::UnitStep::for_owner(owner, self.part, |step| {
+            let action = super::step::UnitStep::with_world(owner, self.part, |step| {
                 if let Some((player, target_type)) = media.take() {
                     super::player_rest::media_check(step.world, player, target_type, true);
                 }
@@ -2043,7 +2043,7 @@ impl CommandChange {
         let mut recipient = None;
         let mut install = None;
         loop {
-            let result = UnitStep::for_owner(owner, source, |mut step| {
+            let result = UnitStep::with_world(owner, source, |mut step| {
                 // Take the health phase only once. If it posts a panel
                 // refresh, keep the creation request for a fresh step.
                 if let Some(panel) = health.take().and_then(|class| step.initialize_health(class)) {
@@ -2320,7 +2320,7 @@ impl AnimationChange {
         let mut phase = Phase::Begin;
         let mut after = None;
         loop {
-            let change = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+            let change = UnitStep::with_world(h.world_owner(), unit, |mut step| {
                 let (model, frame) = match phase {
                     Phase::Finish(done) => {
                         done.finish(step);

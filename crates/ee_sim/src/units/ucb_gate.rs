@@ -617,7 +617,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn face(&mut self, unit: u64, facing: WallFacing) {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |step| facing.apply(step));
+            crate::units::step::UnitStep::with_world(self.0, unit, |step| facing.apply(step));
         }
         fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
             use crate::units::uu::PlacementReader;

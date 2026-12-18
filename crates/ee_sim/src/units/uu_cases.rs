@@ -394,7 +394,7 @@ impl UnitGraphic {
     #[cfg(not(test))]
     pub(super) fn create(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let id = self.id();
-        let pending = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let pending = super::step::UnitStep::with_world(owner, unit, |step| {
             let (target, created) = Attachment::reserve(step, id);
             self.change(created).map(|change| (target, change))
         });
@@ -536,7 +536,7 @@ mod game {
             );
         }
         fn finish_wall(&mut self, unit: u64, foundation: bool) {
-            UnitStep::for_owner(self.0, unit, |step| {
+            UnitStep::with_world(self.0, unit, |step| {
                 if foundation && View(step.world).is_wall_not_tower(unit) {
                     crate::units::player_lists::register_site(step.world, unit);
                 }

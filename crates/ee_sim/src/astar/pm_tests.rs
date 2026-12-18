@@ -2369,7 +2369,7 @@ fn waypoint_probes_distinguish_pending_tile_and_automatic_paths() {
         world.units_mut().insert(u, false).1
     });
     let read = || {
-        UnitStep::for_owner(owner, unit, |mut step| {
+        UnitStep::with_world(owner, unit, |mut step| {
             [WaypointProbe::Empty, WaypointProbe::Advance, WaypointProbe::Last].map(|probe| probe.check(&mut step))
         })
     };

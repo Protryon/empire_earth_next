@@ -173,7 +173,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     loop {
         let mut order = None;
         let mut sample = None;
-        let next = UnitStep::for_owner(owner, unit, |step| {
+        let next = UnitStep::with_world(owner, unit, |step| {
             let w = step.world;
             let response = *response.get_or_insert_with(|| {
                 let (response, pending) = Retaliation::order(w, unit);

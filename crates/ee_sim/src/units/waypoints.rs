@@ -943,7 +943,7 @@ mod game {
     }
 
     pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+        UnitStep::with_world(owner, unit, |mut step| step.drop_path());
     }
 
     /// Publish the path and prepare the goal callback together. Resolving a

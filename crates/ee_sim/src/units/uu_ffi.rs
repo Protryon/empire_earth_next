@@ -660,7 +660,7 @@ pub fn dock_ship_placement_in(
     (face_point, facing_only): (bool, bool),
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
+    super::step::UnitStep::with_world(owner, unit, |step| {
         let reader = &mut super::uu_cases::View(step.world);
         let site = uu_place::DockSite::read(reader, unit_class, unit);
         let session = Session::from_world(reader.0);
@@ -1132,7 +1132,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     let mut stage = Stage::Begin;
     let mut note = None;
     loop {
-        let pause = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let pause = super::step::UnitStep::with_world(owner, unit, |step| {
             let world = step.world;
             let deposit = match stage {
                 Stage::Begin => {

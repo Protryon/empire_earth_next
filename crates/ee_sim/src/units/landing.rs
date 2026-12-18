@@ -197,7 +197,7 @@ impl Altitude {
         unit: u64,
         target: &mut [f32; 3],
     ) {
-        super::step::UnitStep::for_owner(owner, unit, |mut step| {
+        super::step::UnitStep::with_world(owner, unit, |mut step| {
             self.apply(step.world, class, target);
             step.landing_point(target);
         });
