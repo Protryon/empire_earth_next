@@ -281,7 +281,7 @@ pub fn load_g_prefs(
 ) -> i32 {
     let s = gobj::settings_addr();
     let defaults = default_settings_object();
-    let epochs = owner.inspect(|world| world.tech().epoch_count());
+    let epochs = owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_count());
     read_settings(epochs, false);
     let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
