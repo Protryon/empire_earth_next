@@ -205,7 +205,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--lobby-only` (with `--password-join`, optionally `--launch-holds`): the run stops after the lobby's and the
   staging room's captures (with `--launch-holds`: the loading screens and the pause menu of a launched game held at
   one tick) for `iced_compare.py --exercise won` (the exercise keeps its name: the frozen references are filed
-  under it).
+  under it). The comparison includes `--login-captures`. A loopback fixture first leaves the Internet page offline
+  and then answers `GET /v1/info` on Retry so the host can open Login and Create Account. No account is submitted.
+  The joiner still starts offline. The regular LAN exercise runs without this fixture.
 
 ## The Internet game gate (`internet_game.py`)
 
