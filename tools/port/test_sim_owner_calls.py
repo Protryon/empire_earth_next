@@ -63,6 +63,18 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
                                  ("lib.rs", 15, 10, "update"), ("lib.rs", 16, 11, "prepare_update"),
                                  ("lib.rs", 17, 7, "draw_phase")])
 
+    def test_physics_write_macro_counts_invocations(self):
+        def diagnostic(line):
+            caller = {"file_name": "air.rs", "line_start": line, "column_start": 8}
+            span = {"is_primary": True, "file_name": "pm.rs", "line_start": 2, "column_start": 4,
+                    "expansion": {"span": caller}}
+            message = {"code": {"code": "deprecated"}, "level": "warning",
+                       "message": "ee-owner-physics.write_cx!", "spans": [span]}
+            return json.dumps({"reason": "compiler-message", "message": message})
+
+        sites = scan["collect"]([diagnostic(8), diagnostic(9), diagnostic(8)], ["physics.write_cx"])
+        self.assertEqual(sites, [("air.rs", 8, 8, "physics.write_cx"), ("air.rs", 9, 8, "physics.write_cx")])
+
     def test_scoped_private_boundary(self):
         with tempfile.TemporaryDirectory(dir=".") as folder:
             path = Path(folder) / "lib.rs"

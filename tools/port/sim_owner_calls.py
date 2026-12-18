@@ -31,6 +31,8 @@ BOUNDARIES = (
     (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_phase")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ()),
+    ("units/pm.rs", None, "physics", ("write_cx",)),
+    ("units/unit_queries.rs", "impl ActionQueries<'_> {", "action", ("step",)),
     ("units/pm.rs", "trait PmHost {", "physics", ("with_cx_mut",)),
     ("units/cu_body.rs", "trait CuHost: UnitProperties + UnitServices + UnitActions {",
      "complex", ("write_record", "write_records")),
@@ -133,6 +135,10 @@ def collect(messages, labels):
             if f"ee-owner-{method}!" in msg["message"]:
                 for span in msg["spans"]:
                     if span["is_primary"]:
+                        # Each wr! expansion makes a separate physics write.
+                        # Rustc reports the same definition span for all of them.
+                        if method == "physics.write_cx" and span.get("expansion"):
+                            span = span["expansion"]["span"]
                         sites.add((span["file_name"], span["line_start"], span["column_start"], method))
     return sorted(sites)
 
@@ -165,6 +171,8 @@ def main():
                       for *scope, methods in probes]
         if "fn draw_phase" not in (src / HOOKS).read_text(encoding="utf-8"):
             probes = [(*scope, tuple(m for m in methods if m != "draw_phase")) for *scope, methods in probes]
+        if args.boundaries and (src / "units/cu_transition.rs").exists():
+            probes = [*probes, ("units/cu_transition.rs", "trait UnitTransition {", "transition", ("run",))]
         labels = instrument(src, probes)
         marked = add_control(root / "crates/ee_sim/src", labels)
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))
