@@ -45,18 +45,6 @@ fn notify_airport(owner: &dyn GameWorld, change: (u64, i64), reason: i32) {
     let _ = (owner, change, reason);
 }
 
-fn enable(owner: &dyn GameWorld, source: StepUnit) {
-    #[cfg(not(test))]
-    crate::units::cu_misc::set_actor_disabled(
-        &mut crate::units::cu_body::game::Game::for_owner(owner),
-        source,
-        false,
-        0,
-    );
-    #[cfg(test)]
-    UnitStep::with_world(owner, source, |step| step.enable(0));
-}
-
 fn visual(caster: u64, graphic_effect: u64) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect,
@@ -135,32 +123,45 @@ fn arrival_health(points: i32, share: f32) -> i32 {
 /// The visual can change the arrival health or even retire this generation.
 /// Only a selected unit needs another callback between the health and
 /// disabled-state changes.
-fn settle_arrival(
-    owner: &dyn GameWorld,
+pub(super) struct Arrival {
     key: crate::ids::UnitId,
-    destination: [f32; 3],
-    effect: EffectRequest<'static>,
     share: f32,
-) -> Option<crate::world::ui_posts::IconRefresh> {
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut landing = Some((destination, effect));
-    loop {
-        let done = UnitStep::with_world(owner, StepUnit::Retained(key), |step| {
-            if let Some((at, request)) = landing.take() {
+    phase: Landing,
+}
+
+enum Landing {
+    Visual([f32; 3], EffectRequest<'static>),
+    Health,
+    Enable,
+    Done,
+}
+
+impl Arrival {
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<crate::world::ui_posts::IconRefresh> {
+        let step = UnitStep::retained(world, self.key);
+        match std::mem::replace(&mut self.phase, Landing::Done) {
+            Landing::Visual(at, request) => {
                 step.reserve_destination(at).emit_effect(request);
-                return Continue(());
+                self.phase = Landing::Health;
+                return None;
             }
-            let Some(unit) = step.world.units().get(key) else { return Break(None) };
-            let points = arrival_health(unit.unit.mHitPoints, share);
-            if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
-                return Break(Some(ui));
+            Landing::Health => {
+                let unit = step.world.units().get(self.key)?;
+                let points = arrival_health(unit.unit.mHitPoints, self.share);
+                if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
+                    self.phase = Landing::Enable;
+                    return Some(ui);
+                }
             }
-            step.enable(0);
-            Break(None)
-        });
-        if let Break(change) = done {
-            return change;
+            Landing::Enable => {}
+            Landing::Done => unreachable!("arrival completed"),
         }
+        step.enable(0);
+        None
+    }
+
+    pub(super) fn done(&self) -> bool {
+        matches!(self.phase, Landing::Done)
     }
 }
 
@@ -171,23 +172,23 @@ fn arrive(
     class: &ClassSnapshot,
     key: crate::ids::UnitId,
     request: crate::units::uc_produce::FindPlacement,
-) -> bool {
+) -> Option<Arrival> {
     let unit = request.unit;
-    let Some(transform) = calamity_placement::find_placement(owner, &request) else { return false };
+    let transform = calamity_placement::find_placement(owner, &request)?;
     calamity_placement::set_transformation(owner, unit, &transform);
     let destination = [transform.x(), transform.y(), transform.z()];
     let effect = visual(caster, class.effects[1]);
-    if let Some(ui) = settle_arrival(owner, key, destination, effect, class.teleport_damage_share) {
-        ui.deliver();
-        enable(owner, StepUnit::Retained(key));
-    }
-    true
+    Some(Arrival { key, share: class.teleport_damage_share, phase: Landing::Visual(destination, effect) })
 }
 
 /// The lifecycle driver checks the caster before playing its arrival sound.
 /// Snapshot the fallback before either placement can change the unit.
 #[cfg(not(test))]
-pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCalamityLinks, class: &ClassSnapshot) {
+pub(super) fn jump(
+    owner: &dyn GameWorld,
+    links: &super::calamity_record::EeCalamityLinks,
+    class: &ClassSnapshot,
+) -> Option<Arrival> {
     let caster = links.mCasterUnit as u64;
     let at = links.mTargetLocation;
     let mut point = [at.x, at.y];
@@ -200,8 +201,8 @@ pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCala
         });
         let Some((key, fallback, request)) = attempt else { break };
         original.get_or_insert(key);
-        if request.is_some_and(|request| arrive(owner, caster, class, key, request)) {
-            return;
+        if let Some(arrival) = request.and_then(|request| arrive(owner, caster, class, key, request)) {
+            return Some(arrival);
         }
         // A placement can change the complex link. Re-resolve on retry,
         // preserving the original part for a failed return.
@@ -214,10 +215,11 @@ pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCala
             unit.kill(owner, true, false, false);
         }
     }
+    None
 }
 
-pub(super) fn stop(owner: &dyn GameWorld, caster: u64) {
-    enable(owner, StepUnit::ComplexOf(caster));
+pub(super) fn stop(world: &mut crate::World, caster: u64) {
+    UnitStep::with_world(world, StepUnit::ComplexOf(caster), |step| step.enable(0));
 }
 
 #[cfg(test)]
@@ -257,7 +259,7 @@ mod tests {
             assert_eq!(cx.mDisabledReason, 0x10);
             assert_eq!([cx.mU0DC.x, cx.mU0DC.y], [7.25, 8.75]);
         });
-        stop(owner, caster);
+        owner.update(|world| stop(world, caster));
         assert!(!owner.inspect(|w| w.units().get(head).unwrap().complex.mIsDisabled));
     }
 
@@ -364,8 +366,11 @@ mod tests {
             unit.complex.mIsDisabled = true;
             let (key, handle) = world.units_mut().insert(unit, true);
             let session = Session { store: WorldStore::new(world), key, recycle };
-            let result = settle_arrival(&session, key, [1., 2., 0.], visual(handle, 91), 0.5);
-            assert!(result.is_none());
+            let mut arrival = Arrival { key, share: 0.5, phase: Landing::Visual([1., 2., 0.], visual(handle, 91)) };
+            let owner: &dyn GameWorld = &session;
+            while !arrival.done() {
+                assert!(owner.update(|world| arrival.advance(world)).is_none());
+            }
             session.store.inspect(|world| {
                 if recycle {
                     assert!(world.units().get(key).is_none());

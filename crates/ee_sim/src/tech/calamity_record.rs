@@ -1467,7 +1467,6 @@ impl Calamities {
                 }
             }
         } else if kind == kind::TELEPORT {
-            super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::MORALE) {
             let cast = Some((slot, handle));
@@ -1567,6 +1566,8 @@ impl Calamities {
                             } else {
                                 StoppingSpell::Infection(step)
                             });
+                        } else if kind == kind::TELEPORT {
+                            super::calamity_teleport::stop(world, links.mCasterUnit as u64);
                         } else if kind == kind::LINE_OF_SIGHT {
                             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live sight class");
                             if let Some(change) = super::calamity_orders::SightChange::prepare(
@@ -1714,7 +1715,7 @@ impl ReleasePass {
             // These spells resample live data after Stopping. Retain the
             // original snapshot for the handle and class through reentry.
             if observe
-                && (matches!(kind, kind::TIME_WARP | kind::LINE_OF_SIGHT | kind::CLOAKING)
+                && (matches!(kind, kind::TIME_WARP | kind::LINE_OF_SIGHT | kind::CLOAKING | kind::TELEPORT)
                     || INFECTIONS.contains(&kind))
             {
                 self.observed = Some(snapshot);
