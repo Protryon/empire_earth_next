@@ -205,14 +205,14 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
 }
 
 #[test]
-fn new_runway_links_retain_neighbors_and_defer_existing_links() {
+fn runway_links_retain_neighbors_once_even_when_rebuilt() {
     let mut world = World::new();
     let [airport, a, b, c] =
         std::array::from_fn(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1);
     let chain = RunwayChain { airport, parts: [a, b, c], heading: 3 };
     let id = world.units().id_of_handle(b).unwrap();
     let before = world.units().holders(id).unwrap();
-    assert!(chain.attach_new(&mut world));
+    assert!(chain.construction().advance(&mut world).is_none());
     assert_eq!(world.units().holders(id), Some(before + 2));
     for (part, previous) in chain.links() {
         let u = world.units().get_by_handle(part).unwrap();
@@ -220,6 +220,24 @@ fn new_runway_links_retain_neighbors_and_defer_existing_links() {
         assert_eq!(u.complex.mFacing, 3);
         assert_eq!(world.units().get_by_handle(previous).unwrap().complex.mNextPart, world.units().id_of_handle(part));
     }
-    assert!(!chain.attach_new(&mut world));
+    assert!(chain.construction().advance(&mut world).is_none());
     assert_eq!(world.units().holders(id), Some(before + 2));
+}
+
+#[test]
+fn runway_faces_parts_only_after_resuming_a_final_release() {
+    let mut world = World::new();
+    let [airport, a, b, c, old] =
+        std::array::from_fn(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1);
+    let chain = RunwayChain { airport, parts: [a, b, c], heading: 3 };
+    let old_id = world.units().id_of_handle(old);
+    world.units_mut().get_by_handle_mut(b).unwrap().complex.mPreviousPart = old_id;
+    let mut construction = chain.construction();
+    assert_eq!(construction.advance(&mut world).unwrap().unit, old);
+    let c_unit = world.units().get_by_handle(c).unwrap();
+    assert_eq!(c_unit.complex.mPreviousPart, world.units().id_of_handle(b));
+    assert_ne!(c_unit.complex.mFacing, 3);
+    assert!(construction.advance(&mut world).is_none());
+    assert_eq!(world.units().get_by_handle(c).unwrap().complex.mFacing, 3);
+    assert_eq!(world.units().holders(world.units().id_of_handle(c).unwrap()), Some(2));
 }

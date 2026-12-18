@@ -170,32 +170,35 @@ impl RunwayChain {
         [(third, second), (second, first), (first, self.airport)]
     }
 
-    pub(super) fn face(&self, world: &mut World) {
-        for part in self.parts {
-            super::uc_body::UnitEdit::Facing(self.heading).apply_in(world, part);
-        }
+    pub(super) fn construction(&self) -> RunwayConstruction<'_> {
+        RunwayConstruction { chain: self, index: 0, link: super::cu_misc::PartLink::Detach }
     }
+}
 
-    /// A pre-existing link can release its last reference. In that case
-    /// leave every part untouched and let LinkPart run the callbacks.
-    pub(super) fn attach_new(&self, world: &mut World) -> bool {
-        let [a, b, c] = self.parts;
-        if a == b
-            || b == c
-            || a == c
-            || self
-                .parts
-                .iter()
-                .any(|&part| world.units().get_by_handle(part).is_none_or(|unit| unit.complex.mPreviousPart.is_some()))
-        {
-            return false;
+pub(super) struct RunwayConstruction<'a> {
+    chain: &'a RunwayChain,
+    index: usize,
+    link: super::cu_misc::PartLink,
+}
+
+impl RunwayConstruction<'_> {
+    /// Work from the tail towards the airport. A previous occupant can
+    /// require teardown, so remember the current link across callbacks.
+    /// Face the pieces only when all links have been installed.
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+        let links = self.chain.links();
+        while let Some(&(part, previous)) = links.get(self.index) {
+            let step = super::step::UnitStep::for_tick(world, part);
+            if let Some(last) = self.link.advance(step, previous, false) {
+                return Some(last);
+            }
+            self.index += 1;
+            self.link = super::cu_misc::PartLink::Detach;
         }
-        for (part, previous) in self.links() {
-            let mut step = super::step::UnitStep::for_tick(world, part);
-            super::cu_misc::attach_part(&mut step, previous);
+        for part in self.chain.parts {
+            super::uc_body::UnitEdit::Facing(self.chain.heading).apply_in(world, part);
         }
-        self.face(world);
-        true
+        None
     }
 }
 
