@@ -184,12 +184,8 @@ pub trait CalamityHost: GoalHost {
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
     /// Always drop the path after animation. Only the cast animation issues an order.
     fn after_animation(&mut self, unit: u64, order: Option<Cast>);
-    fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool;
-    fn facing(&mut self, goal: u64, unit: u64) -> bool;
-    /// Resolve the class, range, target and any contact record together.
-    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool;
+    fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool;
     fn unit_height(&mut self, unit: u64) -> f32;
-    fn enemy_gone(&mut self, goal: u64, unit: u64, check_death: bool) -> bool;
     /// the unit's `mComplexUnit`
     fn complex_unit(&mut self, unit: u64) -> u64;
 }
@@ -348,15 +344,64 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
-    match event {
-        TRIGGER_UNIT_IN_WEAPON_RANGE => host.in_cast_range(goal, unit),
-        TRIGGER_CALAMITY_TARGET_STILL_VALID => host.can_cast_at(goal, unit),
-        TRIGGER_FACING_ENEMY_UNIT => host.facing(goal, unit),
-        TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
-            host.enemy_gone(goal, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
+    host.evaluate_cast(goal, unit, event)
+}
+
+/// The trigger shares the goal's read. Facing can lock a graphic model
+/// and record aim, so finish only after releasing the world.
+pub(super) enum CastCondition {
+    Known(bool),
+    #[cfg(not(test))]
+    Facing(Box<crate::combat::cg_query::Aim>),
+}
+
+impl CastCondition {
+    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>, unit: u64, event: i64) -> Self {
+        let world = record.world;
+        let order = Cast::from_record(&record);
+        Self::Known(match event {
+            TRIGGER_UNIT_IN_WEAPON_RANGE => order.in_range(world, unit),
+            TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
+                order.enemy_gone(world, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
+            }
+            #[cfg(not(test))]
+            TRIGGER_CALAMITY_TARGET_STILL_VALID => {
+                let Some(class) =
+                    super::tech_cases::Caster::read_in(world, unit, order.technology).and_then(|caster| caster.class)
+                else {
+                    return Self::Known(false);
+                };
+                class.handle != 0
+                    && crate::tech::calamity_cast_world::Cast::prepare(world, [class.handle, unit, 0])
+                        .is_some_and(|cast| cast.check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0)
+            }
+            #[cfg(not(test))]
+            TRIGGER_FACING_ENEMY_UNIT => {
+                use crate::combat::cg_query::{Aim, AimAt};
+                let (caster, class) = super::rec::unit_and_class_in(world, unit).expect("a live unit");
+                let class = class.expect("a unit's class").as_handle();
+                let at = match order.target {
+                    Held::Object(t) => AimAt::Target(t),
+                    _ => {
+                        let [x, y, _] = order.goal_location_in(world);
+                        AimAt::Point([x, y])
+                    }
+                };
+                return Self::Facing(Box::new(Aim::read(world, (class, unit), caster, at)));
+            }
+            #[cfg(test)]
+            TRIGGER_CALAMITY_TARGET_STILL_VALID | TRIGGER_FACING_ENEMY_UNIT => false,
+            TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
+            _ => base_condition(event),
+        })
+    }
+
+    pub(super) fn finish(self) -> bool {
+        match self {
+            Self::Known(value) => value,
+            #[cfg(not(test))]
+            Self::Facing(aim) => aim.faces(false),
         }
-        TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
-        _ => base_condition(event),
     }
 }
 
@@ -559,6 +604,34 @@ mod tests {
     use super::*;
     use crate::units::rust_goal::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn cast_trigger_keeps_the_target_seen_when_reading_the_active_goal() {
+        use crate::units::{
+            cls_condition::{Focus, TriggerState},
+            goal_obj,
+        };
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut source = Box::new(crate::world::Unit::new(true));
+        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, caster) = world.units_mut().insert(source, false);
+        let mut target = Box::new(crate::world::Unit::new(false));
+        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.mHitPoints = 0;
+        let (_, target) = world.units_mut().insert(target, false);
+        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
+        let cast = Cast::new((caster, target), [2, 3], 5);
+        world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
+        world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
+        let event = TRIGGER_ENEMY_UNIT_DESTROYED;
+        let state = TriggerState::read(&world, world.units().get(key), Focus::Evaluate(event as u32));
+        world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(EMPTY);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let targets = (caster, event as u64);
+        assert_eq!(state.evaluation.unwrap().invoke_in(&owner, targets), 1);
+        assert_eq!(goal_obj::invoke_in(&owner, goal.to_raw(), GoalAction::Evaluate, targets), 0);
+    }
 
     #[test]
     fn repair_requires_a_live_source_before_retaining_a_held_target() {
@@ -809,6 +882,26 @@ mod tests {
                 self.log.push(format!("power {unit:x} -{}", class.cost));
             }
         }
+        fn unit_height(&mut self, _u: u64) -> f32 {
+            self.height
+        }
+        fn complex_unit(&mut self, u: u64) -> u64 {
+            u
+        }
+        fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool {
+            match event {
+                TRIGGER_UNIT_IN_WEAPON_RANGE => self.in_cast_range(goal, unit),
+                TRIGGER_CALAMITY_TARGET_STILL_VALID => self.can_cast_at(goal, unit),
+                TRIGGER_FACING_ENEMY_UNIT => self.facing(goal, unit),
+                TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
+                    self.enemy_gone(goal, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
+                }
+                TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
+                _ => base_condition(event),
+            }
+        }
+    }
+    impl World {
         fn can_cast_at(&mut self, goal: u64, unit: u64) -> bool {
             let c = state(self, goal);
             self.calamity_class(unit, c.technology).is_some() && c.x > 0
@@ -840,9 +933,6 @@ mod tests {
                 _ => distance_squared(self.unit_position(unit), target_location_of(c, self)) <= limit,
             }
         }
-        fn unit_height(&mut self, _u: u64) -> f32 {
-            self.height
-        }
         fn enemy_gone(&mut self, goal: u64, _unit: u64, check_death: bool) -> bool {
             let Held::Object(t) = state(self, goal).target else { return false };
             if check_death && (self.hp == 0 || self.unit_tile(t).0 as i32 as i64 == TILE_NONE) {
@@ -850,9 +940,6 @@ mod tests {
             }
             self.log.push("undetectable".into());
             false
-        }
-        fn complex_unit(&mut self, u: u64) -> u64 {
-            u
         }
     }
 
