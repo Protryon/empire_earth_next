@@ -13,7 +13,7 @@ use crate::units::uu_ffi;
 
 use crate::units::uu_tiles::Tile;
 
-use crate::units::{goal_obj, rec, waypoints};
+use crate::units::{goal_obj, rec};
 fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
@@ -21,6 +21,14 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// Apply route edits and collision responses until a callback needs the world.
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
+    Motion(mv::MotionChange),
+    Centre,
+    Escape([f32; 2]),
+    Approach { class: u64, altitude: super::landing::Altitude, from: [f32; 3], target: [f32; 3], snap: bool },
+    FlyOff { class: u64, point: [f32; 2] },
+    CircleSide(super::cls_carrier::CircleSide),
+    PathToGoal(u64),
+    Airfield(u64, super::ucn_noted::Flight),
     FailedDetour(u64, Option<super::cu_body::LinkDrain>),
     Circle,
     Height(u64, super::cls_carrier::RouteHeight),
@@ -32,75 +40,140 @@ pub(super) enum RoutePlan {
     OrientAndDock(ee_base::math::types::GeOrientation),
 }
 
+enum FollowUp {
+    Destination(u64, u64),
+    Centre(super::uc_create::CentreMove),
+    Airfield(u64, super::ucn_noted::Flight, super::ucn_noted::FlightPlan),
+    Dock(super::ucbd_note::Note),
+    Blocker(u64, super::cu_body::LinkDrain, super::step::FinalRelease),
+    Collision(i32),
+    Holding(u64, super::cls_carrier_host::HoldingPause),
+    CircleDraw(crate::world::game_hooks::PendingDraw),
+    NewGoal(Ge3DPoint),
+    Fly(u64, Ge3DPoint),
+}
 impl RoutePlan {
-    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        enum FollowUp {
-            Dock(super::ucbd_note::Note),
-            Blocker(u64, super::cu_body::LinkDrain, super::step::FinalRelease),
-            Collision(i32),
-            Holding(u64, super::cls_carrier_host::HoldingPause),
-            CircleDraw(crate::world::game_hooks::PendingDraw),
-            NewGoal(Ge3DPoint),
-            Fly(u64, Ge3DPoint),
+    fn advance(self, world: &mut crate::World, unit: u64) -> Option<FollowUp> {
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        let class = match self {
+            Self::Airfield(class, flight) => {
+                return Some(FollowUp::Airfield(class, flight, flight.prepare(step, class)))
+            }
+            Self::Motion(change) => {
+                change.apply(step.motion()?.cx);
+                return None;
+            }
+            Self::Centre => return Some(FollowUp::Centre(step.centre_move())),
+            Self::Escape([x, y]) => {
+                step.drop_path();
+                let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+                    location: [x, y, 0.],
+                    forced_move: true,
+                    ..Default::default()
+                })
+                .insert_in(step.world, false)
+                .expect("a location needs no targets");
+                return Some(FollowUp::Centre(super::uc_create::CentreMove::Assign(goal)));
+            }
+            Self::PathToGoal(class) => {
+                let goal = step
+                    .key
+                    .and_then(|id| step.world.units().get(id))
+                    .and_then(|u| u.complex.mGoalState)
+                    .map_or(0, crate::ids::GoalId::to_raw);
+                step.drop_path();
+                return Some(FollowUp::Destination(class, goal));
+            }
+            Self::CircleSide(side) => {
+                side.apply(step.motion()?.cx);
+                return None;
+            }
+            Self::Approach { class, altitude, from, mut target, snap } => {
+                altitude.apply(step.world, class, &mut target);
+                step.landing_point(&mut target);
+                mv::RouteEdit::Flight { from: Some(point(from)), to: point(target), snap }.install(&mut step);
+                return None;
+            }
+            Self::FlyOff { class, point: [x, y] } => {
+                step.drop_path();
+                let z = super::uc_create::ClassProfile::in_world(step.world, class).unwrap_or_default().cruise;
+                mv::RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }.install(&mut step);
+                return None;
+            }
+
+            Self::Holding(class, phase) => {
+                return phase.advance(step, class).map(|pause| FollowUp::Holding(class, pause))
+            }
+            Self::FailedDetour(goal, resume) => {
+                return match step.failed_detour(goal, resume) {
+                    Ok(action) => action.map(FollowUp::Collision),
+                    Err((drain, last)) => Some(FollowUp::Blocker(goal, drain, last)),
+                };
+            }
+            Self::Edit(route) => {
+                route.install(&mut step);
+                return None;
+            }
+            Self::Circle => {
+                if !step.circle_if_reachable() {
+                    let draw = match step.world.try_gameplay_draw() {
+                        Ok(draw) => draw,
+                        Err(wait) => return Some(FollowUp::CircleDraw(wait)),
+                    };
+                    let plane = step.world.units_mut().get_mut(step.key?)?;
+                    super::cls_carrier::CircleSide::from_draw(draw).apply(&mut plane.complex);
+                }
+                return None;
+            }
+            Self::Height(class, mode) => {
+                step.update_route_height(class, mode);
+                return None;
+            }
+            Self::SpaceshipHolding(class, from) => {
+                let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
+                let home = step.world.units().handle_of_opt(home);
+                if step.holding_route(class, from, home) {
+                    step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
+                }
+                return None;
+            }
+            Self::Land(landing) => {
+                return landing.install(step).map(FollowUp::NewGoal);
+            }
+            Self::ReturnToAirport(class) => {
+                return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
+            }
+            Self::Dock(class) => class,
+            Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
+        };
+        let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
+        let to = super::cls_carrier_host::dock_target(&mut step);
+        mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+        if note.is_on() {
+            note.s(step.world, unit);
         }
+        Some(FollowUp::Dock(note))
+    }
+
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let mut plan = self;
         loop {
-            let follow_up = super::step::UnitStep::with_world(owner, unit, |mut step| {
-                let class = match plan {
-                    Self::Holding(class, phase) => {
-                        return phase.advance(step, class).map(|pause| FollowUp::Holding(class, pause))
-                    }
-                    Self::FailedDetour(goal, resume) => {
-                        return match step.failed_detour(goal, resume) {
-                            Ok(action) => action.map(FollowUp::Collision),
-                            Err((drain, last)) => Some(FollowUp::Blocker(goal, drain, last)),
-                        };
-                    }
-                    Self::Edit(route) => {
-                        route.install(&mut step);
-                        return None;
-                    }
-                    Self::Circle => {
-                        if !step.circle_if_reachable() {
-                            let draw = match step.world.try_gameplay_draw() {
-                                Ok(draw) => draw,
-                                Err(wait) => return Some(FollowUp::CircleDraw(wait)),
-                            };
-                            let plane = step.world.units_mut().get_mut(step.key?)?;
-                            super::cls_carrier::CircleSide::from_draw(draw).apply(&mut plane.complex);
-                        }
-                        return None;
-                    }
-                    Self::Height(class, mode) => {
-                        step.update_route_height(class, mode);
-                        return None;
-                    }
-                    Self::SpaceshipHolding(class, from) => {
-                        let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
-                        let home = step.world.units().handle_of_opt(home);
-                        if step.holding_route(class, from, home) {
-                            step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
-                        }
-                        return None;
-                    }
-                    Self::Land(landing) => {
-                        return landing.install(step).map(FollowUp::NewGoal);
-                    }
-                    Self::ReturnToAirport(class) => {
-                        return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
-                    }
-                    Self::Dock(class) => class,
-                    Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
-                };
-                let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
-                let to = super::cls_carrier_host::dock_target(&mut step);
-                mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
-                if note.is_on() {
-                    note.s(step.world, unit);
-                }
-                Some(FollowUp::Dock(note))
-            });
+            let follow_up = owner.update(|world| plan.advance(world, unit));
             match follow_up {
+                Some(FollowUp::Airfield(class, flight, start)) => start.finish(owner, class, unit, flight),
+                Some(FollowUp::Centre(action)) => match action {
+                    super::uc_create::CentreMove::Step(t) => {
+                        super::uu_body::game::update_tile(owner, unit, &t.m);
+                    }
+                    super::uc_create::CentreMove::Assign(goal) => {
+                        super::goals::unit_set_goal_in(owner, unit, super::goals::QueueEntry { index: 0, goal }, false)
+                    }
+                },
+                Some(FollowUp::Destination(class, goal)) => {
+                    let mut host = ClsGame::new(owner);
+                    let target = host.goal_destination(goal, unit, Ge3DPoint::default());
+                    host.route_to_goal((class, unit), goal, target);
+                }
                 Some(FollowUp::Holding(class, pause)) => {
                     let Some(next) = super::cls_carrier_host::Holding::resume(class, pause, owner, unit) else {
                         return;
@@ -117,7 +190,8 @@ impl RoutePlan {
                 Some(FollowUp::CircleDraw(wait)) => {
                     let Some(draw) = wait.finish(owner) else { return };
                     let side = super::cls_carrier::CircleSide::from_draw(draw);
-                    ClsGame::new(owner).edit_cx(unit, |cx| side.apply(cx));
+                    plan = Self::CircleSide(side);
+                    continue;
                 }
                 Some(FollowUp::Dock(note)) => note.commit(),
                 Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
@@ -142,27 +216,48 @@ impl MoveHost for ClsGame<'_> {
         super::unit_queries::UnitQueries { unit, class }
             .inspect_link_for(self.owner, |world, u| read(mv::Route::read(world, class, u)))
     }
-    fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)> {
-        rec::with_unit_and_class_in(self.owner, unit, |world, u, cls| {
-            let fields = &cls?.fields;
-            let record = world.goals().get_raw(attack)?;
-            let moving_melee = fields.mIsMelee && u.complex.mVelocity > 0.;
-            if !moving_melee || record.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
-                return None;
+    fn start_detour(
+        &mut self,
+        (class, unit): (u64, u64),
+        attack: u64,
+        approach: Option<(Ge3DPoint, Ge3DPoint)>,
+    ) -> Option<(i32, Option<Ge3DPoint>)> {
+        // Goal-location callbacks precede this edit. Only a first sidestep
+        // needs to leave the arena before resetting the attack and reading the path.
+        self.owner.update(|world| {
+            let mut step = super::step::UnitStep::for_tick(world, unit);
+            if let Some((position, target)) = approach {
+                if let Some((u, Some(class))) = rec::unit_and_class_in(step.world, unit) {
+                    let sphere = class.fields.mInnerCollisionSphere;
+                    let range = sphere + sphere + 5.;
+                    if class.fields.mIsMelee
+                        && u.complex.mVelocity > 0.
+                        && target.x > 0.1
+                        && position.distance_to_squared(target) < range * range
+                    {
+                        if let Some(goal) = step
+                            .world
+                            .goals()
+                            .get_raw(attack)
+                            .filter(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
+                        {
+                            let first = match &goal.state {
+                                crate::world::GoalKind::AttackUnit(a) => a.sidestep == 0,
+                                _ => true,
+                            };
+                            step.drop_path();
+                            if first {
+                                return None;
+                            }
+                        }
+                    }
+                }
             }
-            let first = match &record.state {
-                crate::world::GoalKind::AttackUnit(a) => a.sidestep == 0,
-                _ => true,
-            };
-            Some((fields.mInnerCollisionSphere, first))
+            Some(step.begin_route(class, attack))
         })
-        .flatten()
     }
-    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(mv::Motion<'_>) -> R) -> Option<R> {
-        if obj == 0 {
-            return None;
-        }
-        crate::units::step::UnitStep::with_world(self.owner, obj, |mut step| step.motion().map(f))
+    fn change_motion(&mut self, unit: u64, change: mv::MotionChange) {
+        RoutePlan::Motion(change).apply(self.owner, unit);
     }
     fn path_input(&mut self, unit: u64) -> mv::PathInput {
         rec::with_unit_and_class_in(self.owner, unit, |world, u, class| mv::PathInput {
@@ -227,12 +322,24 @@ impl MoveHost for ClsGame<'_> {
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::cls_host::current_goal(self.owner, unit)
     }
-    fn detour(
+    fn arrival_or_detour(
         &mut self,
         (class, unit): (u64, u64),
         count: i32,
-    ) -> (i32, Option<mv::Obstacle>, crate::units::uu_line::CombatCapture) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+        tile: Tile,
+    ) -> Option<(i32, Option<mv::Obstacle>, crate::units::uu_line::CombatCapture)> {
+        // Destination callbacks may have replaced the path. Keep the original count.
+        self.owner.update(|world| {
+            let mut step = super::step::UnitStep::for_tick(world, unit);
+            if step.motion().map_or(tile == [0, 0], |motion| {
+                if motion.tile != tile {
+                    motion.cx.mBoundedPathTiles.clear();
+                }
+                motion.arrive(tile)
+            }) {
+                return None;
+            }
+            let u = rec::unit_in(world, unit);
             let index = mv::Route::read(world, class, u).bounded_index(count);
             let blocker = u.and_then(|u| world.units().get(u.complex.mBlockingUnit?));
             let obstacle = blocker.map(|b| {
@@ -244,7 +351,7 @@ impl MoveHost for ClsGame<'_> {
                     mv::Obstacle::One([b.rts.mTileX, b.rts.mTileY])
                 }
             });
-            (index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording))
+            Some((index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording)))
         })
     }
     fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
@@ -257,9 +364,6 @@ impl MoveHost for ClsGame<'_> {
     fn clear_last_attacker(&mut self, unit: u64) {
         use super::cu_body::{game::Game, release_links, LinkSlot};
         release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker]);
-    }
-    fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
-        super::step::UnitStep::with_world(self.owner, unit, |step| step.begin_route(class, attack))
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -323,9 +427,6 @@ impl MoveHost for ClsGame<'_> {
             unit,
             blocker,
         );
-    }
-    fn drop_path(&mut self, unit: u64) {
-        waypoints::drop_path(self.owner, unit);
     }
     fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
         RoutePlan::Edit(route).apply(self.owner, unit);
@@ -440,7 +541,7 @@ pub fn ee_units_mv_path_toward_in(
 
 /// `EEUnitClass::PathToGoal(unit)`.
 pub fn ee_units_mv_path_to_goal(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    mv::path_to_goal(&mut ClsGame::new(owner), class, unit);
+    RoutePlan::PathToGoal(class).apply(owner, unit);
 }
 
 /// `EEUnitClass::Flee(unit)`.

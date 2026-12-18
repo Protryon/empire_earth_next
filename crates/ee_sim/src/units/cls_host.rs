@@ -413,6 +413,43 @@ pub fn ee_units_cls_next_flight_state(owner: &dyn crate::world::game_hooks::Game
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Member, WaypointCheck};
 use crate::units::uai_cond;
 
+pub(super) enum ConditionAction {
+    Attack(cond::NearbyRequest),
+    Launch(bool),
+    Select(u64),
+}
+enum ConditionEffect {
+    Attack(u64, Option<(u8, Option<super::uu_search::game::PreparedSearch>)>),
+    Launch(uai_cond::Departure),
+    Select(super::ucn_noted::Selection),
+}
+impl ConditionAction {
+    fn advance(self, world: &mut crate::World, unit: u64) -> ConditionEffect {
+        let step = super::step::UnitStep::for_tick(world, unit);
+        match self {
+            Self::Attack(request) => {
+                let source = step.key.and_then(|key| step.world.units().get(key));
+                let plan = request.plan(step.world, source);
+                ConditionEffect::Attack(request.goal, plan.map(|plan| plan.prepare(step)))
+            }
+            Self::Launch(clearance) => ConditionEffect::Launch(step.departure(clearance)),
+            Self::Select(class) => {
+                ConditionEffect::Select(super::ucn_noted::Selection::prepare(step.world, class, unit))
+            }
+        }
+    }
+    pub(super) fn run(self, h: &mut ClsGame<'_>, unit: u64) -> bool {
+        match h.owner.update(|world| self.advance(world, unit)) {
+            ConditionEffect::Attack(goal, search) => {
+                let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(h.owner, unit))));
+                uai_cond::attack_nearby(h, unit, goal, result)
+            }
+            ConditionEffect::Launch(next) => next.finish(h.owner, unit),
+            ConditionEffect::Select(next) => next.finish(h.owner, unit),
+        }
+    }
+}
+
 impl CondHost for ClsGame<'_> {
     type TriggerRecords<'w> = &'w crate::World;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
@@ -468,13 +505,7 @@ impl CondHost for ClsGame<'_> {
     fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
         // The timer and target profile refer to the same unit generation.
         // Only a search that ran resets the timer, even if it found no one.
-        let search = super::step::UnitStep::with_world(self.owner, unit, |step| {
-            let source = step.key.and_then(|key| step.world.units().get(key));
-            let plan = request.plan(step.world, source)?;
-            Some(plan.prepare(step))
-        });
-        let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(self.owner, unit))));
-        uai_cond::attack_nearby(self, unit, request.goal, result)
+        ConditionAction::Attack(request).run(self, unit)
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         uai_cond::start_next_build(self, unit)
@@ -483,7 +514,7 @@ impl CondHost for ClsGame<'_> {
         uai_cond::member(self, unit, class, member)
     }
     fn launch(&mut self, unit: u64, clearance: bool) -> bool {
-        uai_cond::launch(self, unit, clearance)
+        ConditionAction::Launch(clearance).run(self, unit)
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
         super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)

@@ -1311,9 +1311,14 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     let Some(point) = h.escape_point(unit) else {
         return;
     };
-    h.drop_unit_path(unit);
-    let goal = h.new_location_2d(point);
-    h.assign_unit_goal(unit, goal);
+    #[cfg(not(test))]
+    super::cls_move_host::RoutePlan::Escape(point).apply(h.action_owner(), unit);
+    #[cfg(test)]
+    {
+        h.drop_unit_path(unit);
+        let goal = h.new_location_2d(point);
+        h.assign_unit_goal(unit, goal);
+    }
     h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
     h.unit_action_changed(unit);
 }
@@ -1387,6 +1392,9 @@ impl super::goal_obj::GoalMutation for TileCentre {
 
 /// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit);
+    #[cfg(test)]
     match h.centre_move(unit) {
         CentreMove::Step(t) => h.update_unit_tile(unit, &t.m),
         CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal),

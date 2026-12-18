@@ -139,8 +139,18 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         })
         .unwrap_or(0)
     }
-    fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        crate::units::uu_body::game::Search::Near(tile, radius).run(self.records.owner, unit)
+    fn secondary_target(&mut self, actor: (u64, u64)) -> Option<(u64, Option<u64>)> {
+        let unit = actor.1;
+        let (goal, search) = self.records.records(|world| {
+            let order = FlightOrder::read(world, actor, None);
+            let tile = order.secondary_tile()?;
+            let search = tile.map(|tile| {
+                crate::units::uu_body::game::Search::Near(tile, 3.)
+                    .prepare(crate::units::step::UnitStep::for_tick(world, unit))
+            });
+            Some((order.goal, search))
+        })?;
+        Some((goal, search.map(|prepared| prepared.map_or(0, |s| s.run(self.records.owner, unit)))))
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         set_attack_target_in(self.records.owner, goal, enemy);
@@ -239,9 +249,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, (-10000., -10000.))
     }
-    fn drop_path(&mut self, unit: u64) {
-        crate::units::waypoints::drop_path(self.records.owner, unit);
-    }
     fn install_return(&mut self, class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
         use crate::units::{cls_move::RouteEdit, step::UnitStep};
         self.records.records(|world| {
@@ -283,16 +290,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             to[0],
             to[1],
             to[2],
-            u8::from(snap),
-        );
-    }
-    fn add_waypoint_at(&mut self, unit: u64, p: [f32; 3], snap: bool) {
-        crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(
-            self.records.owner,
-            unit,
-            p[0],
-            p[1],
-            p[2],
             u8::from(snap),
         );
     }

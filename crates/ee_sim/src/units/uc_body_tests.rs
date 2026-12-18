@@ -877,7 +877,9 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         u.rts.mTileY = 4;
         u.complex.mHeight = 8.;
     });
-    let crate::units::uc_create::CentreMove::Assign(goal) = host.centre_move(unit) else {
+    let crate::units::uc_create::CentreMove::Assign(goal) =
+        host.action_owner().update(|world| UnitStep::for_tick(world, unit).centre_move())
+    else {
         panic!("expected a fresh movement goal");
     };
     host.action_owner().inspect(|w| {

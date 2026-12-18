@@ -939,8 +939,9 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
+    #[cfg(test)]
     fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
-        super::step::UnitStep::with_world(self.action_owner(), unit, |step| step.centre_move())
+        panic!("unexpected centre movement for {unit}")
     }
     #[cfg(test)]
     fn initialize_health(&mut self, class: u64, unit: u64) {
@@ -1398,10 +1399,8 @@ pub trait UcHost {
     fn sound_in_view(&mut self, unit: u64) -> bool {
         panic!("unexpected visibility check on {unit}")
     }
+    #[cfg(test)]
     fn drop_unit_path(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        crate::units::waypoints::drop_path(self.action_owner(), unit);
-        #[cfg(test)]
         panic!("unexpected path drop on unit {unit}");
     }
 
