@@ -202,10 +202,13 @@ pub(crate) struct GoalRecord<'a> {
 
 impl<'a> GoalRecord<'a> {
     pub(crate) fn in_world(world: &'a World, goal: u64) -> Self {
-        let base = world.goals().get_raw(goal);
+        Self::from_base(world, goal, world.goals().get_raw(goal))
+    }
+
+    fn from_base(world: &'a World, _goal: u64, base: Option<&'a crate::world::Goal>) -> Self {
         let kind = base.map(|g| &g.state);
         #[cfg(test)]
-        let kind = kind.or_else(|| world.goals().kind_state(goal));
+        let kind = kind.or_else(|| world.goals().kind_state(_goal));
         Self { world, base, kind, attempts: base.map_or(0, |g| g.path_attempts) }
     }
 
@@ -260,6 +263,9 @@ impl<'a> GoalRecord<'a> {
         #[cfg(test)]
         if !self.world.goals().executes_orders() {
             return (kind, id, GoalCall { goal, action, dispatch: self.order().dispatch(action) });
+        }
+        if let Some(answer) = crate::combat::goal_dispatch::prepare_read(self, action) {
+            return (kind, id, GoalCall { goal, action, dispatch: Dispatch::Combat(answer) });
         }
         let dispatch = match (kind, action) {
             (GOAL_BUILD_REPAIR, GoalAction::Checksum) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
@@ -637,6 +643,7 @@ pub(super) fn initialize_for_owner(
 }
 
 enum Dispatch {
+    Combat(crate::combat::goal_dispatch::CombatAnswer),
     Checksum(i64),
     BuildDump(super::build::BuildIdentity),
     Manifest(crate::units::load::ManifestRead, std::sync::Arc<crate::units::load::Load>),
@@ -736,13 +743,18 @@ impl GoalOrder {
 /// Keep the saved goal identity even when its generation has expired. Callers
 /// take only owned condition fields or a prepared operation out of the borrow.
 pub(super) struct GoalLink<'w> {
+    world: &'w World,
     pub handle: u64,
     pub record: Option<&'w crate::world::Goal>,
 }
 
 impl<'w> GoalLink<'w> {
     pub(super) fn read(world: &'w World, id: Option<crate::ids::GoalId>) -> Self {
-        Self { handle: id.map_or(0, crate::ids::GoalId::to_raw), record: id.and_then(|id| world.goals().get(id)) }
+        Self {
+            world,
+            handle: id.map_or(0, crate::ids::GoalId::to_raw),
+            record: id.and_then(|id| world.goals().get(id)),
+        }
     }
 
     pub(super) fn is_kind(&self, kind: crate::unit_ids::EEUnitGoalKind) -> bool {
@@ -773,7 +785,7 @@ impl<'w> GoalLink<'w> {
     }
 
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
-        GoalCall::from_record(self.handle, action, self.record)
+        GoalRecord::from_base(self.world, self.handle, self.record).prepare(self.handle, action).2
     }
 }
 
@@ -910,6 +922,7 @@ impl GoalCall {
         }
         let mut scoped = OpHost::with_owner(host, owner);
         match self.dispatch {
+            Dispatch::Combat(answer) => answer.apply(&mut io.f),
             Dispatch::Checksum(value) => value,
             Dispatch::BuildDump(summary) => {
                 summary.dump(&mut scoped);
@@ -1319,6 +1332,48 @@ mod tests {
         assert!(matches!(a.dispatch, Dispatch::Location(_, l) if l.location == [3042.,1.,2.]));
         assert!(matches!(b.dispatch, Dispatch::Location(_, l) if l.location == [81.,1.,2.]));
         assert!(matches!(stale.dispatch, Dispatch::Kind(0)));
+    }
+
+    #[test]
+    fn combat_reads_keep_the_patient_and_attempts_from_the_prepared_generation() {
+        use crate::combat::{
+            goal_dispatch::GOAL_ATTACK_UNIT,
+            goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
+        };
+        use crate::world::{
+            game_hooks::{GameWorld, TestOwner},
+            GoalKind,
+        };
+        let session = TestOwner::default();
+        let owner: &dyn GameWorld = &session;
+        let (point, sum, attempts, unchanged) = owner.update(|world| {
+            world.goals_mut().enable_fixture_orders();
+            let mut patient = Box::new(crate::world::Unit::new(true));
+            patient.rts.mUnitID = 41;
+            patient.physical_model.location.m[0][3] = -0.;
+            patient.physical_model.location.m[1][3] = 8.5;
+            let (id, target) = world.units_mut().insert(patient, false);
+            let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+            let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+            world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
+            world.goals_mut().set_kind_state(
+                heal.to_raw(),
+                GoalKind::Heal(EeCombatHealGoal { target, elapsed: 11, ..Default::default() }),
+            );
+            let link = GoalLink::read(world, Some(heal));
+            let point = link.prepare(GoalAction::Location);
+            let sum = link.prepare(GoalAction::Checksum);
+            let attempts = GoalLink::read(world, Some(attack)).prepare(GoalAction::MaxPathAttempts);
+            world.units_mut().remove(id);
+            world.goals_mut().set_kind_state(heal.to_raw(), GoalKind::Heal(Default::default()));
+            world.goals_mut().get_mut(attack).unwrap().path_attempts = 0;
+            (point, sum, attempts, GoalLink::read(world, Some(heal)).prepare(GoalAction::Location))
+        });
+        let p = point.point_for_owner(owner, [1., 2., 3.]);
+        assert_eq!(p.map(f32::to_bits), [-0.0_f32, 8.5, 0.].map(f32::to_bits));
+        assert_eq!(sum.invoke_in(owner, (0, 0)), 52);
+        assert_eq!(attempts.invoke_in(owner, (0, 0)), i64::from(i32::MAX) + 1);
+        assert_eq!(unchanged.point_for_owner(owner, [1., 2., 3.]), [1., 2., 3.]);
     }
 
     #[test]
