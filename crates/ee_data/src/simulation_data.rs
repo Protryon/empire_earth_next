@@ -70,8 +70,8 @@ impl SimulationData {
             .filter(|rows| rows.len() == 3)
             .ok_or("invalid dbaiunittargeting table")?;
         let mut weights = [0; 30];
-        for (dest, row) in weights.chunks_exact_mut(10).zip(rows) {
-            dest.copy_from_slice(&ai_targeting_row(&DbAiTargeting::from_bytes(row)));
+        for (dest, row) in weights.as_chunks_mut::<10>().0.iter_mut().zip(rows) {
+            *dest = ai_targeting_row(&DbAiTargeting::from_bytes(row));
         }
         self.targeting = Some(weights);
         Ok(())
