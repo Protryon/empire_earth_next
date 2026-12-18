@@ -532,3 +532,7 @@ pub fn save(
 #[cfg(test)]
 #[path = "save_tests.rs"]
 mod tests;
+
+#[cfg(not(test))]
+#[path = "checkpoint.rs"]
+pub(crate) mod checkpoint;
