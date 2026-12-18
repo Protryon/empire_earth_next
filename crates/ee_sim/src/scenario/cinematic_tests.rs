@@ -304,7 +304,8 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     let mut pending = None;
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_some());
     assert!(pending.is_some());
-    assert_eq!(world.units().holders(old), Some(0));
+    // The last holder stays readable until the deferred destructor removes it.
+    assert_eq!(world.units().holders(old), Some(1));
 
     // The final release retired the unit and replaced the seat. Finish
     // the already selected pair, reading the source after that callback.

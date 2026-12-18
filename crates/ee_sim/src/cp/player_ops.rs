@@ -809,6 +809,7 @@ mod tests {
     #[test]
     fn civilization_capture_uses_the_committed_file_even_after_a_failed_load() {
         let mut p = crate::world::Player::new_computer();
+        p.names.mCivilizationFile.ensure_allocated();
         p.names.mCivilizationFile.assign_bytes(b"Original");
         assert_eq!(commit_civilization(&mut p, None), civ_hash(b"Original"));
         assert_eq!(commit_civilization(&mut p, Some(b"Japan")), civ_hash(b"Japan"));
