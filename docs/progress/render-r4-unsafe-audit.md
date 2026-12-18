@@ -1,11 +1,31 @@
-# Renderer unsafe audit, batch 15
+# Renderer unsafe audit, batch 19
 
-The review covers the renderer at `81aa335bc1` plus the batch 15 effect and window changes.
-The count of explicit unsafe blocks under `crates/ee_render/src` fell from 16 to 15 in
-production and from 5 to 1 in test files. This is a source review. Tests can check the
-paths exercised, but cannot prove the lifetime and aliasing assumptions below.
+Batch 19 starts at `23b19171a9`. Production code under `crates/ee_render/src` now
+contains 12 explicit unsafe blocks, down from 15. One block remains in tests.
+This is a source review. Tests exercise selected paths and cannot prove lifetime
+or aliasing assumptions.
 
-## Changes
+## Batch 19 changes
+
+Counted headers now own their texture and surface boxes. The final reference
+consumes the payload directly, eliminating raw reconstruction of both boxes.
+A surface borrow carries a guard tied to its shell. A second mutable borrow
+fails immediately. If a copied shell attempts the final release while the guard
+is live, the header restores the reference count and panics before freeing any
+storage. A test exercises both failures and checks that the later valid release
+reaches GX exactly once. Surface copies targeting themselves reuse one borrow.
+
+The screen owner now holds its box throughout startup and teardown. A test
+checks that moving the owner preserves the shell address and rasterizer index.
+The screen shell remains a raw view, so the owner must still outlive all users.
+
+These changes preserve the existing serialized access requirement. The atomic
+count allows references to be transferred across threads. It does not synchronize
+payload operations. The texture host still permits re-entry, so its getter uses
+a raw pointer to the owned box's contents. The brief borrow of the box does
+not guard the resulting reference.
+
+## Batch 15 changes
 
 The game window now stays in its original box until shutdown. The game obtains the
 shell address through `Box::as_mut_ptr` under the existing owner lock. The former
@@ -23,11 +43,11 @@ matching free operation.
 
 | File under `crates/ee_render/src` | Blocks | Assumption and follow-up |
 | --- | ---: | --- |
-| `ge/cppobj.rs` | 9 | The counted header, texture and surface allocations outlive their shells. The final reference destroys each allocation once. A screen can be reclaimed only after its users have released it. The mutable accessors also require serialized callers. Replace the unconstrained lifetimes on shell getters with borrows that cannot escape the owning operation. |
+| `ge/cppobj.rs` | 6 | Header access and final reclamation assume every live shell has a counted reference behind it. Texture, window, manager and screen getters still require serialized access and live owners. Bind those borrows to the owning operation and separate re-entrant callbacks before removing their pointer access. |
 | `ge/rastobj.rs` | 2 | Startup publishes two distinct allocations for the session. Access to each rasterizer must remain exclusive during a call. The atomic pointers only publish the addresses. They do not enforce exclusivity. |
 | `ge/game_hosts.rs` | 1 | The texture manager still has non-owning handles back to its owner and to screens and textures. Destruction consumes the owner after access is stopped. Replace those handles with ownership-aware references before moving this manager across threads as a Rust value. |
 | `dx7/surfobj.rs` | 1 | A locked GX pixel allocation must remain valid for the reported pitch times height, with a single writable view until unlock. A GX lock guard carrying the slice would remove this conversion. |
-| `gfx/effect_reads.rs` | 1 | `Gobj::record` treats a graphic object address as a live record. The returned static lifetime exceeds what the type system can establish. A future change should retain a row from the session's graphic library and keep reads within that borrow. Graphic object addresses are distinct from the graphic effect IDs changed in this batch. |
+| `gfx/effect_reads.rs` | 1 | `Gobj::record` treats a graphic object address as a live record. The returned static lifetime exceeds what the type system can establish. A future change should retain a row from the session's graphic library and keep reads within that borrow. Graphic object addresses are distinct from the graphic effect IDs changed in batch 15. |
 | `renderer/present.rs` | 1 | The presenter must keep the native window and display alive for the swap surface. AppKit creation runs on the main thread. A safe replacement needs a window owner accepted directly by wgpu. |
 | `ge/texobj_tests.rs` | 1 test | The golden trace can issue nested calls into the same manager. The remaining raw borrow relies on that call order. The current interface does not establish exclusive access across re-entry. Split the host callback from the manager edit before replacing that borrow with a checked one. |
 
