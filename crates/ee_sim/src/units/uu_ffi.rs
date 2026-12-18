@@ -592,20 +592,6 @@ pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32,
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
-/// `EEJitterHeading` (48).
-pub fn ee_units_uu_jitter_heading(
-    shared: &crate::world::game_hooks::SharedWorld,
-    angle: f32,
-    min: f32,
-    max: f32,
-) -> f32 {
-    let n = Note::for_session(48, Some(Session::borrowed(&shared.recording)));
-    n.f(angle).f(min).f(max);
-    let r = uu::jitter(&shared.random, angle, min, max);
-    n.f(r);
-    r
-}
-
 /// Inputs for [`can_place_unit_on_tile_in`].
 pub(crate) struct PlaceTileCheck {
     pub player: u64,
@@ -827,15 +813,6 @@ pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     let n = Note::for_session(55, Some(session));
     n.i(recorded_id(&actor)).i(other_id);
     let r = uu_world::unit_radius(&actor, origin, transform);
-    n.f(r);
-    r
-}
-
-/// `EEGetHeadingBetween` (57): the ground heading from `from` to `to` (`UMArcTan2(-dx, dy)`).
-pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::for_session(57, Some(Session::borrowed(recording)));
-    n.p(from).p(to);
-    let r = uu_world::heading_between(from, to);
     n.f(r);
     r
 }

@@ -5,6 +5,7 @@
 //! host) and a fleeing unit's point ahead (`EEGetRandomPointAhead`: 4..12 tiles from the unit along its
 //! goal-to-unit heading, +-20 degrees, on its land continent, up to 13 tries).
 
+use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
 /// `EEFindLandingPoint(unit, ioTarget)` from the unit's location `at`; `can` is `CanGetTo(unit, x, y)`.
@@ -85,41 +86,72 @@ impl AheadTile {
     }
 }
 
-/// What `EEGetRandomPointAhead` asks of the world, in the original's order.
-pub trait AheadWorld {
-    /// `EEHeadingBetween(from, to)` then `EEJitterHeading(heading, -20, 20)` (the unit utilities', noted)
-    fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
-    /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`
-    fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;
-    /// `gPhysics->GetRandom(4.0f, 12.0f)`
-    fn radius(&mut self) -> f32;
-}
-
 /// `kAIPathLandMass`
 pub const LAND_MASS: i32 = 2;
 
-/// `EEGetRandomPointAhead(unit, outPoint)`: the unit's goal location (None: no goal), position and tile -> whether
-/// found and the point (its position when not; the zero point without a goal).
-pub fn point_ahead(
-    w: &mut dyn AheadWorld,
-    goal: Option<[f32; 3]>,
+trait AheadWorld {
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;
+    fn radius(&mut self) -> Result<f32, PendingDraw>;
+}
+
+impl AheadWorld for crate::World {
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+        tile.read(self)
+    }
+    fn radius(&mut self) -> Result<f32, PendingDraw> {
+        self.try_gameplay_draw().map(radius)
+    }
+}
+
+fn radius(draw: f32) -> f32 {
+    draw * 8.0 + 4.0
+}
+
+/// Keep the original continent across radius observations, but check each
+/// candidate against the live grid after the draw.
+struct Search {
+    angle: f32,
     position: [f32; 3],
-    tile: (i32, i32),
-) -> (bool, [f32; 2]) {
-    let Some(goal) = goal else { return (false, [0.0, 0.0]) };
-    let angle = w.heading(goal, position);
-    let continent = w.land_mass(AheadTile::Origin(tile.0, tile.1)).expect("the origin tile");
-    let mut out = [0.0f32; 2];
-    for _ in 0..13 {
-        let radius = w.radius();
-        out[0] = um_cos(angle) * radius + position[0];
-        out[1] = um_cos(1.570_796_4 - angle) * radius + position[1];
-        let (x, y) = (out[0] as i32, out[1] as i32);
-        if w.land_mass(AheadTile::Candidate(x, y)) == Some(continent) {
-            return (true, out);
+    origin: AheadTile,
+    continent: Option<u16>,
+    remaining: usize,
+}
+
+impl Search {
+    fn new(angle: f32, position: [f32; 3], tile: (i32, i32)) -> Self {
+        Self { angle, position, origin: AheadTile::Origin(tile.0, tile.1), continent: None, remaining: 13 }
+    }
+
+    fn advance(
+        &mut self,
+        world: &mut impl AheadWorld,
+        mut resumed: Option<f32>,
+    ) -> Result<(bool, [f32; 2]), PendingDraw> {
+        let continent = *self.continent.get_or_insert_with(|| world.land_mass(self.origin).expect("the origin tile"));
+        let [x, y, _] = self.position;
+        while self.remaining != 0 {
+            let distance = match resumed.take() {
+                Some(distance) => distance,
+                None => world.radius()?,
+            };
+            self.remaining -= 1;
+            let point = [um_cos(self.angle) * distance + x, um_cos(1.570_796_4 - self.angle) * distance + y];
+            if world.land_mass(AheadTile::Candidate(point[0] as i32, point[1] as i32)) == Some(continent) {
+                return Ok((true, point));
+            }
+        }
+        Ok((false, [x, y]))
+    }
+
+    fn run(mut self, owner: &dyn GameWorld) -> Option<(bool, [f32; 2])> {
+        let mut resumed = None;
+        loop {
+            match owner.update(|world| self.advance(world, resumed)) {
+                Ok(result) => return Some(result),
+                Err(wait) => resumed = Some(radius(wait.finish(owner)?)),
+            }
         }
     }
-    (false, [position[0], position[1]])
 }
 
 /// `UMAbs`
@@ -174,44 +206,58 @@ impl Altitude {
     }
 }
 
-#[cfg(not(test))]
-struct Ahead<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+/// Keep the heading and jitter UUTL records in order around the draw.
+fn heading(
+    owner: &dyn GameWorld,
+    recording: &crate::app::capture::Recording,
+    wait: PendingDraw,
+    from: [f32; 3],
+    to: [f32; 3],
+) -> Option<f32> {
+    use super::uu_note::{Note, Session};
+    let angle = {
+        let note = Note::for_session(57, Some(Session::borrowed(recording)));
+        note.p(from).p(to);
+        let result = super::uu_world::heading_between(from, to);
+        note.f(result);
+        result
+    };
+    let note = Note::for_session(48, Some(Session::borrowed(recording)));
+    note.f(angle).f(-20.).f(20.);
+    let angle = super::uu::jitter(owner, wait, angle, -20., 20.)?;
+    note.f(angle);
+    Some(angle)
 }
 
-#[cfg(not(test))]
-impl AheadWorld for Ahead<'_> {
-    fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
-        ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
-    }
-    fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
-        super::uu_cases::read_records_in(self.owner, |view| tile.read(view.0))
-    }
-    fn radius(&mut self) -> f32 {
-        self.shared.random.generate() * 8.0 + 4.0
-    }
-}
-
-/// `EEGetRandomPointAhead(unit, outPoint)` in `owner` -> found.
-#[cfg(not(test))]
-pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
-    let (goal, position, tile, shared) = crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
-        let handle = u.goal_handle();
-        let goal = (handle != 0).then(|| {
-            super::goal_obj::GoalRecord::in_world(world, handle)
+/// Resolve the goal before drawing jitter. The callback may have replaced
+/// this session, in which case its successor must not supply any draws.
+pub fn random_point_ahead_in(owner: &dyn GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
+    *out = [0.; 2];
+    let Some((goal, position, tile, recording, wait)) =
+        crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
+            let handle = u.goal_handle();
+            if handle == 0 {
+                return None;
+            }
+            let goal = super::goal_obj::GoalRecord::in_world(world, handle)
                 .prepare(handle, super::rust_goal::GoalAction::Location)
-                .2
-        });
-        let (x, y) = u.tile_xy();
-        Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.clone()))
-    })
-    .expect("a live unit");
-    let location = goal.map(|call| call.location_for_owner(owner));
-    let (found, p) =
-        point_ahead(&mut Ahead { owner, shared }, location, if location.is_some() { position } else { [0.0; 3] }, tile);
-    *out = p;
+                .2;
+            let (x, y) = u.tile_xy();
+            Some((
+                goal,
+                crate::units::unit_geom::position(u),
+                (x as i32, y as i32),
+                world.shared.recording.clone(),
+                world.defer_gameplay_draw(),
+            ))
+        })
+    else {
+        return false;
+    };
+    let location = goal.point_for_owner(owner, [0.; 3]);
+    let Some(angle) = heading(owner, &recording, wait, location, position) else { return false };
+    let Some((found, point)) = Search::new(angle, position, tile).run(owner) else { return false };
+    *out = point;
     found
 }
 
@@ -255,31 +301,29 @@ mod tests {
     }
 
     struct Ahead {
-        heading: f32,
         radii: Vec<f32>,
         land: Vec<((i32, i32), u16)>,
         asked: Vec<(i32, i32)>,
     }
 
     impl AheadWorld for Ahead {
-        fn heading(&mut self, _from: [f32; 3], _to: [f32; 3]) -> f32 {
-            self.heading
-        }
         fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
             tile.resolve(64, 64, |x, y| {
                 self.asked.push((x, y));
                 self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
             })
         }
-        fn radius(&mut self) -> f32 {
-            self.radii.remove(0)
+        fn radius(&mut self) -> Result<f32, PendingDraw> {
+            Ok(self.radii.remove(0))
         }
     }
 
     #[test]
     fn off_map_candidates_never_match_a_zero_land_mass() {
-        let mut w = Ahead { heading: 0.0, radii: vec![5.0, 4.0], land: vec![], asked: vec![] };
-        let (found, p) = point_ahead(&mut w, Some([0.0; 3]), [59.0, 1.5, 0.0], (59, 1));
+        let mut w = Ahead { radii: vec![5.0, 4.0], land: vec![], asked: vec![] };
+        let (found, p) = Search::new(0., [59.0, 1.5, 0.0], (59, 1))
+            .advance(&mut w, None)
+            .unwrap_or_else(|_| panic!("unexpected draw observer"));
         assert!(found);
         assert_eq!(p[0], 63.0);
         assert_eq!(w.asked, [(59, 1), (63, 1)]);
@@ -289,13 +333,11 @@ mod tests {
     #[test]
     fn the_point_ahead_is_on_the_units_land() {
         // heading 0: along x; the unit at (10, 10) on land 3; the first try lands on land 4, the second on 3
-        let mut w = Ahead {
-            heading: 0.0,
-            radii: vec![5.0, 8.0],
-            land: vec![((10, 10), 3), ((15, 10), 4), ((18, 10), 3)],
-            asked: Vec::new(),
-        };
-        let (found, p) = point_ahead(&mut w, Some([0.0; 3]), [10.5, 10.5, 0.0], (10, 10));
+        let mut w =
+            Ahead { radii: vec![5.0, 8.0], land: vec![((10, 10), 3), ((15, 10), 4), ((18, 10), 3)], asked: Vec::new() };
+        let (found, p) = Search::new(0., [10.5, 10.5, 0.0], (10, 10))
+            .advance(&mut w, None)
+            .unwrap_or_else(|_| panic!("unexpected draw observer"));
         assert!(found);
         assert_eq!(p[0], um_cos(0.0) * 8.0 + 10.5);
         assert_eq!(w.asked, vec![(10, 10), (15, 10), (18, 10)]);
@@ -303,11 +345,46 @@ mod tests {
 
     #[test]
     fn no_goal_and_no_land_give_the_fallbacks() {
-        let mut w = Ahead { heading: 0.0, radii: vec![], land: vec![], asked: Vec::new() };
-        assert_eq!(point_ahead(&mut w, None, [3.0, 4.0, 0.0], (3, 4)), (false, [0.0, 0.0]));
-        let mut w = Ahead { heading: 0.0, radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };
-        assert_eq!(point_ahead(&mut w, Some([0.0; 3]), [3.0, 4.0, 0.0], (3, 4)), (false, [3.0, 4.0]));
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let seed = world.gameplay_seed();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut point = [1., 1.];
+        assert!(!random_point_ahead_in(&owner, handle, &mut point));
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), seed);
+        let mut w = Ahead { radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };
+        assert_eq!(
+            Search::new(0., [3.0, 4.0, 0.0], (3, 4))
+                .advance(&mut w, None)
+                .unwrap_or_else(|_| panic!("unexpected draw observer")),
+            (false, [3.0, 4.0])
+        );
         assert_eq!(w.asked.len(), 1, "off the map: no land asked");
+    }
+
+    #[test]
+    fn radius_observer_reseeds_the_retry_without_repeating_the_first_draw() {
+        use std::sync::{Arc, Mutex};
+        let mut world = crate::World::new();
+        let grid = crate::astar::world_view::install_manager(&mut world);
+        grid.width = 64;
+        grid.height = 64;
+        world.restore_gameplay_seed(8000);
+        let random = world.shared.random.clone();
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+        let observer = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            observer.0.try_lock().unwrap().restore_gameplay_seed(1);
+        })));
+        let mut expected = ee_base::random::URandom::new(1);
+        let result = Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref()).unwrap();
+        assert!(result.0);
+        assert_eq!(result.1[0], 59. + radius(expected.generate()));
+        assert_eq!(random.seed(), expected.seed);
     }
 
     #[test]
