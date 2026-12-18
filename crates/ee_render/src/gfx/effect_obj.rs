@@ -1495,7 +1495,7 @@ pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map_or(0, |o| o.0 as u64);
+    let object = token.graphic(g).object().map_or(0, |o| o.handle() as u64);
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -2098,8 +2098,18 @@ fn queue_snapshot(
     g: EeGfxGraphicFacts,
     pending: Vec<(u32, u64)>,
 ) {
+    let snapshot = QueuedEffect::snapshot(token, e, fx, g);
+    // A zero handle is intentional for effects without a model. A nonzero
+    // handle that failed to resolve belongs to a retired catalog. Discard
+    // that draw before acquiring any queue references.
+    if (fx.head.graphic_object != 0 && snapshot.graphic_object.is_none())
+        || (fx.head.unit_model != 0 && snapshot.unit_model.is_none())
+        || snapshot.parts.iter().any(|(part, object)| part.object != 0 && object.is_none())
+    {
+        return;
+    }
     fx.queued_draws += pending.len();
-    let snapshot = Arc::new(QueuedEffect::snapshot(token, e, fx, g));
+    let snapshot = Arc::new(snapshot);
     let mut queues = QUEUES.lock();
     for (index, texture) in pending {
         queues[index as usize].push(texture, Arc::clone(&snapshot));

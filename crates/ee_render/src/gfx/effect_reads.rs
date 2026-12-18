@@ -13,7 +13,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
@@ -36,7 +36,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
 use crate::model_cache::ModelCache;
 use crate::renderer::textures::AnimatedTextureId;
-use ee_sim::geom::graphic_store::EeGameGraphicObject;
+use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary, GraphicParts, GraphicRow};
 use ee_sim::geom::model_handle::ModelHandle;
 
 /// A tag point list's kind (`GetTagPoints`' second argument): which of a model's tag point classes.
@@ -131,29 +131,31 @@ pub fn model_center(models: &ModelCache, model: Option<ModelHandle>) -> Ge3DPoin
 
 /// Pins the exact row through queued replay, including after catalog replacement.
 #[derive(Clone)]
-pub struct Gobj(pub(crate) usize, std::sync::Arc<ee_sim::geom::graphic_store::GraphicRow>);
+pub struct Gobj {
+    handle: usize,
+    row: Arc<GraphicRow>,
+}
 
 impl std::fmt::Debug for Gobj {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Gobj").field(&self.0).finish()
+        f.debug_tuple("Gobj").field(&self.handle).finish()
     }
 }
 impl PartialEq for Gobj {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        self.handle == other.handle
     }
 }
 
 impl Gobj {
     pub fn handle(&self) -> usize {
-        self.0
+        self.handle
     }
-    pub fn of(graphics: &ee_sim::geom::graphic_store::GraphicLibrary, handle: usize) -> Option<Self> {
-        graphics.lookup(handle).map(|row| Self(handle, row))
+    pub fn of(graphics: &GraphicLibrary, handle: usize) -> Option<Self> {
+        graphics.lookup(handle).map(|row| Self { handle, row })
     }
     pub(super) fn read<R>(&self, f: impl FnOnce(&EeGameGraphicObject) -> R) -> R {
-        let row = &self.1;
-        f(&row.storage.lock().unwrap().record)
+        f(&self.row.storage.lock().unwrap().record)
     }
     /// `mModels[i]`
     pub fn model(&self, i: usize) -> Option<ModelHandle> {
@@ -215,9 +217,8 @@ impl Gobj {
     pub fn tag_points(&self, part: usize, kind: TagKind) -> Option<EeGfxTagList> {
         self.read(|r| Some(r.mTags.as_ref()?.find(r.mModels.get(part).copied().flatten()?, kind.0)?.snapshot()))
     }
-    pub fn with_parts<T>(&self, read: impl FnOnce(&ee_sim::geom::graphic_store::GraphicParts) -> T) -> T {
-        let row = &self.1;
-        let storage = row.storage.lock().unwrap();
+    pub fn with_parts<T>(&self, read: impl FnOnce(&GraphicParts) -> T) -> T {
+        let storage = self.row.storage.lock().unwrap();
         read(&storage.parts)
     }
 
@@ -246,7 +247,7 @@ pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
 pub struct GraphicEffect<'a>(
     pub Option<GraphicEffectId>,
     pub &'a ee_sim::world::graphic_effects::GraphicEffects,
-    pub &'a ee_sim::geom::graphic_store::GraphicLibrary,
+    pub &'a GraphicLibrary,
 );
 
 impl GraphicEffect<'_> {

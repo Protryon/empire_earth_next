@@ -9,7 +9,7 @@ fn test_object() -> Gobj {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(Default::default()), &session.collision);
-    session.graphics.replace(rows, |_| {});
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
     Gobj::of(&session.graphics, handle).unwrap()
 }
 

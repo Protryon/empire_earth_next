@@ -411,7 +411,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
-    session.graphics.replace(rows, |_| {});
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let e = EffectId::new(&MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     let mut queue = RenderQueue::new();
@@ -432,6 +432,12 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     session.graphics.retire(session.graphics.replace(Default::default(), |_| {}));
     assert!(Gobj::of(&session.graphics, handle).is_none());
     assert!(session.graphics.take_retired().is_empty());
+    fx(e, |o| {
+        o.head.graphic_object = handle as u64;
+        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)]);
+        assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
+        o.head.graphic_object = 0;
+    });
     let snapshot = &queue.groups[0].1[0];
     for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
         assert_eq!(pin.as_ref().unwrap().texture(0), crate::renderer::textures::AnimatedTextureId::from_raw(0x7100));
@@ -457,7 +463,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
-    session.graphics.replace(rows, |_| {});
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
     table.file_media(&[(handle, Some(4))]);
@@ -929,14 +935,14 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
-    let (_l, g, o) = setup();
+    let (_l, g, _o) = setup();
     let e = EffectId::new(&MockUnits, Default::default());
     e.attach(token, 0, g.id(), kind::EXPLOSION, false);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: addr(&*o),
+            object: 0,
             tag: 10000,
             frame: 2,
             draw_frame: 2,
