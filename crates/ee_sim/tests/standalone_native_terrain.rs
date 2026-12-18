@@ -100,13 +100,13 @@ impl Catalog {
         world.shared.graphic_effects.set_detail(2);
         world.install_native_calamity_templates(&self.calamities, &self.graphic_effects).unwrap();
         world.install_native_area_templates(&self.area_effects).unwrap();
+        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
+            .unwrap()
+            .install_in(world.tech_mut());
         let mut world = self
             .objects
             .build_world_from_templates(world, &self.tech, &self.families, &self.sets, &self.scripts)
             .unwrap();
-        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
-            .unwrap()
-            .install_in(world.tech_mut());
         let price = &self.data.rules.civ_builder.powers_cost;
         let cost = if price.world_row < 0 {
             price.long
