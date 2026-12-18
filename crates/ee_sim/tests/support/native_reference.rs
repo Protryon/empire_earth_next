@@ -19,19 +19,22 @@ pub struct Expected {
     pub ticks_per_second: u32,
 }
 
-fn sidecar(path: &Path) -> Option<PathBuf> {
+fn save_seed(path: &Path) -> Option<&str> {
     let name = path.file_name()?.to_str()?.strip_prefix("save-")?.strip_suffix(".ees")?;
     let (seed, seconds) = name.split_once('-')?;
     seed.parse::<u32>().ok()?;
     seconds.parse::<u32>().ok()?;
-    Some(path.with_file_name(format!("ct-{seed}.txt")))
+    Some(seed)
+}
+
+fn sidecar(path: &Path) -> Option<PathBuf> {
+    Some(path.with_file_name(format!("ct-{}.txt", save_seed(path)?)))
 }
 
 /// The tape is optional for legacy traces with no new inputs. A malformed
 /// or unreadable recording must not fall back to inferred empty batches.
 pub fn tape(path: &Path) -> Option<Vec<u8>> {
-    let log = sidecar(path)?;
-    let seed = log.file_stem()?.to_str()?.strip_prefix("ct-")?;
+    let seed = save_seed(path)?;
     let file = path.with_file_name(format!("inputs-{seed}.eeib"));
     match std::fs::read(&file) {
         Ok(bytes) => Some(bytes),
@@ -68,20 +71,23 @@ pub fn continued(
     let batches =
         expected(&text, saved, speed, count, recorded).map_err(|error| format!("{}: {error}", log.display()))?;
     if count.is_none() {
-        let seed = log.file_stem().unwrap().to_str().unwrap().strip_prefix("ct-").unwrap();
+        let seed = save_seed(path).ok_or("invalid save name")?;
         let report = path.with_file_name(format!("report-{seed}.json"));
         let bytes = std::fs::read(&report).map_err(|error| format!("{}: {error}", report.display()))?;
         let result: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", report.display()))?;
-        if !matches_end(&result, &batches.last().unwrap().resumed) {
+        if !matches_end(&result, seed, &batches.last().ok_or("empty native continuation")?.resumed) {
             return Err(format!("{}: continued trace does not reach the reported end", report.display()));
         }
     }
     Ok(Some(batches))
 }
 
-fn matches_end(report: &serde_json::Value, last: &NativeSample) -> bool {
-    report["exit_code"] == 0 && report["pt"] == last.completed && report["game_ms"] == last.ms
+fn matches_end(report: &serde_json::Value, seed: &str, last: &NativeSample) -> bool {
+    report["setup"]["seed"].as_u64().is_some_and(|n| Some(n) == seed.parse().ok())
+        && report["exit_code"] == 0
+        && report["pt"] == last.completed
+        && report["game_ms"] == last.ms
 }
 
 #[derive(Clone, Copy)]
@@ -222,13 +228,14 @@ mod tests {
     fn entire_trace_requires_a_successful_matching_end_and_no_malformed_tail() {
         let rows = expected(LOG, &clock(), 2.5, None, true).unwrap();
         let last = &rows.last().unwrap().resumed;
-        let mut report = serde_json::json!({"exit_code":0,"pt":16016,"game_ms":1001000});
-        assert!(matches_end(&report, last));
+        let mut report = serde_json::json!({"setup":{"seed":2},"exit_code":0,"pt":16016,"game_ms":1001000});
+        assert!(matches_end(&report, "2", last));
+        assert!(!matches_end(&report, "3", last));
         report["pt"] = 16030.into();
-        assert!(!matches_end(&report, last));
+        assert!(!matches_end(&report, "2", last));
         report["pt"] = 16016.into();
         report["exit_code"] = 1.into();
-        assert!(!matches_end(&report, last));
+        assert!(!matches_end(&report, "2", last));
         assert!(expected(&format!("{LOG}CT 1145"), &clock(), 2.5, None, true).is_err());
         assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, None, true).is_err());
     }
