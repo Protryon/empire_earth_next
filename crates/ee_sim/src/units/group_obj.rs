@@ -2996,24 +2996,33 @@ pub(super) fn form_group(
 pub struct PathTarget(pub(super) super::goal_obj::GoalCall);
 
 fn start_paths(h: &mut impl GroupHost, g: G, subset: Option<&[u64]>) -> bool {
-    let (target, all) = h.inspect(|world, _| {
-        let group = group_in(world, g);
-        let goal = group.goal;
-        let (_, _, call) =
-            super::goal_obj::GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
-        (PathTarget(call), subset.is_none().then(|| group.units.clone()))
-    });
-    let location = h.goal_location(target);
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut resolved: Option<([f32; 3], Option<Vec<u64>>)> = None;
+    let (location, mut batch) = loop {
+        let request = h.inspect(|world, records| {
+            let (location, members) = if let Some((location, all)) = &resolved {
+                (*location, subset.or(all.as_deref()).expect("path request members"))
+            } else {
+                let group = group_in(world, g);
+                let goal = super::goal_obj::GoalLink::read(world, crate::ids::GoalId::from_raw(group.goal));
+                let Some(location) = goal.stored_location() else {
+                    // Only dispatched goals can change the group. Preserve
+                    // the original order but sample tiles after dispatch.
+                    let target = PathTarget(goal.prepare(super::rust_goal::GoalAction::Location));
+                    return Continue((target, subset.is_none().then(|| group.units.clone())));
+                };
+                (location, subset.unwrap_or(&group.units))
+            };
+            let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
+            batch.advance(world, records, g);
+            Break((location, batch))
+        });
+        match request {
+            Continue((target, all)) => resolved = Some((h.goal_location(target), all)),
+            Break(ready) => break ready,
+        }
+    };
     let to = (um_floor(location[0]) as i64, um_floor(location[1]) as i64);
-    let members = subset.or(all.as_deref()).expect("path request members");
-    if members.is_empty() {
-        return false;
-    }
-    let mut batch = h.inspect(|world, records| {
-        let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
-        batch.advance(world, records, g);
-        batch
-    });
     let started = batch.next.is_some();
     while let Some(next) = batch.next.take() {
         next.submit(h, g, to, &mut batch);
