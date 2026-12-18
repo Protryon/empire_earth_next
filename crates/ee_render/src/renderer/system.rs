@@ -52,7 +52,7 @@ impl Graphics {
         let _reset = Reset;
         let mut slot = self.system.lock();
         f(slot.get_or_insert_with(|| System {
-            renderer: Renderer::with_textures(Arc::clone(&self.media.textures)),
+            renderer: Renderer::with_media(self.media.clone()),
             display: Display::new(self.settings.clone()),
             presenter: Presenter::new(gx_log),
         }))

@@ -8,7 +8,6 @@ static ACTIVE: std::sync::Mutex<std::sync::Weak<Graphics>> = std::sync::Mutex::n
 
 pub(crate) fn start() -> Arc<Graphics> {
     let media = ee_render::media::GameMedia::new();
-    ee_render::media::install(media.clone());
     let owner = Arc::new(Graphics::new(media));
     let mut slot = ACTIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(slot.strong_count(), 0, "a graphics run is already active");
@@ -33,6 +32,10 @@ pub(crate) fn active() -> Arc<Graphics> {
     OWNER.with(Arc::clone)
 }
 
+pub(crate) fn media() -> ee_render::media::GameMedia {
+    active().media().clone()
+}
+
 pub(crate) fn with_gx<R>(f: impl FnOnce(&mut ee_render::dx7::gx::SystemGx<'_>) -> R) -> R {
     active().access(|system| f(&mut system.gx()))
 }
@@ -50,7 +53,11 @@ mod tests {
         let worker = owner.clone();
         drop(owner);
         std::thread::spawn(move || {
-            worker.access(|g| assert!(g.settings().take_map_released()));
+            worker.access(|g| {
+                assert!(g.settings().take_map_released());
+                assert!(Arc::ptr_eq(&worker.media().models, &g.renderer().media().models));
+                assert!(Arc::ptr_eq(&worker.media().textures, &g.renderer().media().textures));
+            });
             worker.access(|g| assert!(!g.settings().take_map_released()));
         })
         .join()
