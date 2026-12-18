@@ -3141,3 +3141,23 @@ It is `Sync` (internal locks) because three parties use it:
   - Still per call: a list's record-time builds and reads (`raster_direct::with_live`, `scene`, `reference`,
     `dereference_built`, `ro_media`). They go with the effect queue draw slice, which hands the system to the
     recording too.
+
+### R4 lane r4-ge, round 9: GE surfaces and rasterizers typed end to end (2026-12-17, gated tip 153d3c4f4e)
+
+Done:
+- `cppobj::HeldSurface` (like `HeldTexture`: one owned reference, its address in an atomic).
+- The surface maker returns `(status, Option<HeldSurface>)`. The palette and volcano loaders and the tiled screen
+  capture (`CreatedSurface`) hold one. A viewport capture names its screen.
+- `ge_direct`'s lock, size, copy, PNG, save and text-unlock calls take shells. The graphics seam takes
+  `RasterizerId` and `SurfaceShell`. `Release::Surface` replaces `Release::Counted`.
+- `Shared`, `TextureShell` and `SurfaceShell::from_handle` are deleted: no address is turned back into a GE shell.
+  cppobj's `unsafe fn`s went from 3 to 0.
+
+Left of the proposal:
+- The graphics record's `mRasterizer` and `mSurface` are still raw pointers. They are only converted at the seam,
+  and `mSurface` is used for identity only (`raster_begin`'s check). They could become an `Option<RasterizerId>`
+  and be dropped, once step (d) settles the record.
+- The 0x407 message and `post_set_rasterizer` carry the rasterizer as a message integer. That is the thread
+  message's boundary.
+- ee_render's remaining untyped and int-dispatch functions outside gfx (dx7, renderer, gx, openformats) were the
+  fallback area, not started.
