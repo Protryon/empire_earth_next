@@ -4,7 +4,7 @@
 use super::{NativeSetup, Phase};
 use crate::{
     scenario::round::{OfflineInputs, OfflineRound},
-    units::tick_driver::offline::{Batch, Scripts, Server, Step, Turn},
+    units::tick_driver::offline::{Batch, RestoredBatch, Scripts, Server, Step, Turn},
     world::game_hooks::WorldStore,
 };
 use std::sync::Arc;
@@ -67,6 +67,26 @@ impl NativeSession {
             round: Some(&mut self.round),
         };
         self.server.step_at_speed(&self.store, batch, turn, Some(speed))
+    }
+
+    /// Admit an ordered recording against the seat and scenario that were
+    /// actually restored. A zero-tick batch still delivers its commands.
+    /// Drain remaining physics ticks with step(None, ...).
+    pub fn admit_recording(
+        &mut self,
+        recorded: &mut RestoredBatch<'_>,
+        scripts: Scripts<'_>,
+        scenario: OfflineInputs<'_>,
+    ) -> Result<(u8, Step), &'static str> {
+        let (batch, turn) = recorded.resume(Turn::default());
+        if turn.local != self.round.victory.local || turn.scenario_game != self.round.victory.scenario {
+            return Err("recorded batch belongs to a different seat or scenario");
+        }
+        Ok((batch.header.ticks, self.step(Some(batch), scripts, scenario, turn.message_fields, turn.dialog)))
+    }
+
+    pub fn processed_inputs(&self) -> u32 {
+        self.server.cursor.processed as u32
     }
 
     /// The saved transport counters are independent of the server's input

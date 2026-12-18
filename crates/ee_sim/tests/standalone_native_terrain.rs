@@ -621,8 +621,18 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(&lists, steps);
         let mut session = prepared.into_session(Default::default()).unwrap();
         let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok().map(|s| s.parse::<usize>().unwrap());
-        let trace =
-            native_reference::continued(path, &clock.saved_physics(), header.speed, required.unwrap_or(1)).unwrap();
+        let bytes = native_reference::tape(path);
+        let mut tape = bytes.as_deref().map(|data| {
+            ee_sim::units::tick_driver::offline::InputTape::at_save(data, clock.saved_physics().mNumTicksDone).unwrap()
+        });
+        let trace = native_reference::continued(
+            path,
+            &clock.saved_physics(),
+            header.speed,
+            required.unwrap_or(1),
+            tape.is_some(),
+        )
+        .unwrap();
         assert!(trace.is_some() || required.is_none(), "missing continuation for {}", path.display());
         let mut replies = ee_sim::ai::llm::ReplyReplay::default();
         for expected in trace.into_iter().flatten() {
@@ -633,9 +643,29 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
-            for index in 0..expected.header.ticks {
+            let mut remaining = expected.header.ticks;
+            if let Some(tape) = &mut tape {
+                loop {
+                    let mut recording = tape.next_batch(expected.loaded.completed).unwrap();
+                    let (ticks, result) = session
+                        .admit_recording(
+                            &mut recording,
+                            database.ai.scripts(&database.engines, &mut replies),
+                            Default::default(),
+                        )
+                        .unwrap();
+                    assert!(result.skipped_dumps.is_empty());
+                    assert_eq!(result.tick.unwrap().is_some(), ticks != 0);
+                    if ticks != 0 {
+                        assert_eq!(ticks, remaining, "recorded physics batch length at CT {}", expected.ct);
+                        remaining -= 1;
+                        break;
+                    }
+                }
+            }
+            for index in 0..remaining {
                 let mut messages = [];
-                let batch = (index == 0).then_some(ee_sim::units::tick_driver::offline::Batch {
+                let batch = (index == 0 && tape.is_none()).then_some(ee_sim::units::tick_driver::offline::Batch {
                     header: expected.header,
                     messages: &mut messages,
                     ticks_per_second: expected.ticks_per_second,
@@ -651,6 +681,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert!(result.skipped_dumps.is_empty());
                 assert!(result.tick.unwrap().is_some());
             }
+            assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
             assert_eq!(
                 session.sample(),
                 expected.resumed,

@@ -12,6 +12,7 @@ use std::{
 #[derive(Debug, PartialEq, Eq)]
 pub struct Expected {
     pub ct: u32,
+    pub processed: u32,
     pub loaded: NativeSample,
     pub resumed: NativeSample,
     pub header: TickHeader,
@@ -26,6 +27,19 @@ fn sidecar(path: &Path) -> Option<PathBuf> {
     Some(path.with_file_name(format!("ct-{seed}.txt")))
 }
 
+/// The tape is optional for legacy traces with no new inputs. A malformed
+/// or unreadable recording must not fall back to inferred empty batches.
+pub fn tape(path: &Path) -> Option<Vec<u8>> {
+    let log = sidecar(path)?;
+    let seed = log.file_stem()?.to_str()?.strip_prefix("ct-")?;
+    let file = path.with_file_name(format!("inputs-{seed}.eeib"));
+    match std::fs::read(&file) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: {e}", file.display()),
+    }
+}
+
 /// Other save names and missing sidecars are valid for setup-only tests.
 /// When a continued trace exists, never silently skip an unmatched save.
 pub fn continued(
@@ -33,6 +47,7 @@ pub fn continued(
     saved: &EeUnitsPhysicsSaved,
     speed: f32,
     count: usize,
+    recorded: bool,
 ) -> Result<Option<Vec<Expected>>, String> {
     let Some(log) = sidecar(path) else { return Ok(None) };
     let text = match std::fs::read_to_string(&log) {
@@ -40,7 +55,7 @@ pub fn continued(
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", log.display())),
     };
-    expected(&text, saved, speed, count).map(Some).map_err(|error| format!("{}: {error}", log.display()))
+    expected(&text, saved, speed, count, recorded).map(Some).map_err(|error| format!("{}: {error}", log.display()))
 }
 
 #[derive(Clone, Copy)]
@@ -57,7 +72,7 @@ struct Row {
 }
 
 impl Row {
-    fn sample(self) -> NativeSample {
+    fn sample(self, base: u32) -> NativeSample {
         NativeSample {
             tick: self.tick,
             completed: self.pt,
@@ -65,7 +80,7 @@ impl Row {
             rng: self.rng,
             // Load resets the processed input count. Subtract the original
             // count at both boundaries, as in tools/sim_oracle.py.
-            oos: self.oos.wrapping_sub(self.inputs),
+            oos: self.oos.wrapping_sub(base),
             units: self.units,
             ai: self.ai,
         }
@@ -92,7 +107,13 @@ fn row(line: &str) -> Option<Row> {
     Some(Row { ct, pt, tick, ms, rng, oos, units, ai, inputs })
 }
 
-fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32, count: usize) -> Result<Vec<Expected>, &'static str> {
+fn expected(
+    text: &str,
+    saved: &EeUnitsPhysicsSaved,
+    speed: f32,
+    count: usize,
+    recorded: bool,
+) -> Result<Vec<Expected>, &'static str> {
     if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
         return Err("save has outstanding physics ticks");
     }
@@ -107,13 +128,14 @@ fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32, count: usize) -
     if count == 0 {
         return Err("empty native continuation");
     }
+    let base = at.inputs;
     let mut batches = Vec::new();
     for _ in 0..count {
         let next = rows.next().flatten().ok_or("missing or malformed next CT")?;
         if at.ct.checked_add(1) != Some(next.ct) || next.pt != next.tick || next.ms <= at.ms {
             return Err("nonconsecutive continued trace");
         }
-        if next.inputs != at.inputs {
+        if !recorded && next.inputs != at.inputs {
             return Err("continued CT needs a packet tape");
         }
         let ticks = next
@@ -126,8 +148,9 @@ fn expected(text: &str, saved: &EeUnitsPhysicsSaved, speed: f32, count: usize) -
         let speed_divisor = u8::try_from(ticks_per_second).ok().filter(|&n| n != 0).ok_or("invalid saved rate")?;
         batches.push(Expected {
             ct: next.ct,
-            loaded: at.sample(),
-            resumed: next.sample(),
+            processed: next.inputs.wrapping_sub(base),
+            loaded: at.sample(base),
+            resumed: next.sample(base),
             header: TickHeader { inputs: 0, ticks, speed_divisor },
             ticks_per_second,
         });
@@ -159,9 +182,10 @@ mod tests {
         assert_eq!(sidecar(Path::new("oracle/save-2-1000.ees")), Some(PathBuf::from("oracle/ct-2.txt")));
         assert_eq!(sidecar(Path::new("save-x-1000.ees")), None);
         assert_eq!(
-            expected(LOG, &clock(), 2.5, 1).unwrap().remove(0),
+            expected(LOG, &clock(), 2.5, 1, false).unwrap().remove(0),
             Expected {
                 ct: 1144,
+                processed: 0,
                 loaded: NativeSample {
                     tick: 16002,
                     completed: 16002,
@@ -189,13 +213,21 @@ mod tests {
     #[test]
     fn continuation_validates_every_boundary_and_batch_size() {
         let trace = format!("{LOG}CT 1145 pt=16028 tick=16028 ms=1001750 rng=5f211294 oos=4a6fa8fd units=230/b2802574 ai=38ce3254 inputs=3\n");
-        let batches = expected(&trace, &clock(), 2.5, 2).unwrap();
+        let batches = expected(&trace, &clock(), 2.5, 2, false).unwrap();
         assert_eq!(batches[0].resumed, batches[1].loaded);
         assert_eq!(batches[1].header.ticks, 12);
-        assert!(expected(&trace, &clock(), 2.5, 3).is_err());
-        assert!(expected(&trace.replace("1145", "1146"), &clock(), 2.5, 2).is_err());
-        assert!(expected(&trace.replace("inputs=3\n", "inputs=4\n"), &clock(), 2.5, 2).is_err());
-        assert!(expected(&trace, &clock(), 2.5, 0).is_err());
+        assert!(expected(&trace, &clock(), 2.5, 3, false).is_err());
+        assert!(expected(&trace.replace("1145", "1146"), &clock(), 2.5, 2, false).is_err());
+        assert!(expected(&trace.replace("inputs=3\n", "inputs=4\n"), &clock(), 2.5, 2, false).is_err());
+        assert!(expected(&trace, &clock(), 2.5, 0, false).is_err());
+    }
+
+    #[test]
+    fn recorded_inputs_subtract_only_the_save_boundary_count() {
+        let text = LOG.replacen("inputs=3", "inputs=2", 1);
+        let rows = expected(&text, &clock(), 2.5, 1, true).unwrap();
+        assert_eq!(rows[0].resumed.oos, 0x70c4b589);
+        assert_eq!(rows[0].processed, 1);
     }
 
     #[test]
@@ -203,9 +235,9 @@ mod tests {
         for (from, to) in
             [("1000125", "1000126"), ("1144", "1145"), ("16016", "16516"), ("70c4b58b", "?"), ("inputs=3", "inputs=4")]
         {
-            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5, 1).is_err());
+            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5, 1, false).is_err());
         }
-        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, 1).is_err());
-        assert!(expected(LOG, &clock(), 0., 1).is_err());
+        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, 1, false).is_err());
+        assert!(expected(LOG, &clock(), 0., 1, false).is_err());
     }
 }
