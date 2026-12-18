@@ -374,14 +374,62 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         edit.apply(self.world, self.view, id, self.offline.map(|o| o.manager));
     }
 
-    #[cfg(not(test))]
+    pub(super) fn start_indexed(
+        self,
+        index: u32,
+        include_dead: bool,
+        seed: Option<u32>,
+    ) -> Option<(super::objeval::Start, super::objeval::Scan, super::objeval::Boundary)> {
+        use super::objeval::{Resume, Scan, Start};
+        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let start = Start::at(&records.current_lists(), index, seed)?;
+        let mut scan = Scan::new(include_dead, &start.fields);
+        let boundary = self.evaluate_object(start.id, &mut scan, Resume::Start(start.fields), seed.is_some());
+        Some((start, scan, boundary))
+    }
+
+    /// Fixed rosters and area membership are pure until capture or a draw
+    /// requires delivery. Keep the original area index across callbacks.
     pub(super) fn evaluate_object(
         self,
         id: crate::ids::ScenarioElementId,
         scan: &mut super::objeval::Scan,
-        resume: super::objeval::Resume,
+        mut resume: super::objeval::Resume,
+        capturing: bool,
     ) -> super::objeval::Boundary {
-        scan.advance(&mut ObjectMembers { edit: self, id }, resume)
+        use super::objeval::{Boundary, Resume};
+        let mut members = ObjectMembers { edit: self, id };
+        loop {
+            let boundary = scan.advance(&mut members, resume);
+            let edit = &members.edit;
+            if capturing || edit.world.has_outputs() {
+                return boundary;
+            }
+            let records = ScenarioRecords { world: edit.world, view: edit.view, offline: edit.offline };
+            let fixed = |choice: u32| records.player_choice((choice as i32).into()).fixed();
+            resume = match boundary {
+                Boundary::Shuffle(items) if items.len() < 2 => Resume::Shuffled(items),
+                Boundary::Area(unit) => {
+                    let mut geography = records.geography();
+                    geography.continents = edit.continents;
+                    let hit = geography.query(&records.current_lists(), scan.area, super::area::AreaPoint::Unit(unit));
+                    Resume::Area(unit, super::object_reads::area_result(hit.map(|(_, hit, _)| hit)))
+                }
+                Boundary::Owners { from_parent, choice } => {
+                    let Ok(players) = fixed(choice) else { return boundary };
+                    Resume::Owners { from_parent, players }
+                }
+                Boundary::Selected(candidate, choice) => {
+                    let Ok(players) = fixed(choice) else { return Boundary::Selected(candidate, choice) };
+                    Resume::Selected(candidate, players)
+                }
+                Boundary::Visible(id, choice) => {
+                    let Ok(players) = fixed(choice) else { return boundary };
+                    Resume::Visible(id, players)
+                }
+                _ => return boundary,
+            };
+        }
     }
 
     /// Icons can retire a saved effect count. Resolve and admit one source
@@ -700,13 +748,11 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
-#[cfg(not(test))]
 struct ObjectMembers<'a, 'view> {
     edit: ScenarioEdit<'a, 'view>,
     id: crate::ids::ScenarioElementId,
 }
 
-#[cfg(not(test))]
 impl super::objeval::Members for ObjectMembers<'_, '_> {
     fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
         ScenarioRecords { world: self.edit.world, view: self.edit.view, offline: self.edit.offline }
@@ -854,6 +900,14 @@ pub(super) struct ScenarioRecords<'a> {
 }
 
 impl<'a> ScenarioRecords<'a> {
+    fn player_choice(&self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
+        if self.offline.is_some() {
+            super::condition::PlayerChoice::installed(self.world, kind)
+        } else {
+            published_choice(self.view, kind)
+        }
+    }
+
     #[cfg(not(test))]
     pub(super) fn installed(world: &'a crate::World, trigger: super::trigger_members::OfflineTrigger) -> Self {
         Self { world, offline: Some(trigger), view: None }
@@ -1368,11 +1422,7 @@ impl super::host::Host for FixedPlayers<'_> {
     }
 
     fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
-        let choices = if self.0.offline.is_some() {
-            super::condition::PlayerChoice::installed(self.0.world, kind)
-        } else {
-            published_choice(self.0.view, kind)
-        };
+        let choices = self.0.player_choice(kind);
         choices.resolve(single, |_, _| unreachable!("random selector needs a callback"))
     }
 }
