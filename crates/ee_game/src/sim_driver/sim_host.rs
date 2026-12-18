@@ -331,11 +331,7 @@ pub fn rules_problems() -> Vec<String> {
 pub fn world_map_and_lock() -> (usize, bool) {
     #[cfg(not(test))]
     {
-        use crate::rts::world::WorldCpp;
-        let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr() as usize;
-        let r: &ee_sim::records::EeRtsWorldFields =
-            crate::gamecpp::records::at_head_mut(ee_base::seam::Live.fields(world) as usize, 0);
-        (r.mMap as usize, crate::sim_world::is_lock_ready())
+        (crate::gamecpp::records::world_rts().mMap as usize, crate::sim_world::is_lock_ready())
     }
     #[cfg(test)]
     (0, false)

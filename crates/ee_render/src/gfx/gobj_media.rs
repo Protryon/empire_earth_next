@@ -19,13 +19,15 @@ use crate::gestate::StageOperation;
 use crate::gfx::effect_orbit::is_orbital_name;
 use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
-use crate::model_cache::cache;
+use crate::model_cache::ModelCache;
+use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 pub use ee_sim::geom::graphic::PartModels;
 use ee_sim::geom::graphic::{is_turret_name, scan_parts};
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::unit_fields::EeUnitsWheel;
+use std::sync::Arc;
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
@@ -87,6 +89,8 @@ pub struct EeGfxGobjLoad<'a> {
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
     pub host: &'a EeGfxGobjHost,
+    /// The session's model cache the models load into.
+    pub models: &'a ModelCache,
 }
 
 // ---- the decisions (no C++ object)
@@ -124,9 +128,9 @@ pub fn part_kind(name: &[u8]) -> PartKind {
 /// What the part scan found, in its order.
 pub trait PartSink {
     fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle);
-    fn orbital(&mut self, model: ModelHandle);
+    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo);
     /// A wheel when the model is one (`EEIsWheelModel`).
-    fn maybe_wheel(&mut self, model: ModelHandle);
+    fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo);
 }
 
 impl PartSink for GraphicParts {
@@ -140,14 +144,12 @@ impl PartSink for GraphicParts {
         self.turrets.push(part);
     }
 
-    fn orbital(&mut self, model: ModelHandle) {
-        let info = crate::gfx::effect_reads::model_info(Some(model));
+    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo) {
         let speed = crate::gfx::effect_orbit::orbital_speed(&info.name);
         self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
     }
 
-    fn maybe_wheel(&mut self, model: ModelHandle) {
-        let info = crate::gfx::effect_reads::model_info(Some(model));
+    fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo) {
         if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
             return;
         }
@@ -157,45 +159,48 @@ impl PartSink for GraphicParts {
 }
 
 /// `CollectParts(model, parent)` (0xd76a1): the model under the parent's transformation, then its sub-models under
-/// that one, depth first.
+/// that one, depth first (`info`: a model's record).
 pub fn collect_parts(
     models: &impl PartModels,
+    info: impl Fn(ModelHandle) -> Arc<ModelInfo>,
     sink: &mut impl PartSink,
     model: ModelHandle,
     parent: &GeTransformation,
 ) {
     scan_parts(models, model, parent, &mut |model, name, at| match part_kind(name) {
         PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), at, model),
-        PartKind::Orbital => sink.orbital(model),
-        PartKind::Other => sink.maybe_wheel(model),
+        PartKind::Orbital => sink.orbital(model, &info(model)),
+        PartKind::Other => sink.maybe_wheel(model, &info(model)),
     });
 }
 
 // ---- the C++ object
 
 /// The model cache's nodes as the part scan reads them.
-struct CacheParts;
+struct CacheParts<'a>(&'a ModelCache);
 
-/// The model's record (its facts as loaded: R4.5b step 4).
-fn info(model: ModelHandle) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
-    cache().info(model).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
+impl CacheParts<'_> {
+    /// The model's record (its facts as loaded: R4.5b step 4).
+    fn info(&self, model: ModelHandle) -> Arc<ModelInfo> {
+        self.0.info(model).unwrap_or_else(ModelInfo::constructed)
+    }
 }
 
-impl PartModels for CacheParts {
+impl PartModels for CacheParts<'_> {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
-        info(model).name.clone()
+        self.info(model).name.clone()
     }
     fn internal0(&self, model: ModelHandle) -> GeTransformation {
-        info(model).internal(0).unwrap_or(GeTransformation::IDENTITY)
+        self.info(model).internal(0).unwrap_or(GeTransformation::IDENTITY)
     }
     fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle> {
-        cache().sub_models(model).into_iter().flatten().collect()
+        self.0.sub_models(model).into_iter().flatten().collect()
     }
 }
 
 fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = cache().load(load.collision, load.data_path, name, shared).ok()?;
-    cache().reference(model);
+    let model = load.models.load(load.collision, load.data_path, name, shared).ok()?;
+    load.models.reference(model);
     Some(model)
 }
 
@@ -270,13 +275,21 @@ impl GraphicMedia<'_> {
                 }
             } else {
                 if let Some(shared_model) = *self.model {
-                    cache().reference(shared_model);
+                    load.models.reference(shared_model);
                 }
                 self.models[part] = *self.model;
             }
             if let Some(model) = self.models[part] {
                 let mut out = ScanPoints { default_point: *self.default_point, top: *self.top_point, bar: *self.bar };
-                tags.collect(&CacheModels(cache()), part, model, &identity, self.models[0], f.mLastFrames[5], &mut out);
+                tags.collect(
+                    &CacheModels(load.models),
+                    part,
+                    model,
+                    &identity,
+                    self.models[0],
+                    f.mLastFrames[5],
+                    &mut out,
+                );
                 *self.default_point = out.default_point;
                 *self.top_point = out.top;
                 *self.bar = out.bar;
@@ -284,7 +297,8 @@ impl GraphicMedia<'_> {
         }
         self.visit_sounds(host.sound_load);
         if let Some(shared_model) = *self.model {
-            collect_parts(&CacheParts, sink, shared_model, &identity);
+            let parts = CacheParts(load.models);
+            collect_parts(&parts, |m| parts.info(m), sink, shared_model, &identity);
         }
         result
     }
@@ -293,9 +307,9 @@ impl GraphicMedia<'_> {
 impl GraphicMedia<'_> {
     /// Release each weapon list before its model, then drop the remaining tag
     /// lists before giving up the shared model and textures.
-    pub fn unload_media(&mut self, host: &EeGfxGobjHost) {
+    pub fn unload_media(&mut self, host: &EeGfxGobjHost, models: &ModelCache) {
         if let Some(shadow) = self.shadow_model.take() {
-            cache().dereference(shadow);
+            models.dereference(shadow);
         }
         for i in 0..PARTS {
             if let Some(texture) = self.textures[i].take() {
@@ -304,17 +318,17 @@ impl GraphicMedia<'_> {
                 }
             }
             if let Some(tags) = self.tags.as_mut() {
-                tags.clear_weapon(&CacheModels(cache()), i);
+                tags.clear_weapon(&CacheModels(models), i);
             }
             if let Some(model) = self.models[i].take() {
-                cache().dereference(model);
+                models.dereference(model);
             }
         }
         if let Some(mut tags) = self.tags.take() {
-            tags.clear(&CacheModels(cache()));
+            tags.clear(&CacheModels(models));
         }
         if let Some(model) = self.model.take() {
-            cache().dereference(model);
+            models.dereference(model);
         }
         if let Some(texture) = self.texture.take() {
             (host.release_texture)(texture);

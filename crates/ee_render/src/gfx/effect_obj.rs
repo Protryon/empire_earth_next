@@ -2313,8 +2313,10 @@ pub fn queues_draw(pass: u32) {
         for queued in &effects {
             draw_queued_effect(queued, op, raster);
         }
-        if pass != 3 {
-            crate::gfx::effect_batch::BatchRecorder::new(raster).flush_all();
+        if pass != 3 && crate::gfx::effect_batch::pending() {
+            crate::gfx::raster::with_system(|system| {
+                crate::gfx::effect_batch::BatchRecorder::new(raster, system).flush_all()
+            });
         }
     }
 }

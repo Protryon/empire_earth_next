@@ -19,6 +19,8 @@ pub mod geval;
 pub mod gfx;
 /// GX: the wgpu device, the adapter and the switches the renderer keeps.
 pub mod gx;
+/// The game's media (the model cache and the texture library), owned by the session.
+pub mod media;
 /// The loaded models' cache (R4.5b step 6: `GEModelManager` and `GEModel` whole): models by typed handle.
 pub mod model_cache;
 /// The game's models and textures: glTF and PNG import, the search-path lookups, the surfaces' image files.

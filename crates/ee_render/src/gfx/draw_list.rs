@@ -22,8 +22,9 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use crate::gfx::raster::System;
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
+    EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 use crate::gfx::raster_direct;
@@ -537,11 +538,12 @@ impl DrawList {
         self.tables(|t| f(t.media))
     }
 
-    /// The list's items handed in order to the renderer's recorders: the 3D scene's draw state, the models' and
-    /// textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and the raster table's.
-    pub fn replay(self, table: &EeGfxRaster) {
+    /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the 3D
+    /// scene's draw state, the models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
+    /// the raster table's. Nothing here locks the system.
+    pub fn replay(self, table: &EeGfxRaster, system: &mut System) {
         for item in self.items {
-            replay_item(table, item);
+            replay_item(table, system, item);
         }
     }
 
@@ -964,78 +966,81 @@ fn visible_text(text: &[u8]) -> &[u8] {
     text.split(|&byte| byte == 0).next().unwrap_or_default()
 }
 
-/// `f` on the renderer's tables, taken per item (the table's own calls reach the renderer too).
-fn live<R>(f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
-    raster_direct::with_live(f)
+/// `f` on the renderer's tables in the held system.
+fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
+    f(&mut system.renderer().raster_tables())
 }
 
-/// One item handed to the renderer's recorders.
-fn replay_item(table: &EeGfxRaster, item: DrawItem) {
+/// One item handed to the renderer's recorders, in the held system.
+fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
     match item {
-        DrawItem::AlphaRef(v) => live(|r| r.scene.alpha_ref = v),
-        DrawItem::Fog(v) => live(|r| r.scene.fog_state = v),
-        DrawItem::Ambient(c) => live(|r| r.scene.set_ambient_color([c.red, c.green, c.blue])),
-        DrawItem::ZBuffer(v) => live(|r| r.scene.z_buffer = v),
-        DrawItem::ZCompare(v) => live(|r| r.scene.z_compare = v),
-        DrawItem::Blending(source, destination) => live(|r| r.scene.blending = (source, destination)),
-        DrawItem::ShadingSource(v) => live(|r| r.scene.shading_color_source = v),
-        DrawItem::AlphaTesting(v) => live(|r| r.scene.alpha_testing = v),
-        DrawItem::Culling(v) => live(|r| r.scene.culling = v),
-        DrawItem::Lighting(kind) => (table.lighting)(kind),
+        DrawItem::AlphaRef(v) => live(system, |r| r.scene.alpha_ref = v),
+        DrawItem::Fog(v) => live(system, |r| r.scene.fog_state = v),
+        DrawItem::Ambient(c) => live(system, |r| r.scene.set_ambient_color([c.red, c.green, c.blue])),
+        DrawItem::ZBuffer(v) => live(system, |r| r.scene.z_buffer = v),
+        DrawItem::ZCompare(v) => live(system, |r| r.scene.z_compare = v),
+        DrawItem::Blending(source, destination) => live(system, |r| r.scene.blending = (source, destination)),
+        DrawItem::ShadingSource(v) => live(system, |r| r.scene.shading_color_source = v),
+        DrawItem::AlphaTesting(v) => live(system, |r| r.scene.alpha_testing = v),
+        DrawItem::Culling(v) => live(system, |r| r.scene.culling = v),
+        DrawItem::Lighting(kind) => (table.lighting)(system, kind),
         DrawItem::FogFactor { fog, .. } => {
             // the answer was the list's; the scene's fog turned off as the call does (linear fog only)
             if fog == 1 {
-                live(|r| r.scene.fog_state = 0);
+                live(system, |r| r.scene.fog_state = 0);
             }
         }
-        DrawItem::DepthRange { near, far } => (table.depth_range)(near, far),
+        DrawItem::DepthRange { near, far } => (table.depth_range)(system, near, far),
         DrawItem::Model(m, op) => match op {
-            ModelOp::Opacity(v) => live(|r| r.opacity(m, v)),
-            ModelOp::Transform(t) => live(|r| r.transform(m, &t)),
-            ModelOp::TransformScaled(t, [sx, sy, sz]) => live(|r| r.transform_scaled(m, &t, sx, sy, sz)),
-            ModelOp::PreTransform(t) => live(|r| r.pre_transform(m, &t)),
-            ModelOp::Scale(v) => live(|r| r.scale(m, v)),
-            ModelOp::Texture(t) => live(|r| r.material_texture(m, t)),
-            ModelOp::OwnTexture(t) => live(|r| r.own_texture(m, t)),
-            ModelOp::Color(c) => live(|r| r.color(m, c)),
-            ModelOp::MaterialOpacity(v) => live(|r| r.material_opacity(m, v)),
-            ModelOp::Frame(f) => live(|r| r.frame(m, f)),
-            ModelOp::Tween { next, fraction } => live(|r| r.tween(m, next, fraction)),
-            ModelOp::ScrollU(d) => live(|r| r.scroll_u(m, d)),
-            ModelOp::RestoreU => live(|r| r.restore_u(m)),
-            ModelOp::ScrollV(d) => live(|r| r.scroll_v(m, d)),
-            ModelOp::RestoreV => live(|r| r.restore_v(m)),
-            ModelOp::ShiftV(d) => live(|r| r.shift_v(m, d)),
-            ModelOp::Stretch { length, width, scroll } => live(|r| r.stretch(m, length, width, scroll)),
-            ModelOp::Unstretch => live(|r| r.unstretch(m)),
-            ModelOp::FrameTextures(t) => live(|r| r.frame_textures(m, t)),
+            ModelOp::Opacity(v) => live(system, |r| r.opacity(m, v)),
+            ModelOp::Transform(t) => live(system, |r| r.transform(m, &t)),
+            ModelOp::TransformScaled(t, [sx, sy, sz]) => live(system, |r| r.transform_scaled(m, &t, sx, sy, sz)),
+            ModelOp::PreTransform(t) => live(system, |r| r.pre_transform(m, &t)),
+            ModelOp::Scale(v) => live(system, |r| r.scale(m, v)),
+            ModelOp::Texture(t) => live(system, |r| r.material_texture(m, t)),
+            ModelOp::OwnTexture(t) => live(system, |r| r.own_texture(m, t)),
+            ModelOp::Color(c) => live(system, |r| r.color(m, c)),
+            ModelOp::MaterialOpacity(v) => live(system, |r| r.material_opacity(m, v)),
+            ModelOp::Frame(f) => live(system, |r| r.frame(m, f)),
+            ModelOp::Tween { next, fraction } => live(system, |r| r.tween(m, next, fraction)),
+            ModelOp::ScrollU(d) => live(system, |r| r.scroll_u(m, d)),
+            ModelOp::RestoreU => live(system, |r| r.restore_u(m)),
+            ModelOp::ScrollV(d) => live(system, |r| r.scroll_v(m, d)),
+            ModelOp::RestoreV => live(system, |r| r.restore_v(m)),
+            ModelOp::ShiftV(d) => live(system, |r| r.shift_v(m, d)),
+            ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
+            ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
+            ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
             ModelOp::Draw { opacity } => {
-                (table.model_draw)(m, opacity);
+                (table.model_draw)(system, m, opacity);
             }
         },
-        DrawItem::TextureFrame(t, f) => live(|r| r.texture_frame(t, f)),
-        DrawItem::TextureWrap(t) => live(|r| r.texture_wrap(t)),
+        DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
+        DrawItem::TextureWrap(t) => live(system, |r| r.texture_wrap(t)),
         // answered by the list, done when recorded: nothing left to hand on
         DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
         DrawItem::ScreenLine { from, to, opacity } => {
-            (table.screen_line)(from.0, from.1, to.0, to.1, opacity.0, opacity.1);
+            (table.screen_line)(system, from.0, from.1, to.0, to.1, opacity.0, opacity.1);
         }
-        DrawItem::Text { x, y, text, color } => (table.draw_text)(x, y, visible_text(text.as_bytes()), color),
-        DrawItem::StoreMesh { model, vertices, triangles } => live(|r| r.store_mesh(model, &vertices, &triangles)),
-        DrawItem::FogType(v) => live(|r| r.scene.fog.kind = v),
-        DrawItem::FogColor(c) => live(|r| r.scene.set_fog_color([c.red, c.green, c.blue])),
-        DrawItem::FogRange(start, end) => live(|r| r.scene.set_fog_range(start, end)),
-        DrawItem::AmbientIntensity(v) => live(|r| r.scene.set_ambient_intensity(v)),
+        DrawItem::Text { x, y, text, color } => (table.draw_text)(system, x, y, visible_text(text.as_bytes()), color),
+        DrawItem::StoreMesh { model, vertices, triangles } => {
+            live(system, |r| r.store_mesh(model, &vertices, &triangles))
+        }
+        DrawItem::FogType(v) => live(system, |r| r.scene.fog.kind = v),
+        DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
+        DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
+        DrawItem::AmbientIntensity(v) => live(system, |r| r.scene.set_ambient_intensity(v)),
         DrawItem::GroupColor { object, color, part } => raster_direct::group_color(object, color, part),
-        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(slot, rect, colors),
-        DrawItem::BarDraw(slot) => (table.bar_draw)(slot),
-        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(&lines, start_u, end_u),
+        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
+        DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
+        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, &lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
-            (table.label)(visible_text(&text), x, y, color, font, &view, &strip, bottom)
+            let text = visible_text(&text);
+            (table.label)(system, &EeGfxLabel { text, x, y, color, font, view: &view, strip: &strip, bottom })
         }
-        DrawItem::Sprite(s) => BatchRecorder::new(table).sprite(&s),
-        DrawItem::GroundQuad(q) => BatchRecorder::new(table).ground_quad(&q),
-        DrawItem::GroundStrip(s) => BatchRecorder::new(table).ground_strip(&s),
+        DrawItem::Sprite(s) => BatchRecorder::new(table, system).sprite(&s),
+        DrawItem::GroundQuad(q) => BatchRecorder::new(table, system).ground_quad(&q),
+        DrawItem::GroundStrip(s) => BatchRecorder::new(table, system).ground_strip(&s),
     }
 }
 

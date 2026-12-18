@@ -14,7 +14,8 @@
 
 use std::cell::Cell;
 use std::ffi::{c_void, CString};
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Mutex;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
@@ -26,6 +27,7 @@ use ee_data::tables::{
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
     EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
+use ee_render::ge::cppobj::HeldTexture;
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
@@ -34,7 +36,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{set_texture_stages, tex_reference, StageSetting};
+use super::rast::{set_texture_stages, StageSetting};
 use super::P;
 
 /// `kErrorOK`.
@@ -99,7 +101,8 @@ pub struct EeGameButton {
     fields: EeDataButtonFields,
     usage: MediaUse,
     name: CString,
-    texture: AtomicUsize,
+    /// The button's reference to its texture (None while unloaded).
+    texture: Mutex<Option<HeldTexture>>,
 }
 
 /// An `EETerrainColorTable` (one colour of the terrain palette).
@@ -190,7 +193,7 @@ fn use_count(usage: &MediaUse) -> u32 {
 // ---- the textures and surfaces (their C++ objects' Rust parts)
 
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
-pub(crate) fn tex_dereference(texture: P) {
+pub(crate) fn tex_dereference(texture: HeldTexture) {
     // a live GE texture held by the database media tables
     crate::rts::graphics::release(crate::rts::graphics::Release::Texture(texture));
 }
@@ -729,7 +732,7 @@ fn new_button(record: &[u8]) -> EeGameButton {
         fields,
         usage: MediaUse::default(),
         name: CString::new(name.as_bytes()).expect("database names end at the first NUL"),
-        texture: AtomicUsize::new(0),
+        texture: Mutex::new(None),
     }
 }
 
@@ -744,8 +747,7 @@ fn button_mip_drop() -> i32 {
 
 impl Drop for EeGameButton {
     fn drop(&mut self) {
-        let texture = *self.texture.get_mut();
-        if texture != 0 {
+        if let Some(texture) = self.texture.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
             tex_dereference(texture);
         }
     }
@@ -805,7 +807,10 @@ impl ee_data::db_tables::Button for EeGameButton {
             media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true).map_or(DB_NO_TEXTURE, |()| 0)
         } else {
             media::release(&self.usage, &lock, || {
-                tex_dereference(self.texture.swap(0, Ordering::Relaxed));
+                let held = self.texture.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let Some(texture) = held {
+                    tex_dereference(texture);
+                }
                 true
             });
             0
@@ -829,12 +834,11 @@ fn button_load_texture(b: &EeGameButton) -> Result<(), MissingTexture> {
         create_mipmaps: false,
         use_texture_pack: true,
     };
-    let texture = super::texture_manager::load(&b.name, &description);
-    b.texture.store(texture, Ordering::Relaxed);
-    if texture == 0 {
+    let Some(texture) = super::texture_manager::load(&b.name, &description) else {
+        *b.texture.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Err(MissingTexture);
-    }
-    tex_reference(texture);
+    };
+    *b.texture.lock().unwrap_or_else(|e| e.into_inner()) = Some(HeldTexture::reference(texture));
     set_texture_stages(
         texture,
         &[

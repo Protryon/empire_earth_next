@@ -265,6 +265,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
             trilinear: p.mTrilinearFilter,
             host: &GOBJ_HOST,
+            models: &ee_render::media::current().models,
         });
         edit_graphic(object, |view, parts| view.load_media(parts, &load))
     }
@@ -277,7 +278,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
 
 fn graphic_unload_step(object: &GraphicRow) -> bool {
     edit_graphic(object, |view, parts| {
-        view.unload_media(&GOBJ_HOST);
+        view.unload_media(&GOBJ_HOST, &ee_render::media::current().models);
         *parts = GraphicParts::default();
     });
     true

@@ -122,7 +122,7 @@ pub struct TextureLoad<'a, F: ?Sized> {
 }
 
 /// The calls the texture manager makes on the objects around it. Its lock is the host's [`ManagerHost::Lock`];
-/// surfaces and screens are their shells, files and textures their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
+/// surfaces, screens, textures and managers are their shells; a texture is one the manager caches or was handed. The search path is the host's
 /// [`ManagerHost::Path`], which the manager holds (a clone is `path->Reference()`, a drop `path->Dereference()`),
 /// and a dump goes to a [`ManagerHost::DumpFile`].
 pub trait ManagerHost: Sync + 'static {
@@ -134,6 +134,10 @@ pub trait ManagerHost: Sync + 'static {
     type Lock;
     /// A decoded texture file, held from its lookup to its load's end.
     type File;
+    /// The `GETextureManager*` the textures know their manager by.
+    type Manager: Copy;
+    /// A `GETexture*`.
+    type Texture: Copy + PartialEq;
     /// `TSScheduler::CreateCriticalSection` (checked: always `kErrorOK`): the lock.
     fn lock_create(&self) -> Self::Lock;
     /// `TSScheduler::DestroyCriticalSection(lock)`, as the manager drops.
@@ -149,51 +153,51 @@ pub trait ManagerHost: Sync + 'static {
     /// The decoded file freed (the original's `Close`).
     fn free_file(&self, file: Self::File);
     /// `new GETexture(manager)`.
-    fn texture_new(&self, manager: usize) -> usize;
+    fn texture_new(&self, manager: Self::Manager) -> Self::Texture;
     /// `new GETexture(surface, manager)`.
-    fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize;
+    fn texture_new_on_surface(&self, manager: Self::Manager, surface: SurfaceShell) -> Self::Texture;
     /// `texture->mReferenceCount`.
-    fn texture_reference_count(&self, texture: usize) -> u32;
+    fn texture_reference_count(&self, texture: Self::Texture) -> u32;
     /// `texture->Reference()`.
-    fn texture_reference(&self, texture: usize);
+    fn texture_reference(&self, texture: Self::Texture);
     /// `texture->UReferenceCounter::Dereference()`.
-    fn texture_release(&self, gx: &mut dyn Gx, texture: usize);
+    fn texture_release(&self, gx: &mut dyn Gx, texture: Self::Texture);
     /// `texture->Dereference()` (GETexture's own: it may remove the texture from its manager).
-    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize);
+    fn texture_dereference(&self, gx: &mut dyn Gx, texture: Self::Texture);
     /// `texture->Load(load's file, *load's description, screen, ...)`: its status.
     fn texture_load(
         &self,
         gx: &mut dyn Gx,
-        texture: usize,
+        texture: Self::Texture,
         load: TextureLoad<'_, Self::File>,
         screen: Option<ScreenShell>,
     ) -> i32;
     /// The texture's load facts.
-    fn texture_facts(&self, texture: usize) -> TextureFacts;
+    fn texture_facts(&self, texture: Self::Texture) -> TextureFacts;
     /// `SetIsFromTexturePack(from_pack)` and `SetTexturePackMipLevels(levels)`.
-    fn set_texture_pack(&self, texture: usize, from_pack: bool, levels: i32);
+    fn set_texture_pack(&self, texture: Self::Texture, from_pack: bool, levels: i32);
     /// `SetNumMipLevelsToDrop(drop)`.
-    fn set_texture_drop(&self, texture: usize, drop: u32);
+    fn set_texture_drop(&self, texture: Self::Texture, drop: u32);
     /// `SetIsManaged(true)`.
-    fn set_texture_managed(&self, texture: usize);
+    fn set_texture_managed(&self, texture: Self::Texture);
     /// `SetIsPromoted(true)`.
-    fn set_texture_promoted(&self, texture: usize);
+    fn set_texture_promoted(&self, texture: Self::Texture);
     /// `texture->SetLogicalShift(shift)`.
-    fn set_texture_logical_shift(&self, texture: usize, shift: u32);
+    fn set_texture_logical_shift(&self, texture: Self::Texture, shift: u32);
     /// `texture->GetStage()`.
-    fn texture_stage(&self, texture: usize) -> TextureStage;
+    fn texture_stage(&self, texture: Self::Texture) -> TextureStage;
     /// `texture->SetStage...(value, -1)`.
-    fn set_texture_stage(&self, texture: usize, setting: StageSetting);
-    /// `texture->GetFrameTexture(frame)`.
-    fn texture_frame(&self, texture: usize, frame: u32) -> usize;
+    fn set_texture_stage(&self, texture: Self::Texture, setting: StageSetting);
+    /// `texture->GetFrameTexture(frame)` (None for NULL).
+    fn texture_frame(&self, texture: Self::Texture, frame: u32) -> Option<Self::Texture>;
     /// The texture's surface's facts into `desc` (`EeGeTexture::surface_description`).
-    fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription);
+    fn texture_surface_description(&self, texture: Self::Texture, desc: &mut EeGeSurfaceDescription);
     /// `texture->Recreate(screen)`: its status.
-    fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32;
+    fn texture_recreate(&self, gx: &mut dyn Gx, texture: Self::Texture, screen: Option<ScreenShell>) -> i32;
     /// `texture->GetAllocatedSize()`.
-    fn texture_allocated_size(&self, texture: usize) -> u32;
+    fn texture_allocated_size(&self, texture: Self::Texture) -> u32;
     /// The texture pack's log line of a texture named `name` with `dropped` MIP levels dropped.
-    fn texture_pack_log(&self, texture: usize, name: &[u8], dropped: i32);
+    fn texture_pack_log(&self, texture: Self::Texture, name: &[u8], dropped: i32);
 }
 
 /// `kStageOpModulate`, `kMipFilterPoint`, `kAddressingClamp` (rust/render/gestate.h).
@@ -204,10 +208,10 @@ const ADDRESSING_CLAMP: u32 = 0;
 /// The texture manager.
 pub struct EeGeTextureManager<H: ManagerHost> {
     host: &'static H,
-    /// The `GETextureManager*` the textures know their manager by.
-    owner: usize,
+    /// The `GETextureManager*` the textures know their manager by (set once its owner holds it).
+    owner: Option<H::Manager>,
     /// `mTextures`: name -> texture (the cache's reference).
-    textures: BTreeMap<Vec<u8>, usize>,
+    textures: BTreeMap<Vec<u8>, H::Texture>,
     /// `mCriticalSection`.
     lock: H::Lock,
     /// `mTexturePath` (referenced).
@@ -239,16 +243,8 @@ mod game_host {
     use ee_base::png::PngTexture;
     use ee_base::ts::ReentrantMutex;
 
-    // The handles are live objects of the kinds the methods name (the trait's contract): these make their typed
-    // handles.
-
-    fn shell(texture: usize) -> TextureShell {
-        // SAFETY: a live texture (the trait's contract)
-        unsafe { TextureShell::from_handle(texture) }.expect("a texture")
-    }
-
-    fn tex<'a>(texture: usize) -> &'a mut EeGeTexture {
-        shell(texture).get()
+    fn tex<'a>(texture: TextureShell) -> &'a mut EeGeTexture {
+        texture.get()
     }
 
     impl ManagerHost for GameManagerHost {
@@ -257,6 +253,8 @@ mod game_host {
 
         type Lock = ReentrantMutex;
         type File = PngTexture;
+        type Manager = cppobj::ManagerShell;
+        type Texture = TextureShell;
 
         fn lock_create(&self) -> ReentrantMutex {
             ReentrantMutex::new()
@@ -277,28 +275,28 @@ mod game_host {
         fn free_file(&self, file: PngTexture) {
             drop(file);
         }
-        fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager).shared().handle()
+        fn texture_new(&self, manager: cppobj::ManagerShell) -> TextureShell {
+            cppobj::made::texture_make(manager)
         }
-        fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize {
-            cppobj::made::texture_make_on_surface(surface, manager).shared().handle()
+        fn texture_new_on_surface(&self, manager: cppobj::ManagerShell, surface: SurfaceShell) -> TextureShell {
+            cppobj::made::texture_make_on_surface(surface, manager)
         }
-        fn texture_reference_count(&self, texture: usize) -> u32 {
-            shell(texture).shared().count()
+        fn texture_reference_count(&self, texture: TextureShell) -> u32 {
+            texture.shared().count()
         }
-        fn texture_reference(&self, texture: usize) {
-            shell(texture).shared().reference();
+        fn texture_reference(&self, texture: TextureShell) {
+            texture.shared().reference();
         }
-        fn texture_release(&self, gx: &mut dyn Gx, texture: usize) {
-            shell(texture).shared().release(gx);
+        fn texture_release(&self, gx: &mut dyn Gx, texture: TextureShell) {
+            texture.shared().release(gx);
         }
-        fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize) {
-            shell(texture).dereference(gx);
+        fn texture_dereference(&self, gx: &mut dyn Gx, texture: TextureShell) {
+            texture.dereference(gx);
         }
         fn texture_load(
             &self,
             gx: &mut dyn Gx,
-            texture: usize,
+            texture: TextureShell,
             load: TextureLoad<'_, PngTexture>,
             screen: Option<ScreenShell>,
         ) -> i32 {
@@ -315,7 +313,7 @@ mod game_host {
                 Err(e) => e,
             }
         }
-        fn texture_facts(&self, texture: usize) -> TextureFacts {
+        fn texture_facts(&self, texture: TextureShell) -> TextureFacts {
             let t = tex(texture);
             let (from_pack, pack_mip_levels) = t.pack();
             TextureFacts {
@@ -327,43 +325,43 @@ mod game_host {
                 frame_count: t.frame_count(),
             }
         }
-        fn set_texture_pack(&self, texture: usize, from_pack: bool, levels: i32) {
+        fn set_texture_pack(&self, texture: TextureShell, from_pack: bool, levels: i32) {
             tex(texture).set_pack(from_pack, levels);
         }
-        fn set_texture_drop(&self, texture: usize, drop: u32) {
+        fn set_texture_drop(&self, texture: TextureShell, drop: u32) {
             tex(texture).set_num_mip_levels_to_drop(drop);
         }
-        fn set_texture_managed(&self, texture: usize) {
+        fn set_texture_managed(&self, texture: TextureShell) {
             tex(texture).set_managed(true);
         }
-        fn set_texture_promoted(&self, texture: usize) {
+        fn set_texture_promoted(&self, texture: TextureShell) {
             tex(texture).set_promoted(true);
         }
-        fn set_texture_logical_shift(&self, texture: usize, shift: u32) {
+        fn set_texture_logical_shift(&self, texture: TextureShell, shift: u32) {
             tex(texture).set_logical_shift(shift);
         }
-        fn texture_stage(&self, texture: usize) -> TextureStage {
+        fn texture_stage(&self, texture: TextureShell) -> TextureStage {
             *tex(texture).stage()
         }
-        fn set_texture_stage(&self, texture: usize, setting: StageSetting) {
+        fn set_texture_stage(&self, texture: TextureShell, setting: StageSetting) {
             tex(texture).set_stage(setting);
         }
-        fn texture_frame(&self, texture: usize, frame: u32) -> usize {
+        fn texture_frame(&self, texture: TextureShell, frame: u32) -> Option<TextureShell> {
             tex(texture).frame_texture_at(frame)
         }
-        fn texture_surface_description(&self, texture: usize, desc: &mut EeGeSurfaceDescription) {
+        fn texture_surface_description(&self, texture: TextureShell, desc: &mut EeGeSurfaceDescription) {
             tex(texture).surface_description(desc);
         }
-        fn texture_recreate(&self, gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32 {
+        fn texture_recreate(&self, gx: &mut dyn Gx, texture: TextureShell, screen: Option<ScreenShell>) -> i32 {
             match tex(texture).recreate(gx, screen) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
         }
-        fn texture_allocated_size(&self, texture: usize) -> u32 {
+        fn texture_allocated_size(&self, texture: TextureShell) -> u32 {
             tex(texture).allocated_size()
         }
-        fn texture_pack_log(&self, texture: usize, name: &[u8], dropped: i32) {
+        fn texture_pack_log(&self, texture: TextureShell, name: &[u8], dropped: i32) {
             tex(texture).pack_log(name, dropped);
         }
     }
@@ -406,10 +404,20 @@ fn status(code: i32) -> Result<(), i32> {
 impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made,
     /// loading through `pack`.
-    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
+    pub fn new(host: &'static H, owner: Option<H::Manager>, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
         let path = path.cloned();
         let lock = host.lock_create();
         Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: None, footprint: 0, pack })
+    }
+
+    /// The handle the textures know this manager by.
+    fn owner(&self) -> H::Manager {
+        self.owner.expect("a manager its owner holds")
+    }
+
+    /// The handle the textures know this manager by, once its owner holds it (`GETextureManager*`).
+    pub fn set_owner(&mut self, owner: H::Manager) {
+        self.owner = Some(owner);
     }
 
     /// The texture pack the loads use.
@@ -441,7 +449,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `SetTexturePackSizes`: a texture just loaded from the pack with `mips` more levels dropped than the caller asked.
-    fn set_pack_sizes(&self, tex: usize, mips: i32) {
+    fn set_pack_sizes(&self, tex: H::Texture, mips: i32) {
         self.host.set_texture_pack(tex, true, mips);
         let drop = self.host.texture_facts(tex).drop;
         let (new_drop, shift) = self.pack.pack_sizes(drop, mips);
@@ -450,13 +458,13 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `GETexture::Load(file, *description, mScreen, ...)`.
-    fn load_texture(&self, gx: &mut dyn Gx, tex: usize, load: TextureLoad<'_, H::File>) -> i32 {
+    fn load_texture(&self, gx: &mut dyn Gx, tex: H::Texture, load: TextureLoad<'_, H::File>) -> i32 {
         self.host.texture_load(gx, tex, load, self.screen)
     }
 
     /// The cache's removal of `tex` (named `key`) at its reference count: released and uncached when the cache's
     /// reference is the last.
-    fn remove_entry(&mut self, gx: &mut dyn Gx, key: &[u8], tex: usize) -> Result<(), i32> {
+    fn remove_entry(&mut self, gx: &mut dyn Gx, key: &[u8], tex: H::Texture) -> Result<(), i32> {
         let count = self.host.texture_reference_count(tex);
         let (remove, result) = managers::remove_decision(count);
         if remove {
@@ -508,13 +516,13 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `GetTextureAt(index)`: the cache's texture at `index` in name order.
-    pub fn texture_at(&self, index: usize) -> Option<usize> {
+    pub fn texture_at(&self, index: usize) -> Option<H::Texture> {
         self.textures.values().nth(index).copied()
     }
 
     /// `LoadTexture(name, description)`: the cached texture of `name`'s stem, or one loaded from its file (the
     /// texture pack's first when the description takes it); None without a file or for a failed load.
-    pub fn load(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Option<usize> {
+    pub fn load(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Option<H::Texture> {
         let host = self.host;
         host.lock_enter(&self.lock);
         let name = text(name);
@@ -535,7 +543,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             if let Some(file) = file {
                 let mut description = EeGeSurfaceDescription::default();
                 surface_description_for(t, &mut description);
-                let made = host.texture_new(self.owner);
+                let made = host.texture_new(self.owner());
                 let (pack_drop, drop, mipmaps) =
                     self.pack.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack);
                 if self.load_texture(
@@ -571,10 +579,10 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `MakeTexture(surface)`: a texture over `surface`, cached under the next made name, modulating, point
     /// filtered, clamped.
-    pub fn make(&mut self, surface: SurfaceShell) -> usize {
+    pub fn make(&mut self, surface: SurfaceShell) -> H::Texture {
         let host = self.host;
         host.lock_enter(&self.lock);
-        let tex = host.texture_new_on_surface(self.owner, surface);
+        let tex = host.texture_new_on_surface(self.owner(), surface);
         let name = buffered(managers::next_made_texture_name(), MADE_NAME_CAPACITY);
         self.textures.insert(name, tex);
         for setting in [
@@ -594,7 +602,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `PromoteTexture(texture)`.
-    pub fn promote(&mut self, texture: usize) {
+    pub fn promote(&mut self, texture: H::Texture) {
         self.host.set_texture_promoted(texture);
     }
 
@@ -603,7 +611,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     pub fn refresh_all(&mut self, gx: &mut dyn Gx) -> Result<(), i32> {
         let host = self.host;
         let mut result = OK;
-        let mut frames: Vec<usize> = Vec::new();
+        let mut frames: Vec<Option<H::Texture>> = Vec::new();
         let mut description = EeGeSurfaceDescription::default();
         host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
@@ -615,11 +623,11 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 let count = frame_count(host);
                 if count > 1 {
                     if count > frames.len() {
-                        frames.resize(count, 0);
+                        frames.resize(count, None);
                     }
                     for (i, frame) in frames.iter_mut().enumerate().take(count).skip(1) {
                         *frame = host.texture_frame(tex, i as u32);
-                        host.texture_reference(*frame);
+                        host.texture_reference(frame.expect("a frame's texture"));
                     }
                 }
                 let facts = host.texture_facts(tex);
@@ -642,7 +650,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 let count = frame_count(host);
                 for i in 1..count {
                     // a frame past the list (a reload that added frames) was the original's stale read
-                    let frame = frames.get(i).copied().unwrap_or(0);
+                    let frame = frames.get(i).copied().flatten().expect("a frame's texture");
                     let stage = host.texture_stage(frame);
                     for setting in [
                         StageSetting::AlphaMode(stage.alpha_mode),
@@ -733,7 +741,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `RemoveTexture(texture)`: released when the cache's reference is its last; `NOT_FOUND` when not cached.
-    pub fn remove(&mut self, gx: &mut dyn Gx, texture: usize) -> Result<(), i32> {
+    pub fn remove(&mut self, gx: &mut dyn Gx, texture: H::Texture) -> Result<(), i32> {
         let host = self.host;
         let mut result = Err(NOT_FOUND);
         host.lock_enter(&self.lock);
