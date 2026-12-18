@@ -259,6 +259,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::startup::data_path();
+        let media = crate::graphics_owner::media();
         let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
             collision,
             data_path: data_path.as_deref(),
@@ -266,7 +267,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
             trilinear: p.mTrilinearFilter,
             host: &GOBJ_HOST,
-            models: &ee_render::media::current().models,
+            models: &media.models,
         });
         edit_graphic(object, |view, parts| view.load_media(parts, &load))
     }
@@ -279,7 +280,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
 
 fn graphic_unload_step(object: &GraphicRow) -> bool {
     edit_graphic(object, |view, parts| {
-        view.unload_media(&GOBJ_HOST, &ee_render::media::current().models);
+        view.unload_media(&GOBJ_HOST, &crate::graphics_owner::media().models);
         *parts = GraphicParts::default();
     });
     true

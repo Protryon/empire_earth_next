@@ -268,7 +268,11 @@ pub(super) fn new_effect_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut super::fx_world::EffectSlot {
-    super::fx_world::new_slot(EeGfxEffectManager::new(owner, session.effect_resources().clone()))
+    super::fx_world::new_slot(EeGfxEffectManager::new(
+        owner,
+        crate::graphics_owner::media().models,
+        session.effect_resources().clone(),
+    ))
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.

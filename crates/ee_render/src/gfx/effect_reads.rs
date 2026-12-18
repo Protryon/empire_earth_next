@@ -34,8 +34,7 @@ use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
-use crate::media::GameMedia;
-use crate::model_cache::{cache, ModelCache};
+use crate::model_cache::ModelCache;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::EeGameGraphicObject;
 use ee_sim::geom::model_handle::ModelHandle;
@@ -114,30 +113,18 @@ pub fn model_info_in(
     model.and_then(|m| models.info(m)).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
 }
 
-/// [`model_info_in`] the game's model cache, for the callers not yet handed the session's media (TODO: thread it to
-/// them: ee_game's camera, picker and gfxops, gfx's effect_obj and units_lists).
-pub fn model_info(model: Option<ModelHandle>) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
-    model_info_in(cache(), model)
-}
-
-/// `GetBoundingBox(frame)`.
-pub fn model_box(model: Option<ModelHandle>, frame: usize) -> GeBoundingBox {
-    model_info(model).bounding_box(frame).unwrap_or_default()
-}
-
-/// `GetBoundingRadius(frame)`.
-pub fn model_radius(model: Option<ModelHandle>, frame: usize) -> f32 {
-    model_info(model).radius(frame).unwrap_or_default()
+pub fn model_radius(models: &ModelCache, model: Option<ModelHandle>, frame: usize) -> f32 {
+    model_info_in(models, model).radius(frame).unwrap_or_default()
 }
 
 /// `GetTagPoint(index, frame)`: the tag point `index` of frame `frame`.
-pub fn model_tag_point(model: Option<ModelHandle>, index: usize, frame: usize) -> Ge3DPoint {
-    model_info(model).tag_point(index, frame).unwrap_or_default()
+pub fn model_tag_point(models: &ModelCache, model: Option<ModelHandle>, index: usize, frame: usize) -> Ge3DPoint {
+    model_info_in(models, model).tag_point(index, frame).unwrap_or_default()
 }
 
 /// `GetCenterPoint()`.
-pub fn model_center(model: Option<ModelHandle>) -> Ge3DPoint {
-    model_info(model).center
+pub fn model_center(models: &ModelCache, model: Option<ModelHandle>) -> Ge3DPoint {
+    model_info_in(models, model).center
 }
 
 // ---- the graphic objects
@@ -243,20 +230,7 @@ impl Gobj {
     }
 }
 
-/// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GraphicEffectId(std::num::NonZeroUsize);
-
-impl GraphicEffectId {
-    /// The id of a table handle (0: none).
-    pub fn from_handle(handle: usize) -> Option<Self> {
-        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
-    }
-    /// The table handle.
-    pub fn handle(self) -> usize {
-        self.0.get()
-    }
-}
+pub use ee_sim::world::graphic_effects::GraphicEffectId;
 
 /// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
 pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
@@ -280,9 +254,7 @@ impl GraphicEffect<'_> {
     }
     /// Linked effect `i` (none: unset).
     pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
-        GraphicEffectId::from_handle(
-            self.1.read(graphic_handle(self.0), |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0),
-        )
+        self.1.read(self.0?.handle(), |record| record.linked_id(i))?
     }
 }
 
@@ -349,17 +321,6 @@ pub(crate) fn tag_point_in(
     tags::point_at(&CacheModels(models), list.point(i), frame as usize, t, part)
 }
 
-/// [`tag_point_in`] the game's model cache (TODO: effect_obj and effect_ctor to pass their scope's media).
-pub(crate) fn tag_point(
-    list: &EeGfxTagList,
-    i: usize,
-    frame: u32,
-    t: &GeTransformation,
-    part: Option<&GeTransformation>,
-) -> Ge3DPoint {
-    tag_point_in(cache(), list, i, frame, t, part)
-}
-
 fn count(list: Option<&EeGfxTagList>) -> usize {
     list.map_or(0, |l| l.len())
 }
@@ -382,6 +343,7 @@ pub struct EeGfxEffectRefs<'a> {
 /// during teardown and reentrant callbacks, independently of arena reads.
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
+    pub models: &'a std::sync::Arc<ModelCache>,
     pub world: &'a ee_sim::world::WorldRead<'a>,
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
@@ -389,11 +351,6 @@ pub struct EffectScope<'a> {
 impl<'a> EffectScope<'a> {
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
         GraphicEffect(id, &self.session.graphic_effects)
-    }
-    /// The session's media (the models the effects read). Until the scope carries it (a `media` field its
-    /// constructors fill), the installed one.
-    pub fn media(self) -> &'static GameMedia {
-        crate::media::current()
     }
 }
 
@@ -454,10 +411,10 @@ impl<'w> EffectViews<'w> {
 
 impl Ask<'_> {
     /// The models the effect reads: its scope's media's.
-    fn media_models(&self) -> &'static ModelCache {
-        &self.unit.token.media().models
+    fn media_models(&self) -> &ModelCache {
+        self.unit.token.models
     }
-    fn models(&self) -> CacheModels<'static> {
+    fn models(&self) -> CacheModels<'_> {
         CacheModels(self.media_models())
     }
     fn tag_at(
@@ -1093,14 +1050,14 @@ impl Ask<'_> {
         }
         place.has_tags = list.is_some();
         place.position = position;
-        (place, GlowPlace { models: self.media_models(), list, frame, location })
+        (place, GlowPlace { models: self.unit.token.models.clone(), list, frame, location })
     }
 }
 
 /// `PlaceGlows`' kept list, frame and scaled location.
 pub struct GlowPlace {
     /// The models the tags' points are read from.
-    pub models: &'static ModelCache,
+    pub models: std::sync::Arc<ModelCache>,
     pub list: Option<&'static EeGfxTagList>,
     pub frame: u32,
     pub location: GeTransformation,
@@ -1109,7 +1066,7 @@ pub struct GlowPlace {
 impl GlowPlace {
     /// Light tag `i` at the kept frame in the kept location
     pub fn point(&self, i: u32) -> Ge3DPoint {
-        tag_point_in(self.models, self.list.expect("the light tags"), i as usize, self.frame, &self.location, None)
+        tag_point_in(&self.models, self.list.expect("the light tags"), i as usize, self.frame, &self.location, None)
     }
 }
 

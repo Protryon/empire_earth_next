@@ -73,7 +73,7 @@ pub(crate) fn pick_default_at(
 }
 
 fn set_entry_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    ee_render::model_cache::cache().set_placed_model(slot, model)
+    crate::graphics_owner::media().models.set_placed_model(slot, model)
 }
 
 /// Release the previous frame's models and adopt the current frame's view.
@@ -233,7 +233,7 @@ impl PickHost for Walk<'_> {
                 self.orthographic,
             );
         }
-        let info = ee_render::gfx::effect_reads::model_info(entry.model);
+        let info = ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, entry.model);
         ee_sim::geom::visibility::placed_pixel_size(
             &entry.location,
             entry.scale,

@@ -328,7 +328,7 @@ impl crate::World {
         if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
             return;
         }
-        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None, Binding::default());
+        self.hold_effect(icon.graphic_effect.handle(), icon.unit, None, icon.reserved, None, Binding::default());
     }
 
     fn hold_effect(

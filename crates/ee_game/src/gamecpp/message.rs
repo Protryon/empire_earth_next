@@ -854,15 +854,12 @@ pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::
         }
         MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
     };
-    let effect = owner.shared().graphic_effects.get(effect as u32);
-    if effect == 0 {
-        return;
-    }
+    let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
-        fx_world::create(effect, EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue })
+        fx_world::create(Some(effect), EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue })
     } else {
-        fx_world::create(effect, EffectSite::Unit { unit, keeps_unit: false, goal_index: queue })
+        fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue })
     };
     fx_world::set_local(made.handle.and_then(fx_world::find), marker.player_id as i32);
 }

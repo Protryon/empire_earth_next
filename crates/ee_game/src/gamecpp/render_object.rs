@@ -296,7 +296,9 @@ fn camera_direction() -> GeVector {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(ee_render::model_cache::cache(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed
+        .visible(&crate::graphics_owner::media().models, &super::rast::game_viewport(), orthographic())
+        .unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -634,8 +636,10 @@ pub fn queue_effects(
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = world_render_terrain(owner).visible_rows().to_vec();
     let resources = session.effect_resources();
+    let models = g.renderer().media().models.clone();
     crate::sim_world::WorldScope::with_current(|scope| {
-        let token = ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session: resources };
+        let token =
+            ee_render::gfx::effect_reads::EffectScope { models: &models, world: scope.token(), session: resources };
         ee_render::gfx::effect_obj::queues_fill(g, token, &rows)
     });
 }

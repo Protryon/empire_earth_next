@@ -246,8 +246,11 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let table = session.graphic_effects.clone();
     let graphics = std::sync::Arc::downgrade(&session.graphics);
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let mut rows = GraphicTable::default();
     let mut owner = GraphicAllocation {
         record: Default::default(),
@@ -258,7 +261,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let object = rows.push(owner, &session.collision);
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     assert_eq!(
         (fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)),
         (1, EffectKind(0), -1)
@@ -288,14 +291,14 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
 #[test]
 fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let cache = crate::media::GameMedia::new().models;
+    let e = EffectId::new(&MockUnits, cache.clone());
     e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = 0x51);
     fx(e, |o| o.head.rumble = 0x52);
     fx(e, |o| o.head.graphic_object = 0x60);
     fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
     // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
-    let cache = crate::model_cache::cache();
     let owner = ee_sim::World::new();
     let storm = cache.store(owner.collision(), b"storm", &crate::model_cache::tests::hierarchy(), &[]).expect("stored");
     cache.reference(storm);
@@ -319,7 +322,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
 #[test]
 fn an_effect_joins_and_leaves_the_region_under_it() {
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 15.0;
@@ -352,7 +355,7 @@ fn line_tiles_follow_the_original_walk() {
 #[test]
 fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(kind::MARCHING_LINE);
     fx(e, |o| o.record.march.to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
     e.move_to_point(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
@@ -368,11 +371,14 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 fn health_is_resolved_only_for_phases_that_consume_it() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
         unit.unit.mHitPoints = 37;
@@ -404,13 +410,16 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let (_lock, _graphic, mut loaded) = setup();
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(&owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(&owner),
+        session: session.effect_resources(),
+    };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
     table.file_media(&[(addr(&*loaded) as usize, Some(4))]);
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
@@ -440,10 +449,13 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
@@ -478,7 +490,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
 #[test]
 fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(kind::TRACER_BEAM);
     fx(e, |o| o.head.unit = EffectUnitSlot::held(0x10, None));
     fx(e, |o| o.head.target = EffectUnitSlot::held(0x10, None));
@@ -513,9 +525,12 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     let (_lock, _graphic, _object) = setup();
     let arena: &'static _ = Box::leak(Box::new(crate::gfx::effect_reads::tests::TestArena::new()));
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(arena), session: session.effect_resources() };
-    let effect = EffectId::new(arena);
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(arena),
+        session: session.effect_resources(),
+    };
+    let effect = EffectId::new(arena, Default::default());
     effect.begin(kind::TRACER_BEAM);
     fx(effect, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(effect, |o| o.head.target = EffectUnitSlot::Saved(5));
@@ -551,10 +566,13 @@ fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.begin(kind::TRACER_BEAM);
     fx(e, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(e, |o| o.head.target = EffectUnitSlot::Saved(5));
@@ -563,7 +581,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x1003, 3)));
     assert_eq!(fx(e, |o| o.head.target.id()), Some(UnitId::from_parts(0x1005, 3)));
     assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (0x1003, 0x1005));
-    let f = EffectId::new(&MockUnits);
+    let f = EffectId::new(&MockUnits, Default::default());
     f.begin(kind::TRACER_BEAM);
     fx(f, |o| o.head.unit = EffectUnitSlot::held(7, None));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
@@ -665,13 +683,13 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
-    let token = EffectScope { world: &read, session: session.effect_resources() };
+    let token = EffectScope { models: &Default::default(), world: &read, session: session.effect_resources() };
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
             0,
         );
-        let e = EffectId::new(&MockUnits);
+        let e = EffectId::new(&MockUnits, Default::default());
         e.attach(token, 0, GraphicEffectId::from_handle(graphic), k, false);
         let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
         if k == kind::PARTICLE_2D {
@@ -724,7 +742,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
-    let token = EffectScope { world: &read, session: session.effect_resources() };
+    let token = EffectScope { models: &Default::default(), world: &read, session: session.effect_resources() };
     let table = &session.graphic_effects;
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -735,7 +753,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     table.replace(rows);
     let handle = addr(&*object);
     table.file_media(&[(handle as usize, Some(4))]);
-    let original = EffectId::new(&MockUnits);
+    let original = EffectId::new(&MockUnits, Default::default());
     original.attach(token, 0, GraphicEffectId::from_handle(table.get(42)), kind::EXPLOSION, false);
     fx(original, |fx| {
         fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
@@ -745,7 +763,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(original.save(token, &saved, SaveVersion::minor(0x100)), 0);
     assert_eq!(session.random.seed(), expected.seed);
-    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
+    let copy = EffectId::new_loaded(&MockUnits, Default::default(), kind::EXPLOSION).unwrap();
     assert_eq!(copy.load(token, &saved, SaveVersion::minor(0x100)), 0);
     expected.next_in_series();
     expected.next_in_series();
@@ -767,10 +785,13 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
 fn a_2d_effect_saves_and_loads_its_parts() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, g, o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.attach(token, 0, g.id(), kind::EXPLOSION, false);
     assert!(fx(e, |o| o.head.is_2d));
     fx(e, |x| {
@@ -800,7 +821,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.get(42);
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
-    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
+    let copy = EffectId::new_loaded(&MockUnits, Default::default(), kind::EXPLOSION).unwrap();
     // SAFETY: the copy; the test's file
     assert_eq!(copy.load(token, &f, SaveVersion::minor(0x100)), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
@@ -827,11 +848,14 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, _g, _o) = setup();
-    let e = EffectId::new(&MockUnits);
-    let f = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
+    let f = EffectId::new(&MockUnits, Default::default());
     for x in [e, f] {
         x.begin(EffectKind(0x24));
     }
@@ -858,10 +882,13 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, g, o) = setup();
-    let e = EffectId::new(&MockUnits);
+    let e = EffectId::new(&MockUnits, Default::default());
     e.attach(token, 0, g.id(), kind::EXPLOSION, false);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
@@ -895,11 +922,14 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let (_l, _g, _o) = setup();
     for (queued, delayed) in [(false, false), (true, false), (true, true)] {
-        let e = EffectId::new(&MockUnits);
+        let e = EffectId::new(&MockUnits, Default::default());
         e.reference();
         fx(e, |fx| {
             fx.record.kind = kind::TRACER_BEAM;
@@ -944,8 +974,11 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     use ee_sim::world::effect_store::IconFrame;
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
+    let token = EffectScope {
+        models: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
     let graphic = TestEffect::new(
         &session.graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
@@ -970,7 +1003,7 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     use crate::gfx::raster::LogRaster;
     let (_lock, _g, _o) = setup();
     for selected in [false, true] {
-        let e = EffectId::new(&MockUnits);
+        let e = EffectId::new(&MockUnits, Default::default());
         fx(e, |fx| fx.record.kind = effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
         e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
         let mut h = Host::default();

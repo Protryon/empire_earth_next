@@ -37,7 +37,7 @@ pub fn load_animated(
 /// load.
 pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
     #[cfg(not(test))]
-    ee_render::media::current().textures.animated().release_loaded(texture);
+    crate::graphics_owner::media().textures.animated().release_loaded(texture);
     #[cfg(test)]
     let _ = texture;
 }
@@ -256,7 +256,6 @@ pub(crate) fn selection_box_segments(points: &[f32]) -> Option<&[[f32; 4]; 8]> {
 #[cfg(not(test))]
 mod live {
     use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
-    use ee_render::model_cache::cache;
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
@@ -369,7 +368,7 @@ mod live {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        let library = &ee_render::media::current().textures;
+        let library = &crate::graphics_owner::media().textures;
         let used = library.animated().use_loaded(cache_name);
         if let Some(id) = used {
             library.animated().set_stage(id, stage);
@@ -433,13 +432,12 @@ mod live {
             EeGfxModel::Loaded(h) => h,
             EeGfxModel::None => return false,
         };
-        let models = cache();
         // The draw's per-frame state (transforms, scale, opacity, frames, material textures and colours, the
         // sub-models' sparse overrides, the vertex edits) is the root's draw state, set by the raster table's setters
         // (R4.5b steps 1, 2 and 6): nothing of it is read from the meshes here.
-        let Some(entries) = models.render_entries(handle) else { return true };
+        let Some(entries) = r.media().models.render_entries(handle) else { return true };
         let static_id = entries.static_id.filter(|&id| r.model_store().is_static(id));
-        let Some(first) = models.draw_view(handle, false) else { return true };
+        let Some(first) = r.media().models.draw_view(handle, false) else { return true };
         let plan =
             super::plan_model_slot(target, entries.static_id, static_id.is_some(), first.loaded, entries.dynamic_id);
         // Static models registered in `ModelStore` draw their preloaded meshes; the rest (and every effect draw, whose
@@ -448,7 +446,7 @@ mod live {
         let (model_id, draw) = match plan {
             super::ModelSlotPlan::UseStatic(id) => (Some(id), first.draw),
             super::ModelSlotPlan::RegisterStatic | super::ModelSlotPlan::SyncDynamic(_) => {
-                let Some(full) = models.draw_view(handle, true) else { return true };
+                let Some(full) = r.media().models.draw_view(handle, true) else { return true };
                 let keys = full.keys();
                 let resolved = match plan {
                     super::ModelSlotPlan::RegisterStatic => {
@@ -459,7 +457,7 @@ mod live {
                     }
                     super::ModelSlotPlan::UseStatic(_) => unreachable!(),
                 };
-                models.set_render_entries(handle, super::apply_model_slot(entries, plan, resolved));
+                r.media().models.set_render_entries(handle, super::apply_model_slot(entries, plan, resolved));
                 (resolved, full.draw)
             }
         };

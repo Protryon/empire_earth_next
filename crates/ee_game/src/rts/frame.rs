@@ -9,7 +9,7 @@ use ee_render::renderer::Pass;
 /// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
 /// while persistent static (glTF/CEM) models stay cached.
 pub fn begin(g: &mut System) {
-    let models = ee_render::model_cache::cache();
+    let models = g.renderer().media().models.clone();
     models.release_retired();
     let released = g.settings().take_map_released();
     let r = g.renderer();

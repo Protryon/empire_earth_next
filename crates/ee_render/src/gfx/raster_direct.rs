@@ -44,6 +44,7 @@ pub(crate) struct RasterTables<'a> {
 #[cfg(test)]
 #[derive(Default)]
 pub struct TestTables {
+    models: ModelCache,
     pub(crate) built: BuiltModels,
     pub(crate) textures: crate::renderer::textures::TextureLibrary,
     pub(crate) scene: SceneState,
@@ -66,7 +67,7 @@ impl TestTables {
             scene: &mut self.scene,
             model_store: None,
             media: &mut self.media,
-            models: crate::model_cache::cache(),
+            models: &self.models,
         }
     }
 }

@@ -107,7 +107,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         lines: &[],
         graphics: None,
     };
-    let data = record(&ClassNames::default(), &frame);
+    let data = record(&Default::default(), &ClassNames::default(), &frame);
     assert!(std::ptr::eq(frame.shadow_at(selected[0]).unwrap(), &shadows[0]));
     assert!(frame.shadow_at(selected[0] + 1).is_none() && frame.unit_at(selected[0]).is_none());
     let mut w = Writer::default();

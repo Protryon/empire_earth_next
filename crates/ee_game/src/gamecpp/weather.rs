@@ -162,8 +162,7 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
     for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
         let pending = PendingStorm::prepare(world, kind, &shared.random);
         let visited = pending.footprint();
-        let graphic =
-            env.graphic_effects().get(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
+        let graphic = env.graphic_effects().id(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
         let mut link = StormVisual { archive_handle: visited.handle, effect: None };
         // Preserve the original effect creation point before requesting the path.
         link.attach(super::fx_world::create_storm(visited, graphic), Some(true));
