@@ -23,7 +23,7 @@ pub(crate) fn set_stance(
         other as u64,
         stance,
         flag,
-        super::minimap::redraw_if_installed,
+        super::minimap::ee_gamecpp_minimap_redraw,
     );
 }
 

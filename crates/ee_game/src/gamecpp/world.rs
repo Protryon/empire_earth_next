@@ -538,7 +538,7 @@ pub fn ee_gamecpp_world_set_stance(
         stance: stance as u32,
         map: map() != 0,
     }
-    .apply_with_redraw(owner, super::minimap::redraw_if_installed);
+    .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
