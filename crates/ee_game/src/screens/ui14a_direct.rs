@@ -15,7 +15,7 @@ use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
-use super::main_form_fields::{main_group_key, with_group, with_objects};
+use super::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
 use crate::screens::es_direct;
@@ -182,21 +182,21 @@ fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_fo
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
     let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
-    with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
+    with_poll(form(rec) as usize, |slot| *slot = Some(poll));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
-    with_objects(form(rec) as usize, |o| {
-        if let Some(poll) = o.mPoll.as_mut() {
+    with_poll(form(rec) as usize, |slot| {
+        if let Some(poll) = slot.as_mut() {
             poll.start(&SystemClock);
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
+    with_poll(form(rec) as usize, |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
         .unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
-    drop(with_objects(form, |o| o.mPoll.take()));
+    with_poll(form, |slot| *slot = None);
 }
 pub(crate) fn mf_pause_text(rec: &FormCallHead, value: i64) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_PAUSE_TEXT, value);
