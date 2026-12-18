@@ -192,6 +192,9 @@ impl Server {
                 archive.check_installed(world)?;
             }
             world.restore_turn_clock(clock, Some(areas.elapsed_ms()))?;
+            if let Some(archive) = saved {
+                archive.install_rules(world);
+            }
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }

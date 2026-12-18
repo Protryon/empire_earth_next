@@ -355,3 +355,97 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     let restored = archive.restore_turn(&target, None).unwrap();
     assert_eq!(MatchArchive::save(&target, &restored, sections()).unwrap(), bytes);
 }
+
+#[test]
+fn match_rules_preserve_native_limits_without_recounting_or_overwriting_the_ledger() {
+    use ee_sim::{app::options_fields::EeAppOptionsFields, units::player_econ::PopulationRules};
+    let (source, server, _) = source();
+    let options = EeAppOptionsFields {
+        mGameSpeed: 3,
+        mLoadType: 2,
+        mMapSize: 4,
+        mEpochStart: 15,
+        mEpochEnd: 14,
+        mVariant: 2,
+        mResources: 4,
+        mUnitLimit: 1201,
+        mWondersForVictory: 5,
+        mDifficulty: 2,
+        mCampaignChecksum: 0xfedc_1234,
+        mVictory: true,
+        mLockTeams: false,
+        mLockSpeed: true,
+        mRevealMap: false,
+        mCheatCodes: true,
+        mRecordGames: false,
+        mAllowCustomCivs: true,
+        mB407: true,
+        mIsMultiplayer: false,
+        mIsScenarioGame: false,
+    };
+    let population = PopulationRules { player_limit: 600, deathmatch: true, lobby_difficulty: 2, wonders_to_win: 5 };
+    source.update(|world| {
+        world.standalone_options = Some(options);
+        world.population_rules = Some(population);
+        let seat = world.player_mut(human()).unwrap();
+        seat.saved.mPopLimit = 42;
+        seat.saved.mPopulationCount = 73;
+        seat.fields.mPopulationLimitBonus = 12;
+    });
+    let sections = || MatchSections { terrain: false, units: MatchUnits::All, round: None, ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
+    assert!(bytes.starts_with(b"EEMA\x03"));
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let target = WorldStore::default();
+    target.update(|world| {
+        archive.roster.install(world).unwrap();
+        archive.units.as_ref().unwrap().install(world).unwrap();
+    });
+    let resumed = archive.restore_turn(&target, None).unwrap();
+    target.inspect(|world| {
+        assert_eq!(world.standalone_options, Some(options));
+        assert_eq!(world.population_rules, Some(population));
+        let player = world.player(human()).unwrap();
+        assert_eq!((player.saved.mPopLimit, player.saved.mPopulationCount), (42, 73));
+        assert_eq!(world.population_rules.unwrap().limit_for(player), 612);
+    });
+    assert_eq!(MatchArchive::save(&target, &resumed, sections()).unwrap(), bytes);
+
+    // One flags byte, eleven numeric options, ten booleans and thirteen population bytes.
+    let start = bytes.len() - 68;
+    for end in start..bytes.len() {
+        assert!(MatchArchive::decode(&bytes[..end]).is_err());
+    }
+    for (offset, value) in [(0, 0), (0, 7), (0, 0x80), (45, 2), (54, 2), (59, 2), (32, 0xff), (58, 0xff)] {
+        let mut bad = bytes.clone();
+        bad[start + offset] = value;
+        assert!(MatchArchive::decode(&bad).is_err());
+    }
+    let mut trailing = bytes;
+    trailing[start - 4..start].copy_from_slice(&69u32.to_le_bytes());
+    trailing.push(0);
+    assert!(MatchArchive::decode(&trailing).is_err());
+}
+
+#[test]
+fn variant_only_matches_retain_their_selection_and_old_matches_leave_inputs_to_the_caller() {
+    use ee_sim::world::view::game_variant_id;
+    let (source, server, _) = source();
+    let sections = || MatchSections { terrain: false, units: MatchUnits::External, round: None, ai: false };
+    let legacy = MatchArchive::save(&source, &server, sections()).unwrap();
+    assert!(legacy.starts_with(b"EEMA\x01"));
+    let mut world = World::new();
+    world.set_game_variant(3);
+    MatchArchive::decode(&legacy).unwrap().install_rules(&mut world);
+    assert_eq!(game_variant_id(&world), 3);
+
+    source.update(|world| world.set_game_variant(2));
+    let mut bytes = MatchArchive::save(&source, &server, sections()).unwrap();
+    MatchArchive::decode(&bytes).unwrap().install_rules(&mut world);
+    assert_eq!(game_variant_id(&world), 2);
+    assert_eq!(world.standalone_options, None);
+    assert_eq!(world.population_rules, None);
+    let end = bytes.len();
+    bytes[end - 4..].fill(0);
+    assert!(MatchArchive::decode(&bytes).is_err());
+}
