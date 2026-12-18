@@ -235,6 +235,7 @@ pub trait UnitProperties {
     fn not_current_player(&mut self, unit: u64) -> bool;
     #[cfg(test)]
     fn current_player_handle(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn drop_path(&mut self, unit: u64);
     #[cfg(test)]
     fn drop_finished_goals(&mut self, unit: u64);
@@ -526,11 +527,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
     #[cfg(test)]
     fn post_jit(&mut self, _: ProductionNotice) {}
-
-    #[cfg(not(test))]
-    fn cancel_paths(&mut self, unit: u64) {
-        crate::units::waypoints::cancel_paths(self.world_owner(), unit);
-    }
 
     #[cfg(test)]
     fn cancel_paths(&mut self, _unit: u64) {}
@@ -1027,8 +1023,13 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             crate::units::cu_world::release_held_units(h, unit);
         }
     }
-    h.cancel_paths(unit);
-    h.drop_path(unit);
+    #[cfg(not(test))]
+    super::waypoints::cancel_and_drop(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        h.cancel_paths(unit);
+        h.drop_path(unit);
+    }
     #[cfg(not(test))]
     super::atc::lose_unit(h.world_owner(), unit);
     #[cfg(test)]
@@ -1304,11 +1305,11 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.read_record(unit, Query::Research) != TECH_NONE {
         h.play_effect(unit, 100000);
     }
-    h.drop_path(unit);
     #[cfg(not(test))]
-    super::audio::VoiceChange::StopAndClear { unless_looping: false }.apply(h.world_owner(), unit);
+    super::audio::VoiceChange::Invalidate.apply(h.world_owner(), unit);
     #[cfg(test)]
     {
+        h.drop_path(unit);
         h.stop_sound(unit, false);
         if h.read_record(unit, Query::Sound) != 0 {
             h.dereference_sound(unit);
@@ -1641,12 +1642,30 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut phase = ProductionPhase::Start;
     loop {
         #[cfg(not(test))]
-        let (action, citizen_draw) = super::step::UnitStep::with_world(h.world_owner(), unit, |mut step| {
-            let action = phase.advance(&mut step);
-            let draw = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
-                .then(|| step.world.try_gameplay_draw());
-            (action, draw)
-        });
+        let action = {
+            use crate::world::game_hooks::DrawStep;
+            let mut phase = Some(phase);
+            h.world_owner().draw_phase(|world, resumed: Option<((i64, ProductionTime), f32)>| {
+                let choose = |world: &crate::World, technology, time, draw| {
+                    let technology =
+                        if draw >= 0.5 { FemaleCitizen.resolve(world, unit).unwrap_or(technology) } else { technology };
+                    Some(ProductionPause::Play { technology, time, citizen: false })
+                };
+                if let Some(((technology, time), draw)) = resumed {
+                    return DrawStep::Read(choose(world, technology, time, draw));
+                }
+                let mut step = super::step::UnitStep::for_tick(world, unit);
+                match phase.take().expect("production phase").advance(&mut step) {
+                    Some(ProductionPause::Play { technology, time, citizen: true }) => {
+                        match step.world.try_gameplay_draw() {
+                            Ok(draw) => DrawStep::Done(choose(step.world, technology, time, draw)),
+                            Err(wait) => DrawStep::Wait((technology, time), wait),
+                        }
+                    }
+                    action => DrawStep::Done(action),
+                }
+            })
+        };
         #[cfg(test)]
         let action = phase.advance(&mut (&mut *h, unit));
         phase = match action {
@@ -1655,25 +1674,21 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 h.post_jit(notice);
                 next
             }
-            Some(ProductionPause::Play { mut technology, time, citizen }) => {
-                if citizen {
-                    #[cfg(not(test))]
-                    let draw = match citizen_draw.expect("citizen roll") {
-                        Ok(draw) => draw,
-                        Err(wait) => {
-                            let Some(draw) = wait.finish(h.world_owner()) else { return };
-                            draw
-                        }
-                    };
-                    #[cfg(test)]
+            Some(ProductionPause::Play { technology, time, citizen }) => {
+                #[cfg(not(test))]
+                debug_assert!(!citizen, "citizen choice resolved with the draw");
+                #[cfg(test)]
+                let technology = if citizen {
                     let draw =
                         f32::from_bits(h.record(super::cu_records::Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32);
                     if draw >= 0.5 {
-                        if let Some(female) = h.read_record(unit, FemaleCitizen) {
-                            technology = female;
-                        }
+                        h.read_record(unit, FemaleCitizen).unwrap_or(technology)
+                    } else {
+                        technology
                     }
-                }
+                } else {
+                    technology
+                };
                 h.play_effect(unit, technology);
                 ProductionPhase::SetTime(time)
             }

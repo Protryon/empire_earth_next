@@ -43,7 +43,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
-        crate::units::step::UnitStep::with_world(self.owner, unit, |step| step.finish_search(attacked));
+        use super::goal_obj::GoalMutation;
+        super::uai_cond::SearchComplete { unit, attacked }.commit_for(self.owner);
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
@@ -169,9 +170,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::host_fwd::unit_frame(self.world_owner(), unit)
     }
 
-    fn drop_path(&mut self, unit: u64) {
-        crate::units::waypoints::drop_path(self.world_owner(), unit);
-    }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }

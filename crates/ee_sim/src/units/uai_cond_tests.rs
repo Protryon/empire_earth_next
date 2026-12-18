@@ -174,7 +174,11 @@ impl UaiHost for Mock {
         self.conversion
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
-        self.decide(unit, target)
+        let decision = self.decide(unit, target);
+        if matches!(decision, TargetDecision::Ignore) {
+            self.finish_search(unit, None);
+        }
+        decision
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         assert_eq!(unit, 7);
