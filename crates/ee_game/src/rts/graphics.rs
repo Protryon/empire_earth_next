@@ -278,6 +278,18 @@ pub struct EeRtsGraphicsFields {
     pub mRenderObjectCount: usize,
 }
 
+#[cfg(not(test))]
+use ee_render::renderer::system::System as FrameSystem;
+#[cfg(test)]
+#[derive(Debug)]
+pub struct FrameSystem;
+#[cfg(test)]
+impl ee_base::seam::FakeArg for &mut FrameSystem {}
+#[cfg(test)]
+fn with_system<R>(f: impl FnOnce(&mut FrameSystem) -> R) -> R {
+    f(&mut FrameSystem)
+}
+
 ee_base::seam! {
     trait GraphicsCpp;
     fn fields(graphics: GraphicsId) -> usize = rust::fields;
@@ -290,10 +302,10 @@ ee_base::seam! {
     fn handle_message(graphics: GraphicsId, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) = rust::render;
     fn restore_surfaces(graphics: GraphicsId) -> i32 = rust::game_restore_surfaces;
-    fn frame_starting(graphics: GraphicsId) = rust::game_frame_starting;
-    fn scene_starting(graphics: GraphicsId) = rust::scene_starting;
-    fn render_scene(graphics: GraphicsId) = rust::render_scene;
-    fn frame_done(graphics: GraphicsId) = rust::game_frame_done;
+    fn frame_starting(system: &mut FrameSystem, graphics: GraphicsId) = rust::game_frame_starting;
+    fn scene_starting(system: &mut FrameSystem, graphics: GraphicsId) = rust::scene_starting;
+    fn render_scene(system: &mut FrameSystem, graphics: GraphicsId) = rust::render_scene;
+    fn frame_done(system: &mut FrameSystem, graphics: GraphicsId) = rust::game_frame_done;
     fn objects_size(graphics: GraphicsId) -> usize = rust::objects_size;
     fn object_at(graphics: GraphicsId, index: usize) -> usize = rust::object_at;
     fn objects_push(graphics: GraphicsId, object: usize) = rust::objects_push;
@@ -312,12 +324,12 @@ ee_base::seam! {
     fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
     fn raster_overdraw(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
     fn raster_no_texture(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_clear_view(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_clear_view;
+    fn raster_clear_view(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_clear_view;
     fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) = crate::rts::ge_direct::raster_clear_rect;
-    fn raster_begin(rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
-    fn raster_end(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
-    fn raster_show(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
-    fn raster_alpha_ref_zero(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
+    fn raster_begin(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
+    fn raster_end(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
+    fn raster_show(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
+    fn raster_alpha_ref_zero(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
     fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_text_unlock;
     fn surf_width(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_width;
     fn surf_height(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_height;
@@ -374,17 +386,17 @@ mod rust {
     pub fn game_restore_surfaces(graphics: GraphicsId) -> i32 {
         game::ee_gamecpp_gfx_restore_surfaces(graphics)
     }
-    pub fn game_frame_starting(graphics: GraphicsId) {
-        game::ee_gamecpp_gfx_frame_starting(graphics)
+    pub fn game_frame_starting(system: &mut FrameSystem, graphics: GraphicsId) {
+        game::ee_gamecpp_gfx_frame_starting(system, graphics)
     }
-    pub fn scene_starting(graphics: GraphicsId) {
-        objects_pass_direct(graphics, RenderPass::SceneStarting)
+    pub fn scene_starting(system: &mut FrameSystem, graphics: GraphicsId) {
+        objects_pass_direct(system, graphics, RenderPass::SceneStarting)
     }
-    pub fn render_scene(graphics: GraphicsId) {
-        objects_pass_direct(graphics, RenderPass::RenderScene)
+    pub fn render_scene(system: &mut FrameSystem, graphics: GraphicsId) {
+        objects_pass_direct(system, graphics, RenderPass::RenderScene)
     }
-    pub fn game_frame_done(graphics: GraphicsId) {
-        game::ee_gamecpp_gfx_frame_done(graphics)
+    pub fn game_frame_done(system: &mut FrameSystem, graphics: GraphicsId) {
+        game::ee_gamecpp_gfx_frame_done(system, graphics)
     }
     pub fn objects_size(graphics: GraphicsId) -> usize {
         g(graphics).mRenderObjectCount
@@ -678,77 +690,89 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
 pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
     // TEST ONLY: the reference scenes' frozen clock (fixture `freeze`; it pins nothing unless asked)
     crate::fixture::scene::pin_render_clock();
-    // begin the frame on the wgpu renderer (docs/progress/renderer-simplification-plan.md)
+    // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
-    with_system(super::frame::begin);
-    let f = gf(c, graphics);
-    let screen = f.mScreen;
-    let rasterizer = c.rasterizer(graphics);
-    c.frame_starting(graphics);
-    let mut result = 5;
-    {
-        let _draw_pass = crate::sim_world::enter_render_draw_pass();
-        c.scene_starting(graphics);
-        if f.mShowOverdraw {
-            c.raster_clear_view(rasterizer, screen);
-        }
-        c.lobby_lock();
-        if !c.lobby_shown() {
-            let surface = c.surface(graphics);
-            result = c.raster_begin(rasterizer, surface, screen);
-            if result == OK {
-                c.render_scene(graphics);
-                result = c.raster_end(rasterizer, screen);
+    let pointer = draw_mouse.then(|| super::frame::pointer(c.mouse(graphics))).flatten();
+    #[cfg(not(test))]
+    crate::gamecpp::graphics::lock_frame(graphics);
+    #[cfg(not(test))]
+    let mut leftovers = None;
+    let result = with_system(|system| {
+        #[cfg(not(test))]
+        super::frame::begin(system);
+        let f = gf(c, graphics);
+        let screen = f.mScreen;
+        let rasterizer = c.rasterizer(graphics);
+        c.frame_starting(system, graphics);
+        let mut result = 5;
+        {
+            let _draw_pass = crate::sim_world::enter_render_draw_pass();
+            c.scene_starting(system, graphics);
+            if f.mShowOverdraw {
+                c.raster_clear_view(system, rasterizer, screen);
             }
-        }
-        c.lobby_unlock();
-        c.frame_done(graphics);
-    }
-    c.raster_text_unlock(rasterizer, screen);
-    if result == OK {
-        // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
-        #[cfg(not(test))]
-        drop(with_system(crate::iced_ui::draw_frame));
-        // the pointer as a sprite over the frame (renderer::pointer: R3.9)
-        let mouse = c.mouse(graphics);
-        #[cfg(not(test))]
-        if draw_mouse {
-            let pointer = super::frame::pointer(mouse);
-            with_system(|g| super::frame::draw_pointer(g, pointer));
-        }
-        #[cfg(test)]
-        let _ = (mouse, draw_mouse);
-        if show_scene {
             c.lobby_lock();
             if !c.lobby_shown() {
-                c.raster_show(rasterizer, screen);
+                let surface = c.surface(graphics);
+                result = c.raster_begin(system, rasterizer, surface, screen);
+                if result == OK {
+                    c.render_scene(system, graphics);
+                    result = c.raster_end(system, rasterizer, screen);
+                }
             }
             c.lobby_unlock();
+            c.frame_done(system, graphics);
         }
-    } else if result == FAILED {
+        c.raster_text_unlock(rasterizer, screen);
+        if result == OK {
+            // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
+            #[cfg(not(test))]
+            {
+                leftovers = Some(crate::iced_ui::draw_frame(system));
+            }
+            // the pointer as a sprite over the frame (renderer::pointer: R3.9)
+            #[cfg(not(test))]
+            super::frame::draw_pointer(system, pointer);
+            #[cfg(test)]
+            let _ = draw_mouse;
+            if show_scene {
+                c.lobby_lock();
+                if !c.lobby_shown() {
+                    c.raster_show(system, rasterizer, screen);
+                }
+                c.lobby_unlock();
+            }
+        }
+        #[cfg(not(test))]
+        super::frame::end(system);
+        result
+    });
+    // Gesture destruction and surface restoration may both acquire the system.
+    #[cfg(not(test))]
+    drop(leftovers);
+    if result == FAILED {
         c.restore_surfaces(graphics);
     }
-    #[cfg(not(test))]
-    with_system(super::frame::end);
 }
 
 /// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
 /// first resets the alpha test reference.
 fn objects_pass<C: GraphicsCpp>(
+    system: &mut FrameSystem,
     c: &mut C,
     graphics: GraphicsId,
     which: RenderPass,
-    mut visit: impl FnMut(RenderObject, RenderPass),
+    mut visit: impl FnMut(&mut FrameSystem, RenderObject, RenderPass),
 ) {
     if which == RenderPass::RenderScene {
         let screen = gf(c, graphics).mScreen;
         let r = c.rasterizer(graphics);
-        c.raster_alpha_ref_zero(r, screen);
+        c.raster_alpha_ref_zero(system, r, screen);
     }
     let mut i = 0;
     while i < c.objects_size(graphics) {
         if let Some(object) = RenderObject::from_u8(c.object_at(graphics, i) as u8) {
-            visit(object, which);
+            visit(system, object, which);
         }
         i += 1;
     }
@@ -946,9 +970,11 @@ pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
 
 /// The render objects' passes.
 #[cfg(not(test))]
-pub fn objects_pass_direct(graphics: GraphicsId, which: RenderPass) {
+pub fn objects_pass_direct(system: &mut FrameSystem, graphics: GraphicsId, which: RenderPass) {
     let (owner, session) = gf(&mut Ffi, graphics).session.clone().expect("graphics session");
-    objects_pass(&mut Ffi, graphics, which, |kind, pass| crate::rts::render_objects::pass(owner, &session, kind, pass))
+    objects_pass(system, &mut Ffi, graphics, which, |g, kind, pass| {
+        crate::rts::render_objects::pass(g, owner, &session, kind, pass)
+    })
 }
 
 /// `RTSGraphics::Shutdown`.
@@ -1157,6 +1183,20 @@ mod tests {
     }
 
     #[test]
+    fn capture_clears_overdraw_but_skips_present_and_restores_on_failed_end() {
+        let mut f = record();
+        f.mShowOverdraw = true;
+        let mut c = fake(&mut f);
+        c.answer("raster_end", &[FAILED as i64]);
+        render(&mut c, id(), false, false);
+        assert_eq!(c.count("raster_clear_view"), 1);
+        assert_eq!(c.count("render_scene"), 1);
+        assert_eq!(c.count("frame_done"), 1);
+        assert_eq!(c.count("raster_show"), 0);
+        assert!(c.log.last().unwrap().starts_with("restore_surfaces("));
+    }
+
+    #[test]
     fn graphics_releases_its_session_after_the_worker_stops() {
         let mut f = record();
         let session = Arc::default();
@@ -1176,9 +1216,13 @@ mod tests {
         c.answer("objects_size", &[2, 2, 2]);
         c.answer("object_at", &[4, 5]);
         let mut passes = Vec::new();
-        objects_pass(&mut c, id(), RenderPass::RenderScene, |kind, pass| passes.push((kind, pass)));
+        objects_pass(&mut FrameSystem, &mut c, id(), RenderPass::RenderScene, |_, kind, pass| {
+            passes.push((kind, pass))
+        });
         let calls = c.calls();
-        assert!(calls.starts_with("fields(GraphicsId(1))\nrasterizer(GraphicsId(1))\nraster_alpha_ref_zero(None, 2)"));
+        assert!(calls.starts_with(
+            "fields(GraphicsId(1))\nrasterizer(GraphicsId(1))\nraster_alpha_ref_zero(FrameSystem, None, 2)"
+        ));
         assert_eq!(
             passes,
             [(RenderObject::Water, RenderPass::RenderScene), (RenderObject::UserInterface, RenderPass::RenderScene)]

@@ -62,35 +62,44 @@ pub fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) {
 /// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
 pub fn raster_debug_mode(_rasterizer: Option<RasterizerId>, _on: bool, _screen: u32) {}
 /// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
-pub fn raster_clear_view(rasterizer: Option<RasterizerId>, screen: u32) {
+pub fn raster_clear_view(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) {
     let r = rs(rasterizer, screen).view_rectangle();
-    rs(rasterizer, screen).clear_black(&r);
+    rs(rasterizer, screen).clear_black_on(&mut g.gx(), &r);
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) {
     rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
-pub fn raster_begin(rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 {
+pub fn raster_begin(
+    g: &mut ee_render::renderer::system::System,
+    rasterizer: Option<RasterizerId>,
+    surface: usize,
+    screen: u32,
+) -> i32 {
     let r = rs(rasterizer, screen);
     assert_eq!(
         surface,
         r.secondary_surface().map_or(0, SurfaceShell::handle),
         "the graphics draw on the screen's secondary surface"
     );
-    r.begin_scene()
+    r.begin_scene(&mut g.gx())
 }
 /// Finish the scene on the selected screen.
-pub fn raster_end(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-    rs(rasterizer, screen).end_scene()
+pub fn raster_end(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
+    rs(rasterizer, screen).end_scene(&mut g.gx())
 }
 /// `ShowScene(inScreen)`.
-pub fn raster_show(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-    rs(rasterizer, screen).show_scene()
+pub fn raster_show(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
+    rs(rasterizer, screen).show_scene_on(&mut g.gx())
 }
 /// The alpha reference 0 before the render objects' scenes: the 3D scene's (the rasterizer's device draws nothing).
-pub fn raster_alpha_ref_zero(_rasterizer: Option<RasterizerId>, _screen: u32) {
-    crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
+pub fn raster_alpha_ref_zero(
+    g: &mut ee_render::renderer::system::System,
+    _rasterizer: Option<RasterizerId>,
+    _screen: u32,
+) {
+    crate::gamecpp::rast::scene_in(g, |s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
 /// The status and the new surface (its one reference, the caller's).

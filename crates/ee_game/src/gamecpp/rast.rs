@@ -165,8 +165,8 @@ impl Rast {
     }
     /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
-    pub(crate) fn begin_scene(self) -> i32 {
-        self.with_dx7_base(|d, base, gx| d.begin_scene(gx, base, self.screen))
+    pub(crate) fn begin_scene(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.begin_scene(gx, base, self.screen)))
     }
     /// `Activate`.
     pub(crate) fn activate(self, gx: &mut dyn ee_render::dx7::api::Gx) -> i64 {
@@ -174,8 +174,8 @@ impl Rast {
     }
     /// `EndScene`.
     #[cfg(not(test))]
-    pub(crate) fn end_scene(self) -> i32 {
-        self.with_dx7(|d, gx| d.end_scene(gx, self.screen))
+    pub(crate) fn end_scene(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
+        borrow_for_call(self.dx7, |d| d.end_scene(gx, self.screen))
     }
     /// `Deactivate`.
     pub(crate) fn deactivate(self, mut gx: &mut dyn ee_render::dx7::api::Gx) {
@@ -234,17 +234,12 @@ impl Rast {
         self.with_dx7(|d, gx| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
-    #[cfg(not(test))]
     pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
         borrow_for_call(self.dx7, |d| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
         self.with_dx7(|d, _| d.can_modulate_texture_alpha(self.screen))
-    }
-    /// `SetViewport(viewport)`.
-    pub(crate) fn set_viewport(self, viewport: &GeViewport) {
-        self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
     }
     /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
     pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
@@ -288,12 +283,13 @@ pub(crate) fn light_terrain(
 
 /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`: the water's ripple and its clock.
 pub(crate) fn transform_to_camera(
+    g: &mut ee_render::renderer::system::System,
     render: &TerrainRender,
     scale: f32,
     water_only: bool,
 ) -> (ee_render::renderer::terrain::Ripple, f32) {
     let (rows, water) = (render.visible_rows().len(), render.visible_water_percentage());
-    scene(|s| s.transform_to_camera(rows, water, scale, water_only))
+    scene_in(g, |s| s.transform_to_camera(rows, water, scale, water_only))
 }
 
 // ---- the viewports (GEViewport's inline members over its Rust record)
