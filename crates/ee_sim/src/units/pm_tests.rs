@@ -335,30 +335,6 @@ impl PmHost for World {
             .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
         (input, result)
     }
-    fn after_motion(&mut self, obj: u64, roll_elapsed: Option<f32>) -> AfterMotion {
-        let u = self.u(obj);
-        let before = u.cx.mRoll;
-        if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
-            let id = u.rts.mUnitID;
-            let after = self.mirror.with_unit_store_ctx(|s, d| {
-                crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
-            });
-            self.u(obj).cx.mRoll = after;
-            return AfterMotion::Roll { before, after };
-        }
-        let (action, clear) = collision_outcome(
-            &u.cx,
-            !u.contacts.is_empty(),
-            u.class.max_velocity,
-            u.cx.mAngularVelocity.yaw,
-            || u.class.is_melee != 0 && u.goal_kind == GOAL_ATTACK_UNIT,
-            || u.command == ACTION_IDLE,
-        );
-        if clear {
-            u.cx.mCollisionResolutionCount = 0.;
-        }
-        action
-    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
     }
@@ -1022,18 +998,30 @@ fn the_sea_animal_circles_until_order_five() {
 
 #[test]
 fn an_idle_unit_without_contacts_rests_and_the_roll_levels() {
-    let mut w = World::new();
-    let a = w.add(ident(), 1.0);
-    w.u(a).cx.mRoll = 0.3;
-    w.u(a).cx.mCollisionResolutionCount = 0.0;
-    let view = w.view_of(a);
-    after_step(&mut w.ctx(), Kind::Naval, view);
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mRoll = 0.3;
+    unit.complex.mCollisionResolutionCount = 1.;
+    unit.complex.mIsCollidable = 0;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    assert!(ModelWork::Contacts.checks_contacts(Kind::Naval));
+    assert!(!ModelWork::Contacts.checks_contacts(Kind::Airplane));
+    assert!(!ModelWork::Fall.checks_contacts(Kind::Naval));
+    let outcome = UnitStep::for_tick(&mut world, handle).contacts(Some(0.025), false);
+    assert_eq!(outcome, AfterMotion::Done);
+    let cx = &world.units().get(key).unwrap().complex;
     let want = 0.3f32 - 0.025 * 0.5;
-    assert_eq!(w.u(a).cx.mRoll.to_bits(), want.to_bits());
-    // the airplanes have no after-step
-    w.u(a).cx.mRoll = 0.3;
-    after_step(&mut w.ctx(), Kind::Airplane, view);
-    assert_eq!(w.u(a).cx.mRoll, 0.3);
+    assert_eq!(cx.mRoll.to_bits(), want.to_bits());
+    assert_eq!(cx.mCollisionResolutionCount, 0.);
+
+    // Even with the recorder off, pending outputs must see the unreset
+    // collision count and can change which contacts need resolving.
+    world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 3.;
+    world.request_replant(7);
+    let outcome = UnitStep::for_tick(&mut world, handle).contacts(Some(0.025), false);
+    assert!(matches!(outcome, AfterMotion::Roll { .. }));
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 3.);
 }
 
 #[test]
@@ -1480,8 +1468,14 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     unit.complex.mCollisionResolutionCount = 3.;
     unit.complex.mIsCollidable = 1;
     let (id, handle) = world.units_mut().insert(unit, false);
-    let action = UnitStep::new(&mut world, handle, false).after_motion(Some(0.025));
+    let action = UnitStep::new(&mut world, handle, false).contacts(Some(0.025), true);
     assert!(matches!(action, AfterMotion::Roll { before: 0.25, .. }));
+    let mut host = World::new();
+    let actor = host.add(ident(), 1.);
+    let view = host.view_of(actor);
+    assert!(action.apply(&mut host.ctx(), Kind::Naval, view));
+    assert_eq!(host.notes.len(), 1);
+    assert_eq!(host.notes[0].0, 3);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mCollisionResolutionCount, 3.);
     cx.mRoll = 0.125;

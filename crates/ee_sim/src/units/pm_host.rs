@@ -439,9 +439,6 @@ impl PmHost for Game<'_> {
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(limit, tick))
     }
-    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> super::pm::AfterMotion {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.after_motion(roll_elapsed))
-    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
     }

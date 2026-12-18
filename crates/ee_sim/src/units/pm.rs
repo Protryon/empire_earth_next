@@ -769,8 +769,6 @@ pub trait PmHost {
         limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
-    /// A roll note may reenter before we inspect contact and rest state.
-    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> AfterMotion;
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
@@ -1085,7 +1083,7 @@ pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWor
     match work {
         ModelWork::Advance => step0(c, k, u),
         ModelWork::Turn => step1(c, k, u),
-        ModelWork::Fall => return step2(c, k, u),
+        ModelWork::Fall => step2(c, k, u),
         ModelWork::Bob => {
             remove_bob(c, k, u);
             apply_bob(c, k, u);
@@ -1095,7 +1093,6 @@ pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWor
         ModelWork::Contacts => {}
         ModelWork::Stop | ModelWork::Done => unreachable!("finished in the opening borrow"),
     }
-    after_step(c, k, u);
 }
 
 pub(super) fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
@@ -1197,10 +1194,10 @@ pub(crate) fn collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
 }
 
-pub(crate) fn after_step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    match k {
-        Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile | Kind::Building => {}
-        _ => after_step_base(c, k, u),
+impl ModelWork {
+    pub(super) fn checks_contacts(self, kind: Kind) -> bool {
+        self != Self::Fall
+            && !matches!(kind, Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile | Kind::Building)
     }
 }
 
@@ -1635,7 +1632,7 @@ impl crate::units::step::UnitStep<'_> {
         (input, result)
     }
 
-    pub(super) fn level_roll(self, before: f32, elapsed: f32) -> f32 {
+    pub(super) fn level_roll(&mut self, before: f32, elapsed: f32) -> f32 {
         let roll = self.world.with_unit_store_ctx(|s, d| {
             crate::units::motion::step_roll(s, &mut d.unit_notes().reads, self.id, self.handle, before, elapsed)
         });
@@ -1878,7 +1875,7 @@ pub(super) fn collision_outcome(
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn after_motion(self, roll_elapsed: Option<f32>) -> AfterMotion {
+    pub(super) fn after_motion(&mut self, roll_elapsed: Option<f32>) -> AfterMotion {
         let Some((unit, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
             return AfterMotion::Done;
         };
@@ -1912,24 +1909,35 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// Level the roll once, then refresh contacts after any diagnostic callback.
-pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let step = c.t.tick_seconds;
-    let mut elapsed = Some(step);
-    loop {
-        match c.h.after_motion(u.obj, elapsed.take()) {
-            AfterMotion::Roll { before, after } => {
-                if c.h.noting() {
-                    c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
-                }
+impl super::step::UnitStep<'_> {
+    /// The step's original recorder decides whether a roll note is due.
+    /// With no observer, continue to contacts without leaving the unit.
+    pub(super) fn contacts(&mut self, elapsed: Option<f32>, noting: bool) -> AfterMotion {
+        let result = self.after_motion(elapsed);
+        if matches!(result, AfterMotion::Roll { .. }) && !noting && !self.world.has_outputs() {
+            self.after_motion(None)
+        } else {
+            result
+        }
+    }
+}
+
+impl AfterMotion {
+    /// Only a roll note requires another contact check on return.
+    pub(super) fn apply(self, c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) -> bool {
+        match self {
+            Self::Roll { before, after } => {
+                c.note(NOTE_ROLL, u, &[bits(before), bits(c.t.tick_seconds), bits(after)]);
+                return true;
             }
-            AfterMotion::Done => return,
-            AfterMotion::StopShuffle => return c.h.set_animation(u.obj, 7, -1, true),
-            AfterMotion::Resolve => {
+            Self::Done => {}
+            Self::StopShuffle => c.h.set_animation(u.obj, 7, -1, true),
+            Self::Resolve => {
                 collide(c, k, u);
-                return move_unit(c, k, u);
+                move_unit(c, k, u);
             }
         }
+        false
     }
 }
 
@@ -2334,6 +2342,8 @@ pub(super) enum StepStart {
     ProjectileMotion(crate::combat::flight::EeCombatFlightIn),
     Flight(super::pm_flight::FlightRecord),
     Movement(EeUnitsPmTick),
+    #[cfg(not(test))]
+    Contacts(EeUnitsPmTick, AfterMotion),
     Collapse(super::pm_ground::Collapse),
 }
 
@@ -2367,26 +2377,34 @@ impl StepStart {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         obj: u64,
-        kind: Kind,
-        full_step: Option<ModelWork>,
+        origin: StepOrigin,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
-        key: Option<crate::ids::UnitId>,
     ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording };
+        let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
-            Self::Query(query) => {
-                return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj), key, kind, work: full_step })
-            }
-            Self::Collapse(part) => return Some(PhysicsStep::Collapse { key, part: part.draw(owner) }),
+            Self::Query(query) => return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj), origin }),
+            Self::Collapse(part) => return Some(PhysicsStep::Collapse { origin, part: part.draw(owner) }),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
             Self::Flight(record) => record.publish(&mut host, obj),
             Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
-                match full_step {
-                    Some(input) => step_action(&mut context, kind, unit, input),
+                match origin.work {
+                    Some(input) => {
+                        step_action(&mut context, kind, unit, input);
+                        if input.checks_contacts(kind) {
+                            return Some(PhysicsStep::After { origin, tick: t, roll: true });
+                        }
+                    }
                     None => step0(&mut context, kind, unit),
+                }
+            }
+            Self::Contacts(t, outcome) => {
+                let unit = host.view(obj);
+                if outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit) {
+                    return Some(PhysicsStep::After { origin, tick: t, roll: false });
                 }
             }
         }
@@ -2411,25 +2429,52 @@ impl ModelWork {
     }
 }
 
+/// PMST belongs to the unit generation that began the step, even when
+/// movement or a roll note changes the live unit before collision handling.
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct StepOrigin {
+    key: Option<crate::ids::UnitId>,
+    kind: Kind,
+    work: Option<ModelWork>,
+    action: u32,
+}
+
+#[cfg(not(test))]
+type StepResult = Option<std::ops::ControlFlow<super::pm_note::PmStepOut, (StepStart, StepOrigin)>>;
+
+#[cfg(not(test))]
+impl StepOrigin {
+    fn finish(self, step: super::step::UnitStep<'_>, noting: bool) -> StepResult {
+        if !noting || step.key != self.key {
+            return None;
+        }
+        step.note_physics(self.kind as u32, self.action).map(std::ops::ControlFlow::Break)
+    }
+
+    fn contacts(
+        self,
+        mut step: super::step::UnitStep<'_>,
+        tick: EeUnitsPmTick,
+        roll: bool,
+        noting: bool,
+    ) -> StepResult {
+        let outcome = step.contacts(roll.then_some(tick.tick_seconds), noting);
+        if outcome == AfterMotion::Done && !step.world.has_outputs() {
+            return self.finish(step, noting);
+        }
+        Some(std::ops::ControlFlow::Continue((StepStart::Contacts(tick, outcome), self)))
+    }
+}
+
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
     Class(u64),
-    Collapse {
-        key: Option<crate::ids::UnitId>,
-        part: Option<super::pm_ground::FallenPart>,
-    },
-    Flight {
-        resume: super::pm_flight::FlightResume,
-        key: Option<crate::ids::UnitId>,
-        kind: Kind,
-        work: Option<ModelWork>,
-    },
-    Record {
-        key: Option<crate::ids::UnitId>,
-        kind: Kind,
-        action: u32,
-    },
+    Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
+    Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
+    After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
+    Record(StepOrigin),
 }
 
 #[cfg(not(test))]
@@ -2449,45 +2494,39 @@ impl PhysicsStep {
                         let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
                         (kind, Some(input))
                     }
-                    Self::Collapse { key, part } => {
+                    Self::Collapse { origin, part } => {
                         if let Some(next) = part?.commit(step.world) {
-                            return Some(ControlFlow::Continue((
-                                StepStart::Collapse(next),
-                                Kind::Building,
-                                Some(ModelWork::Fall),
-                                key,
-                                2,
-                            )));
+                            return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
                         }
-                        recording.as_ref()?;
-                        if step.key != key {
-                            return None;
-                        }
-                        return step.note_physics(Kind::Building as u32, 2).map(ControlFlow::Break);
+                        return origin.finish(step, recording.is_some());
                     }
-                    Self::Flight { resume, key, kind, work } => {
-                        // Flight callbacks see the stored initial contact. Resume
-                        // from the live pose, retaining the original PMST key.
+                    Self::Flight { resume, origin } => {
                         let start = StepStart::Flight(resume.finish(step));
-                        return Some(ControlFlow::Continue((start, kind, work, key, 0)));
+                        return Some(ControlFlow::Continue((start, origin)));
                     }
-                    Self::Record { key, kind, action } => {
-                        if step.key != key {
-                            return None;
-                        }
-                        return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                    Self::After { origin, tick, roll } => {
+                        return origin.contacts(step, tick, roll, recording.is_some());
                     }
+                    Self::Record(origin) => return origin.finish(step, recording.is_some()),
                 };
                 recording = step.capture.then(|| step.world.shared.recording.clone());
                 let work = input.map(|i| i.work(kind));
                 let action = input.map_or(0, |i| i.action);
+                let origin = StepOrigin { key: step.key, kind, work, action };
                 if work.is_some_and(|w| w.finish_in(&mut step)) {
-                    recording.as_ref()?;
-                    return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                    return origin.finish(step, recording.is_some());
                 }
-                let key = step.key;
+                // Stationary units can reach the collision pass directly.
+                // Leave any pending effects free to change the contact list first.
+                if work == Some(ModelWork::Contacts) && !step.world.has_outputs() {
+                    if !ModelWork::Contacts.checks_contacts(kind) {
+                        return origin.finish(step, recording.is_some());
+                    }
+                    let tick = EeUnitsPmTick::from_world(step.world);
+                    return origin.contacts(step, tick, true, recording.is_some());
+                }
                 let start = StepStart::prepare(step, kind, action);
-                Some(ControlFlow::Continue((start, kind, work, key, action)))
+                Some(ControlFlow::Continue((start, origin)))
             });
             match next {
                 None => return,
@@ -2495,15 +2534,15 @@ impl PhysicsStep {
                     super::pm_note::publish(note, recording.expect("captured step"));
                     return;
                 }
-                Some(ControlFlow::Continue((start, kind, work, key, action))) => {
-                    if let Some(resume) = start.run(owner, unit, kind, work, recording.as_ref(), key) {
+                Some(ControlFlow::Continue((start, origin))) => {
+                    if let Some(resume) = start.run(owner, unit, origin, recording.as_ref()) {
                         self = resume;
                         continue;
                     }
-                    if work.is_none() || recording.is_none() {
+                    if origin.work.is_none() || recording.is_none() {
                         return;
                     }
-                    self = Self::Record { key, kind, action };
+                    self = Self::Record(origin);
                 }
             }
         }
