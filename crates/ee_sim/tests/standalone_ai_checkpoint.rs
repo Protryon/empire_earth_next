@@ -343,3 +343,48 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     retire(&restored);
     retire(&live);
 }
+
+#[test]
+fn live_manager_rules_and_deadlines_survive_without_native_startup_or_rebasing() {
+    let live = install(&[2, 3]);
+    start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    let expected = live.update(|world| {
+        let fields = &mut world.computer_player_mut(id(2)).unwrap().fields;
+        fields.mIsCheating = true;
+        fields.mUnitCostReductionEasy = 25;
+        fields.mSeed = 7;
+        fields.mTowerSpacing = 8.5;
+        fields.mNextEnableTime = u32::MAX;
+        fields.mNextAttackTime = 42;
+        fields.mNextExpansionTime = 27;
+        fields.mLastDamagedTime = 13;
+        fields.mRegroupPending = true;
+        fields.mCitizenDamaged = true;
+        fields.mBuildingDamaged = true;
+        fields.mIsEnableTimeSet = true;
+        fields.mFavoriteLandType = 123;
+        fields.lists_mut().history.extend([(123, 3), (456, 4), (123, 5)]);
+        fields.clone()
+    });
+    let saved = AiCheckpoint::save(&live).unwrap();
+    assert!(saved.starts_with(b"EEAI\x05"));
+    let checkpoint = AiCheckpoint::decode(&saved).unwrap();
+    let restored = install(&[2, 3]);
+    restored.update(|world| {
+        checkpoint.install_rules(world).unwrap();
+        let rules = &world.computer_player(id(2)).unwrap().fields;
+        assert_eq!(rules.scale_cost(100), expected.scale_cost(100));
+        assert_eq!(rules, &expected);
+        assert_ne!(world.computer_player(id(3)).unwrap().fields.mSeed, 7);
+    });
+    checkpoint.restore(&restored, Some(config())).unwrap();
+    restored.inspect(|world| assert_eq!(world.computer_player(id(2)).unwrap().fields, expected));
+    let mut truncated = saved.clone();
+    truncated.remove(truncated.len() - 6);
+    assert!(AiCheckpoint::decode(&truncated).is_err());
+    live.update(|world| world.computer_player_mut(id(2)).unwrap().fields.mTowerSpacing = f32::NAN);
+    assert!(AiCheckpoint::save(&live).is_err());
+    retire(&live);
+    retire(&restored);
+}

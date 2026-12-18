@@ -153,7 +153,11 @@ impl<'a> MatchArchive<'a> {
         if self.roster.seats.iter().any(|seat| world.player(seat.id).is_none()) {
             return Err("install the roster before terrain and units");
         }
-        self.terrain.take().ok_or("missing terrain archive")?.install_with_units(world, units)
+        let terrain = self.terrain.take().ok_or("missing terrain archive")?;
+        if let Some(ai) = &self.ai {
+            ai.install_rules(world)?;
+        }
+        terrain.install_with_units(world, units)
     }
 
     /// Resume all supplied gameplay sections after installing the roster,
