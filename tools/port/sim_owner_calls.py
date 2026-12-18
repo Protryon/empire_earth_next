@@ -31,6 +31,9 @@ BOUNDARIES = (
     (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_phase")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ()),
+    ("units/pm.rs", "trait PmHost {", "physics", ("with_cx_mut",)),
+    ("units/cu_body.rs", "trait CuHost: UnitProperties + UnitServices + UnitActions {",
+     "complex", ("write_record", "write_records")),
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
                                    "with_unit_class_in", "read")),
     ("world/outputs.rs", None, "media", ("submit",)),
@@ -87,9 +90,9 @@ def instrument(root, probes):
             pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
             marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
             body, count = re.subn(pattern, marker, body)
-            # UcHost supplies separate production and test declarations.
+            # Some host methods have separate production and test declarations.
             # Cargo checks only the production library in this probe.
-            expected = 2 if label == "class.map_records" else 1
+            expected = 2 if label in ("class.map_records", "complex.write_record") else 1
             if count != expected:
                 raise ValueError(f"expected {expected} declarations of {label} in {path}, found {count}")
             labels.append(label)
