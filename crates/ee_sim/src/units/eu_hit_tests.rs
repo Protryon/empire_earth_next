@@ -51,14 +51,8 @@ impl Combatant for Mock {
         self.events.push(Attacker(51));
         Some(51)
     }
-    fn resolve_hit(
-        &mut self,
-        hit: Hit,
-        hit_points: i32,
-        damage: i32,
-        source: Option<u64>,
-        complex: bool,
-    ) -> (Damage, bool) {
+    fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool) {
+        let HealthChange { hit_points, damage, source } = change;
         let result =
             crate::combat::hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points: 100 });
         if result.badly_hurt != 0 {
