@@ -1812,3 +1812,42 @@ fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
         }
     }
 }
+
+#[test]
+fn worker_restores_ordered_detour_tiles_and_ignored_target_history_without_live_links() {
+    use ee_sim::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsTilePoint};
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let pristine = UnitArchive::capture(&source).unwrap();
+    let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+    let tiles = [(8, 9), (7, 10), (8, 9)].map(|(m_x, m_y)| EeUnitsTilePoint { mX: m_x, mY: m_y });
+    let ignored = [(51, 13), (42, u32::MAX)].map(|(id, time)| EeUnitsIgnoredTarget {
+        mTileX: 7,
+        mTileY: 8,
+        mFromX: 4,
+        mFromY: 2,
+        mUnitID: id,
+        mTime: time,
+    });
+    cx.mBoundedPathTiles.extend(tiles);
+    cx.mIgnoredTargets.extend(ignored);
+    cx.mIsPathDone = false;
+    cx.mNumPathRequests = 1;
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "unfinished worker path request");
+    source.units_mut().get_mut(key).unwrap().complex.mNumPathRequests = 0;
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let read = |w: &World| {
+        let cx = &w.units().get_by_saved(saved()).unwrap().complex;
+        (cx.mBoundedPathTiles.clone(), cx.mIgnoredTargets.clone())
+    };
+    assert_eq!(read(&dest), (tiles.to_vec(), ignored.to_vec()));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    pristine.restore(&mut dest).unwrap();
+    assert_eq!(read(&dest), (vec![], vec![]));
+    archive.restore(&mut dest).unwrap();
+    assert_eq!(read(&dest), (tiles.to_vec(), ignored.to_vec()));
+}

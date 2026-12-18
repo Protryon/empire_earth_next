@@ -6,7 +6,7 @@ use crate::{
     unit_ids::{EEUnitActionID, EEUnitCategory},
     units::{group::EE_MOVEMENT_LAND, hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
     world::{
-        unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsTilePoint},
+        unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsIgnoredTarget, EeUnitsTilePoint},
         Unit, UnitClass,
     },
     World,
@@ -27,6 +27,12 @@ const FISHER: u32 = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
 const SHIP: u32 = EEUnitCategory::kUnitCategoryNaval as u32;
 const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
 const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+
+// The low two bits store the original variable count. Older workers only
+// used the high bit for their ship data.
+const SHIP_MOTION: u8 = 0x80;
+const BOUNDED_TILES: u8 = 0x40;
+const IGNORED_TARGETS: u8 = 0x20;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
@@ -64,6 +70,10 @@ pub(super) struct Worker {
     ai_state: i32,
     variables: Vec<i32>,
     ship: Option<ShipMotion>,
+    bounded_tiles: Vec<EeUnitsTilePoint>,
+    // Ignore records are observations, not holders. IDs may be stale, and
+    // looking up an expired entry discards its entire suffix in this order.
+    ignored: Vec<EeUnitsIgnoredTarget>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +200,8 @@ impl Worker {
             path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
+            bounded_tiles: cx.mBoundedPathTiles.clone(),
+            ignored: cx.mIgnoredTargets.clone(),
             ship: None,
         };
         let ship = matches!(class.fields.mCategory, SHIP | FISHER);
@@ -391,6 +403,8 @@ impl Worker {
                     || s.bob_phase.abs() > std::f32::consts::TAU
             })
             || self.variables.len() > 3
+            || u32::try_from(self.bounded_tiles.len()).is_err()
+            || u32::try_from(self.ignored.len()).is_err()
             || ![
                 self.velocity,
                 self.rotation.yaw,
@@ -481,6 +495,8 @@ impl Worker {
         cx.mNumPathRequests = self.path_requests;
         cx.mAIState = self.ai_state;
         cx.mUnitVariables.clone_from(&self.variables);
+        cx.mBoundedPathTiles.clone_from(&self.bounded_tiles);
+        cx.mIgnoredTargets.clone_from(&self.ignored);
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
@@ -533,9 +549,17 @@ impl Worker {
         f.write_f32(self.animation_fraction)?;
         f.write_i32(self.next_frame)?;
         f.write_i32(self.ai_state)?;
-        // Variable counts were limited to 0..=3. Reserve the high bit for
-        // a surface ship tail without changing any existing movement row.
-        f.write_u8(self.variables.len() as u8 | (u8::from(self.ship.is_some()) << 7))?;
+        let mut tail = self.variables.len() as u8;
+        if self.ship.is_some() {
+            tail |= SHIP_MOTION;
+        }
+        if !self.bounded_tiles.is_empty() {
+            tail |= BOUNDED_TILES;
+        }
+        if !self.ignored.is_empty() {
+            tail |= IGNORED_TARGETS;
+        }
+        f.write_u8(tail)?;
         for &v in &self.variables {
             f.write_i32(v)?;
         }
@@ -547,6 +571,24 @@ impl Worker {
         // four-second interval. Existing movement rows keep their layout.
         if self.rotting() {
             f.write_i32(self.rot_time)?;
+        }
+        if !self.bounded_tiles.is_empty() {
+            f.write_u32(self.bounded_tiles.len() as u32)?;
+            for tile in &self.bounded_tiles {
+                f.write_i32(tile.mX)?;
+                f.write_i32(tile.mY)?;
+            }
+        }
+        if !self.ignored.is_empty() {
+            f.write_u32(self.ignored.len() as u32)?;
+            for target in &self.ignored {
+                f.write_i32(target.mTileX)?;
+                f.write_i32(target.mTileY)?;
+                f.write_i32(target.mFromX)?;
+                f.write_i32(target.mFromY)?;
+                f.write_u32(target.mUnitID)?;
+                f.write_u32(target.mTime)?;
+            }
         }
         Ok(())
     }
@@ -611,19 +653,38 @@ impl Worker {
             conversion_cleared: flags & 64 != 0,
             ai_state: f.read_i32()?,
             variables: Vec::new(),
+            bounded_tiles: Vec::new(),
+            ignored: Vec::new(),
             ship: None,
         };
         let flags = f.read_u8()?;
-        let count = flags & 0x7f;
+        let count = flags & !(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS);
         if count > 3 {
             return Err(Error::Failed);
         }
         worker.variables = (0..count).map(|_| f.read_i32()).collect::<Result<_>>()?;
-        if flags & 0x80 != 0 {
+        if flags & SHIP_MOTION != 0 {
             worker.ship = Some(ShipMotion { water_state: i32::from(f.read_u8()?), bob_phase: f.read_f32()? });
         }
         if worker.rotting() {
             worker.rot_time = f.read_i32()?;
+        }
+        if flags & BOUNDED_TILES != 0 {
+            for _ in 0..list_count(f, 8)? {
+                worker.bounded_tiles.push(EeUnitsTilePoint { mX: f.read_i32()?, mY: f.read_i32()? });
+            }
+        }
+        if flags & IGNORED_TARGETS != 0 {
+            for _ in 0..list_count(f, 24)? {
+                worker.ignored.push(EeUnitsIgnoredTarget {
+                    mTileX: f.read_i32()?,
+                    mTileY: f.read_i32()?,
+                    mFromX: f.read_i32()?,
+                    mFromY: f.read_i32()?,
+                    mUnitID: f.read_u32()?,
+                    mTime: f.read_u32()?,
+                });
+            }
         }
         if worker == Self::default() {
             return Err(Error::Failed);
@@ -631,6 +692,15 @@ impl Worker {
         worker.validate()?;
         Ok(worker)
     }
+}
+
+// An empty list has no flag or payload. Reject impossible lengths before allocation.
+fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
+    let n = file.read_u32()? as usize;
+    if n == 0 || n > file.length().saturating_sub(file.position() as usize) / stride {
+        return Err(Error::Failed);
+    }
+    Ok(n)
 }
 
 #[test]
@@ -649,4 +719,40 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(ship.accepts_class(123, SHIP));
     assert!(!ship.accepts_class(123, LAND));
     assert!(!ship.accepts_goal(None));
+}
+
+#[test]
+fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
+    fn encode(worker: &Worker) -> Vec<u8> {
+        let mut f = MemoryBuffer::new(256, true, 1);
+        worker.write(&mut f).unwrap();
+        f.contents().to_vec()
+    }
+    let decode = |bytes: &[u8]| Worker::read(&mut MemoryBuffer::over(bytes.into(), 256, true));
+    let mut worker = Worker {
+        variables: vec![8, -2, 3],
+        ship: Some(ShipMotion { water_state: 2, bob_phase: 0.5 }),
+        ..Default::default()
+    };
+    let legacy = encode(&worker);
+    let flags = legacy.len() - 5 - 3 * 4 - 1;
+    assert_eq!(legacy[flags], 0x83);
+    assert_eq!(decode(&legacy).unwrap(), worker);
+    worker.bounded_tiles.push(EeUnitsTilePoint { mX: -1, mY: 9 });
+    let mut bytes = encode(&worker);
+    assert_eq!(bytes[flags], 0xc3);
+    assert_eq!(&bytes[flags + 1..legacy.len()], &legacy[flags + 1..]);
+    assert_eq!(decode(&bytes).unwrap(), worker);
+    for n in [0u32, 2, u32::MAX] {
+        bytes[legacy.len()..legacy.len() + 4].copy_from_slice(&n.to_le_bytes());
+        assert!(decode(&bytes).is_err());
+    }
+    worker.bounded_tiles.clear();
+    worker.ignored.push(EeUnitsIgnoredTarget { mUnitID: 7, mTime: 17, ..Default::default() });
+    let mut bytes = encode(&worker);
+    assert_eq!(bytes[flags], 0xa3);
+    assert_eq!(decode(&bytes).unwrap(), worker);
+    assert!(decode(&bytes[..bytes.len() - 1]).is_err());
+    bytes[flags] |= 4;
+    assert!(decode(&bytes).is_err());
 }
