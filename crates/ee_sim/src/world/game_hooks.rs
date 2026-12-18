@@ -214,13 +214,24 @@ impl GameplayShuffle {
 }
 
 impl crate::World {
+    /// Sample alongside the clock, checksums and other saved World fields.
+    pub fn gameplay_seed(&self) -> u32 {
+        self.shared.random.seed()
+    }
+
+    /// Only an exclusive simulation edit may install a validated save word.
+    /// A zero seed is valid and restoring it must leave draw observers intact.
+    pub(crate) fn restore_gameplay_seed(&mut self, seed: u32) {
+        self.shared.random.set_seed(seed);
+    }
+
     /// Construction, loading and the start message all install the raw
     /// protocol seed, including zero. A stale recipient cannot seed a new game.
     pub fn install_gameplay_seed(&mut self, recipient: &SharedWorld, seed: u32) -> bool {
         if !std::ptr::eq(self.shared.as_ref(), recipient) {
             return false;
         }
-        self.shared.random.set_seed(seed);
+        self.restore_gameplay_seed(seed);
         true
     }
 

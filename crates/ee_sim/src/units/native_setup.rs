@@ -258,7 +258,7 @@ impl NativeSetup {
     }
 
     pub fn gameplay_seed(&self) -> u32 {
-        self.world.shared.random.seed()
+        self.world.gameplay_seed()
     }
 
     pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
@@ -314,7 +314,7 @@ impl NativePlayers {
         let counters = world.restore_native_clock(physics, start.speed)?;
         // Research and controller repair both draw before the first input. Replay
         // the seed from the physics chunk when the deferred queue starts.
-        world.set_loaded_seed(Some(world.shared.random.seed()));
+        world.set_loaded_seed(Some(world.gameplay_seed()));
         world.standalone_options =
             Some(crate::app::options_fields::EeAppOptionsFields { mVictory: start.victory_enabled, ..header.options });
         let difficulty = header.options.mDifficulty;

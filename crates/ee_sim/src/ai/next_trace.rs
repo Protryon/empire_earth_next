@@ -832,7 +832,7 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let hash = crate::ai::next_sync::TraceHash {
         time,
         units: [current, count, units],
-        seed: world.shared.random.seed(),
+        seed: world.gameplay_seed(),
         inputs: *inputs,
     };
     let checksum = if installed { crate::ai::installed_checksum(world) } else { crate::ai::checksum(world) };
