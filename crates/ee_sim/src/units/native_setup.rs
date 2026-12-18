@@ -192,6 +192,20 @@ impl NativeSetup {
         if self.world.loaded_seed.is_some() || !self.world.fixups.is_empty() || !self.world.restorables.is_empty() {
             return Err("incomplete native load repairs");
         }
+        // The native links, including deferred repairs, now own their
+        // references. Discard only the temporary ID buffers for the staged
+        // complex units. A later checkpoint must reject genuinely pending
+        // links instead of treating every native unit as mid-load.
+        for (state, _) in &self.pending.players {
+            for (base, complex) in &state.staged.units {
+                if complex.is_none() {
+                    continue;
+                }
+                if let Some(key) = self.world.units().id_by_saved(base.id) {
+                    self.world.units_mut().get_mut(key).unwrap().pending_load_refs = None;
+                }
+            }
+        }
         self.phase = Phase::Repaired;
         Ok(self)
     }

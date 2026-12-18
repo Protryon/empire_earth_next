@@ -536,6 +536,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(restored.ai_schedule(), world_save::SavedSchedule::default());
         assert_eq!(*restored.ai_timers(), ee_sim::cp::timers::Timers::ZERO);
         let repaired = restored.apply_first_tick_repairs().unwrap();
+        for (state, _) in &repaired.pending().players {
+            for (base, complex) in &state.staged.units {
+                if complex.is_some() {
+                    assert!(repaired.unit(base.id).unwrap().pending_load_refs.is_none());
+                }
+            }
+        }
         let actual = repaired.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap();
         assert_eq!(actual, chunks.checksum, "native save checksum after first-tick repairs");
         assert_eq!(repaired.ai_schedule(), header.schedule);
