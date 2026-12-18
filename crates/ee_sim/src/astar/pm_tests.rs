@@ -2290,6 +2290,65 @@ fn initial_idle_cancellation_keeps_the_capture_and_reserves_the_warning_for_stal
 }
 
 #[test]
+fn wall_rebuild_scheduling_only_waits_for_observable_boundaries() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let update = PathCall::SetRegionUpdates { on: true, now: true };
+    let clock = |world: &crate::World| {
+        let manager = world.path_manager.as_ref().unwrap().queues().unwrap();
+        manager.updating_regions.then_some(manager.next_region_time)
+    };
+    assert_eq!(queue_wall_update(&mut world, true, true), Some(update));
+    world.request_replant(7);
+    assert_eq!(queue_wall_update(&mut world, true, false), Some(update));
+    assert!(world.take_outputs().is_some());
+    assert_eq!(clock(&world), None);
+    assert_eq!(queue_wall_update(&mut world, true, false), None);
+    assert_eq!(clock(&world), Some(1));
+    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+    assert_eq!(queue_wall_update(&mut world, false, false), Some(PathCall::SetRegionUpdates { on: true, now: false }));
+}
+
+#[test]
+fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer() {
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        store: WorldStore,
+        edits: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            self.edits.fetch_add(1, Ordering::Relaxed);
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, _: OutputBatch<'_>) {
+            self.store.update(|world| world.path_manager.as_mut().unwrap().queues_mut().unwrap().lcc = 17);
+        }
+    }
+    let probe = Probe { store: WorldStore::default(), edits: AtomicUsize::new(0) };
+    probe.store.update(install);
+    let query = || {
+        call_then(
+            &probe,
+            |world| (PathCall::PathGoal { unit: 0 }, world.path_manager.as_ref().unwrap().queues().unwrap().lcc),
+            |world, reply| {
+                let (PathReply::Goal(None), before) = reply.unwrap() else { panic!("unexpected path") };
+                (before, world.path_manager.as_ref().unwrap().queues().unwrap().lcc)
+            },
+        )
+    };
+    let original = probe.store.inspect(|world| world.path_manager.as_ref().unwrap().queues().unwrap().lcc);
+    assert_eq!(query(), (original, original));
+    assert_eq!(probe.edits.swap(0, Ordering::Relaxed), 1);
+    probe.store.update(|world| world.request_replant(7));
+    assert_eq!(query(), (original, 17));
+    assert_eq!(probe.edits.load(Ordering::Relaxed), 2);
+}
+
+#[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
