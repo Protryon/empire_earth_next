@@ -179,6 +179,7 @@ pub trait CalamityHost: GoalHost {
     fn repair_cast(&mut self, goal: u64) -> i32 {
         super::goal_obj::GoalLinks::SavedCast.run(self.world_owner(), goal)
     }
+    /// Select the live command and enter casting physics for Cast and Face.
     fn next_step(&mut self, goal: u64, unit: u64) -> Option<CastStep>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
     /// Always drop the path after animation. Only the cast animation issues an order.
@@ -341,7 +342,6 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
         Some(CastStep::Cast(order)) => Some(order),
         Some(CastStep::Face) => None,
     };
-    host.set_physics_action(unit, 1);
     host.set_animation(unit, if order.is_some() { 0xb } else { 0xd });
     host.after_animation(unit, order);
 }
@@ -778,7 +778,11 @@ mod tests {
             result
         }
         fn next_step(&mut self, goal: u64, unit: u64) -> Option<CastStep> {
-            state(self, goal).next_step(self.unit_command(unit), |t| self.calamity_class(unit, t))
+            let step = state(self, goal).next_step(self.unit_command(unit), |t| self.calamity_class(unit, t))?;
+            if matches!(step, CastStep::Cast(_) | CastStep::Face) {
+                self.set_physics_action(unit, 1);
+            }
+            Some(step)
         }
         fn place_volcano(&mut self, c: i32, u: u64, x: i32, y: i32) {
             self.log.push(format!("place {c:x} {u:x} {x} {y}"));
