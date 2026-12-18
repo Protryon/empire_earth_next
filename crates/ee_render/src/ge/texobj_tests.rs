@@ -7,7 +7,8 @@
 //! driver's `state` lines after every call.
 
 use super::*;
-use std::cell::Cell;
+use crate::ge::cppobj::testing;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap as Map;
 
 // ---- the trace's tokens (were the model manager's replay's, shared)
@@ -21,22 +22,27 @@ fn id(tok: &[u8]) -> usize {
     ((tok[0] as usize) << 32) | n
 }
 
-/// The replay's screen `v` (None for 0) as the shell the manager holds: the mock answers by its token and never
-/// reads through it.
+/// The replay's screen `v` (None for 0) as the shell the manager holds: a real screen record the mock answers for by
+/// its token.
 fn screen_of(v: usize) -> Option<ScreenShell> {
-    // SAFETY: never dereferenced: the mock reads it back as its token (`handle()`)
-    unsafe { ScreenShell::from_handle(v) }
+    (v != 0).then(|| SHELLS.with_borrow_mut(|(screens, _)| *screens.entry(v).or_insert_with(testing::screen)))
 }
 
-/// The replay's surface `v`, as [`screen_of`].
+/// The replay's surface `v`, as [`screen_of`]: a real counted surface.
 fn surface_of(v: usize) -> SurfaceShell {
-    // SAFETY: as `screen_of`'s
-    unsafe { SurfaceShell::from_handle(v) }.expect("a surface")
+    SHELLS.with_borrow_mut(|(_, surfaces)| *surfaces.entry(v).or_insert_with(testing::surface))
 }
 
-/// A held screen's token number (0 for none).
+/// A held screen's token (0 for none).
 fn screen_id(s: Option<ScreenShell>) -> usize {
-    s.map_or(0, ScreenShell::handle)
+    s.map_or(0, |s| {
+        SHELLS.with_borrow(|(screens, _)| screens.iter().find(|&(_, &x)| x == s).map(|(&v, _)| v)).expect("a screen")
+    })
+}
+
+/// A surface's token.
+fn surface_id(s: SurfaceShell) -> usize {
+    SHELLS.with_borrow(|(_, surfaces)| surfaces.iter().find(|&(_, &x)| x == s).map(|(&v, _)| v)).expect("a surface")
 }
 
 /// The trace token of an object.
@@ -124,6 +130,8 @@ struct Replay {
 thread_local! {
     /// The replay the mock host serves (the one running on this thread).
     static REPLAY: Cell<*mut Replay> = const { Cell::new(std::ptr::null_mut()) };
+    /// The shells the manager holds for the replay's screens and surfaces, by token.
+    static SHELLS: RefCell<(Map<usize, ScreenShell>, Map<usize, SurfaceShell>)> = RefCell::default();
 }
 
 /// The running replay.
@@ -353,7 +361,7 @@ impl Replay {
         let me = self as *mut Replay as usize;
         if t[1] == b"new" {
             let pack = self.pack.clone();
-            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref(), pack));
+            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, Some(me), MockPath::of(t[2]).as_ref(), pack));
             self.expect(b"ret");
             return;
         }
@@ -542,6 +550,9 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
 }
 
 impl ManagerHost for Mock {
+    type Manager = usize;
+    type Texture = usize;
+
     type Lock = usize;
     type File = usize;
 
@@ -581,7 +592,7 @@ impl ManagerHost for Mock {
         replay().expect_new(b"TexNew", &[b"G"])
     }
     fn texture_new_on_surface(&self, _manager: usize, surface: SurfaceShell) -> usize {
-        let surface = surface.handle();
+        let surface = surface_id(surface);
         replay().expect_new(b"TexNewFromSurface", &[&tok(surface), b"G"])
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
@@ -660,13 +671,10 @@ impl ManagerHost for Mock {
             b" -1",
         ]));
     }
-    fn texture_frame(&self, texture: usize, frame: u32) -> usize {
+    fn texture_frame(&self, texture: usize, frame: u32) -> Option<usize> {
         let x = replay().t(texture).clone();
-        if x.frame_format == 0 {
-            x.frames[frame as usize]
-        } else {
-            x.frames[0]
-        }
+        let frame = if x.frame_format == 0 { x.frames[frame as usize] } else { x.frames[0] };
+        (frame != 0).then_some(frame)
     }
     fn texture_surface_description(&self, texture: usize, d: &mut EeGeSurfaceDescription) {
         let r = replay();

@@ -53,7 +53,7 @@ pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
 }
 
 /// The entry after `key` in `map` (the first for `None`): the walk of a `std::map` that its callees may change.
-pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn next_after<T: Copy>(map: &BTreeMap<Vec<u8>, T>, key: Option<&[u8]>) -> Option<(Vec<u8>, T)> {
     match key {
         None => map.iter().next(),
         Some(k) => map.range::<[u8], _>((Excluded(k), Unbounded)).next(),

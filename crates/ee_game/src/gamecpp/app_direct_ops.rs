@@ -313,14 +313,13 @@ mod imp {
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
-                    let manager =
-                        ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
+                    let manager = manager.shell();
                     with_lent_gx(|gx| {
                         (*dx7).activate_screen(
                             gx,
                             &mut *base,
                             sid,
-                            manager.expect("the texture manager's slot"),
+                            manager,
                             window,
                             window.get().width(),
                             window.get().height(),
@@ -367,22 +366,18 @@ mod imp {
                 }
                 AppCmd::GeInitialize => with_lent_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
-                    let mut win = g::get!(gGameWindow);
-                    let r = ee_render::ge::game_hosts::create_game_window(
-                        x,
-                        y,
-                        w,
-                        h,
-                        "Empire Earth: The Art of Conquest",
-                        flags,
-                        &mut win,
-                    ) as i64;
-                    g::set!(gGameWindow, win);
-                    r
+                    let title = "Empire Earth: The Art of Conquest";
+                    match ee_render::ge::game_hosts::create_game_window(x, y, w, h, title, flags) {
+                        Some(window) => {
+                            // (the original overwrote a previous window without deleting it)
+                            std::mem::forget(super::super::set_game_window(Some(window)));
+                            0
+                        }
+                        None => 1,
+                    }
                 }
                 AppCmd::DeleteGameWindow => {
-                    let win = g::swap!(gGameWindow, core::ptr::null_mut());
-                    ee_render::ge::game_hosts::delete_game_window(win);
+                    drop(super::super::set_game_window(None));
                     0
                 }
                 AppCmd::StDeleteMap(owner, p) => {

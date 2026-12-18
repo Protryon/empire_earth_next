@@ -129,8 +129,8 @@ mod imp {
         });
     }
 
-    fn texture_manager() -> usize {
-        crate::gamecpp::texture_manager::current().map_or(0, |m| m.address() as usize)
+    fn texture_manager() -> Option<ee_render::ge::cppobj::ManagerShell> {
+        crate::gamecpp::texture_manager::current().map(|m| m.shell())
     }
 
     fn screen_index() -> u32 {
