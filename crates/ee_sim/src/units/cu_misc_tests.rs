@@ -187,12 +187,12 @@ fn repeating_a_disable_preserves_the_original_reason() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 26), Some((unit, 0)));
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 28), None);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.mIsDisabled);
     assert_eq!(fields.mDisabledReason, 26);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(false, 0), Some((unit, 0)));
+    UnitStep::for_tick(&mut world, unit).enable(0);
     assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
 }
 
@@ -566,4 +566,39 @@ fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
     assert_eq!(cx.mVelocity, 5.);
     assert_eq!(cx.mGoalState, None);
     assert_eq!(cx.mActiveGoal, None);
+}
+
+#[test]
+fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Player, Unit, UnitClass};
+    for cloaked in [true, false] {
+        let mut world = crate::World::new();
+        let control = world.atcs_mut().insert(Default::default());
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.mAirTraffic[0] = Some(control);
+        world.set_player(owner, player);
+        let class_id = crate::ids::ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mAirTrafficType = 1;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut piece = Box::new(Unit::new(true));
+        piece.unit.mUnitClass = Some(class_id);
+        piece.rts.mPlayer = Some(owner);
+        piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        piece.complex.mIsDisabled = true;
+        piece.complex.mIsTinted = true;
+        piece.complex.mCloaked = if cloaked { 10 } else { 0 };
+        let (key, unit) = world.units_mut().insert(piece, true);
+        UnitStep::for_tick(&mut world, unit).enable(3);
+        UnitStep::for_tick(&mut world, unit).enable(0);
+        let cx = &world.units().get(key).unwrap().complex;
+        assert!(!cx.mIsDisabled);
+        assert_eq!(cx.mDisabledReason, 3);
+        assert_eq!(cx.mIsTinted, cloaked);
+        assert_eq!(world.atcs().get(control).unwrap().slots.len(), 1);
+        assert_eq!(world.units().holders(key), Some(2));
+    }
 }

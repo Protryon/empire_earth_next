@@ -165,23 +165,16 @@ pub struct TaskBatch {
     pub(super) targets: Vec<i64>,
 }
 
-#[derive(Debug, PartialEq)]
-pub(super) struct PreparedTask {
-    id: u32,
-    enabled: Option<(u64, i64)>,
-}
-
 pub(super) struct TaskScan {
     object: u32,
     destination: TaskDestination,
     scan: super::unit_effects::MemberScan,
-    enabled: Option<u32>,
     batch: TaskBatch,
 }
 
 impl TaskScan {
     fn new(object: u32, destination: TaskDestination) -> Self {
-        Self { object, destination, scan: Default::default(), enabled: None, batch: Default::default() }
+        Self { object, destination, scan: Default::default(), batch: Default::default() }
     }
 
     /// Read the original count once and each ID after the preceding enable
@@ -190,16 +183,11 @@ impl TaskScan {
         &mut self,
         world: &mut crate::World,
         manager: Option<crate::ids::ScenarioManagerId>,
-    ) -> Option<PreparedTask> {
+    ) -> Option<u32> {
         use super::unit_change::UnitMutation;
         use super::unit_effects::{DetachTask, TaskPermissions};
         use super::unit_views::SavedUnit;
         loop {
-            if let Some(id) = self.enabled.take() {
-                let part = SavedUnit::resolve(world, id).handle;
-                TaskPermissions { installed: manager.is_some() }.apply(world, part);
-                self.batch.sources.push(i64::from(id));
-            }
             let lists = match manager {
                 Some(manager) => super::store::ScenarioLists::new(world.scenario(), Some(manager)),
                 None => super::store::ScenarioLists::current(world),
@@ -211,20 +199,16 @@ impl TaskScan {
                     self.destination.accepts(&unit.effect()?).then_some((id, unit.handle))
                 });
                 if let Some((id, part)) = next {
-                    if matches!(self.destination, TaskDestination::Object(_)) {
-                        self.enabled = Some(id);
-                    }
                     let complex = DetachTask.apply(world, part);
-                    let enabled = world
-                        .units()
-                        .id_of_handle(complex)
-                        .and_then(|key| crate::units::step::UnitStep::retained(world, key).set_disabled(false, 0));
-                    // A source already enabled for an object needs no callback.
-                    // Apply its permissions and continue under this same borrow.
-                    if enabled.is_none() && self.enabled.is_some() {
+                    if let Some(key) = world.units().id_of_handle(complex) {
+                        crate::units::step::UnitStep::retained(world, key).enable(0);
+                    }
+                    if matches!(self.destination, TaskDestination::Object(_)) {
+                        TaskPermissions { installed: manager.is_some() }.apply(world, part);
+                        self.batch.sources.push(i64::from(id));
                         continue;
                     }
-                    return Some(PreparedTask { id, enabled });
+                    return Some(id);
                 }
             }
             if let TaskDestination::Object(task) = self.destination {
@@ -520,15 +504,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     }
     fn prepare_task(&mut self, object: u32, destination: TaskDestination) -> TaskBatch {
         let mut scan = TaskScan::new(object, destination);
-        while let Some(PreparedTask { id, enabled }) = self.scene.edit(|edit| edit.prepare_task(&mut scan)) {
-            if let Some(recipient) = enabled {
-                crate::units::cu_misc::finish_disabled(
-                    &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-                    recipient,
-                    false,
-                    0,
-                );
-            }
+        while let Some(id) = self.scene.edit(|edit| edit.prepare_task(&mut scan)) {
             if let TaskDestination::Area { unset } = destination {
                 if self.assign_area(id, unset) {
                     scan.batch.sources.push(i64::from(id));
@@ -648,7 +624,7 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn task_sources_resume_on_the_new_root_before_collecting_live_targets() {
+    fn object_task_enables_and_collects_sources_and_targets_in_one_borrow() {
         use super::super::lists::ScenarioElementKind::Objects;
         use super::super::world_views::TestOwner;
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
@@ -656,7 +632,7 @@ mod tests {
         let owner = TestOwner::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let saved = 0x0100_0007;
-        let (id, handle, source, target) = owner.update(|world| {
+        let id = owner.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.));
             map.rts.mSize = 2;
             map.reserve_tiles(1);
@@ -687,30 +663,20 @@ mod tests {
             let objects = store.manager_mut(manager).unwrap().lists.list_mut(Objects);
             objects.push(source);
             objects.push(target);
-            store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, saved];
+            store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
+            store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
             header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
-            (id, handle, source, target)
+            id
         });
         let mut scan = TaskScan::new(0, TaskDestination::Object(1));
-        let prepared = owner.scene().edit(|edit| edit.prepare_task(&mut scan)).unwrap();
-        assert_eq!(prepared.id, saved);
-        assert_eq!(prepared.enabled.unwrap().0, handle);
-        let replacement = owner.update(|world| {
-            assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
-            assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
-            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            let root = world.units_mut().get_mut(replacement).unwrap();
-            root.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            root.complex.mIsCommandable = false;
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
-            let store = world.scenario_mut();
-            store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            replacement
-        });
         assert_eq!(owner.scene().edit(|edit| edit.prepare_task(&mut scan)), None);
-        assert!(owner.inspect(|world| world.units().get(replacement).unwrap().complex.mIsCommandable));
+        owner.inspect(|world| {
+            let cx = &world.units().get(id).unwrap().complex;
+            assert!(cx.mIsDetachedFromAI);
+            assert!(!cx.mIsDisabled);
+            assert!(cx.mIsCommandable);
+        });
         assert_eq!(scan.batch.sources, [i64::from(saved)]);
         assert_eq!(scan.batch.targets, [i64::from(saved); 2]);
     }

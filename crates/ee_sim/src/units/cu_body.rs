@@ -213,6 +213,7 @@ pub trait UnitProperties {
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
     #[cfg(test)]
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64);
+    #[cfg(test)]
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64);
     fn approach_attach(&mut self, unit: u64);

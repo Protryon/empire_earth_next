@@ -35,7 +35,7 @@ impl Launch {
         if unit.unit.mHitPoints <= 0 {
             return Self::Dead;
         }
-        Self::Disabled(UnitStep::retained(world, key).set_disabled(true, TIME_WARP))
+        Self::Disabled(UnitStep::retained(world, key).disable(TIME_WARP))
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, true, TIME_WARP);
+            cu_misc::finish_disabled(game, recipient, TIME_WARP);
         }
         let target = step.links.mTargetUnit as u64;
         let Some(complex) = rec::with_unit_in(owner, UnitKey::ComplexOf(target), |unit| unit.as_handle()) else {

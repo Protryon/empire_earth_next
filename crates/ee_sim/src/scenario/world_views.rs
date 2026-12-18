@@ -341,10 +341,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state, self.offline.is_some())
     }
 
-    pub(super) fn prepare_task(
-        self,
-        scan: &mut super::group_orders::TaskScan,
-    ) -> Option<super::group_orders::PreparedTask> {
+    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<u32> {
         scan.advance(self.world, self.offline.map(|input| input.manager))
     }
 
