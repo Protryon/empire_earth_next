@@ -641,7 +641,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             path.display()
         );
         let mut replies = ee_sim::ai::llm::ReplyReplay::default();
-        for expected in trace.into_iter().flatten() {
+        let trace = trace.unwrap_or_default();
+        let batches = trace.len();
+        let mut end = pt;
+        for expected in trace {
             assert_eq!(
                 session.sample(),
                 expected.loaded,
@@ -695,8 +698,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
+            end = expected.resumed.completed;
+        }
+        if count.is_none() {
+            tape.expect("full trace requires a tape").finish(end).unwrap();
         }
         if require_tape {
+            eprintln!("Matched {batches} communications ticks from PT {pt} to {end}");
             eprintln!("Verified native input tape for {}", path.display());
         }
     }

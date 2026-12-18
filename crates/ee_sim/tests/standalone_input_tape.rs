@@ -45,6 +45,19 @@ fn resume_preserves_all_batches_after_the_first_matching_marker() {
         assert_eq!(batch.messages[0].list, b"record");
     }
     assert!(tape.next_batch(7).is_err());
+    tape.finish(7).unwrap();
+}
+
+#[test]
+fn a_complete_trace_cannot_leave_paused_commands_or_future_markers() {
+    let bytes = tape(&[(1, &[]), (1, &batch(0, 3)), (1, &[])]);
+    let resume = || InputTape::at_save(&bytes, 1).unwrap();
+    assert!(resume().finish(1).is_err());
+    let mut recorded = resume();
+    recorded.next_batch(1).unwrap();
+    recorded.finish(1).unwrap();
+    let future = tape(&[(1, &[]), (2, &[])]);
+    assert!(InputTape::at_save(&future, 1).unwrap().finish(1).is_err());
 }
 
 #[test]

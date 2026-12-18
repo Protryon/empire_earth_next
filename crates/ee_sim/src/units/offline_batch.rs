@@ -219,6 +219,18 @@ impl<'a> InputTape<'a> {
         Ok(Self { remaining: remaining.ok_or("save boundary not found in input tape")? })
     }
 
+    /// After a complete run only save markers at the final tick may remain.
+    /// Even a zero-tick packet can carry orders and needs to be replayed.
+    pub fn finish(self, pt: u32) -> Result<(), &'static str> {
+        let mut input = Reader(self.remaining);
+        while !input.0.is_empty() {
+            if u32::from_le_bytes(input.read()?) != pt || !input.bytes()?.is_empty() {
+                return Err("input tape continues past the reported end");
+            }
+        }
+        Ok(())
+    }
+
     /// Consume exactly one batch at the caller's current physics tick.
     /// A later save is observational. A clock mismatch leaves the cursor
     /// unchanged so it cannot silently skip input.
