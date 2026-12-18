@@ -52,6 +52,48 @@ impl ImpactEffect {
     }
 }
 
+enum AnimationStage {
+    Impact(Option<ImpactEffect>),
+    Animation,
+    Resume,
+}
+
+impl AnimationStage {
+    fn advance(self, step: UnitStep<'_>, class: u64, animation: ShotAnimation) -> std::ops::ControlFlow<Flight, Self> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let unit = step.handle;
+        if let AnimationStage::Impact(effect) = self {
+            if let Some(effect) = effect {
+                effect.queue(step.world, unit);
+                if step.world.has_outputs() {
+                    return Continue(AnimationStage::Impact(None));
+                }
+            }
+            Shot::impact_physics(step, class);
+            return Continue(AnimationStage::Animation);
+        }
+        let w = step.world;
+        let Some(key) = step.key else { return Break(Flight::default()) };
+        match animation {
+            ShotAnimation::Impact(_) => {
+                let Some(u) = w.units_mut().get_mut(key) else { return Break(Flight::default()) };
+                u.complex.mCollisionResolutionCount = 0.;
+                if let Some(list) = u.waypoints.as_deref_mut() {
+                    list.clear();
+                }
+                Break(Flight::from_unit(w, w.units().get(key).unwrap()))
+            }
+            ShotAnimation::Rotting => {
+                let time = w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mRottingTime);
+                if let Some(u) = w.units_mut().get_mut(key) {
+                    u.complex.mRottingAwayTime = time;
+                }
+                Break(Flight::default())
+            }
+        }
+    }
+}
+
 enum PostFire {
     Fired,
     Clear,
@@ -136,17 +178,12 @@ impl Shot<'_> {
     /// and read the next fire/unload decision only after it returns.
     pub(super) fn animate(&self, animation: ShotAnimation) -> Flight {
         use std::ops::ControlFlow::{Break, Continue};
-        enum Stage {
-            Impact(Option<ImpactEffect>),
-            Animation,
-            Resume,
-        }
         let mut stage = match animation {
-            ShotAnimation::Impact(effect) => Stage::Impact(effect),
-            ShotAnimation::Rotting => Stage::Animation,
+            ShotAnimation::Impact(effect) => AnimationStage::Impact(effect),
+            ShotAnimation::Rotting => AnimationStage::Animation,
         };
         loop {
-            if let Stage::Animation = stage {
+            if let AnimationStage::Animation = stage {
                 #[cfg(not(test))]
                 cu_body::set_animation(
                     &mut cu_body::game::Game::for_owner(self.owner),
@@ -155,39 +192,10 @@ impl Shot<'_> {
                     -1,
                     false,
                 );
-                stage = Stage::Resume;
+                stage = AnimationStage::Resume;
             }
-            let next = UnitStep::with_world(self.owner, self.unit, |step| {
-                if let Stage::Impact(effect) = stage {
-                    if let Some(effect) = effect {
-                        effect.queue(step.world, self.unit);
-                        if step.world.has_outputs() {
-                            return Continue(Stage::Impact(None));
-                        }
-                    }
-                    Self::impact_physics(step, self.class);
-                    return Continue(Stage::Animation);
-                }
-                let w = step.world;
-                let Some(key) = step.key else { return Break(Flight::default()) };
-                match animation {
-                    ShotAnimation::Impact(_) => {
-                        let Some(u) = w.units_mut().get_mut(key) else { return Break(Flight::default()) };
-                        u.complex.mCollisionResolutionCount = 0.;
-                        if let Some(list) = u.waypoints.as_deref_mut() {
-                            list.clear();
-                        }
-                        Break(Flight::from_unit(w, w.units().get(key).unwrap()))
-                    }
-                    ShotAnimation::Rotting => {
-                        let time = w.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
-                        if let Some(u) = w.units_mut().get_mut(key) {
-                            u.complex.mRottingAwayTime = time;
-                        }
-                        Break(Flight::default())
-                    }
-                }
-            });
+            let next =
+                self.owner.update(|world| stage.advance(UnitStep::for_tick(world, self.unit), self.class, animation));
             match next {
                 Break(flight) => return flight,
                 Continue(resume) => stage = resume,
@@ -340,38 +348,52 @@ impl Shot<'_> {
         if matches!(end, ShotEnd::Action) {
             return ShotResult::default();
         }
+        let committed = self.owner.update(|world| end.commit(UnitStep::for_tick(world, self.unit), capture));
         #[cfg(not(test))]
-        let mut dot = None;
-        let result = UnitStep::with_world(self.owner, self.unit, |mut step| {
-            let water = match end {
-                ShotEnd::Retire => {
-                    step.retire_missile();
-                    #[cfg(not(test))]
-                    {
-                        dot = step
-                            .key
-                            .and_then(|id| step.world.units().get(id))
-                            .and_then(|record| crate::app::minimap::live::UnitDot::read(step.world, record));
-                    }
-                    None
-                }
-                ShotEnd::Motion(timer) => step.finish_motion(timer),
-                ShotEnd::Action => unreachable!(),
-            };
-            let facts = if capture && water.is_none() && !step.world.has_outputs() {
-                step.key
-                    .and_then(|id| UnitView::from_world_id(step.world, id))
-                    .map(|u| super::capture_units::facts::facts_in(step.world, &u))
-            } else {
-                None
-            };
-            ShotResult { water, facts }
-        });
-        #[cfg(not(test))]
-        if let Some(dot) = dot {
+        if let Some(dot) = committed.dot {
             dot.apply(crate::app::minimap::live::Movement::Hide);
         }
-        result
+        committed.result
+    }
+}
+
+struct CommittedShot {
+    result: ShotResult,
+    #[cfg(not(test))]
+    dot: Option<crate::app::minimap::live::UnitDot>,
+}
+
+impl ShotEnd {
+    fn commit(self, mut step: UnitStep<'_>, capture: bool) -> CommittedShot {
+        #[cfg(not(test))]
+        let mut dot = None;
+        let water = match self {
+            ShotEnd::Retire => {
+                step.retire_missile();
+                #[cfg(not(test))]
+                {
+                    dot = step
+                        .key
+                        .and_then(|id| step.world.units().get(id))
+                        .and_then(|record| crate::app::minimap::live::UnitDot::read(step.world, record));
+                }
+                None
+            }
+            ShotEnd::Motion(timer) => step.finish_motion(timer),
+            ShotEnd::Action => unreachable!(),
+        };
+        let facts = if capture && water.is_none() && !step.world.has_outputs() {
+            step.key
+                .and_then(|id| UnitView::from_world_id(step.world, id))
+                .map(|u| super::capture_units::facts::facts_in(step.world, &u))
+        } else {
+            None
+        };
+        CommittedShot {
+            result: ShotResult { water, facts },
+            #[cfg(not(test))]
+            dot,
+        }
     }
 }
 
