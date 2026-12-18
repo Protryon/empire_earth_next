@@ -37,10 +37,6 @@ fn with_unit_class<R>(
 }
 
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
-/// a gate's `mCommand->mType` that leaves it open
-const GATE_OPEN_COMMAND: u32 = 0x3a99;
-/// `kUnitCategoryGate`
-const CATEGORY_GATE: u64 = 0x19;
 
 fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
     step.key
@@ -389,11 +385,9 @@ impl PmHost for Game<'_> {
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64) -> crate::units::pm::PushInputs {
-        with_unit_and_class(self.owner, obj, |world, unit, class| {
-            crate::units::pm::PushInputs::read(world, unit, class, other)
-        })
-        .unwrap_or_default()
+    fn push_inputs(&mut self, obj: u64, other: u64, source: super::pm::PushSource) -> Option<super::pm::PushInputs> {
+        UnitQueries { unit: obj, class: 0 }
+            .inspect_target_for(self.owner, |mover| super::pm::PushInputs::read(mover, other, source))
     }
     fn trample(&mut self, obj: u64, other: u64) {
         // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
@@ -423,9 +417,6 @@ impl PmHost for Game<'_> {
             run_take_hit(self.owner, (other, obj), amount as i64, player, 1);
         }
     }
-    fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {
-        with_unit_and_class(self.owner, obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
-    }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         with_unit(self.owner, obj, |u| {
             u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd
@@ -441,23 +432,6 @@ impl PmHost for Game<'_> {
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
-    }
-    fn contact_gate(&mut self, obj: u64) -> i32 {
-        // 0 none, 1 a gate the unit collides with, 2 a closed gate
-        let (category, gate, command) = with_unit(self.owner, obj, |u| {
-            let Some(class) = u.class() else { return (0, false, 0) };
-            let gate = crate::units::cls_condition::class_kinds(&class.unit_class().fields)
-                & crate::units::kinds::EE_CLASS_KIND_GATE
-                != 0;
-            (class.category(), gate, u.command_type())
-        });
-        if category != CATEGORY_GATE {
-            return 0;
-        }
-        if gate && command != GATE_OPEN_COMMAND {
-            return 2;
-        }
-        1
     }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)
