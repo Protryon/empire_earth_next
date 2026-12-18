@@ -8,6 +8,7 @@ mod native_projectiles;
 
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::UnitId;
+use crate::units::{step::UnitStep, FinalRelease};
 use crate::world::{
     effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
@@ -366,13 +367,13 @@ impl crate::World {
 
 enum Pending {
     Draw(crate::units::cls_status::Recoil),
-    Destroy { handle: u64, id: UnitId, tail: Option<(Graphic, UnitId)> },
+    Destroy { last: FinalRelease, tail: Option<(Graphic, UnitId)> },
 }
 
-/// release_holder leaves the final reference intact for the destructor.
-/// A stale generation can be skipped, including after target teardown.
-fn release(world: &mut crate::World, id: UnitId) -> Option<u64> {
-    (world.units_mut().release_holder(id)? == 0).then(|| world.units().handle_of(id).expect("last holder"))
+/// The effect retained a generation, not an address. Begin the final
+/// release here and finish model and unit teardown outside this borrow.
+fn release(world: &mut crate::World, id: UnitId) -> Option<FinalRelease> {
+    FinalRelease::from_step(UnitStep::retained(world, id))
 }
 
 /// Keep the queue and the target transform in one snapshot. Only damage
@@ -416,13 +417,13 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
             EffectAction::Release(key) => {
                 let Some(held) = projectiles.release(key) else { continue };
                 if let Some(id) = held.target {
-                    if let Some(handle) = release(world, id) {
-                        return Some(Pending::Destroy { handle, id, tail: Some((held.graphic, held.attachment)) });
+                    if let Some(last) = release(world, id) {
+                        return Some(Pending::Destroy { last, tail: Some((held.graphic, held.attachment)) });
                     }
                 }
                 drop(held.graphic);
-                if let Some(handle) = release(world, held.attachment) {
-                    return Some(Pending::Destroy { handle, id: held.attachment, tail: None });
+                if let Some(last) = release(world, held.attachment) {
+                    return Some(Pending::Destroy { last, tail: None });
                 }
             }
         }
@@ -438,16 +439,16 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, random: &ee_base::
             roll.apply_in(world);
         }
         if let Some(id) = attachment.take() {
-            if let Some(handle) = release(world, id) {
-                return Some(Pending::Destroy { handle, id, tail: None });
+            if let Some(last) = release(world, id) {
+                return Some(Pending::Destroy { last, tail: None });
             }
         }
         prepare(world, &mut update)
     }) {
         match action {
             Pending::Draw(recoil) => roll = Some(recoil.sample(random.generate(), random.generate())),
-            Pending::Destroy { handle, id, tail } => {
-                owner.release_generation(handle, id);
+            Pending::Destroy { last, tail } => {
+                last.finish(owner);
                 if let Some((graphic, next)) = tail {
                     drop(graphic);
                     attachment = Some(next);

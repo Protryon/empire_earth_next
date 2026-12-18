@@ -24,7 +24,12 @@ pub(crate) struct FinalRelease {
 
 impl FinalRelease {
     pub(crate) fn take(world: &mut World, unit: u64) -> Option<Self> {
-        match super::step::UnitStep::for_tick(world, unit).release(|_, _| ())? {
+        Self::from_step(super::step::UnitStep::for_tick(world, unit))
+    }
+
+    pub(crate) fn from_step(step: super::step::UnitStep<'_>) -> Option<Self> {
+        let unit = step.handle;
+        match step.release(|_, _| ())? {
             Release::Retained(()) => None,
             release => Some(Self { unit, release }),
         }
@@ -2102,6 +2107,24 @@ mod tests {
         assert_ne!(replacement, id);
         step.change(Change::Field(Field::CargoRoom(11)));
         assert_eq!(step.world.units().get(replacement).unwrap().complex.mCargoRoom, 7);
+    }
+
+    #[test]
+    fn retained_generation_begins_model_teardown_only_on_the_final_release() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mNumOrbitals = 1;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().add_holder(key).unwrap();
+        assert!(FinalRelease::from_step(UnitStep::retained(&mut world, key)).is_none());
+        assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 1);
+        let last = FinalRelease::from_step(UnitStep::retained(&mut world, key)).unwrap();
+        assert_eq!(last.unit, handle);
+        assert!(matches!(last.release, Release::Complex(model) if model.key==key));
+        assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 0);
+        assert_eq!(world.units().holders(key), Some(1));
     }
 
     #[test]
