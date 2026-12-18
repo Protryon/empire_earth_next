@@ -1057,6 +1057,8 @@ pub trait UcHost {
     }
 
     /// Complex units use their model position, simple units the centre of the tile at its height.
+    #[cfg(not(test))]
+    fn world_position(&mut self, unit: u64) -> [f32; 3];
     #[cfg(test)]
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         panic!("unexpected position query on {unit}")
@@ -2171,6 +2173,9 @@ pub(crate) mod game {
             self.records.owner
         }
 
+        fn world_position(&mut self, unit: u64) -> [f32; 3] {
+            self.records.records(|world| crate::units::unit_geom::position_of_in(world, unit))
+        }
         fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
             self.records
                 .records(|world| emit_trail_if_due(world, class, unit))
