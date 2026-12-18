@@ -92,7 +92,6 @@ pub(super) trait CaptureWorld {
 
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
-    fn player(&mut self, index: usize) -> u64;
     fn player_count(&mut self) -> usize;
 }
 
@@ -822,15 +821,22 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     r.u32(seed);
     let now = r.seed();
     r.u32(now);
-    let p = if (0..crate::world::view::EE_WORLD_PLAYER_SLOTS as i32).contains(&player) {
-        r.w.player(player as usize)
+    let slot = usize::try_from(player)
+        .ok()
+        .filter(|&i| i < crate::world::view::EE_WORLD_PLAYER_SLOTS)
+        .and_then(|i| r.w.source().0.roster_slot(i));
+    if let Some(slot) = slot {
+        r.serialize(version, |archive| {
+            let p = slot.resolve(archive.world);
+            archive.record.u32(u32::from(p.is_some()));
+            if let Some(p) = p {
+                archive.player(p);
+            }
+        });
     } else {
-        0
-    };
-    r.u32((p != 0) as u32);
-    if p != 0 {
-        r.serialize(version, |archive| archive.player(p));
+        r.u32(0);
     }
+    // Group serialization can reenter. Sample the current pending list afterwards.
     let m = r.manager();
     if let Some(manager) = ScenarioManagerId::from_raw(m) {
         r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending));

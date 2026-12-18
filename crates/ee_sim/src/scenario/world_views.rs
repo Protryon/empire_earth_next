@@ -432,7 +432,12 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         self.world.player_mut(id)
     }
 
-    fn unit<E: UnitMutation>(self, source: ScenarioUnit, edit: E) -> E::Output {
+    /// Resolve the retained roster only after the preceding mutation has finished.
+    pub(super) fn roster_slot(&self, index: usize) -> Option<u64> {
+        RosterSlot::select(self.view, self.offline.is_some(), index)?.resolve(self.world)
+    }
+
+    pub(super) fn unit<E: UnitMutation>(&mut self, source: ScenarioUnit, edit: E) -> E::Output {
         let part = source.handle(self.world);
         edit.apply(self.world, part)
     }
@@ -1466,6 +1471,30 @@ impl ScenarioRecords<'_> {
     }
 }
 
+/// Published slots can point at staged players. Offline slots refer to
+/// installed players and resolve against the operation's existing borrow.
+pub(super) enum RosterSlot {
+    Published(u64),
+    Installed(crate::ids::PlayerId),
+}
+
+impl RosterSlot {
+    fn select(view: Option<WorldView<'_>>, offline: bool, index: usize) -> Option<Self> {
+        if offline {
+            crate::ids::PlayerId::from_index(index).map(Self::Installed)
+        } else {
+            Some(Self::Published(view?.player(index)?.handle()))
+        }
+    }
+
+    pub(super) fn resolve(self, world: &crate::World) -> Option<u64> {
+        match self {
+            Self::Published(handle) => Some(handle),
+            Self::Installed(slot) => world.player(slot).map(crate::world::Player::as_handle),
+        }
+    }
+}
+
 pub(super) fn roster_player<'a>(
     world: &'a crate::World,
     view: Option<WorldView<'a>>,
@@ -1764,7 +1793,7 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
-        self.edit(|phase| phase.unit(source.into(), edit))
+        self.edit(|mut phase| phase.unit(source.into(), edit))
     }
 
     pub(super) fn for_object(self) -> Self {
@@ -1813,11 +1842,14 @@ impl<'w> ScenarioContext<'w> {
         }
         self.view.map_or(0, |view| view.num_players() as usize)
     }
+    pub(super) fn roster_slot(self, index: usize) -> Option<RosterSlot> {
+        RosterSlot::select(self.view, self.offline.is_some(), index)
+    }
     pub fn player(self, index: usize) -> Option<u64> {
-        if self.offline.is_some() {
-            return self.records(|r| roster_player(r.world, None, index as i32).map(|p| p.handle()));
+        match self.roster_slot(index)? {
+            RosterSlot::Published(handle) => Some(handle),
+            slot @ RosterSlot::Installed(_) => self.records(|r| slot.resolve(r.world)),
         }
-        self.view?.player(index).map(|p| p.handle())
     }
     pub fn time_of_day(self) -> f32 {
         self.offline
