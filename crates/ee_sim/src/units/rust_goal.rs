@@ -1723,15 +1723,11 @@ impl BuildHost for OpHost<'_> {
         let mut p = [0.0; 3];
         crate::units::uu_direct::find_next_free_tile(self.owner, unit, target, &mut p).then_some(p)
     }
-    fn cancel_foundation(&mut self, outer: u64, worker: u64, node: u64) {
+    fn remove_foundation(&mut self, outer: u64) {
         #[cfg(not(test))]
-        {
-            super::goal_view::cancel_foundation(self.owner, (outer, worker), node);
-        }
+        super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(self.owner), outer, false, false, false);
         #[cfg(test)]
-        {
-            let _ = (outer, worker, node);
-        }
+        let _ = outer;
     }
     fn location_goal(&mut self, unit: u64, point: [f32; 3]) {
         goals::force_move(self.owner, unit, point);
