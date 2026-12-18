@@ -2638,6 +2638,7 @@ fn fill_after_release_links_even_an_ineligible_member_without_appending() {
     let mut world = crate::World::new();
     let active = new_in(&mut world, GroupKind::Active, 0, 0);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let holders = world.units().holders(id);
     assert!(matches!(MemberSource::JoinAfterRelease(unit).publish_in(&mut world, active), AddedMember::Done));
     assert!(units(&world, active).is_empty());
