@@ -656,7 +656,7 @@ impl DepartureAction {
 }
 
 #[cfg(not(test))]
-pub(super) use live::create_unit;
+pub(super) use live::{create_batch, create_unit};
 
 #[cfg(not(test))]
 mod live {
@@ -770,19 +770,34 @@ mod live {
 
     /// Only host callbacks interrupt creation. The run retains the object
     /// identity while the wall owner and final sound follow the live unit.
+    #[derive(Clone, Copy)]
+    struct Request {
+        object: crate::ids::ScenarioElementId,
+        player: i32,
+        unit_type: i32,
+        copy_from: Option<u32>,
+    }
+
+    enum Source {
+        Single(Request),
+        Object(crate::scenario::create::Creation),
+    }
+
     enum Spawn {
         Plan,
-        Place(u64),
-        Prepare(u64, Creation),
-        Ground(u64),
+        Commit(crate::ids::ScenarioElementId),
+        Place(Request, u64),
+        Prepare(Request, u64, Creation),
+        Ground(crate::ids::ScenarioElementId, u64),
         Changed(u64),
     }
 
     enum SpawnAction {
-        Search(u64, crate::scenario::placement::Search),
-        Create(u64, Option<u64>),
-        Prepare(u64, Preparation),
-        Publish(u64, u64),
+        Generate(u32, crate::scenario::fields::EeScenarioObjectFields),
+        Search(Request, u64, crate::scenario::placement::Search),
+        Create(Request, u64, Option<u64>),
+        Prepare(Request, u64, Preparation),
+        Publish(crate::ids::ScenarioElementId, u64, u64),
         Change(u64, PendingChange),
         Done(CreatedUnit),
     }
@@ -791,51 +806,96 @@ mod live {
         fn advance(
             self,
             mut phase: views::ScenarioEdit<'_, '_>,
-            object: crate::ids::ScenarioElementId,
-            player: i32,
-            unit_type: i32,
-            copy_from: Option<u32>,
-        ) -> SpawnAction {
-            match self {
-                Self::Plan => {
-                    let records = phase.snapshot();
-                    let search = crate::scenario::placement::Search::read(&records.lists(), object);
-                    SpawnAction::Search(records.creation().class(&search, unit_type, copy_from), search)
+            run: &mut EeScenarioRun,
+            source: &mut Source,
+        ) -> Option<SpawnAction> {
+            use crate::scenario::create::Step;
+            Some(match self {
+                Self::Commit(object) => {
+                    let created = &run.state.lists().created;
+                    phase.object(object, crate::scenario::objeval::ObjectEdit::Created(created));
+                    return None;
                 }
-                Self::Place(class) => SpawnAction::Create(class, phase.snapshot().wall_owner(player, class)),
-                Self::Prepare(unit, stage) => match phase.unit(unit.into(), stage) {
-                    Some(action) => SpawnAction::Prepare(unit, action),
-                    None => SpawnAction::Publish(unit, phase.roster_slot(player as usize).unwrap_or_default()),
+                Self::Plan => {
+                    // Read the selected copy, class and placement filter from
+                    // the same generation. Recheck the list after placement.
+                    let records = phase.snapshot();
+                    let request = match source {
+                        Source::Single(request) => *request,
+                        Source::Object(scan) => {
+                            let (object, step) = scan.advance(&records)?;
+                            run.ctx.object = entry::elem_ptr(object);
+                            match step {
+                                Step::Create { index, fields } => return Some(SpawnAction::Generate(index, fields)),
+                                Step::Copy(unit) => Request {
+                                    object,
+                                    player: unit.player,
+                                    unit_type: unit.class,
+                                    copy_from: Some(unit.index),
+                                },
+                            }
+                        }
+                    };
+                    let search = crate::scenario::placement::Search::read(&records.lists(), request.object);
+                    let class = records.creation().class(&search, request.unit_type, request.copy_from);
+                    SpawnAction::Search(request, class, search)
+                }
+                Self::Place(request, class) => {
+                    SpawnAction::Create(request, class, phase.snapshot().wall_owner(request.player, class))
+                }
+                Self::Prepare(request, unit, stage) => match phase.unit(unit.into(), stage) {
+                    Some(action) => SpawnAction::Prepare(request, unit, action),
+                    None => SpawnAction::Publish(
+                        request.object,
+                        unit,
+                        phase.roster_slot(request.player as usize).unwrap_or_default(),
+                    ),
                 },
-                Self::Ground(unit) => match phase.unit(unit.into(), GroundCreated(object)) {
+                Self::Ground(object, unit) => match phase.unit(unit.into(), GroundCreated(object)) {
                     Ok(created) => SpawnAction::Done(created),
                     Err(pending) => SpawnAction::Change(unit, pending),
                 },
                 Self::Changed(unit) => SpawnAction::Done(phase.snapshot().creation().created_unit(unit)),
-            }
+            })
         }
     }
 
-    pub(in crate::scenario) fn create_unit(
-        host: &mut EeScenarioHost<'_>,
-        player: i32,
-        unit_type: i32,
-        copy_from: Option<u32>,
-    ) {
-        let run = host.ctx.run_mut().expect("effect run");
-        let object = entry::opt_elem_id(run.ctx.object).expect("live scenario element id");
+    pub(in crate::scenario) fn create_unit(host: &mut EeScenarioHost<'_>, player: i32, unit_type: i32) {
+        let object = entry::opt_elem_id(host.ctx.host().object).expect("live scenario element id");
+        spawn(host, Source::Single(Request { object, player, unit_type, copy_from: None }));
+    }
+
+    pub(in crate::scenario) fn create_batch(host: &mut EeScenarioHost<'_>, effect: crate::ids::ScenarioElementId) {
+        spawn(host, Source::Object(crate::scenario::create::Creation::new(effect)));
+    }
+
+    fn spawn(host: &mut EeScenarioHost<'_>, mut source: Source) {
         let scene = host.scene;
         let mut stage = Spawn::Plan;
-        let CreatedUnit { id, sound, owner } = loop {
-            let action = scene.edit(|phase| stage.advance(phase, object, player, unit_type, copy_from));
+        let batch = matches!(source, Source::Object(_));
+        loop {
+            let run = host.ctx.run_mut().expect("effect run");
+            let Some(action) = scene.edit(|phase| stage.advance(phase, run, &mut source)) else { return };
             stage = match action {
-                SpawnAction::Search(class, search) => {
-                    if !entry::find_placement(scene, search, unit_type as u32, &mut run.state.mCreateLocation) {
+                SpawnAction::Generate(index, fields) => {
+                    let object = entry::opt_elem_id(run.ctx.object).expect("live creation object");
+                    crate::scenario::create::create_new(host, index, &fields);
+                    if host.ctx.run_state_mut().expect("effect run").lists().created.is_empty() {
                         return;
                     }
-                    Spawn::Place(class)
+                    Spawn::Commit(object)
                 }
-                SpawnAction::Create(class, wall) => {
+                SpawnAction::Search(request, class, search) => {
+                    let kind = request.unit_type;
+                    if entry::find_placement(scene, search, kind as u32, &mut run.state.mCreateLocation) {
+                        Spawn::Place(request, class)
+                    } else if batch {
+                        Spawn::Plan
+                    } else {
+                        return;
+                    }
+                }
+                SpawnAction::Create(request, class, wall) => {
                     let unit = if let Some(owner) = wall {
                         create_wall(scene, run, class, owner)
                     } else {
@@ -845,17 +905,17 @@ mod live {
                             class,
                             0,
                             [point.x as i32, point.y as i32],
-                            player,
+                            request.player,
                             false,
                         ) as u64
                     };
-                    Spawn::Prepare(unit, Creation::New)
+                    Spawn::Prepare(request, unit, Creation::New)
                 }
-                SpawnAction::Prepare(unit, Preparation::FinishBuilding(complex)) => {
+                SpawnAction::Prepare(request, unit, Preparation::FinishBuilding(complex)) => {
                     finish_building(scene.owner(), complex);
-                    Spawn::Prepare(unit, Creation::Completed)
+                    Spawn::Prepare(request, unit, Creation::Completed)
                 }
-                SpawnAction::Prepare(unit, Preparation::Orient(Aircraft { size, transform, handle })) => {
+                SpawnAction::Prepare(request, unit, Preparation::Orient(Aircraft { size, transform, handle })) => {
                     let s = &mut run.state;
                     let heading = heading_to_center(size, s.mCreateLocation);
                     if let Some(t) = transform {
@@ -863,12 +923,12 @@ mod live {
                     }
                     s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
                     units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
-                    Spawn::Prepare(unit, Creation::Oriented)
+                    Spawn::Prepare(request, unit, Creation::Oriented)
                 }
-                SpawnAction::Publish(unit, recipient) => {
+                SpawnAction::Publish(object, unit, recipient) => {
                     units::player_units::add_pending_units(scene.owner(), recipient, false, true);
                     units::placement::flush_in(scene.owner());
-                    Spawn::Ground(unit)
+                    Spawn::Ground(object, unit)
                 }
                 SpawnAction::Change(unit, pending) => {
                     entry::ee_scenario_en_change_unit(
@@ -880,18 +940,27 @@ mod live {
                     );
                     Spawn::Changed(unit)
                 }
-                SpawnAction::Done(created) => break created,
+                SpawnAction::Done(CreatedUnit { id, sound, owner }) => {
+                    if !batch {
+                        run.state.lists().created.push(id);
+                    }
+                    if sound != 0
+                        && owner.is_some_and(|owner| {
+                            owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
+                        })
+                    {
+                        scene.session().shared.sounds.play(
+                            scene.owner(),
+                            sound,
+                            crate::units::audio::Playback::DefaultVolume,
+                        );
+                    }
+                    if !batch {
+                        return;
+                    }
+                    Spawn::Plan
+                }
             }
-        };
-        if copy_from.is_none() {
-            run.state.lists().created.push(id);
-        }
-        if sound != 0
-            && owner.is_some_and(|owner| {
-                owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
-            })
-        {
-            scene.session().shared.sounds.play(scene.owner(), sound, crate::units::audio::Playback::DefaultVolume);
         }
     }
 }

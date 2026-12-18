@@ -47,23 +47,28 @@ fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)>
 impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
     fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
         let scene = self.scene;
-        let (_, id) = super::entry::evaluate_selected(scene, false, |records, seed| {
-            let lists = records.live_lists();
-            let id = token_object(&lists, number, attribute)?;
-            Some((super::objeval::Start::read(&lists, id, seed), id))
-        })?;
-        scene.records(|records| {
-            let count = token_count(&records.lists(), id)?;
-            if !attribute {
-                return Some(count as i64);
-            }
-            if count == 0 {
-                return None;
-            }
-            // Re-resolve the saved ID after evaluation, just as a later token would.
-            let (attribute, percent, unit) = token_value(&records.live_lists(), number);
-            Some(i64::from(records.attribute(unit, attribute, percent)))
-        })
+        let mut value = None;
+        super::entry::evaluate_then(
+            scene,
+            false,
+            |records, seed| {
+                let lists = records.live_lists();
+                let id = token_object(&lists, number, attribute)?;
+                Some((super::objeval::Start::read(&lists, id, seed), id))
+            },
+            Some(|edit: super::world_views::ScenarioEdit<'_, '_>, id| {
+                let records = edit.snapshot();
+                let Some(count) = token_count(&records.lists(), id) else { return };
+                if !attribute {
+                    value = Some(count as i64);
+                } else if count != 0 {
+                    // Re-resolve the saved ID after evaluation, as a later token would.
+                    let (attribute, percent, unit) = token_value(&records.live_lists(), number);
+                    value = Some(i64::from(records.attribute(unit, attribute, percent)));
+                }
+            }),
+        )?;
+        value
     }
 
     fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {

@@ -291,22 +291,20 @@ fn dialogue_text(text: &[u8]) -> EESMDialogMessage {
 /// after evaluation, and keep the campaign prefix supplied for this round.
 fn queue_dialogue(
     scene: super::world_views::ScenarioContext<'_>,
+    edit: super::world_views::ScenarioEdit<'_, '_>,
     mut message: EESMDialogMessage,
-    evaluate: impl FnOnce() -> Dialogue,
+    request: Dialogue,
 ) {
-    let request = evaluate();
     message.mFields.mDuration = request.duration;
     message.mFields.mIsCinematic = request.cinematic;
-    scene.edit(|edit| {
-        let media = edit.dialogue(request.effect, request.object);
-        let file = media.apply(&mut message, request.speed);
-        let mut path = scene.inputs.sound_prefix.to_vec();
-        path.extend_from_slice(&file);
-        message.mSound.assign_bytes(&path);
-        if let Some(manager) = scene.manager().and_then(|id| edit.manager(id)) {
-            manager.messages.items.push(message);
-        }
-    });
+    let media = edit.dialogue(request.effect, request.object);
+    let file = media.apply(&mut message, request.speed);
+    let mut path = scene.inputs.sound_prefix.to_vec();
+    path.extend_from_slice(&file);
+    message.mSound.assign_bytes(&path);
+    if let Some(manager) = scene.manager().and_then(|id| edit.manager(id)) {
+        manager.messages.items.push(message);
+    }
 }
 
 #[cfg(not(test))]
@@ -373,13 +371,16 @@ mod live {
                 scene.edit(|edit| edit.chat_log(effect, run.text.bytes()));
                 return;
             };
-            queue_dialogue(scene, dialogue_text(run.text.bytes()), || {
-                let (_, request) = entry::evaluate_selected(scene, false, |records, seed| {
-                    Some(Dialogue::prepare(records.current_lists(), effect, cinematic, seed))
-                })
-                .expect("live dialogue");
-                request
-            });
+            let text = dialogue_text(run.text.bytes());
+            entry::evaluate_then(
+                scene,
+                false,
+                |records, seed| Some(Dialogue::prepare(records.current_lists(), effect, cinematic, seed)),
+                Some(|edit: super::super::world_views::ScenarioEdit<'_, '_>, request| {
+                    queue_dialogue(scene, edit, text, request)
+                }),
+            )
+            .expect("live dialogue");
         }
 
         fn in_cinematic(&mut self) -> bool {
@@ -554,7 +555,8 @@ mod tests {
             cinematic: true,
         });
         scene.inputs.sound_prefix = b"een1ve1s_";
-        queue_dialogue(scene, dialogue_text(b"outer"), || {
+        let outer = dialogue_text(b"outer");
+        let request = {
             let (start, request) = prepare(true);
             assert_eq!(start.id, object);
             assert_eq!(start.before.unwrap().mSeed, 13);
@@ -564,9 +566,11 @@ mod tests {
                 e.mFields.mIntValue1 = 7;
                 e.mFileName.assign_bytes(b"talk.wav");
             });
-            queue_dialogue(scene, dialogue_text(b"inner"), || prepare(false).1);
+            let inner = prepare(false).1;
+            scene.edit(|edit| queue_dialogue(scene, edit, dialogue_text(b"inner"), inner));
             request
-        });
+        };
+        scene.edit(|edit| queue_dialogue(scene, edit, outer, request));
         owner.inspect(|world| {
             let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
