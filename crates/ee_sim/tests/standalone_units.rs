@@ -330,11 +330,28 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
 
     let (mut source, [_, key]) = placed();
     building(&mut source, 2);
+    let handle = source.units().handle_of(key).unwrap();
+    // The class square fits in a single large region. Existing EEU3
+    // records for this case must still restore and re-save unchanged.
+    let map = source.map_mut().unwrap();
+    map.init_unit_regions(1, 4);
+    let regions = map.unit_regions_mut().unwrap();
+    regions.add(0, 0, 0);
+    regions.add(0, 0, handle);
+    let single = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&single[..4], b"EEU3");
+    UnitArchive::decode(&single).unwrap().restore(&mut source).unwrap();
+    assert_eq!(UnitArchive::capture(&source).unwrap().encode().unwrap(), single);
+
+    let map = source.map_mut().unwrap();
+    map.init_unit_regions(2, 2);
+    let regions = map.unit_regions_mut().unwrap();
+    regions.add(1, 0, 0);
+    regions.add(1, 0, handle);
     // At (2,1) the class square reaches region (1,1), even though
     // only the origin tile exists. The model is not the tile anchor.
     let unit = source.units_mut().get_mut(key).unwrap();
     unit.physical_model.location.m[1][3] = 2.25;
-    let handle = unit.as_handle();
     assert!(UnitArchive::capture(&source).is_err());
     source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, handle);
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();

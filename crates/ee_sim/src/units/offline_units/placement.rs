@@ -36,9 +36,29 @@ fn building(kinds: u64) -> bool {
     kinds & (EE_CLASS_KIND_BUILDING | EE_CLASS_KIND_FORTRESS) != 0
 }
 
-fn region_width(class: Option<&crate::world::UnitClass>) -> Result<u16, &'static str> {
+// Mirror EeCombatUnitRegions::footprint (signed division for
+// zero-width classes), clipping to the table before walking.
+fn region_axis(coord: i32, width: u16, size: usize, side: usize) -> std::ops::RangeInclusive<i32> {
+    let end = (coord + i32::from(width) - 1) / size as i32;
+    coord / size as i32..=end.min(side as i32 - 1)
+}
+
+fn region_width(
+    class: Option<&crate::world::UnitClass>,
+    tile: [i32; 2],
+    size: usize,
+    side: usize,
+) -> Result<u16, &'static str> {
     let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.mCategory))) else { return Ok(1) };
-    u16::try_from(class.fields.mTileSize).map_err(|_| "invalid combat region footprint")
+    let width = u16::try_from(class.fields.mTileSize).map_err(|_| "invalid combat region footprint")?;
+    // Keep the original format whenever membership is just the origin,
+    // including large buildings entirely within one combat region.
+    let side = side.div_ceil(size);
+    Ok(if tile.into_iter().all(|v| region_axis(v, width, size, side) == region_axis(v, 1, size, side)) {
+        1
+    } else {
+        width
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +115,7 @@ impl Placement {
         }
         tile_only.sort_unstable();
         let saved = |handle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
+        let (side, region_size) = world.map().map(dimensions).transpose()?.unwrap_or_default();
         let mut chain = Vec::new();
         let mut prev = HEAD;
         let mut next = world.units().chain_first;
@@ -106,8 +127,9 @@ impl Placement {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
             let tiled = unit.rts.mTile.is_some();
-            let region_width = if tiled && world.map().and_then(|m| m.unit_regions_ref()).is_some() {
-                region_width(unit.unit.mUnitClass.and_then(|id| world.class(id)))?
+            let region_width = if tiled && region_size != 0 {
+                let tile = [unit.rts.mTileX, unit.rts.mTileY];
+                region_width(unit.unit.mUnitClass.and_then(|id| world.class(id)), tile, region_size, side)?
             } else {
                 1
             };
@@ -127,7 +149,6 @@ impl Placement {
         let Some(map) = world.map() else {
             return Ok(Some(Self { side: 0, region_size: 0, chain, tile_only, tiles, regions }));
         };
-        let (side, region_size) = dimensions(map)?;
         let mut occupied = BTreeSet::new();
         for i in 0..map.grid_len() {
             let Some(tile) = map.tile_by_grid_index(i).filter(|t| !t.is_units_empty()) else { continue };
@@ -214,16 +235,12 @@ impl Placement {
                 continue;
             }
             let side = self.side.div_ceil(size);
-            // Mirror EeCombatUnitRegions::footprint (signed division for
-            // zero-width classes), clipping to the table before walking.
-            let axis = |coord: usize| {
-                let end = (coord as i32 + i32::from(region_width) - 1) / size as i32;
-                (coord / size) as i32..=end.min(side as i32 - 1)
-            };
             let member = if row.idle.is_some() { id } else { NO_COMPLEX };
-            let xs = axis(x);
-            let ys = axis(y);
+            let [xs, ys] = row.tile.map(|coord| region_axis(coord, region_width, size, side));
             let count = xs.clone().count() * ys.clone().count();
+            if region_width != 1 && count == 1 {
+                return Err("redundant combat region footprint");
+            }
             remaining = remaining.checked_sub(count).ok_or("missing region occupants")?;
             for rx in xs {
                 for ry in ys.clone() {
@@ -277,7 +294,7 @@ impl Placement {
         if self.region_size != 0 {
             for node in self.chain.iter().filter(|n| n.tiled) {
                 let class = rows[&node.id].binding.class.as_ref().and_then(|c| world.class(c.id));
-                if region_width(class)? != node.region_width {
+                if region_width(class, rows[&node.id].tile, self.region_size, self.side)? != node.region_width {
                     return Err("class combat region footprint mismatch");
                 }
             }
