@@ -4,8 +4,7 @@
 //! update, the rasterizer change, the posted events, the editor's tab, the saved groups, the server choice and the
 //! message of the day. `ui_thread_ffi.rs`' host answers the other ops before these.
 
-use crate::hud::main_form::EE_SCREENS_MF_DO_UPDATE_MEDIA;
-use crate::hud::main_form::{EE_SCREENS_MF_DO_HIDE_MESSAGES, EE_SCREENS_MF_DO_ICON_BAR, EE_SCREENS_MF_DO_INFO_PAUSE};
+use crate::hud::main_form::HudUpdate;
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::ui_thread::*;
 
@@ -40,7 +39,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(sim_world),
         EE_SCREENS_UI_OP_BACKGROUND_MEDIA => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_UPDATE_MEDIA, 1, sim_world);
+            c.hud_update(main, HudUpdate::BackgroundMedia { only_if_visible: true }, sim_world);
         }
         EE_SCREENS_UI_OP_GFX_POST_PAUSE => return c.uim_gfx_post_pause() as i64,
         EE_SCREENS_UI_OP_GFX_PAUSED => return c.uim_gfx_paused() as i64,
@@ -71,17 +70,17 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_DELETE_DIALOG => c.uim_delete_dialog(p),
         EE_SCREENS_UI_OP_UPDATE_ICON_BAR => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_ICON_BAR, 0, sim_world);
+            c.hud_update(main, HudUpdate::IconBar, sim_world);
             c.uim_icon_bar_posted_clear(ui);
         }
         EE_SCREENS_UI_OP_INFORMATION => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_INFO_PAUSE, (a != 0) as i64, sim_world);
+            c.hud_update(main, HudUpdate::PauseInformation(a != 0), sim_world);
         }
         EE_SCREENS_UI_OP_POST_EVENT => c.uim_post_event(p),
         EE_SCREENS_UI_OP_HIDE_MESSAGES => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_HIDE_MESSAGES, 0, sim_world);
+            c.hud_update(main, HudUpdate::HideMessages, sim_world);
         }
         EE_SCREENS_UI_OP_SELECT_TAB => c.uim_select_tab(a as u8, b, sim_world),
         EE_SCREENS_UI_OP_SAVED_GROUP => {
@@ -132,10 +131,7 @@ mod tests {
         ui_message(&mut fake, 1, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0, sim_world);
         assert_eq!(
             fake.calls(),
-            format!(
-                "uim_has_manager()\nuim_main_form()\nuim_main_rust(8, {EE_SCREENS_MF_DO_ICON_BAR}, 0)\n\
-                 uim_icon_bar_posted_clear(1)"
-            )
+            "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)\nuim_icon_bar_posted_clear(1)"
         );
     }
 

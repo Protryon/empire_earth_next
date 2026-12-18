@@ -10,8 +10,6 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
-use std::ffi::c_void;
-
 use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::astar::cm_file;
@@ -47,9 +45,8 @@ pub struct EePWorldHelperFields {
 }
 
 /// The file, version and session for one load or save.
-#[derive(Default)]
 struct PwCtx<'a> {
-    owner: Option<&'a crate::sim_world::WorldCell>,
+    owner: &'a crate::sim_world::WorldCell,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -57,90 +54,79 @@ struct PwCtx<'a> {
 
 impl<'a> PwCtx<'a> {
     fn new(file: FileHandle, major: u32, minor: u32, owner: &'a crate::sim_world::WorldCell) -> Self {
-        Self { file, major, minor, owner: Some(owner) }
-    }
-
-    fn owner(&self) -> &'a crate::sim_world::WorldCell {
-        self.owner.expect("a live world block needs its source or destination")
+        Self { file, major, minor, owner }
     }
 }
-
-use super::persistent::{set_world_scenario, with_world_fields, world_scenario};
 
 fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
     crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID, sim_world)
 }
 
 fn world_unit(id: u32, sim_world: &ee_sim::World) -> P {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[], sim_world) as usize
+    crate::gamecpp::map::world_unit(id as u32 as i64, sim_world) as usize
 }
 
-/// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
-pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
-    let helper = helper as P;
-    set_world_scenario(helper, 0);
-    super::teams::helper_new(helper);
-    with_world_fields(helper, |f| {
-        *f = EePWorldHelperFields {
-            mUnitImprovementsAllowed: true,
-            mTeamsLocked: true,
-            mCheatsEnabled: true,
-            ..Default::default()
+/// A chunk owns the membership and area counters from a single world snapshot.
+/// The scenario manager is restored separately by its own tagged chunk.
+#[derive(Clone)]
+pub(super) struct SavedWorld {
+    pub(super) fields: EePWorldHelperFields,
+    pub(super) teams: std::sync::Arc<ee_sim::app::teams::Teams>,
+}
+
+impl Default for SavedWorld {
+    fn default() -> Self {
+        Self {
+            fields: EePWorldHelperFields {
+                mUnitImprovementsAllowed: true,
+                mTeamsLocked: true,
+                mCheatsEnabled: true,
+                ..Default::default()
+            },
+            teams: Default::default(),
         }
-    });
+    }
 }
 
-/// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
-/// counters.
-pub(super) fn ee_gamecpp_pwh_from_world(
-    owner: &crate::sim_world::WorldCell,
-    helper: *mut c_void,
-    world: *mut c_void,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
-    sim_world: &ee_sim::World,
-) {
-    let helper = helper as P;
-    let _ = world;
-    set_world_scenario(helper, 0);
-    let (world, rts, zoom) = (
-        crate::gamecpp::records::world_fields(&sim_world.shared),
-        crate::gamecpp::records::world_rts(&sim_world.shared),
-        camera.zoom(),
-    );
-    with_world_fields(helper, |f| {
-        f.mTimeOfDay = world.mTimeOfDay;
-        f.mZoom = zoom;
-        f.mGameSpeed = rts.mGameSpeed;
-        f.mPopulationLimit = rts.mPopulationLimit as u32;
-        f.mNumberOfWondersToWin = world.mNumberOfWondersToWin;
-        f.mC36 = 0;
-    });
-    let ids = super::teams::helper_from_world(owner, helper, sim_world);
-    let world = crate::gamecpp::records::world_fields(&sim_world.shared);
-    with_world_fields(helper, |f| {
-        f.mVictoryEnabled = world.mVictoryEnabled;
-        f.mUnitImprovementsAllowed = world.mUnitImprovementsAllowed;
-        f.mTeamsLocked = world.mTeamsLocked;
-        f.mCheatsEnabled = world.mCheatsEnabled;
-        f.mTownIDCounter = ids.town;
-        f.mHerdIDCounter = ids.herd;
-        f.mUsingCarbon = world.mUsingCarbon;
-    });
+impl SavedWorld {
+    pub(super) fn capture(zoom: f32, sim_world: &ee_sim::World) -> Self {
+        let snapshot = ee_sim::app::teams_ffi::snapshot_with_wonders(sim_world, 0);
+        let world = crate::gamecpp::records::world_fields(&sim_world.shared);
+        let rts = crate::gamecpp::records::world_rts(&sim_world.shared);
+        Self {
+            teams: snapshot.teams,
+            fields: EePWorldHelperFields {
+                mTimeOfDay: world.mTimeOfDay,
+                mZoom: zoom,
+                mGameSpeed: rts.mGameSpeed,
+                mPopulationLimit: rts.mPopulationLimit as u32,
+                mNumberOfWondersToWin: world.mNumberOfWondersToWin,
+                mC36: 0,
+                mVictoryEnabled: world.mVictoryEnabled,
+                mUnitImprovementsAllowed: world.mUnitImprovementsAllowed,
+                mTeamsLocked: world.mTeamsLocked,
+                mCheatsEnabled: world.mCheatsEnabled,
+                mTownIDCounter: snapshot.area_ids.town,
+                mHerdIDCounter: snapshot.area_ids.herd,
+                mUsingCarbon: world.mUsingCarbon,
+            },
+        }
+    }
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
-pub(super) fn ee_gamecpp_pwh_load(
-    helper: *mut c_void,
+pub(super) fn load(
+    saved: &mut SavedWorld,
     major: u32,
     minor: u32,
     file: FileHandle,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file));
-    super::teams::helper_load(helper, major, minor, file);
-    with_world_fields(helper, |f| load_fields(f, major, minor, file));
+    let file = Pf(file);
+    super::teams::load(std::sync::Arc::make_mut(&mut saved.teams), major, minor, file);
+    load_fields(&mut saved.fields, major, minor, file);
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
         load_live(&mut ctx, sim_world);
@@ -208,17 +194,17 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
 
 /// `EEPWorldHelper::Save`: as Load's order (the Carbon flag always), the running state, the chat log and the main game
 /// form; only the form's error.
-pub(super) fn ee_gamecpp_pwh_save(
-    helper: *mut c_void,
+pub(super) fn save(
+    saved: &SavedWorld,
     major: u32,
     minor: u32,
     file: FileHandle,
     source: Option<&'static crate::sim_world::WorldCell>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file));
-    super::teams::helper_save(helper, file);
-    let f = with_world_fields(helper, |f| *f);
+    let file = Pf(file);
+    super::teams::save(&saved.teams, file);
+    let f = saved.fields;
     file.write_ulong(f.mNumberOfWondersToWin);
     file.write_f32(f.mTimeOfDay);
     file.write_i8(f.mC36);
@@ -243,21 +229,11 @@ pub(super) fn ee_gamecpp_pwh_save(
     main_form_io(file, major, minor, true)
 }
 
-/// `EEPWorldHelper::Restore`: the loaded teams, world settings and id counters into the game state (and its scenario
-/// manager, if any).
-pub fn ee_gamecpp_pwh_restore(
-    owner: &crate::sim_world::WorldCell,
-    helper: *mut c_void,
-    state: *mut c_void,
-    sim_world: &mut ee_sim::World,
-) {
-    let (helper, st) = (helper as P, state as P);
-    let scenario = world_scenario(helper);
-    if scenario != 0 {
-        super::persist_save::set_scenario(owner, st, scenario, sim_world);
-    }
-    super::teams::helper_to_state(helper);
-    let f = with_world_fields(helper, |f| *f);
+/// Install world settings now. Teams travel with the launch until startup
+/// has installed the players and cleared the previous world.
+pub(super) fn restore_world(saved: SavedWorld, state: super::state::StagedGame) -> ee_sim::app::teams::Teams {
+    let st = state.address();
+    let f = saved.fields;
     crate::gamecpp::records::edit_state_options(st, |o| {
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         o.mUnitLimit = f.mPopulationLimit;
@@ -275,6 +251,7 @@ pub fn ee_gamecpp_pwh_restore(
         t.mHerdIDCounter = f.mHerdIDCounter as i16;
         t.mUsingCarbon = f.mUsingCarbon;
     });
+    std::sync::Arc::unwrap_or_clone(saved.teams)
 }
 
 fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
@@ -448,7 +425,7 @@ fn rust_part(
                 .map_or_else(|code| code, |lists| WorldBlock::Groups(lists).transfer(ctx, sim_world)),
         ),
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(ctx.owner(), file, sim_world);
+            ee_units_groups_save_active(ctx.owner, file, sim_world);
             0
         }
         _ => return None,
@@ -462,16 +439,16 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim_wor
     match which {
         WorldPart::TechAllowed => {
             if load {
-                return load_tech_allowed(file, ctx.owner(), sim_world);
+                return load_tech_allowed(file, ctx.owner, sim_world);
             }
             save_tech_allowed(file, sim_world);
             0
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(ctx.owner(), file, sim_world);
+                return load_tile_types(ctx.owner, file, sim_world);
             }
-            save_tile_types(ctx.owner(), file, sim_world);
+            save_tile_types(ctx.owner, file, sim_world);
             0
         }
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
@@ -535,7 +512,7 @@ impl WorldHost for PwCtx<'_> {
         });
     }
     fn ghosts(&self, sim_world: &ee_sim::World) -> (Vec<u64>, usize) {
-        let (dead, simple) = gather_ghosts(self.owner(), sim_world);
+        let (dead, simple) = gather_ghosts(self.owner, sim_world);
         let complex = dead.len();
         (dead.into_iter().chain(simple).map(|u| u as u64).collect(), complex)
     }
@@ -628,18 +605,11 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
-            let queues =
-                if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[], sim_world) } else { 0 };
+            let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
-                let goals = super::with_goal_queue(owner, cx, q as usize, |queue| queue.len(), sim_world) as i64;
+                let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
                 for g in 0..goals {
-                    let goal = super::with_goal_queue(
-                        owner,
-                        cx,
-                        q as usize,
-                        |queue| queue.goal(g as usize).unwrap_or(0),
-                        sim_world,
-                    ) as P;
+                    let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).unwrap_or(0), sim_world) as P;
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack != 0 {
                         add_held_ghost(
@@ -814,7 +784,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let source = crate::sim_world::WorldCell::isolated();
         let ctx = PwCtx::new(FileHandle::NULL, 0, 283, &source);
-        assert!(std::ptr::eq(ctx.owner(), &source));
+        assert!(std::ptr::eq(ctx.owner, &source));
         let _ = ctx.timers(sim_world);
         assert!(source.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty()));
     }
@@ -822,11 +792,8 @@ mod tests {
     #[test]
     fn the_helper_fields_mirror_the_class() {
         // +0x1c..+0x3b on the 32-bit original: 0x20 bytes from mTimeOfDay
-        let l = std::mem::size_of::<u32>();
-        let f = EePWorldHelperFields::default();
-        let base = &f as *const _ as usize;
-        assert_eq!(&f.mUsingCarbon as *const _ as usize - base, if l == 4 { 0x1f } else { 0x2f });
-        assert_eq!(&f.mHerdIDCounter as *const _ as usize - base, if l == 4 { 0x18 } else { 0x28 });
+        assert_eq!(std::mem::offset_of!(EePWorldHelperFields, mUsingCarbon), 0x1f);
+        assert_eq!(std::mem::offset_of!(EePWorldHelperFields, mHerdIDCounter), 0x18);
     }
 
     #[test]
@@ -851,7 +818,7 @@ mod tests {
             (TileTypes, 283),
             (GhostScale, 285),
         ] {
-            let mut ctx = PwCtx { minor: minor - 1, ..Default::default() };
+            let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");
             ctx.minor = minor;
             assert!(ctx.has(feature), "{feature:?}");
@@ -875,7 +842,14 @@ mod tests {
             TileTypes,
         ] {
             assert_eq!(
-                area_effects_part(&PwCtx::default(), FileHandle::NULL, true, part, sim_world).is_some(),
+                area_effects_part(
+                    &PwCtx::new(FileHandle::NULL, 0, 0, crate::sim_world::cell()),
+                    FileHandle::NULL,
+                    true,
+                    part,
+                    sim_world
+                )
+                .is_some(),
                 part == AreaEffects
             );
         }

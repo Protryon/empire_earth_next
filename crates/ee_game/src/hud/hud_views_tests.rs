@@ -207,9 +207,9 @@ fn hud_reads_over_the_views() {
     let mut form = crate::hud::hud_direct::FormCallHead::new(&scope);
     let selection_read = ee_sim::world::game_hooks::with_world(|world| cursor_selection(form.scope, world))
         .expect("the local player has a selected group");
-    assert_eq!(selection_read.player as usize, me_addr);
-    assert_eq!(selection_read.group as usize, group as usize);
-    assert_eq!(selection_read.first as u64, citizen_h);
+    assert_eq!(selection_read.player, Some(me_id));
+    assert_eq!(selection_read.group_handle() as usize, group as usize);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
     assert_eq!(local_player_id(&scope), 1);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), 0);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
@@ -347,7 +347,7 @@ fn hud_reads_over_the_views() {
         None
     );
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_FIELD, 0, 0, 0, sim_world)),
+        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0, 0, sim_world)),
         None
     );
 
@@ -368,14 +368,8 @@ fn hud_reads_over_the_views() {
         assert_eq!(portrait_production(c, world), 1234);
         assert_eq!(portrait_research(c, world), -1);
     });
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_FIRST_UNIT, sim_world)),
-        Some(c)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_GROUP_COUNT, sim_world)),
-        Some(2)
-    );
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, citizen_h);
+    assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT_TYPE, 1), Some(TYPE_AIRPORT as i64));
     assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT, 2), Some(0));
     let mut cpp = crate::ui_host::game_cpp::Fake::default();
@@ -648,10 +642,7 @@ fn hud_reads_over_the_views() {
     let _missing_player = with_test_world(&world.rts, &world.fields);
     assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 0);
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| upgrade(EE_SCREENS_UP_OP_HAS_GROUP, sim_world)),
-        Some(0)
-    );
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, 0);
     assert!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_units(false, [0.0; 2], &mut keep, sim_world))
         .is_empty());
     // SAFETY: the test's group

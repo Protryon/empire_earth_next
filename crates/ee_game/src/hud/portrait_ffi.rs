@@ -3,7 +3,7 @@ use crate::hud::{
     hud_sends, hud_views,
     portrait::{self, Bar, Cancellation, ComplexUnit, PortraitHost, State, TechNode},
 };
-use crate::ui_host::{str_direct, tech_direct, ui14a_direct, ui15a_direct};
+use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui14a_direct, ui15a_direct};
 use crate::ui_runtime::{uit_direct, uit_globals, uit_lobby, uit_sound};
 
 struct HudPortrait<'a> {
@@ -20,9 +20,31 @@ impl<'a> HudPortrait<'a> {
         Self { unit, top, world, state: State::default(), widths: [0.; 2], help: String::new() }
     }
 
-    fn begin_help(&mut self) {
-        str_direct::pt_strings_clear();
-        str_direct::pt_name_clear();
+    fn research_name(&self, node: TechNode) -> Option<&'static [u8]> {
+        let id = crate::tech_tree::objects::node_of_handle(node.0)?;
+        let data = &self.world.tech().node_data(id)?.fields;
+        let name = if data.mMakesUnit {
+            crate::gamecpp::records::with_class_at_in(self.world, data.mUnitClass as usize, |class| {
+                class.fields().get().mNameStringID as i64
+            })?
+        } else {
+            data.mNameID as i64
+        };
+        crate::hud::hud_direct::resource_string(name)
+    }
+
+    fn improvement_name(&self) -> Option<Vec<u8>> {
+        hud_views::unit_owner(
+            crate::gamecpp::records::UnitKey::Handle(self.unit),
+            |world, unit, owner| {
+                let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+                let base = world.class(stats.class_id()?)?;
+                let kind = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+                let improvement = owner.player().fields.mQueued.first_improvement(kind);
+                ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
+            },
+            self.world,
+        )
     }
 }
 
@@ -95,20 +117,10 @@ impl PortraitHost for HudPortrait<'_> {
         uit_direct::portrait_unit_alive(self.unit, self.world)
     }
     fn research_help(&mut self, node: TechNode) {
-        self.begin_help();
-        str_direct::pt_format_research();
-        if uit_direct::pt_node_makes_unit(node.0, self.world) {
-            ui14a_direct::pt_name_unit_class(node.0, self.world);
-        } else {
-            ui14a_direct::pt_name_node(node.0, self.world);
-        }
-        self.help = str_direct::portrait_help();
+        self.help = PortraitHelp::Research.format(self.research_name(node).unwrap_or_default());
     }
     fn improvement_help(&mut self) {
-        self.begin_help();
-        str_direct::pt_format_improvement();
-        ui15a_direct::portrait_improvement_name(self.unit, self.world);
-        self.help = str_direct::portrait_help();
+        self.help = PortraitHelp::Improvement.format(self.improvement_name().as_deref().unwrap_or_default());
     }
     fn cancel(&mut self, unit: ComplexUnit, action: Cancellation) {
         let id = ee_sim::ids::SavedUnitId::new(hud_views::unit_id(unit.0 as i64, self.world) as u32);

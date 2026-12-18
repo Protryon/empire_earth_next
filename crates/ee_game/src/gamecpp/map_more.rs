@@ -1,22 +1,19 @@
 //! The map's constructors, captured terrain edits, cliff switch, screen picks, load and save.
 //! Nearby sight and its TSGT and MAPS captures live in ee_sim.
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
-use std::ffi::c_void;
-
 use ee_base::fs::field_io::FileFieldIo;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
-use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
+use ee_sim::app::map as terrain;
+use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
 use crate::rts::map::{terrain as terrain_of, terrain_mut as terrain_of_mut};
-use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
 use super::map::{
-    ee_gamecpp_map_edit, ee_gamecpp_map_screen_line, map_create_map, map_initialize, map_save_finish,
-    map_save_set_default, map_save_tile, map_set_terrain_type,
+    edit, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile, map_set_terrain_type,
+    screen_line,
 };
 use super::P;
 
@@ -28,21 +25,6 @@ const MX_MAPC_PAINT_TERRAIN_RECT: u32 = 4;
 const MX_MAPC_UPDATE_WATER: u32 = 6;
 const MX_MAPC_CREATE_MAP: u32 = 7;
 const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
-/// ee_app_map_edit's entries.
-const MX_EDIT_WATER: u32 = 0;
-const MX_EDIT_CLIFFS: u32 = 2;
-const MX_EDIT_FLAT_CLIFFS: u32 = 3;
-const MX_EDIT_PAINT: u32 = 4;
-const MX_EDIT_PAINT_RECT: u32 = 5;
-
-fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
-    super::map::rts(m)
-}
-
-fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
-    super::map::fields(m)
-}
-
 // ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
@@ -54,79 +36,61 @@ fn scoped(m: P, kind: u32, args: [i32; 6], rect: [i32; 4], edit: impl FnOnce()) 
 }
 
 /// EEMap::UpdateWater: the four tiles around a vertex re-typed, the vertex's colour set.
-pub fn ee_gamecpp_mx_update_water(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: i32, y: i32) {
-    let m = map as P;
+fn update_water(owner: &crate::sim_world::WorldCell, map: P, x: i32, y: i32) {
     let a = [x, y, 0, 0, 0, 0];
-    scoped(m, MX_MAPC_UPDATE_WATER, a, [x - 1, x, y - 1, y], || ee_gamecpp_map_edit(owner, m, MX_EDIT_WATER, a));
+    scoped(map, MX_MAPC_UPDATE_WATER, a, [x - 1, x, y - 1, y], || {
+        edit(owner, map, |h, d| terrain::update_water(h, d, x, y))
+    });
 }
 
 /// EEMap::CreateMap: a new map of the size on the base terrain.
-pub fn ee_gamecpp_mx_create_map(
+fn create_map(
     owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
-    width: i32,
-    height: i32,
-    players: u32,
+    map: P,
+    GridHeader { width, height, players }: GridHeader,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = map as P;
-    scoped(m, MX_MAPC_CREATE_MAP, [width, height, players as i32, 0, 0, 0], [1, 0, 0, 0], || {
-        map_create_map(owner, map as P, width, height, players, sim_world)
+    scoped(map, MX_MAPC_CREATE_MAP, [width, height, players as i32, 0, 0, 0], [1, 0, 0, 0], || {
+        map_create_map(owner, map, width, height, players, sim_world)
     });
 }
 
 /// EEMap::PaintTerrainRect: a rectangle painted, its vertices recoloured.
-pub fn ee_gamecpp_mx_paint_rect(
+pub fn paint_rect(
     owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
+    map: P,
     [left, right, top, bottom]: [i32; 4],
     terrain: i32,
     cliff: i32,
 ) {
-    let m = map as P;
     let a = [left, right, top, bottom, terrain, cliff];
-    scoped(m, MX_MAPC_PAINT_TERRAIN_RECT, a, [left, right, bottom, top], || {
-        ee_gamecpp_map_edit(owner, m, MX_EDIT_PAINT_RECT, a)
+    scoped(map, MX_MAPC_PAINT_TERRAIN_RECT, a, [left, right, bottom, top], || {
+        edit(owner, map, |h, d| terrain::paint_terrain_rect(h, d, left, right, top, bottom, terrain, cliff))
     });
 }
 
 /// EEMap::PaintTerrain: a tile's terrain and the textures of it and its lower-left neighbours.
-pub fn ee_gamecpp_mx_paint(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: i32, y: i32, terrain: i32) {
-    let m = map as P;
+pub fn paint(owner: &crate::sim_world::WorldCell, map: P, [x, y]: [i32; 2], terrain: i32) {
     let a = [x, y, terrain, 0, 0, 0];
-    scoped(m, MX_MAPC_PAINT_TERRAIN, a, [x - 1, x, y - 1, y], || ee_gamecpp_map_edit(owner, m, MX_EDIT_PAINT, a));
+    scoped(map, MX_MAPC_PAINT_TERRAIN, a, [x - 1, x, y - 1, y], || {
+        edit(owner, map, |h, d| terrain::paint_terrain(h, d, x, y, terrain))
+    });
 }
 
 /// EEMap::UpdateCliffs: the steep tiles of a rectangle made cliffs.
-pub fn ee_gamecpp_mx_update_cliffs(
-    owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
-    left: i32,
-    right: i32,
-    bottom: i32,
-    top: i32,
-) {
-    let m = map as P;
+pub fn update_cliffs(owner: &crate::sim_world::WorldCell, map: P, [left, right, bottom, top]: [i32; 4]) {
     let a = [left, right, bottom, top, 0, 0];
-    scoped(m, MX_MAPC_UPDATE_CLIFFS, a, [left - 1, right, bottom - 1, top], || {
-        ee_gamecpp_map_edit(owner, m, MX_EDIT_CLIFFS, a)
+    scoped(map, MX_MAPC_UPDATE_CLIFFS, a, [left - 1, right, bottom - 1, top], || {
+        edit(owner, map, |h, d| terrain::update_cliffs(h, d, left, right, bottom, top))
     });
 }
 
 /// EEMap::RemoveFlatCliffs: the cliffs of a rectangle no longer steep back on the base terrain.
-pub fn ee_gamecpp_mx_remove_flat_cliffs(
-    owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
-    left: u32,
-    right: u32,
-    bottom: u32,
-    top: u32,
-) {
-    let m = map as P;
+pub fn remove_flat_cliffs(owner: &crate::sim_world::WorldCell, map: P, [left, right, bottom, top]: [u32; 4]) {
     let (l, r, b, t) = (left as i32, right as i32, bottom as i32, top as i32);
     let a = [l, r, b, t, 0, 0];
-    scoped(m, MX_MAPC_REMOVE_FLAT_CLIFFS, a, [l - 1, r, b - 1, t], || {
-        ee_gamecpp_map_edit(owner, m, MX_EDIT_FLAT_CLIFFS, a)
+    scoped(map, MX_MAPC_REMOVE_FLAT_CLIFFS, a, [l - 1, r, b - 1, t], || {
+        edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, left, right, bottom, top))
     });
 }
 
@@ -147,13 +111,12 @@ fn cliff_or_first(cliff: i32, valid: impl FnOnce(u32) -> bool, first: impl FnOnc
 /// EEMap::SetCliffTexture: another cliff terrain, the cliffs re-detected over the whole map. Fixed: the original
 /// indexed the cliff table at [-1] for a script without CliffTexture; as Load does with a bad saved index, it takes
 /// the first cliff terrain.
-pub fn ee_gamecpp_mx_set_cliff_texture(owner: &crate::sim_world::WorldCell, map: *mut c_void, cliff: i32) {
-    let m = map as P;
+pub fn set_cliff_texture(owner: &crate::sim_world::WorldCell, map: P, cliff: i32) {
     let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
-    scoped(m, MX_MAPC_SET_CLIFF_TEXTURE, [cliff, 0, 0, 0, 0, 0], [1, 0, 0, 0], || {
-        fields(m).mU19565C = cliff as u32;
-        let size = rts(m).mSize;
-        ee_gamecpp_mx_update_cliffs(owner, map, 0, size, 0, size);
+    scoped(map, MX_MAPC_SET_CLIFF_TEXTURE, [cliff, 0, 0, 0, 0, 0], [1, 0, 0, 0], || {
+        crate::rts::map::map_mut(map).fields.mU19565C = cliff as u32;
+        let size = crate::rts::map::map(map).rts.mSize;
+        update_cliffs(owner, map, [0, size, 0, size]);
     });
 }
 
@@ -163,7 +126,7 @@ fn alloc_map_base(
     owner: &crate::sim_world::WorldCell,
     terrain: Option<i32>,
     sim_world: &mut ee_sim::World,
-) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = crate::rts::map::new_map(0.40824828f32);
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
@@ -183,38 +146,36 @@ fn alloc_map_base(
         (w.install_map(map), w.shared.clone())
     };
     owner.terrain_views.attach(handle as usize, render);
-    (handle as *mut c_void, session)
+    (handle as P, session)
 }
 
 /// Allocates and constructs an empty `Map` owned by `owner`'s `ee_sim::World`.
-pub fn map_new_empty(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> *mut c_void {
+pub fn map_new_empty(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
     alloc_map_base(owner, None, sim_world).0
 }
 
 /// Allocates and constructs a `Map(width, height, players, terrain)` owned by `owner`'s `ee_sim::World`.
 pub fn map_new(
     owner: &crate::sim_world::WorldCell,
-    width: i32,
-    height: i32,
-    players: u32,
+    grid: GridHeader,
     terrain: i32,
     sim_world: &mut ee_sim::World,
-) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
-    ee_gamecpp_mx_create_map(owner, map, width, height, players, sim_world);
-    fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
+    create_map(owner, map, grid, sim_world);
+    sim_world.map_by_handle_mut(map as u64).expect("newly installed map").fields.mU19565C =
+        super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
 
 /// Destroys and frees the `Map` owned by `owner`'s `ee_sim::World`.
 ///
-/// # Safety
-/// `map` is NULL or came from `map_new`/`map_new_empty` on `owner` and is not used after.
-pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void, sim_world: &mut ee_sim::World) {
-    if map.is_null() {
+/// A zero handle means there is no map to remove.
+pub fn map_delete(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
+    if map == 0 {
         return;
     }
-    super::map::map_destroy(owner, map as P, sim_world);
+    super::map::map_destroy(owner, map, sim_world);
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
     let _ = {
         let w = &mut *sim_world;
@@ -224,167 +185,102 @@ pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void, sim_wor
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)
 
-fn host_has_tile(map: *mut c_void, x: u32, y: u32) -> bool {
-    !host_tile(map, x, y).is_null()
-}
+/// Brush operations on a world-owned map.
+struct RaiseTiles<'a>(P, &'a crate::sim_world::WorldCell);
 
-/// The tile's height, then each of its units back on the ground (`UpdateTiles` 0x1225fa; `PlaceUnitOnGround`).
-fn host_settle_tile(
-    owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
-    x: u32,
-    y: u32,
-    height: f32,
-    sim_world: &mut ee_sim::World,
-) {
-    let tile = host_tile(map, x, y) as *mut ee_sim::world::Tile;
-    if tile.is_null() {
-        return;
+// A water update or unit settlement may look up this map again. Keep each
+// terrain borrow inside the operation that uses it.
+impl Terrain for RaiseTiles<'_> {
+    fn valid_point(&self, x: u32, y: u32) -> bool {
+        terrain_of(self.0).is_valid_point(x, y)
     }
-    let tile_ref = super::records::ref_mut(tile);
-    tile_ref.set_height(height);
-    let units: Vec<u64> = tile_ref.units().to_vec();
-    if !units.is_empty() {
-        let _owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
-        {
-            let world = &mut *sim_world;
-            for unit in units {
-                ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
-            }
-        };
+    fn valid_tile(&self, x: u32, y: u32) -> bool {
+        terrain_of(self.0).is_valid_tile(x, y)
     }
-}
+    fn z(&self, x: u32, y: u32) -> f32 {
+        terrain_of(self.0).z(x, y)
+    }
+    fn set_z(&mut self, x: u32, y: u32, z: f32) {
+        terrain_of_mut(self.0).set_z(x, y, z)
+    }
+    fn set_water(&mut self, x: u32, y: u32, water: bool) {
+        terrain_of_mut(self.0).set_is_water(x, y, water)
+    }
+    fn vertex_normal(&mut self, x: u32, y: u32) {
+        terrain_of_mut(self.0).compute_vertex_normal(x, y)
+    }
+    fn shorelines(&mut self, x: u32, y: u32) {
+        terrain_of_mut(self.0).compute_shorelines(x, y)
+    }
 
-/// `GetTile(x, y)` (NULL off the map).
-fn host_tile(map: *mut c_void, x: u32, y: u32) -> *mut c_void {
-    super::map::map_tile(map as P, x as i64, y as i64) as *mut c_void
-}
-
-/// The map's tiles and water for ee_sim's terrain raise.
-struct RaiseTiles<'a>(*mut c_void, &'a crate::sim_world::WorldCell);
-
-impl MapTiles for RaiseTiles<'_> {
     fn has_tile(&self, x: u32, y: u32) -> bool {
-        host_has_tile(self.0, x, y)
+        super::map::map_tile(self.0, x.into(), y.into()) != 0
     }
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32, sim_world: &mut ee_sim::World) {
-        host_settle_tile(self.1, self.0, x, y, height, sim_world)
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32, world: &mut ee_sim::World) {
+        let Some(tile) = world.map_by_handle_mut(self.0 as u64).and_then(|map| map.tile_mut(x.into(), y.into())) else {
+            return;
+        };
+        tile.set_height(height);
+        for unit in tile.units().to_vec() {
+            ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
+        }
     }
     fn update_water(&mut self, x: i32, y: i32) {
-        ee_gamecpp_mx_update_water(self.1, self.0, x, y)
+        update_water(self.1, self.0, x, y)
     }
 }
 
-/// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its
-/// coordinates; NULL if nothing is hit.
-pub fn ee_gamecpp_map_tile_on_line(
-    map: *mut c_void,
-    line: *const Ge3DLine,
-    x: *mut i32,
-    y: *mut i32,
-    water: bool,
-) -> *mut c_void {
-    let (tile, at) = terrain_tile_on_line(
-        terrain_of(map as P),
-        |tx, ty| host_tile(map, tx as u32, ty as u32) as usize,
-        super::records::ref_of(line),
+/// A screen ray can intersect the mesh outside the playable tile grid.
+/// Preserve the intersection even when there is no tile at that point.
+pub(crate) fn pick_tile(map: P, point: Ge2DPoint, water: bool) -> (P, Option<(i32, i32)>) {
+    let map = crate::rts::map::map(map);
+    terrain_tile_on_line(
+        &map.terrain,
+        |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+        &screen_line(point),
         water,
-    );
-    if let Some((ax, ay)) = at {
-        *super::records::ref_mut(x) = ax;
-        *super::records::ref_mut(y) = ay;
-    }
-    core::ptr::with_exposed_provenance_mut(tile)
+    )
 }
 
-/// RTSMap::GetLocationOnLine: as [`ee_gamecpp_map_tile_on_line`], the hit point stored.
-pub fn ee_gamecpp_map_location_on_line(
-    map: *mut c_void,
-    line: *const Ge3DLine,
-    out: *mut Ge3DPoint,
-    water: bool,
-) -> *mut c_void {
-    let (tile, at) = terrain_location_on_line(
-        terrain_of(map as P),
-        |tx, ty| host_tile(map, tx as u32, ty as u32) as usize,
-        super::records::ref_of(line),
+pub(crate) fn location_on_line(map: P, line: &Ge3DLine, water: bool) -> (P, Option<Ge3DPoint>) {
+    let map = crate::rts::map::map(map);
+    terrain_location_on_line(
+        &map.terrain,
+        |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+        line,
         water,
-    );
-    if let Some(p) = at {
-        *super::records::ref_mut(out) = p;
-    }
-    core::ptr::with_exposed_provenance_mut(tile)
+    )
 }
 
-/// RTSMap::Raise: a rectangle raised or smoothed, its edges spread, its normals and shorelines recomputed; the changed
-/// rectangle back through the in/out bounds.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_gamecpp_map_raise(
+pub(crate) fn location_at(map: P, at: Ge2DPoint, water: bool) -> (P, Option<Ge3DPoint>) {
+    location_on_line(map, &screen_line(at), water)
+}
+
+/// Bounds are left, right, top, bottom. The terrain pass expands them in place.
+pub(crate) fn raise(
     owner: &crate::sim_world::WorldCell,
-    map: *mut c_void,
-    left: *mut i32,
-    right: *mut i32,
-    top: *mut i32,
-    bottom: *mut i32,
-    height: f32,
-    slope: f32,
-    edge_height: f32,
-    edge_slope: f32,
+    map: P,
+    bounds: &mut [i32; 4],
+    [height, slope, edge_height, edge_slope]: [f32; 4],
     raise: bool,
-    sim_world: &mut ee_sim::World,
+    world: &mut ee_sim::World,
 ) {
-    let fields = super::records::ref_mut(rts(map as P));
-    let (l, r, t, b) = (
-        super::records::ref_mut(left),
-        super::records::ref_mut(right),
-        super::records::ref_mut(top),
-        super::records::ref_mut(bottom),
-    );
-    let mut bounds = [*l, *r, *t, *b];
-    raise_terrain(
+    // The two spread counters are scratch space for the current brush stroke.
+    let mut counters = EeUnitsRtsMapFields::default();
+    ee_sim::terrain::raise::raise(
         &mut RaiseTiles(map, owner),
-        terrain_of_mut(map as P),
-        fields,
-        &mut bounds,
+        &mut counters,
+        bounds,
         height,
         slope,
         edge_height,
         edge_slope,
         raise,
-        sim_world,
+        world,
     );
-    (*l, *r, *t, *b) = (bounds[0], bounds[1], bounds[2], bounds[3]);
-}
-
-// ---- the picks through a screen point
-
-fn screen_line(at: *const Ge2DPoint) -> Ge3DLine {
-    let mut line = Ge3DLine::default();
-    ee_gamecpp_map_screen_line(at, &mut line);
-    line
-}
-
-/// EEMap::PickScreenTile: the tile the ray through a screen point hits (optionally at the water surface).
-pub fn ee_gamecpp_mx_pick_tile(
-    map: *mut c_void,
-    at: *const Ge2DPoint,
-    x: *mut i32,
-    y: *mut i32,
-    water: bool,
-) -> *mut c_void {
-    let line = screen_line(at);
-    ee_gamecpp_map_tile_on_line(map, &line, x, y, water)
-}
-
-/// EEMap::GetLocationAt: the tile and the point the ray through a screen point hits.
-pub fn ee_gamecpp_mx_location_at(
-    map: *mut c_void,
-    at: *const Ge2DPoint,
-    out: *mut Ge3DPoint,
-    water: bool,
-) -> *mut c_void {
-    let line = screen_line(at);
-    ee_gamecpp_map_location_on_line(map, &line, out, water)
+    let fields = &mut world.map_by_handle_mut(map as u64).expect("terrain edit on installed map").rts;
+    fields.mL195600 = counters.mL195600;
+    fields.mL195604 = counters.mL195604;
 }
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
@@ -416,30 +312,28 @@ fn context(
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
-pub fn ee_gamecpp_mx_load(
+pub fn load(
     owner: &'static crate::sim_world::WorldCell,
-    map: *mut c_void,
+    map: P,
     file: FileHandle,
     major: u32,
     minor: u32,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let m = map as P;
-    let mut c = context(owner, m, file, major, minor);
+    let mut c = context(owner, map, file, major, minor);
     ee_units_map_load(&mut c, major, minor, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
-pub fn ee_gamecpp_mx_save(
+pub fn save(
     owner: &'static crate::sim_world::WorldCell,
-    map: *mut c_void,
+    map: P,
     file: FileHandle,
     major: u32,
     minor: u32,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    let m = map as P;
-    let mut c = context(owner, m, file, major, minor);
+    let mut c = context(owner, map, file, major, minor);
     ee_units_map_save(&mut c, sim_world)
 }
 

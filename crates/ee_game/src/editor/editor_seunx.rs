@@ -1,9 +1,5 @@
-//! The unit tab's host ops that were C++ statement sequences (`ee_screenscpp_seun`, Scenario Editor/EESEUnit.cpp;
-//! the scenario editor lane's round 4): the placement tools, the
-//! build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
-//! view, the class pick, the mouse and keys; composed here of single C++ statements (`EE_SCREENS_SEUNX_*`,
-//! `ee_screenscpp_seunx`) in the C++'s order. The placement action's calls (`ee_screens_sew_*`) are Rust and are
-//! called through [`Sew`]. [`compose`] answers an `EE_SCREENS_SEUN_OP_*` op or `None` for the C++'s.
+//! Unit tab gestures and placement previews. The host resolves registered actions
+//! and applies each typed placement through the same payload used by replay.
 
 // c_long is 32 bits on Windows, 64 elsewhere: its casts stay for the other targets
 #![allow(clippy::unnecessary_cast)]
@@ -11,6 +7,7 @@
 use ee_base::math::types::Ge2DPoint;
 
 use crate::editor::editor_unit::*;
+use crate::editor::editor_whole::{SewGate, SewWall};
 
 // Statements take p1 and p2 operands and borrow the result handle.
 /// The actions: `new EESEAMouseClick`, `new EESEALasso`, `new EESEARust(kSEAPlaceUnit)`, `(kSEAPlaceGate)`,
@@ -136,11 +133,11 @@ const NODE_KIND_WALL: i32 = 6;
 /// Each statement borrows a result slot for any acquired handle.
 pub type Seunx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4], &mut usize) -> i32 + 'a;
 
-/// The placement action's Rust calls (`ee_screens_sew_*`), the action first.
+/// A gesture and the registered action that receives it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SewCall {
-    Wall(usize, f32, f32, f32, f32, i32, i32),
-    Gate(usize, i32, i32, i32, i32, i32),
+    Wall(usize, SewWall),
+    Gate(usize, SewGate),
     Moving(usize),
     Cancel(usize),
     PickUp(usize, u32),
@@ -148,7 +145,7 @@ pub enum SewCall {
     PlaceUnit(usize, i32),
 }
 
-/// The calls' answers (`ee_screens_sew_moving`'s, the others' 0).
+/// Only the move-state query returns a value.
 pub type Sew<'a> = dyn FnMut(SewCall) -> i32 + 'a;
 
 /// The three flags read while choosing a class from the editor palette.
@@ -294,7 +291,10 @@ pub fn compose(
             let end = floats(x, EE_SCREENS_SEUNX_WALL_END, tab);
             let action = mk(x, EE_SCREENS_SEUNX_SEW_ACTION, p[1], 0, [0; 4], z);
             let tech = on(x, EE_SCREENS_SEUNX_WALL_TECH, tab);
-            sew(SewCall::Wall(action, start[0], start[1], end[0], end[1], i[0], tech));
+            sew(SewCall::Wall(
+                action,
+                SewWall { start: (start[0], start[1]), end: (end[0], end[1]), player: i[0], technology: tech },
+            ));
             0
         }
         EE_SCREENS_SEUN_OP_PLACE_GATE => {
@@ -304,7 +304,7 @@ pub fn compose(
             let tile_y = on(x, EE_SCREENS_SEUNX_GATE_TILE_Y, tab);
             let tech = on(x, EE_SCREENS_SEUNX_GATE_TECH, tab);
             let direction = on(x, EE_SCREENS_SEUNX_GATE_DIRECTION, tab);
-            sew(SewCall::Gate(action, tile_x, tile_y, i[0], tech, direction));
+            sew(SewCall::Gate(action, SewGate { x: tile_x, y: tile_y, player: i[0], technology: tech, direction }));
             0
         }
         EE_SCREENS_SEUN_OP_CLEAR_GHOSTS => {

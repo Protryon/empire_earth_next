@@ -197,6 +197,11 @@ impl Formation {
         Some(Self { fields, references: 1 })
     }
 
+    /// The menu sends the type of the formation it will hand to the selected group.
+    pub fn kind(&self) -> i32 {
+        self.fields.mType
+    }
+
     fn install(self, store: &mut FormationStore) -> u64 {
         let id = store.next_id;
         store.next_id += 1;

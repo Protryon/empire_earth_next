@@ -5,22 +5,18 @@
 
 use crate::gamecpp::globals::get;
 
-/// `ee_physics_post(gPhysics, 0x509)`.
 pub fn physics_post_init() {
-    crate::physics::ee_physics_post(get!(gPhysics), 0x509);
+    crate::physics::Physics::current().post_init();
 }
 
-/// `ee_physics_run_owed_ticks(gPhysics)`.
 pub fn physics_run_owed_ticks(_sim_world: &mut ee_sim::World) {
-    crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
+    crate::physics::Physics::current().run_owed_ticks();
 }
 
-/// `ee_physics_init(gPhysics)`.
 pub fn physics_init(sim_world: &mut ee_sim::World) {
-    crate::physics::ee_physics_init(get!(gPhysics), sim_world);
+    crate::physics::Physics::current().init(sim_world);
 }
 
-/// `ee_physics_post(gPhysics, 0x508)` (the dialog shown).
 pub fn sc_mg_show_dialog() -> u32 {
     crate::iced_ui::hud_model::dialog::dismiss()
 }
@@ -34,14 +30,14 @@ pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
     );
 }
 
-/// `ee_gamecpp_startup_set_data_paths()`.
+/// `set_data_paths()`.
 pub fn set_data_paths() {
-    crate::gamecpp::startup::ee_gamecpp_startup_set_data_paths();
+    crate::gamecpp::startup::set_data_paths();
 }
 
-/// `ee_gamecpp_startup_data_paths()` (the single player screen's).
+/// `update_data_paths()` (the single player screen's).
 pub fn rc_show_single_player(sim_world: &mut ee_sim::World) {
-    crate::gamecpp::startup::ee_gamecpp_startup_data_paths(sim_world);
+    crate::gamecpp::startup::update_data_paths(sim_world);
 }
 
 /// `exit_game()`.
@@ -64,11 +60,6 @@ pub fn mfb_release_grab_scroll() {
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
 }
 
-/// `&gWorld` (gamecpp global_objects.rs' storage).
-fn world(sim_world: &ee_sim::World) -> *mut core::ffi::c_void {
-    sim_world.shared.host_world_ptr().cast()
-}
-
 /// `gWorld.ClearGhostUnits()`.
 pub fn world_clear_ghosts(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(owner) = rec.owner {
@@ -83,7 +74,7 @@ pub fn ug_prepare_save(sim_world: &mut ee_sim::World) {
 
 /// `gWorld.RestartUnits()`.
 pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, true, sim_world);
+    crate::gamecpp::world::sight_all(owner, true, sim_world);
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
@@ -93,24 +84,18 @@ pub fn ug_apply_engines(owner: &crate::sim_world::WorldCell, seed: u32, sim_worl
         let arena = &mut *sim_world;
         arena.set_ai_seed(seed)
     });
-    crate::gamecpp::world::apply_engines(
-        owner,
-        world(sim_world) as usize,
-        seed,
-        crate::gamecpp::state::Start::New,
-        sim_world,
-    );
+    crate::gamecpp::world::apply_engines(owner, seed, crate::gamecpp::state::Start::New, sim_world);
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
 pub fn sc_cl_unpause() {
-    crate::gamecpp::world::ee_gamecpp_world_pause(false);
+    crate::gamecpp::world::pause(false);
 }
 
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     let max = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers;
-    crate::gamecpp::world::ee_gamecpp_world_set_count(owner, world(sim_world), false, max as u32, sim_world);
+    crate::gamecpp::world::set_player_count(owner, max as u32, sim_world);
 }
 
 /// `gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim; nonzero -> true, as the C++ `bool` return).

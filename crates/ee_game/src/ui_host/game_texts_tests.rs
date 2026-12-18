@@ -61,7 +61,7 @@ fn the_campaign_archive_and_header() {
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
          header_load(5, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
-         intro_set_file(FileHandle(31))\nintro_set_flag(2, true)\nheader_delete(5)"
+         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)\nheader_delete(5)"
     );
     // a header that does not load: 1 for Start, 0 for the header's question
     for (which, r) in [(EE_SCREENS_TEXT_CS_START, 1), (EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0)] {
@@ -181,7 +181,7 @@ fn the_scenario_intro() {
     assert_eq!(
         f.calls(),
         "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
-         header_load(5, FileHandle(9))\nintro_media_from_header(5)\nintro_set_file(FileHandle(9))\nintro_set_flag(2, false)\n\
+         header_load(5, FileHandle(9))\nintro_media_from_header(5)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
          load_scenario_name_from_spec(FileHandle(9))\nheader_delete(5)"
     );
     let mut f = Fake::default();

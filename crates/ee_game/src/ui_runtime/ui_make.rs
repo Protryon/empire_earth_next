@@ -4,11 +4,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::c_void;
-use core::ptr;
 
 use crate::ui_runtime::world_form::{self, FormSpec, Slot};
-
-pub(crate) use crate::hud::main_form_fields::RustMainGameForm;
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
@@ -36,9 +33,7 @@ pub(crate) fn uim_delete_wstring(text: usize) {
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
         let id = crate::gamecpp::render_to::ScreenCapture::request(size);
-        if ui.post(0x41b, id as *mut c_void, usize::from(plain) as *mut c_void, true) != 0 {
-            crate::gamecpp::render_to::ScreenCapture::remove(id);
-        }
+        crate::ui_runtime::ui_objects::UiSignal::Capture { request: id, plain }.post_to(&ui);
     }
 }
 
@@ -53,12 +48,11 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
 
 /// Only the registered allocation can be destroyed, even during a recursive callback.
-pub(crate) fn drop_form(form: *mut c_void, sim_world: &mut ee_sim::World) {
-    let Some(state) = world_form::get(form) else { return };
+pub(crate) fn drop_form(form: usize, sim_world: &mut ee_sim::World) {
+    let Some(state) = world_form::get_by_key(form) else { return };
     if !state.begin_destroy() {
         return;
     }
-    let form = ptr::with_exposed_provenance_mut::<c_void>(state.address());
     state.dispatch(Slot::Destroy, sim_world);
     crate::ui_runtime::world_stack::forget(form);
     state.unregister();
@@ -89,13 +83,13 @@ pub(crate) fn um_new_editor(manager: usize, sim_world: &mut ee_sim::World) {
         fields.set_editor_form(form);
     } else {
         // Construction may reenter teardown. Do not attach to a replacement manager.
-        drop_form(form, sim_world);
+        drop_form(form.expose_provenance(), sim_world);
     }
 }
 
 /// Deletes `manager->GetScenarioEditorForm()`.
 pub(crate) fn um_delete_editor(manager: usize, sim_world: &mut ee_sim::World) {
-    drop_form(crate::ui_host::obj_direct::um_editor_form(manager) as *mut c_void, sim_world);
+    drop_form(crate::ui_host::obj_direct::um_editor_form(manager), sim_world);
 }
 
 /// Allocate the UI manager and register it before the first form opens.
@@ -116,7 +110,10 @@ pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World)
     if let Some(m) = crate::gamecpp::globals::sound_manager() {
         ee_audio::sound::menu_music::release(m);
     }
-    drop_form(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME), sim_world);
+    drop_form(
+        crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME).expose_provenance(),
+        sim_world,
+    );
     crate::ui_runtime::world_stack::reset();
     // World forms release their private copies before the shared database bindings.
     crate::input::hotkeyobj::delete_all();

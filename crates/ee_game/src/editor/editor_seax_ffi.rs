@@ -20,8 +20,7 @@ mod sys {
     pub(crate) use crate::gamecpp::editor_actions_host::seax as ee_screenscpp_seax;
 }
 
-/// An op of the C++'s merged hosts in `ee_screenscpp_seax` (`EE_SCREENS_SEAX_SEA` + an `EE_SCREENS_SEA_*` op, `_SEW` +
-/// `EE_SCREENS_SEW_OP_*`, `_SEP` + `EE_SCREENS_SEP_*`, `_SEU` + `EE_SCREENS_SEU_*`).
+/// Dispatch a remaining action, placement or selection statement.
 pub(crate) fn host(
     owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
@@ -228,17 +227,19 @@ impl SeaxHost for Seax<'_> {
             #[cfg(not(test))]
             EE_SCREENS_SEAX_BUILD_GATE => {
                 let owner = self.0.expect("queued gate placement");
-                ee_sim::units::ucb_gate::game::build(owner, [a.i[0], a.i[1]], a.i[2], a.i[3], a.i[4], sim_world);
+                ee_sim::units::ucb_gate::GateOrder {
+                    tile: [a.i[0], a.i[1]],
+                    player: a.i[2],
+                    technology: a.i[3],
+                    direction: a.i[4],
+                }
+                .apply(owner, sim_world);
                 return 0;
             }
             #[cfg(not(test))]
             EE_SCREENS_SEAX_WORLD_RESET => {
                 let owner = self.0.expect("queued editor reset");
-                crate::gamecpp::world::ee_gamecpp_world_reset(
-                    owner,
-                    crate::gamecpp::records::world_handle(&sim_world.shared) as *mut c_void,
-                    sim_world,
-                );
+                crate::gamecpp::world::reset(owner, sim_world);
                 return 0;
             }
             EE_SCREENS_SEAX_GHOST_COUNT => return self.0.map_or(0, |_p| ghosts::count_in(sim_world) as u32 as isize),

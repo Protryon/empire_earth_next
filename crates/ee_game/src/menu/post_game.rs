@@ -79,8 +79,7 @@ pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD: u32 = 0x90;
 pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME: u32 = 0x91;
 
 const PGS_FORM_CAMPAIGN_SELECT: u32 = crate::iced_ui::FORM_CAMPAIGN_SCENARIO;
-/// The statistics' history as the summary reads it (`gWorld.mStatistics`, `ee_screenscpp_pgs_history`).
-#[repr(C)]
+/// Archived match metadata and starting resource levels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensPgsHistory {
     /// The number of records (the first is no player's).
@@ -109,9 +108,8 @@ impl EeScreensPgsHistory {
     }
 }
 
-/// A player's statistics record (`ee_screenscpp_pgs_record`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A single player as displayed by the post-game summary.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensPgsRecord {
     pub colour: [f32; 3],
     pub result: i32,
@@ -133,30 +131,6 @@ pub struct EeScreensPgsRecord {
     /// Series 12's point count and its second point's value (0 without one).
     pub epoch_points: u32,
     pub epoch_second: u32,
-}
-
-impl Default for EeScreensPgsRecord {
-    fn default() -> Self {
-        EeScreensPgsRecord {
-            colour: [0.0; 3],
-            result: 0,
-            team: 0,
-            end_time: 0,
-            resources: [0; 7],
-            score: 0,
-            economy_score: 0,
-            epoch_score: 0,
-            military_score: 0,
-            tech_score: 0,
-            slot: 0,
-            human: false,
-            values: [0; 31],
-            territory: 0,
-            increases: 0,
-            epoch_points: 0,
-            epoch_second: 0,
-        }
-    }
 }
 
 /// A player's report to the stats server (`EEPGSPlayerReport`).
@@ -218,7 +192,7 @@ pub trait PostGameHost {
         crate::iced_ui::creates_toolkit_form(PGS_FORM_CAMPAIGN_SELECT)
     }
     /// Raw statistics in recording order, before the summary prunes and combines the graphs.
-    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint>;
+    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint];
 }
 
 const EPOCHS: u32 = 12;

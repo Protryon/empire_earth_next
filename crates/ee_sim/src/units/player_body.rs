@@ -2221,7 +2221,7 @@ pub mod game {
                     0
                 }
                 fn keep_mobile(&mut self, group: u64, sim_world: &mut crate::World) {
-                    crate::units::ag_host::ee_units_ag_keep_mobile(self.world_owner(),group, sim_world);
+                    crate::units::ag_host::GroupAction::KeepMobile.apply(self.world_owner(),group, sim_world);
                 }
                 fn plan_patrol(&mut self, group: u64, sim_world: &mut crate::World) {
                     // Restoring a patrol enqueues patrol goals, never local order markers.

@@ -996,7 +996,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
-        fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+        fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
             unreachable!("records == 0")
         }
         fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
@@ -1079,13 +1079,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::menu::chat::ChatHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+        fn call(&mut self, _op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn text(&mut self, _which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }

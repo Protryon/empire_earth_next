@@ -8,14 +8,34 @@
 use super::*;
 use crate::gfx::effect_obj::tests::{never, setup, take};
 
-fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld, _: &ee_sim::World) -> u32 {
-    0
-}
-fn no_units(
-    _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _: &ee_sim::World,
-) -> (u32, Option<ee_sim::ids::GroupId>, crate::gfx::goal_markers::EeGfxGoalPlayer) {
-    (0, None, crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 })
+use crate::gfx::goal_markers::{EeGfxGoalStep, EeGfxGoalUnit, GoalSegment, MarkerSelection};
+use ee_sim::ids::GroupId;
+
+struct EmptySelection;
+
+impl GoalQueries for EmptySelection {
+    fn player_count(&self, _: &ee_sim::World) -> u32 {
+        0
+    }
+    fn selection(&self, _: &ee_sim::World) -> MarkerSelection {
+        MarkerSelection::default()
+    }
+    fn unit(&self, _: GroupId, _: u32, _: &ee_sim::World) -> EeGfxGoalUnit {
+        never()
+    }
+    fn goal_count(&self, _: GroupId, _: u32, _: u32, _: &ee_sim::World) -> u32 {
+        never()
+    }
+    fn goal(&self, _: GroupId, _: GoalSegment, _: &ee_sim::World) -> EeGfxGoalStep {
+        never()
+    }
+    fn ground(
+        &self,
+        _: crate::gfx::effect_reads::EffectScope<'_>,
+        _: &ee_base::math::types::Ge3DPoint,
+    ) -> Option<ee_base::math::types::Ge3DPoint> {
+        never()
+    }
 }
 
 fn world_once() {
@@ -24,14 +44,7 @@ fn world_once() {
         let w = Box::leak(Box::new(EeGfxManagerWorld {
             damaged_tick: |_, _, _, _, _, _| never(),
             current: |_| None,
-            goals: EeGfxGoalHost {
-                player_count: player_zero,
-                player: no_units,
-                unit: |_, _, _, _| never(),
-                goal_count: |_, _, _, _, _| never(),
-                goal: |_, _, _, _| never(),
-                ground: |_, _| never(),
-            },
+            goals: &EmptySelection,
             memory_file: || never(),
             memory_file_data: |_| never(),
             memory_file_rewind: |_| never(),

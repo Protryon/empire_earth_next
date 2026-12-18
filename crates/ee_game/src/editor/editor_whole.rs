@@ -1,5 +1,5 @@
-//! The scenario editor's actions that live whole in Rust (round 16): their C++ classes are gone; one C++ action
-//! (`EESEARust`, `ee/EESEARust.h`) holds a [`SewAction`] and runs it. The kinds:
+//! Scenario editor actions. A queued game action owns a shared payload and runs it
+//! after registration. Each action variant holds its own inputs and pending state.
 //! - the save, test and exit actions (`EESEASaveScenario`, `EESEATestScenario`, `EESEAExitScenario`): the save
 //!   screen opened (the map prepared first in the editor), the editor left to test the scenario or not;
 //! - the quick save (`EESEAQuickSaveScenario`): the tab's settings stored, the editor's quick save action posted in
@@ -26,40 +26,6 @@ use ee_base::math::um::lrintf;
 use crate::editor::editor_actions::{area_rectangle, SeuDelete};
 use crate::editor::editor_place::{SepHost, SepMove, SepPlace};
 use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
-
-// ---- the kinds (`EESEARust`'s constructor: `object`, then a..d)
-
-/// `EESEASaveScenario`.
-pub const EE_SCREENS_SEW_SAVE: u32 = 1;
-/// `EESEATestScenario`.
-pub const EE_SCREENS_SEW_TEST: u32 = 2;
-/// `EESEAExitScenario`.
-pub const EE_SCREENS_SEW_EXIT: u32 = 3;
-/// `EESEAQuickSaveScenario` (object: the editor's `EEAQuickSaveLoad`, referenced while the action lives).
-pub const EE_SCREENS_SEW_QUICK_SAVE: u32 = 4;
-/// `EESEATechTree` (a first line, b last line, c player, d the left list); posted when made.
-pub const EE_SCREENS_SEW_TECH_TREE: u32 = 5;
-/// `EESEARotateUnits` (`ee_screens_sew_rotate` posts it).
-pub const EE_SCREENS_SEW_ROTATE: u32 = 6;
-/// `EESEAPaintArea` (a, b the first corner); posted when made.
-pub const EE_SCREENS_SEW_PAINT_AREA: u32 = 7;
-/// `EESEACreateBlankMap` (a width, b height, c terrain); posted when made.
-pub const EE_SCREENS_SEW_BLANK_MAP: u32 = 8;
-/// `EESEACreateRandomMap` (a size, b style); posted when made.
-pub const EE_SCREENS_SEW_RANDOM_MAP: u32 = 9;
-/// `EESEAPlaceWall` (`ee_screens_sew_wall` queues and posts).
-pub const EE_SCREENS_SEW_PLACE_WALL: u32 = 10;
-/// `EESEAPlaceGate` (`ee_screens_sew_gate` queues and posts).
-pub const EE_SCREENS_SEW_PLACE_GATE: u32 = 11;
-/// `EESEAPlaceUnit` (`ee_screens_sew_place_unit` queues and posts).
-pub const EE_SCREENS_SEW_PLACE_UNIT: u32 = 12;
-/// `EESEAMoveUnit` (`ee_screens_sew_pick_up`, `_put_down`, `_cancel`).
-pub const EE_SCREENS_SEW_MOVE_UNIT: u32 = 13;
-/// `EESEADeleteUnit` (a the unit's id, or -1: the player b's selection, all of it when c != 0); posted when made
-/// (the one unit only when it exists).
-pub const EE_SCREENS_SEW_DELETE_UNIT: u32 = 14;
-/// `EESEAChangeWorldPlayerCount` (a: the count): `gMaxPlayers` set when it runs (round 6: the player tab's count).
-pub const EE_SCREENS_SEW_PLAYER_COUNT: u32 = 4000;
 
 // ---- the host's ops (`ee_screenscpp_sew`: `p` a pointer, `i` up to 8 integers, `f` up to 4 floats, in and out)
 
@@ -282,8 +248,19 @@ pub enum SewKind {
     Text(Localization),
 }
 
-/// An `EESEARust`'s action (opaque to C++; the action's record holds it: `game_actions.rs`).
-/// Typed shared reference to a whole editor action (`game_actions.rs`).
+impl SewKind {
+    pub(crate) fn paint_area(x: i32, y: i32) -> Self {
+        Self::PaintArea { start: (x, y), end: (x, y), rectangle: [x, y, x, y] }
+    }
+    pub(crate) fn delete_unit(id: u32) -> Self {
+        Self::DeleteUnit { id, player: 0, group: false }
+    }
+    pub(crate) fn delete_selection(player: i32, group: bool) -> Self {
+        Self::DeleteUnit { id: u32::MAX, player, group }
+    }
+}
+
+/// A shared editor action. The queue and a placement gesture may both retain it.
 #[derive(Clone)]
 pub struct SewActionRef(std::sync::Arc<std::sync::Mutex<PostedAction>>);
 
@@ -376,43 +353,12 @@ pub struct SewAction {
 }
 
 impl SewAction {
-    /// The action of `kind` (its `EESEARust` `owner`; `object` and a..d as the kinds say); None for an unknown kind.
-    /// The quick save's object is referenced.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new<H: SewHost + ?Sized>(
-        h: &mut H,
-        owner: usize,
-        kind: u32,
-        object: usize,
-        a: i32,
-        b: i32,
-        c: i32,
-        d: i32,
-        sim_world: &mut ee_sim::World,
-    ) -> Option<SewAction> {
-        let _ = c;
-        let kind = match kind {
-            EE_SCREENS_SEW_SAVE => SewKind::Save,
-            EE_SCREENS_SEW_TEST => SewKind::Test,
-            EE_SCREENS_SEW_EXIT => SewKind::Exit,
-            EE_SCREENS_SEW_QUICK_SAVE => {
-                h.op(EE_SCREENS_SEW_OP_REFERENCE, object, &mut [0; 8], &mut [0.0; 4], sim_world);
-                SewKind::QuickSave { quick_save: object }
-            }
-            EE_SCREENS_SEW_TECH_TREE => SewKind::TechTree { first: a, last: b, left: d != 0 },
-            EE_SCREENS_SEW_ROTATE => SewKind::Rotate { yaw: 0.0 },
-            EE_SCREENS_SEW_PAINT_AREA => SewKind::PaintArea { start: (a, b), end: (a, b), rectangle: [a, b, a, b] },
-            EE_SCREENS_SEW_BLANK_MAP => SewKind::BlankMap { width: a as u32, height: b as u32, terrain: c },
-            EE_SCREENS_SEW_RANDOM_MAP => SewKind::RandomMap { size: a as u32, style: b as u32 },
-            EE_SCREENS_SEW_PLACE_WALL => SewKind::PlaceWall { walls: Vec::new() },
-            EE_SCREENS_SEW_PLACE_GATE => SewKind::PlaceGate { gates: Vec::new() },
-            EE_SCREENS_SEW_PLACE_UNIT => SewKind::PlaceUnit(SepPlace::default()),
-            EE_SCREENS_SEW_MOVE_UNIT => SewKind::MoveUnit(SepMove::default()),
-            EE_SCREENS_SEW_DELETE_UNIT => SewKind::DeleteUnit { id: a as u32, player: b, group: c != 0 },
-            EE_SCREENS_SEW_PLAYER_COUNT => SewKind::PlayerCount { count: a as u32 },
-            _ => return None,
-        };
-        Some(SewAction { owner, kind })
+    /// A quick save retains its target until the matching release in `free`.
+    pub fn new<H: SewHost + ?Sized>(h: &mut H, owner: usize, kind: SewKind, sim_world: &mut ee_sim::World) -> Self {
+        if let SewKind::QuickSave { quick_save } = kind {
+            h.op(EE_SCREENS_SEW_OP_REFERENCE, quick_save, &mut [0; 8], &mut [0.; 4], sim_world);
+        }
+        Self { owner, kind }
     }
 
     fn post<H: SewHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -958,17 +904,8 @@ mod tests {
         }
     }
 
-    fn make(
-        h: &mut Rec,
-        kind: u32,
-        object: usize,
-        a: i32,
-        b: i32,
-        c: i32,
-        d: i32,
-        sim_world: &mut ee_sim::World,
-    ) -> SewAction {
-        let mut action = SewAction::new(h, 0x100, kind, object, a, b, c, d, sim_world).unwrap();
+    fn make(h: &mut Rec, kind: SewKind, sim_world: &mut ee_sim::World) -> SewAction {
+        let mut action = SewAction::new(h, 0x100, kind, sim_world);
         action.begin(h, sim_world);
         action
     }
@@ -977,7 +914,7 @@ mod tests {
     fn player_count_sets_the_world_count_when_it_runs() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_PLAYER_COUNT, 0, 5, 0, 0, 0, sim_world);
+        let mut a = make(&mut h, SewKind::PlayerCount { count: 5 }, sim_world);
         assert!(h.log.is_empty());
         a.run(&mut h, sim_world);
         assert_eq!(h.log, [format!("{EE_SCREENS_SEW_OP_SET_MAX_PLAYERS} p0 [5, 0, 0, 0, 0] [0.0, 0.0, 0.0]")]);
@@ -1052,10 +989,10 @@ mod tests {
             }
         }
         let mut h = Units(Rec::new());
-        let mut a = SewAction::new(&mut h, 0x100, EE_SCREENS_SEW_DELETE_UNIT, 0, 7, 0, 0, 0, sim_world).unwrap();
+        let mut a = SewAction::new(&mut h, 0x100, SewKind::delete_unit(7), sim_world);
         a.begin(&mut h, sim_world);
         a.run(&mut h, sim_world);
-        let mut b = SewAction::new(&mut h, 0x200, EE_SCREENS_SEW_DELETE_UNIT, 0, 8, 0, 0, 0, sim_world).unwrap();
+        let mut b = SewAction::new(&mut h, 0x200, SewKind::delete_unit(8), sim_world);
         b.begin(&mut h, sim_world);
         let post = EE_SCREENS_SEW_OP_POST;
         assert_eq!(
@@ -1073,9 +1010,9 @@ mod tests {
     fn delete_of_a_selection_posts_at_once() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 1, 0, sim_world);
+        let mut a = make(&mut h, SewKind::delete_selection(2, true), sim_world);
         a.run(&mut h, sim_world);
-        let mut b = make(&mut h, EE_SCREENS_SEW_DELETE_UNIT, 0, -1, 2, 0, 0, sim_world);
+        let mut b = make(&mut h, SewKind::delete_selection(2, false), sim_world);
         b.run(&mut h, sim_world);
         let post = EE_SCREENS_SEW_OP_POST;
         assert_eq!(
@@ -1090,17 +1027,21 @@ mod tests {
     }
 
     #[test]
-    fn unknown_kind_is_none() {
+    fn paint_area_starts_at_the_initial_corner() {
         let sim_world = &mut ee_sim::World::new();
-        assert!(SewAction::new(&mut Rec::new(), 1, 99, 0, 0, 0, 0, 0, sim_world).is_none());
+        let mut host = Rec::new();
+        let mut action = make(&mut host, SewKind::paint_area(-1, 5), sim_world);
+        assert_eq!(action.area(), [-1, 5, -1, 5]);
+        action.area_corner(&mut host, -1, 5, sim_world);
+        assert_eq!(host.log.len(), 1);
     }
 
     #[test]
     fn save_test_exit() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        for kind in [EE_SCREENS_SEW_SAVE, EE_SCREENS_SEW_TEST, EE_SCREENS_SEW_EXIT] {
-            make(&mut h, kind, 0, 0, 0, 0, 0, sim_world).run(&mut h, sim_world);
+        for kind in [SewKind::Save, SewKind::Test, SewKind::Exit] {
+            make(&mut h, kind, sim_world).run(&mut h, sim_world);
         }
         assert_eq!(
             h.log,
@@ -1118,7 +1059,7 @@ mod tests {
     fn quick_save_references_its_object() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_QUICK_SAVE, 0x55, 0, 0, 0, 0, sim_world);
+        let mut a = make(&mut h, SewKind::QuickSave { quick_save: 0x55 }, sim_world);
         a.run(&mut h, sim_world);
         a.free(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
@@ -1147,7 +1088,7 @@ mod tests {
     fn tech_tree_posts_when_made_and_fills_the_list() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        make(&mut h, EE_SCREENS_SEW_TECH_TREE, 0, 3, 9, 2, 1, sim_world).run(&mut h, sim_world);
+        make(&mut h, SewKind::TechTree { first: 3, last: 9, left: true }, sim_world).run(&mut h, sim_world);
         assert_eq!(h.log[0], "1 p256 [0, 0, 0, 0, 0] [0.0, 0.0, 0.0]");
         assert_eq!(h.log[1], "10 p0 [1, 3, 9, 0, 0] [0.0, 0.0, 0.0]");
     }
@@ -1156,7 +1097,7 @@ mod tests {
     fn rotation_keeps_the_yaw() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_ROTATE, 0, 0, 0, 0, 0, sim_world);
+        let mut a = make(&mut h, SewKind::Rotate { yaw: 0. }, sim_world);
         assert!(h.log.is_empty());
         a.rotate(&mut h, 0.75, sim_world);
         a.run(&mut h, sim_world);
@@ -1167,7 +1108,7 @@ mod tests {
     fn paint_area_follows_the_corner() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, EE_SCREENS_SEW_PAINT_AREA, 0, 5, 6, 0, 0, sim_world);
+        let mut a = make(&mut h, SewKind::paint_area(5, 6), sim_world);
         assert_eq!(a.area(), [5, 6, 5, 6]);
         a.area_corner(&mut h, 2, 9, sim_world);
         assert_eq!(a.area(), [2, 6, 5, 9]);
@@ -1181,7 +1122,7 @@ mod tests {
     fn walls_and_gates_run_last_queued_first() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        let mut w = make(&mut h, EE_SCREENS_SEW_PLACE_WALL, 0, 0, 0, 0, 0, sim_world);
+        let mut w = make(&mut h, SewKind::PlaceWall { walls: Vec::new() }, sim_world);
         w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: 1, technology: 7 }, sim_world);
         w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: 2, technology: 8 }, sim_world);
         h.log.clear();
@@ -1195,7 +1136,7 @@ mod tests {
                 "45 p0 [1, 7, 0, 0, 0] [0.0, 0.0, 0.0]",
             ]
         );
-        let mut g = make(&mut h, EE_SCREENS_SEW_PLACE_GATE, 0, 0, 0, 0, 0, sim_world);
+        let mut g = make(&mut h, SewKind::PlaceGate { gates: Vec::new() }, sim_world);
         h.ghosts_ok = false;
         h.log.clear();
         assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }, sim_world));
@@ -1222,7 +1163,7 @@ mod tests {
     fn blank_map_without_a_file_scatters_ambients_of_its_terrain() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::new();
-        make(&mut h, EE_SCREENS_SEW_BLANK_MAP, 0, 40, 40, 7, 0, sim_world).run(&mut h, sim_world);
+        make(&mut h, SewKind::BlankMap { width: 40, height: 40, terrain: 7 }, sim_world).run(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["1", "13", "14", "15", "16", "28", "31", "29", "32", "33", "34", "35", "36"]);
         assert_eq!(h.log[4], "16 p0 [40, 40, 0, 7, 0] [0.0, 0.0, 0.0]");
@@ -1296,7 +1237,7 @@ mod tests {
         // gaia, a human at epoch 5, an observer, the local human at epoch 3, a computer at epoch 1
         h.players = vec![(false, false, 0), (false, true, 5), (true, true, 1), (false, true, 3), (false, false, 1)];
         h.log.clear();
-        let mut a = SewAction::new(&mut h, 1, EE_SCREENS_SEW_RANDOM_MAP, 0, 2, 4, 0, 0, sim_world).unwrap();
+        let mut a = SewAction::new(&mut h, 1, SewKind::RandomMap { size: 2, style: 4 }, sim_world);
         a.run(&mut h, sim_world);
         assert!(h.log.iter().any(|l| l == "random [0, 1, 3, 4] local 0 style 4 epoch 3 size 2"), "{:?}", h.log);
         assert!(h.log.iter().any(|l| l == "16 p0 [100, 90, 0, 0, 0] [0.0, 0.0, 0.0]"));

@@ -953,7 +953,7 @@ pub(crate) unsafe fn init_globals(
     let w = sim_world.shared.host_world_ptr();
     crate::gamecpp::camera_io::initialize(camera);
     crate::rts::world::ffi::construct_direct(w as usize, &sim_world.shared);
-    crate::gamecpp::world::ee_gamecpp_world_init(sim_world);
+    crate::gamecpp::world::init(sim_world);
 
     ({
         let world = &mut *sim_world;
@@ -964,7 +964,7 @@ pub(crate) unsafe fn init_globals(
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
     init_game_options(epochs, &mut (*st).mGameOptions);
     (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(true)));
-    crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
+    crate::gamecpp::state::initialize(crate::gamecpp::state::StagedGame::current());
 
     crate::gamecpp::ambient_io::init_game();
 

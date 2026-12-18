@@ -15,23 +15,23 @@ struct FakeChatInputHost {
 }
 
 impl ChatHost for FakeChatInputHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
-            EE_SCREENS_GAME_CH_OBSERVER => u32::from(self.is_observer),
-            EE_SCREENS_OP_RADIO => u32::from(a == self.active_radio),
+            ChatOp::Observer => u32::from(self.is_observer),
+            ChatOp::Checked(a) => u32::from(a == self.active_radio),
             _ => 0,
         }
     }
 
-    fn text(&mut self, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        if which == EE_SCREENS_TEXT_EDIT {
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        if which == ChatText::Input {
             self.text.as_bytes().to_vec()
         } else {
             Vec::new()
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
 
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
@@ -178,36 +178,36 @@ struct ModelChatHost {
 }
 
 impl ChatHost for ModelChatHost {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::iced_ui::nav::HotKey;
         use crate::menu::chat::*;
         let m = &mut self.model;
         match op {
-            crate::hud::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER => 1,
-            EE_SCREENS_GAME_CH_OBSERVER => u32::from(self.observer),
-            EE_SCREENS_GAME_CH_PLAYER_TYPE => self.player_type,
-            EE_SCREENS_GAME_CH_CHAT_TYPE => {
+            ChatOp::HasPlayer => 1,
+            ChatOp::Observer => u32::from(self.observer),
+            ChatOp::PlayerType => self.player_type,
+            ChatOp::Recipient(a) => {
                 self.chat_types.push(a);
                 0
             }
-            EE_SCREENS_OP_CH_SEND_KEYS => {
+            ChatOp::BindSend(a) => {
                 m.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event: a });
                 0
             }
-            EE_SCREENS_OP_CH_HOT_KEY => {
+            ChatOp::Hotkey(a, b, c) => {
                 m.add_hot_key(HotKey { key: a, modifier: b, event: c });
                 0
             }
-            crate::menu::settings_form::EE_SCREENS_OP_CHECK_RADIO => {
+            ChatOp::Check(a) => {
                 self.fired.extend(m.check_radio(a));
                 0
             }
-            EE_SCREENS_OP_RADIO => u32::from(m.radio_checked(a)),
-            crate::menu::menus::EE_SCREENS_OP_SHOW => {
+            ChatOp::Checked(a) => u32::from(m.radio_checked(a)),
+            ChatOp::Display(a, b) => {
                 m.set_display_mode(a, b);
                 0
             }
-            crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
+            ChatOp::OnTrigger(a, b, c) => {
                 m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c);
                 0
             }
@@ -215,15 +215,15 @@ impl ChatHost for ModelChatHost {
         }
     }
 
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        if which == EE_SCREENS_TEXT_EDIT {
-            self.model.edit_text(arg)
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        if which == ChatText::Input {
+            self.model.edit_text(CTL_EDIT)
         } else {
             Vec::new()
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
 
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
@@ -256,7 +256,7 @@ fn the_open_writes_the_model_and_tab_cycles_its_radios() {
     assert!(host.model.radio_checked(CTL_ALLY));
     assert_eq!(host.fired, vec![EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES]);
     // a radio checked again fires nothing
-    host.call(crate::menu::settings_form::EE_SCREENS_OP_CHECK_RADIO, CTL_ALLY, 0, 0, sim_world);
+    host.call(ChatOp::Check(CTL_ALLY), sim_world);
     assert_eq!(host.fired.len(), 2);
 }
 
@@ -270,4 +270,19 @@ fn an_observers_open_hides_the_radios_on_the_model() {
     }
     assert!(host.model.radio_checked(CTL_ALL));
     assert!(Snapshot::read(&mut host, sim_world).is_observer);
+}
+
+#[test]
+fn typed_recipient_requests_preserve_the_network_order() {
+    let mut host = ModelChatHost::default();
+    let world = &mut ee_sim::World::new();
+    for event in [
+        EE_SCREENS_CH_SEND_TYPE_ALL,
+        EE_SCREENS_CH_SEND_TYPE_ALLIES,
+        EE_SCREENS_CH_SEND_TYPE_ENEMIES,
+        EE_SCREENS_CH_SEND_TYPE_CUSTOM,
+    ] {
+        assert_eq!(crate::menu::chat::dispatch(&mut host, event, world), Some(0));
+    }
+    assert_eq!(host.chat_types, [0, 1, 2, 3]);
 }

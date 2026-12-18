@@ -93,7 +93,7 @@ impl GaCpp for CommandContext<'_> {
             }
             EE_SCREENS_GAH_E_LOAD => {
                 return i64::from(
-                    crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file(
+                    crate::gamecpp::persist_save::load_file(
                         file,
                         true,
                         true,
@@ -401,7 +401,7 @@ fn record_case(
         }
         // The world's unit i0, references and releases.
         _ if key == EE_SCREENS_GA_OP_WORLD_UNIT => {
-            crate::gamecpp::gameops_direct::world_unit(0, &[i[0] as u32 as i64], &[], sim_world)
+            crate::gamecpp::map::world_unit(i[0] as u32 as i64, sim_world) as i64
         }
         _ if key == EE_SCREENS_GA_OP_UNIT_REFERENCE => {
             crate::gamecpp::unit_reference(screen.action_owner(), p, sim_world);
@@ -553,32 +553,21 @@ impl GaHost for CommandContext<'_> {
         crate::gamecpp::mrecord::action_record(kind, values)
     }
     fn editor_call(&mut self, call: GaEditorCall, sim_world: &mut ee_sim::World) -> i64 {
-        use crate::editor::editor_actions_ffi as sea;
-        use crate::editor::editor_whole_ffi as sew;
+        use crate::editor::{editor_actions as sea, editor_actions_ffi::Selection};
         match call {
-            GaEditorCall::Click(message) => {
-                sea::ee_screens_seu_click(self.action_owner(), message as *mut c_void, sim_world)
-            }
+            GaEditorCall::Click(message) => sea::apply_click(&mut Selection(self.action_owner()), message, sim_world),
             GaEditorCall::ClickExecute { rotating } => {
-                return sea::ee_screens_seu_click_execute(self.action_owner(), rotating, sim_world) as i64
+                return sea::click_execute(&mut Selection(self.action_owner()), rotating, sim_world) as i64
             }
-            GaEditorCall::Lasso(message) => {
-                sea::ee_screens_seu_lasso_message(self.action_owner(), message as *mut c_void, sim_world)
-            }
+            GaEditorCall::Lasso(message) => Selection(self.action_owner()).lasso(message, sim_world),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::ee_screens_seu_lasso_in_rectangle(self.action_owner(), action, rectangle, sim_world)
+                sea::lasso_in_rectangle(&mut Selection(self.action_owner()), action, rectangle, sim_world)
             }
-            GaEditorCall::PaintRun(paint) => {
-                sea::ee_screens_sea_paint_run(self.action_owner(), &paint, &self.action_session().camera, sim_world)
-            }
-            GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
-                return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b, sim_world))
-            }
-            GaEditorCall::PaintFree(paint) => sea::ee_screens_sea_paint_free(&paint),
-            GaEditorCall::WholeRun(action) => {
-                sew::ee_screens_sew_run(&action, self.owner.expect("editor action world"), sim_world)
-            }
-            GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(&action, sim_world),
+            GaEditorCall::PaintRun(paint) => paint.run(self.action_owner(), &self.action_session().camera, sim_world),
+            GaEditorCall::PaintSetArea(paint, area) => return i64::from(paint.queue_area(area, sim_world)),
+            GaEditorCall::PaintFree(paint) => paint.clear(),
+            GaEditorCall::WholeRun(action) => action.run(self.owner.expect("editor action world"), sim_world),
+            GaEditorCall::WholeFree(action) => action.free(sim_world),
             GaEditorCall::DeleteFile(file) => file.free(),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::commands::runtime as actions;
@@ -844,7 +833,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_RUN_OWED => {
-            crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
+            crate::physics::Physics::current().run_owed_ticks();
             0
         }
         EE_SCREENS_GAH_N_RESET_FAST => {
@@ -852,7 +841,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES => {
-            crate::physics::ee_physics_clear_server_messages(get!(gPhysics));
+            crate::physics::Physics::current().clear_server_messages();
             0
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {

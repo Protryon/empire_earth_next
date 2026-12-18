@@ -323,13 +323,7 @@ pub(crate) fn ga_file(
             0
         }
         EE_SCREENS_GAH_E_WRITE => {
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
-                &r.data.file_name,
-                current_time() as u32,
-                file,
-                file,
-                sim_world,
-            );
+            crate::gamecpp::persist_save::write_save(&r.data.file_name, current_time() as u32, file, sim_world);
             0
         }
         EE_SCREENS_GAH_E_SAVE_INTO => {
@@ -665,16 +659,14 @@ pub(crate) fn ga(
             }
             0
         }
-        x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => {
-            crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
-                owner.expect("editor save requires world owner"),
-                &r.data.file_name,
-                current_time() as u32,
-                r.mFlag,
-                &r.data.description,
-                sim_world,
-            ) as i64
-        }
+        x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => crate::gamecpp::persist_save::save_game(
+            owner.expect("editor save requires world owner"),
+            &r.data.file_name,
+            current_time() as u32,
+            r.mFlag,
+            &r.data.description,
+            sim_world,
+        ) as i64,
         // Quick save sets the action's name before writing the memory
         // file. Both the save header and the destination spec use it.
         EE_SCREENS_GAH_E_TEXT_NAME => {

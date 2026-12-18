@@ -85,11 +85,10 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
 }
 
-/// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
-/// address) as an `int32_t`.
+/// Load a menu-owned header through the same reader as the game.
 pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
-    let header = header as *mut std::ffi::c_void;
-    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file, sim_world)
+    use crate::gamecpp::persist_parts;
+    super::fs_direct::with_header(header, |header| persist_parts::load_header_file(header, file, sim_world))
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's

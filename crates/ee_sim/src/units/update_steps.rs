@@ -490,12 +490,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn next_flight_state(&mut self, sim_world: &crate::World) -> u32 {
         self.note(49, 0, 0);
-        crate::units::ucn_noted::ee_units_ucn_next_flight_state(
-            self.owner,
-            self.queries.class,
-            self.queries.unit,
-            sim_world,
-        )
+        crate::units::ucn_noted::next_flight_state(self.owner, self.queries, sim_world)
     }
     fn update_armed(&mut self, sim_world: &mut crate::World) {
         self.note(54, 0, 0);

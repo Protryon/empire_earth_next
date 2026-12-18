@@ -1,7 +1,7 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ptr::{addr_of, null_mut};
+use core::ptr::addr_of;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -167,12 +167,15 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
         }
         CinematicCue::CloseMainForm => {
-            crate::ui_runtime::ui_objects::ui_post(0x419, crate::ui_runtime::ui_objects::main_game_form(), null_mut());
+            crate::ui_runtime::ui_objects::UiSignal::CloseForm(
+                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
+            )
+            .post();
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_form(),
+                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
                 if entering { 0x11 } else { 0 },
                 sim_world,
             );

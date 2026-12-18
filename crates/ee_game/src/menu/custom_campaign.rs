@@ -1,13 +1,6 @@
-//! The custom campaign form whole (form 34, opened by the play campaign screen's Custom Campaign): the campaign files
-//! of `data\Campaigns` that are not built in, the chosen one's description, and OK into its scenario choice; the
-//! original `EEUIEChooseCustomCampaignEvents.cpp`'s events and calls over a host ([`CustomCampaignHost`]) whose
-//! methods are each one toolkit or game call (`UI Events/EEScreens.cpp`). The form keeps no state of its own (the
-//! campaign form manager's fields are the game's, behind the host).
+//! Custom campaign picker. Iced sends commands and the driver posts legacy events.
+//! Both paths use the same selection, load and error handling.
 
-use crate::menu::menus::{
-    EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST,
-    EE_SCREENS_TEXT_CAMPAIGN_NAME,
-};
 use ee_base::plat_core::utf8;
 
 // ---- the events (EEScreenEvent::mEvent)
@@ -37,50 +30,63 @@ pub const EE_SCREENS_TEXT_CAMPAIGN_ERROR: u32 = 0x35; // the last campaign load'
 pub const EE_SCREENS_TEXT_MESSAGE_NONE_FOUND: u32 = 0x36; // put: DisplayMessage(text, true, NULL, none found, true)
 
 // the forms, controls, triggers and strings (ee/EEUIManager.h, lle/UIControl.h, ee/EEStringIDs.h)
-const CC_FORM: u32 = 34;
-const CC_FORM_SCENARIOS: u32 = 33;
-/// The description label (its text is the screen's model's: the dialog is model-backed, iced_ui::nav).
 pub const CC_DESCRIPTION: u32 = 1;
-const CC_LIST: u32 = 2;
-const CC_CANCEL_BUTTON: u32 = 3;
-const CC_OK_BUTTON: u32 = 4;
-const CC_TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
-const CC_TRIGGER_BUTTON_UP: u32 = 0x3f0;
 const CC_IDS_NO_CUSTOM_CAMPAIGNS: u32 = 7175;
 const CC_IDS_PLEASE_WAIT: u32 = 31842;
 
-/// The toolkit's and the game's calls the custom campaign form makes. Texts are the game's UTF-8 bytes.
-pub trait CustomCampaignHost {
-    #[cfg(not(test))]
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
-        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn close_screen(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn close_screen(&mut self, world: &mut ee_sim::World) {
-        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, world);
-    }
-
-    /// Control `control` of form `form`: `SetTriggerEvent(trigger, event)`.
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, sim_world: &mut ee_sim::World);
-    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
-    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
-    /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
-    /// A text into the game; the host's answer (a built-in campaign, a campaign that loads: 1).
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
-    /// A resource string (whatever `GetString` left when it fails), and one that may be missing.
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
-    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Open,
+    SelectionChanged,
+    Accept,
+    Cancel,
+    Closed,
 }
 
-/// The form's event for a control event id: none (the form hangs its own on its controls when it opens).
+impl Command {
+    pub(crate) fn decode(event: u32) -> Option<Self> {
+        Some(match event {
+            EE_SCREENS_CC_OPEN => Self::Open,
+            EE_SCREENS_CC_SELECT => Self::SelectionChanged,
+            EE_SCREENS_CC_OK => Self::Accept,
+            EE_SCREENS_CC_CANCEL | EE_SCREENS_CC_NONE_FOUND => Self::Cancel,
+            EE_SCREENS_CC_CLOSE => Self::Closed,
+            _ => return None,
+        })
+    }
+}
+
 pub fn is_custom_campaign_event(event: u32) -> bool {
-    (EE_SCREENS_CC_OPEN..=EE_SCREENS_CC_NONE_FOUND).contains(&event)
+    Command::decode(event).is_some()
+}
+
+#[derive(Default)]
+pub struct Campaign {
+    pub name: Vec<u8>,
+    pub first: Vec<u8>,
+    pub description: Vec<u8>,
+}
+
+/// List selection may enqueue a subsequent command. Finish updating the
+/// model before doing file I/O or opening another screen.
+pub trait CustomCampaignHost {
+    fn reset_list(&mut self);
+    fn files(&mut self, world: &mut ee_sim::World) -> Vec<u8>;
+    fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8>;
+    fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
+    fn append(&mut self, name: &[u8]);
+    fn select_first(&mut self);
+    fn selected(&mut self) -> Vec<u8>;
+    fn load(&mut self, name: &[u8], world: &mut ee_sim::World) -> Result<Campaign, Vec<u8>>;
+    fn publish(&mut self, campaign: Campaign, world: &mut ee_sim::World);
+    fn show_description(&mut self, text: &[u8]);
+    fn no_campaigns(&mut self, text: &[u8], world: &mut ee_sim::World);
+    fn prepare_scenarios(&mut self, world: &mut ee_sim::World);
+    fn please_wait(&mut self, text: &[u8], world: &mut ee_sim::World);
+    fn open_scenarios(&mut self, world: &mut ee_sim::World);
+    fn close_screen(&mut self, world: &mut ee_sim::World);
+    fn string(&mut self, id: u32, world: &mut ee_sim::World) -> Vec<u8>;
+    fn string_checked(&mut self, id: u32, world: &mut ee_sim::World) -> Option<Vec<u8>>;
 }
 
 /// `GetIndexedSubstring(first, last)` of a `UWideString`: the characters `first..=last` (`PlatMbsNInc`'s steps).
@@ -104,81 +110,57 @@ pub fn campaign_name<'a>(file: &'a [u8], extension: &[u8]) -> &'a [u8] {
     file
 }
 
-fn list_text<H: CustomCampaignHost>(host: &mut H, line: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    host.text(EE_SCREENS_TEXT_FORM_LIST_DATA, CC_FORM << 24 | CC_LIST << 16 | (line & 0xffff), sim_world)
+pub fn dispatch(host: &mut impl CustomCampaignHost, event: u32, world: &mut ee_sim::World) -> bool {
+    let Some(command) = Command::decode(event) else { return false };
+    execute(host, command, world);
+    true
 }
 
-/// One of the form's events; false for another code (nothing called).
-pub fn dispatch<H: CustomCampaignHost>(host: &mut H, event: u32, sim_world: &mut ee_sim::World) -> bool {
-    match event {
-        EE_SCREENS_CC_OPEN => {
-            // the campaign files that are not built in, the first selected (none: a message that closes the form)
-            host.set_trigger(CC_FORM, CC_LIST, CC_TRIGGER_SELECTION_CHANGED, EE_SCREENS_CC_SELECT, sim_world);
-            host.set_trigger(CC_FORM, CC_OK_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_OK, sim_world);
-            host.set_trigger(CC_FORM, CC_CANCEL_BUTTON, CC_TRIGGER_BUTTON_UP, EE_SCREENS_CC_CANCEL, sim_world);
-            host.call(EE_SCREENS_OP_FORM_LIST_CLEAR, CC_FORM, CC_LIST, 0, sim_world);
-            let files = host.text(EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, sim_world);
-            let extension = host.text(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, sim_world);
-            for file in files.split(|&b| b == 0).take(files.iter().filter(|&&b| b == 0).count()) {
-                let name = campaign_name(file, &extension).to_vec();
-                if host.put_text(EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, &name, sim_world) == 0 {
-                    host.put_text(EE_SCREENS_TEXT_FORM_LIST_APPEND, CC_FORM << 16 | CC_LIST, &name, sim_world);
+pub fn execute(host: &mut impl CustomCampaignHost, command: Command, world: &mut ee_sim::World) {
+    match command {
+        Command::Open => {
+            host.reset_list();
+            let files = host.files(world);
+            let extension = host.extension(world);
+            let mut found = false;
+            for entry in files.split_inclusive(|&byte| byte == 0) {
+                let Some(file) = entry.strip_suffix(&[0]) else { break };
+                let name = campaign_name(file, &extension);
+                if !host.built_in(name, world) {
+                    host.append(name);
+                    found = true;
                 }
             }
-            if host.call(EE_SCREENS_OP_FORM_LIST_COUNT, CC_FORM, CC_LIST, 0, sim_world) == 0 {
-                let text = host.string(CC_IDS_NO_CUSTOM_CAMPAIGNS, sim_world);
-                host.put_text(EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, &text, sim_world);
+            if found {
+                host.select_first();
             } else {
-                host.call(EE_SCREENS_OP_FORM_LIST_SELECT, CC_FORM, CC_LIST, 0, sim_world);
+                let text = host.string(CC_IDS_NO_CUSTOM_CAMPAIGNS, world);
+                host.no_campaigns(&text, world);
             }
         }
-        EE_SCREENS_CC_SELECT => {
-            // the selected campaign's description (or its load error) into the campaign form manager
-            let selection = host.call(EE_SCREENS_OP_FORM_LIST_SELECTION, CC_FORM, CC_LIST, 0, sim_world);
-            let name = list_text(host, selection, sim_world);
-            let text = if host.put_text(crate::menu::menus::EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, &name, sim_world) != 0 {
-                let description = host.text(crate::menu::menus::EE_SCREENS_TEXT_CAMPAIGN_LOADED, 0, sim_world);
-                let first = host.text(crate::menu::menus::EE_SCREENS_TEXT_CAMPAIGN_CIV, 0, sim_world);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_NAME, 0, &name, sim_world);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_FIRST, 0, &first, sim_world);
-                host.put_text(EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, 0, &description, sim_world);
-                description
-            } else {
-                let error = host.text(EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, sim_world);
-                for which in [
-                    EE_SCREENS_TEXT_CAMPAIGN_NAME,
-                    EE_SCREENS_TEXT_CAMPAIGN_FIRST,
-                    EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,
-                ] {
-                    host.put_text(which, 0, b"", sim_world);
+        Command::SelectionChanged => {
+            let name = host.selected();
+            let (campaign, text) = match host.load(&name, world) {
+                Ok(campaign) => {
+                    let description = campaign.description.clone();
+                    (campaign, description)
                 }
-                error
+                Err(error) => (Campaign::default(), error),
             };
-            host.put_text(
-                crate::menu::menus::EE_SCREENS_TEXT_LABEL_LINES,
-                CC_FORM << 16 | CC_DESCRIPTION,
-                &text,
-                sim_world,
-            );
+            host.publish(campaign, world);
+            host.show_description(&text);
         }
-        EE_SCREENS_CC_OK => {
-            // the chosen campaign's scenario choice (its open scenarios only), this form closed behind Please wait
-            host.call(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, 0, 0, 0, sim_world);
-            host.set_open_event(CC_FORM_SCENARIOS, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN, sim_world);
-            host.set_close_event(CC_FORM_SCENARIOS, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE, sim_world);
-            if let Some(text) = host.string_checked(CC_IDS_PLEASE_WAIT, sim_world) {
-                host.close_screen(sim_world);
-                host.put_text(crate::menu::menus::EE_SCREENS_TEXT_MESSAGE, 0, &text, sim_world);
+        Command::Accept => {
+            host.prepare_scenarios(world);
+            if let Some(text) = host.string_checked(CC_IDS_PLEASE_WAIT, world) {
+                host.close_screen(world);
+                host.please_wait(&text, world);
             }
-            host.open_screen(CC_FORM_SCENARIOS, sim_world);
+            host.open_scenarios(world);
         }
-        EE_SCREENS_CC_CANCEL | EE_SCREENS_CC_NONE_FOUND => {
-            host.close_screen(sim_world);
-        }
-        EE_SCREENS_CC_CLOSE => {}
-        _ => return false,
+        Command::Cancel => host.close_screen(world),
+        Command::Closed => {}
     }
-    true
 }
 
 #[cfg(test)]
@@ -209,6 +191,9 @@ mod tests {
 
     #[test]
     fn events() {
+        assert_eq!(Command::decode(EE_SCREENS_CC_NONE_FOUND), Some(Command::Cancel));
+        assert_eq!(Command::decode(EE_SCREENS_CC_CLOSE), Some(Command::Closed));
+        assert_eq!(Command::decode(EE_SCREENS_CC_SELECT), Some(Command::SelectionChanged));
         assert!(is_custom_campaign_event(EE_SCREENS_CC_OPEN) && is_custom_campaign_event(EE_SCREENS_CC_NONE_FOUND));
         assert!(!is_custom_campaign_event(0x2200) && !is_custom_campaign_event(0x2207));
     }

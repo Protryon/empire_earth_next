@@ -46,3 +46,41 @@ On 2026-12-18 the focused run of `iced_ui::random_map::`, `lobby::lobby_form::`,
 The second pass replaces the lobby's numeric call and text signatures with `LobbyCall`, `LobbyText` and `TextTarget`. These types carry the inputs for each operation. A type menu carries an optional line, a checkbox carries a Boolean and a trigger carries a `Fire` value. The live host translates model operations directly to `ControlOp`. Closing the form calls the UI runtime directly. Labels, list insertions and appends update the model without packing a control and a line together.
 
 The shared menu host still consumes numeric codes for forwarded game operations and for text outside the model. The controller still uses numeric form IDs, option indices, rule table IDs and legacy posted events. The original four-word decoder now serves as a test reference. `typed_model_operations_match_the_original_host_words` compares every model operation with that reference and verifies that a server query stays outside the model.
+
+## Lobby save checks and game loading
+
+The start and load checks now read each options record into a 16-slot `Roster`. Human and computer slots own their names. The reader uses the options accessor for names so the lobby no longer computes offsets into player records. The comparison retains slot order, the scenario occupancy rules and the existing localized missing-player list.
+
+Save validation returns a typed failure for file access, incompatible versions, invalid tags, missing or duplicate required chunks, and unreadable chunk data. The UI adapter selects the original localized message and fallback. The writer uses a single file handle for the header and chunks. Both call sites already wrote both parts to the same file.
+
+Preload and multiplayer reload pass a `StagedGame` through restoration and startup. Startup obtains the destination from the supplied simulation world. The staging handle still identifies the process-wide game-state record. The legacy record storage, manager and chunk addresses, error string and shared missing-player list remain. The changes leave the save format and locking protocol intact.
+
+Run `cargo test -p ee_game --lib gamecpp::persist_save::` for the focused checks. The tag test covers reordered chunks, extension tags, duplicates, missing entries and the priority of a zero tag over a duplicate.
+
+## Save chunk registration and ownership
+
+A single table in `gamecpp/persistent.rs` defines the eleven chunk tags accepted by startup. A registered constructor returns a `ChunkKind`. Only the load path allocates the new chunk, using the receiving session. Load and save have separate methods. Loads always receive a destination, while saves use the source recorded when the chunk was created.
+
+Map, scenario, effects and weather chunks carry an `ObjectKind` and a required owner. A save borrows its live objects from construction. A load owns its staged objects until transfer into game state or cleanup on failure. Effect manager construction returns an owning box until the game record takes it. Object and chunk handles still use addresses internally. The first word of each allocation is still the file tag, and the existing file layout and world locking remain in use.
+
+Run `cargo test -p ee_game --lib gamecpp::persistent::` for registry and ownership checks, load failure cleanup, seed bytes, file lifetime and concurrent chunk access. The registry test checks all eleven tag values and the borrowed flag on all four object kinds.
+
+## Header ownership and player loading
+
+Game saves, campaign media lookup, lobby previews, server file transfer and the simulation digest now borrow an owned `Header`. Its fields, media strings and tag list live in Rust storage protected by a mutex. The header owns a separate game options allocation so moving the header preserves the address used by the options APIs. The menu's recorded create and delete calls still need a numeric header handle. Only `ui_host/fs_direct.rs` creates and resolves those handles.
+
+The player loader now sends the computer handle directly to the simulation's AI assignment function. Player and calamity chunks still use address handles, and multiplayer persistence still uses the physics service handle. Run `cargo test -p ee_game --lib gamecpp::persist_parts::` for the header move, isolation, concurrent access and text decoding checks as well as the player and calamity tests.
+
+## World chunks and staged teams
+
+Each world chunk now owns a `SavedWorld` containing its fields and a shared snapshot of team membership. Changes to the live roster use copy-on-write. Previously the game kept only eight snapshots in a global table keyed by chunk address. A ninth live chunk could evict another save's teams.
+
+A successful load returns a `Launch` with the source and the loaded teams. Preload and multiplayer reload pass it through world teardown to startup. Startup installs the teams after installing players and rebuilds them when the list is empty. A failed load drops its own staged teams. Both the address table mutex and the separate global mutex for pending teams are gone. Other staged game records still use the existing game-state storage and locking. The world chunk keeps a local mutex and releases it before file I/O and callbacks.
+
+Run the following focused tests for team encoding, partial reads, simultaneous snapshots and world load behavior.
+
+```sh
+cargo test -p ee_game --lib gamecpp::teams::
+cargo test -p ee_game --lib gamecpp::persistent::
+cargo test -p ee_game --lib gamecpp::persist_world::
+```

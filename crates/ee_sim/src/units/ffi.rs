@@ -4,7 +4,7 @@
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
-use crate::units::host::{GameHost, HostRef};
+use crate::units::host::{GameHost, GroupRef, PlayerRef};
 use std::collections::HashMap;
 #[cfg(test)]
 use std::ffi::c_void;
@@ -235,8 +235,8 @@ pub fn unit_order(
     use crate::units::{boarding, commands, group, hack, rally, research};
     let h = &mut GameHost::orders(owner);
     use Order::*;
-    let p = HostRef(core::ptr::with_exposed_provenance_mut(player as usize));
-    let g = HostRef(core::ptr::with_exposed_provenance_mut(group as usize));
+    let p = PlayerRef(player as u64);
+    let g = GroupRef(group as u64);
     match order {
         AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y, sim_world),
         AttackGround { x, y } => group::attack_ground(h, p, g, x, y, sim_world),

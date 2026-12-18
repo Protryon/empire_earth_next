@@ -314,7 +314,7 @@ mod game {
             },
             sim_world,
         );
-        class.is_some_and(|class| ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource, sim_world))
+        class.is_some_and(|class| ucn_noted::has_gather_point(owner, UnitQueries { class, unit }, resource, sim_world))
     }
 }
 

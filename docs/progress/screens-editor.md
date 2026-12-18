@@ -41,7 +41,33 @@ The follow-up against `1f1647c564` replaced the `semp` and `sempx` operation tab
 
 The paint tools share a canvas host. Each mouse update reads the pointer and viewport, checks the inclusive edges, and projects either an integer tile corner or a continuous terrain point. Centering applies to the terrain brush and is disabled for bulldozing. Projection results live in the current call. This removes the global `SEELX_PICK` mutex and the `seel` and `seelx` statement tables. The form publishes visibility and highlight geometry in one model edit after projection. The terrain loader converts `TerrainChange` to its existing message numbers only when posting to the load thread.
 
-Across the 13 changed map, elevation, terrain, group and statement-host files, the six source indicators fell from 63 to 32, including a reduction from 34 to 18 integer dispatch signatures. Tests cover projection bounds and direction, terrain resource order, invalid picker entries, callback reentry and seed sequencing. The scripted terrain digest still reads a numbered compatibility interface.
+Across the 13 changed map, elevation, terrain, group and statement-host files, the six source indicators fell from 63 to 32, including a reduction from 34 to 18 integer dispatch signatures. Tests cover projection bounds and direction, terrain resource order, invalid picker entries, callback reentry and seed sequencing.
+
+## Scripted editor and trigger dispatch
+
+The pass against `91c1c9c002` removed all 28 `ee_screens_*` functions from `sim_driver/sed_host.rs`. This includes the unused civilization adapters. Script commands resolve an action handle to a shared Rust action before invoking placement, rotation or movement. Wall and gate tools use the live unit tab. The placement registry still checks the owning group before delivering callbacks.
+
+The unit report takes a single snapshot of list and placement state. Only the report encodes placement flags as bits. The test `unit_summary_keeps_replay_flag_order_and_precision` checks their ordering, spacing and angle precision. Terrain reports iterate terrain and colour IDs in palette order. An absent tab retains the original empty report.
+
+The trigger group, editor controls and script runner now share `TriggerCommand`. Tab IDs, list rows, visibility and mouse coordinates travel with their respective command variants. The effects and trigger statement hosts still send five numeric messages, decoded in `editor_calls.rs`. Detail pages retain their own operation codes. Selection reads return a pair and default to zero and false for a missing page.
+
+## Shared UI operations in es_direct
+
+Settings now read all listed video modes for the first matching device and screen under one display-list lock. A separate call retrieves the current video mode once. This replaces thirteen scalar host methods. Tests cover duplicate screen IDs, missing devices, mode order and the current mode.
+
+The UI queue accepts a word directly for the three single-value messages. Pause commands resolve the supplied session handle through the registry. Campaign comparisons borrow the named storage, and sound selection keeps the typed handle until the scratch slot. Intro flags and lobby player information carry named fields. A formation command borrows the formation that the menu later transfers to the selected group. Trace tests check that the send precedes menu closure and handoff.
+
+## Shared editor actions
+
+The editor, script runner and command queue construct a `SewKind` directly. This retires the 15 action ID constants, the four integer argument slots and the fixture's `SeaNew` operation. Script syntax stays unchanged. The constructor retains a quick-save target before publishing the payload. Actions that post themselves begin only after their game action has been registered.
+
+UI gestures and replay share the same methods on `SewActionRef`. Wall, gate and unit placement pass complete records. Move actions retain the preview session across pickup, release and queued execution. A reentrant request while the action is busy sees no payload. The move query and placement results then return false. Tests exercise ordering, references, map creation, terrain, wall and gate inputs, and an unchanged area corner that must avoid a second post.
+
+## Paint and selection
+
+The paint host exposes typed methods for its 16 former operations. `SeaRect` names all four bounds. The elevation host returns the rectangle after raising the terrain. The caller uses that result for cliffs, minimap and effects. Only the last processed region reaches the effects system. Tests check terrain and elevation order, ambient draws, clipping, widened bounds and the path-point-first bulldozer order.
+
+Replays and editor gestures both queue rectangles on `PaintRef`. Selection uses the message handle directly without a pointer conversion. Lower-level mesh and planting statements, selection operations and the temporary elevation bounds in the map host still use numbered calls.
 
 ## Remaining work
 

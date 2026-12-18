@@ -72,10 +72,9 @@ fn cursor_snapshot_preserves_the_previous_target() {
     let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
     let mut read = EeScreensCursorRead::empty(&token);
     let previous = read.target;
-    let mut item = 0u8;
-    let target = core::ptr::from_mut(&mut item).cast::<c_void>();
+    let target = Some(ee_sim::ids::UnitId::from_parts(1, 1));
     read.target = target;
-    assert!(previous.is_null());
+    assert!(previous.is_none());
     assert_eq!(read.target, target);
 }
 
@@ -254,15 +253,16 @@ fn the_main_game_events_ops_on_the_form_record() {
         crate::sim_world::cell(),
         Default::default(),
     );
-    with_fields(form as usize, |fields| fields.mUIState = 6);
-    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), Some(6));
-    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1, &ee_sim::World::new()), Some(0));
-    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3, &ee_sim::World::new()), Some(0));
-    assert_eq!(with_fields(form as usize, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
+    let key = form.expose_provenance();
+    with_fields(key, |fields| fields.mUIState = 6);
+    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), Some(6));
+    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1, &ee_sim::World::new()), Some(0));
+    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3, &ee_sim::World::new()), Some(0));
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
     // no form: the C++'s (never asked so); (the dialog test reads the world's views: a live game only)
-    assert_eq!(main_game(core::ptr::null_mut(), EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
-    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, &ee_sim::World::new()), None);
+    assert_eq!(main_game(0, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
+    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, &ee_sim::World::new()), None);
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
-    remove_objects(form as usize);
-    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
+    remove_objects(key);
+    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
 }

@@ -24,8 +24,7 @@ fn explore_patrol_and_ground() {
     assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, 0, 0)));
     let s = EeGoalSpec::Patrol { b1c: false };
     assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, 0, 0)));
-    let s =
-        EeGoalSpec::PatrolRoute { route: crate::units::host::HostRef(0x5000 as *mut c_void), target: 8, b1c: false };
+    let s = EeGoalSpec::PatrolRoute { route: crate::units::host::PatrolRef(0x5000), target: 8, b1c: false };
     let p = plan_of(&s).unwrap();
     assert_eq!((p.kind, p.op, p.a, p.b), (GOAL_PATROL, GoalAction::NewPatrol, 0x5000, 0x800));
     let s = EeGoalSpec::AttackGround { point: [1.5, 2.5, 3.5], b1c: false };
@@ -105,7 +104,7 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
         Gather { resource: 7, dropoff: 8, b1c: true },
         Heal { target: 7, b1c: true },
         Patrol { b1c: true },
-        PatrolRoute { route: crate::units::host::HostRef(std::ptr::null_mut()), target: 7, b1c: true },
+        PatrolRoute { route: crate::units::host::PatrolRef(0), target: 7, b1c: true },
         Location { point: [1., 2., 3.], forced: false, rotating: true, facing: 0.75, group_movement: true },
         Unload { first: 7, tile: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: false },

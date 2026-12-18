@@ -64,7 +64,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
             OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered, sim_world))
         }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(
-            &mut crate::menu::post_game_ffi::GameHost,
+            &mut crate::menu::post_game_ffi::GameHost::new(sim_world),
             sim_world,
         ))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
@@ -373,11 +373,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its controls' triggers, the campaign list filled and its first line chosen (the dialog's model's)
         ScreenId::CustomCampaign => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::custom_campaign::dispatch(
-                &mut host,
-                crate::menu::custom_campaign::EE_SCREENS_CC_OPEN,
-                sim_world,
-            );
+            crate::menu::custom_campaign::execute(&mut host, crate::menu::custom_campaign::Command::Open, sim_world);
         }
         // its controls made from their rows the first time, then the open event the menus or the game set (from the
         // main menu, from the game)
@@ -501,7 +497,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         MenuAction::CustomCampaign(act) => {
             if let Some(event) = super::super::with_nav_model(FORM_CUSTOM_CAMPAIGN, |m| act.apply(m)).flatten() {
                 let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::custom_campaign::dispatch(&mut host, event, sim_world);
+                crate::menu::custom_campaign::execute(&mut host, event, sim_world);
             }
         }
         MenuAction::CampaignScenario(act) => {
@@ -513,7 +509,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         MenuAction::ModalDialog(act) => {
             let toolkit = super::super::toolkit_stack();
             if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
-                crate::ui_host::ui15a_direct::ui_close_form(std::ptr::null_mut());
+                crate::ui_runtime::ui_objects::UiSignal::CloseForm(0).post();
             }
         }
     }

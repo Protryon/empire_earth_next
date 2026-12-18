@@ -1,11 +1,11 @@
-//! TEST ONLY notes around the unit classes' bodies (UCBD; the units' lane, round 10): each `ee_units_ucn_*` is an
-//! `EEUnitClass` member's (or a building helper's) note and its body, the words in the order the C++ wrapper wrote
-//! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
-//! builder is ucbd_note.rs's [`Note`]; each phase borrows the issuing world.
+//! Dispatch unit actions and preserve UCBD input and result order for captures.
+//! The dispatch class may differ from the unit's current class. Keep both in
+//! one request and resolve world records only during the relevant phase.
 
 use super::{
     cls_host::{ClsGame, TransportView},
     cls_transport::{self as tr, Cls},
+    ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
 use crate::units::ucbd_note::Note;
@@ -154,12 +154,10 @@ use crate::units::uck_kinds as k;
 // ---- EEUnitClassKinds.cpp's dispatchers
 
 /// `CanUnloadAt` (note 2).
-pub fn ee_units_ucn_can_unload_at(
+pub(super) fn can_unload_at(
     owner: &dyn GameWorld,
-    class: u64,
-    transport: u64,
-    x: i32,
-    y: i32,
+    UnitQueries { class, unit: transport }: UnitQueries,
+    [x, y]: [i32; 2],
     sim_world: &crate::World,
 ) -> bool {
     let (mut n, r) = prepare(
@@ -240,21 +238,21 @@ fn filter_in(
 }
 
 /// `FindBoardingLocation` (note 32).
-pub fn ee_units_ucn_boarding_location(
+pub(super) fn boarding_location(
     owner: &dyn GameWorld,
     unit: u64,
     transport: u64,
-    at: &[f32; 3],
-    out: &mut [f32; 3],
+    at: [f32; 3],
+    mut out: [f32; 3],
     sim_world: &crate::World,
-) -> bool {
+) -> [f32; 3] {
     let (mut n, boarding) = prepare(
         owner,
         CaptureTag::FindBoardingLocation,
         |n, w| {
             let class = super::rec::unit_class_handle_in(w, transport);
             if n.is_on() {
-                n.c(w, class).u(w, unit).u(w, transport).p(*at);
+                n.c(w, class).u(w, unit).u(w, transport).p(at);
             }
             let flags = super::uck_dispatch::class_kinds(w, class);
             (flags & super::kinds::EE_CLASS_KIND_TRANSPORT != 0)
@@ -268,27 +266,25 @@ pub fn ee_units_ucn_boarding_location(
             plan,
             unit,
             transport,
-            *at,
-            out,
+            at,
+            &mut out,
             sim_world,
         )
     });
     n.i(i64::from(r));
-    n.p(*out);
+    n.p(out);
     n.commit();
-    r
+    out
 }
 
 /// `FindRendezvousTiles` (note 4).
-pub fn ee_units_ucn_rendezvous_tiles(
+pub(super) fn rendezvous_tiles(
     owner: &dyn GameWorld,
-    class: u64,
+    UnitQueries { class, unit: transport }: UnitQueries,
     units: &[u64],
-    transport: u64,
-    out_transport: &mut [i32; 2],
-    out_unit: &mut [i32; 2],
+    [mut carrier, mut passenger]: [[i32; 2]; 2],
     sim_world: &crate::World,
-) {
+) -> [[i32; 2]; 2] {
     let (mut n, ()) = transport_input(
         owner,
         CaptureTag::FindRendezvousTiles,
@@ -296,25 +292,23 @@ pub fn ee_units_ucn_rendezvous_tiles(
         |n, w| {
             n.c(w, class).ul(w, units).u(w, transport);
         },
-        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, out_transport, out_unit, sim_world),
+        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, &mut carrier, &mut passenger, sim_world),
         sim_world,
     );
-    n.t(*out_transport).t(*out_unit);
+    n.t(carrier).t(passenger);
     n.commit();
+    [carrier, passenger]
 }
 
 /// `FindUnloadTiles` (note 5).
-pub fn ee_units_ucn_unload_tiles(
+pub(super) fn unload_tiles(
     owner: &dyn GameWorld,
-    class: u64,
-    transport: u64,
+    UnitQueries { class, unit: transport }: UnitQueries,
     destination: [i32; 2],
-    out_unload: &mut [i32; 2],
-    out_first: &mut [i32; 2],
-    out_tile: &mut [i32; 2],
+    initial: [[i32; 2]; 3],
     sim_world: &mut crate::World,
-) {
-    let mut out = [*out_unload, *out_first, *out_tile];
+) -> [[i32; 2]; 3] {
+    let mut out = initial;
     let (mut n, plan) = transport_input(
         owner,
         CaptureTag::FindUnloadTiles,
@@ -327,10 +321,12 @@ pub fn ee_units_ucn_unload_tiles(
     );
     if let Some(plan) = plan {
         plan.finish(&mut ClsGame::new(owner), &mut out, sim_world);
-        [*out_unload, *out_first, *out_tile] = out;
+    } else {
+        out = initial;
     }
-    n.t(*out_unload).t(*out_first).t(*out_tile);
+    n.t(out[0]).t(out[1]).t(out[2]);
     n.commit();
+    out
 }
 
 /// `GetHeightAt` (note 11).
@@ -432,10 +428,9 @@ impl Selection {
 // ---- EEUnitClassAir.cpp: the landable's flight
 
 /// `LandableReturnToAirport` (note 19).
-pub fn ee_units_ucn_return_to_airport(
+pub(super) fn return_to_airport(
     owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
+    UnitQueries { class, unit }: UnitQueries,
     sim_world: &mut crate::World,
 ) -> bool {
     let mut n = begin(
@@ -462,7 +457,11 @@ pub(super) fn dock_inputs(w: &crate::World, class: u64, unit: u64) -> Note {
 }
 
 /// `IsBombOnTarget` (note 17).
-pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64, sim_world: &mut crate::World) -> bool {
+pub(super) fn bomb_on_target(
+    owner: &dyn GameWorld,
+    UnitQueries { class, unit }: UnitQueries,
+    sim_world: &mut crate::World,
+) -> bool {
     let (mut n, (launch, model)) = prepare(
         owner,
         CaptureTag::IsBombOnTarget,
@@ -483,7 +482,11 @@ pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64,
 }
 
 /// `GetNextFlightState` (note 12).
-pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u64, sim_world: &crate::World) -> u32 {
+pub(super) fn next_flight_state(
+    owner: &dyn GameWorld,
+    UnitQueries { class, unit }: UnitQueries,
+    sim_world: &crate::World,
+) -> u32 {
     let mut n = begin(
         owner,
         CaptureTag::GetNextFlightState,
@@ -599,7 +602,11 @@ impl FlightPlan {
 }
 
 /// `IsAwayFromGoal` (note 18).
-pub fn ee_units_ucn_away_from_goal(owner: &dyn GameWorld, class: u64, unit: u64, sim_world: &crate::World) -> bool {
+pub(super) fn away_from_goal(
+    owner: &dyn GameWorld,
+    UnitQueries { class, unit }: UnitQueries,
+    sim_world: &crate::World,
+) -> bool {
     let (mut n, r) = prepare(
         owner,
         CaptureTag::IsAwayFromGoal,
@@ -653,16 +660,6 @@ impl<'a> ResourceSearch<'a> {
 }
 
 /// `FindStorage` (note 43).
-pub fn ee_units_ucn_find_storage(
-    owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
-    any_storage: bool,
-    sim_world: &mut crate::World,
-) -> u64 {
-    super::rust_goal::StorageRequest::Dispatched { class, any: any_storage }.find(owner, unit, sim_world)
-}
-
 impl super::rust_goal::StorageRequest {
     pub(super) fn find(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> u64 {
         CitizenSearch::Storage(self).run(owner, unit, sim_world).0
@@ -855,10 +852,9 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
 }
 
 /// `HasGatherPoint` (note 45).
-pub fn ee_units_ucn_has_gather_point(
+pub(super) fn has_gather_point(
     owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
+    UnitQueries { class, unit }: UnitQueries,
     resource: u64,
     sim_world: &crate::World,
 ) -> bool {
@@ -881,10 +877,9 @@ pub fn ee_units_ucn_has_gather_point(
 // ---- EEUnitClassTransports.cpp
 
 /// `CanLoad` (note 8).
-pub fn ee_units_ucn_can_load(
+pub(super) fn can_load(
     owner: &dyn GameWorld,
-    class: u64,
-    transport: u64,
+    UnitQueries { class, unit: transport }: UnitQueries,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -905,14 +900,11 @@ pub fn ee_units_ucn_can_load(
 }
 
 /// `CanUnloadNear` (note 9).
-pub fn ee_units_ucn_can_unload_near(
+pub(super) fn can_unload_near(
     owner: &dyn GameWorld,
-    class: u64,
-    transport: u64,
+    UnitQueries { class, unit: transport }: UnitQueries,
     cargo: u64,
-    unload: [i32; 2],
-    first: [i32; 2],
-    destination: [i32; 2],
+    [unload, first, destination]: [[i32; 2]; 3],
     sim_world: &mut crate::World,
 ) -> bool {
     let (mut n, trial) = transport_input(
@@ -979,10 +971,9 @@ pub(super) fn nearest_target_building(world: &crate::World, class: u64, unit: u6
 }
 
 /// `DoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
-pub fn ee_units_ucn_wall_gate_fit(
+pub(super) fn wall_gate_fit(
     owner: &dyn GameWorld,
-    x: i32,
-    y: i32,
+    tile: [i32; 2],
     direction: i32,
     unit_type: u32,
     units: &mut Vec<u64>,
@@ -990,7 +981,7 @@ pub fn ee_units_ucn_wall_gate_fit(
 ) -> bool {
     super::uu_cases::read_records_in(
         owner,
-        |reader| wall_gate_fit_in(reader, [x, y], direction, unit_type, units, sim_world),
+        |reader| wall_gate_fit_in(reader, tile, direction, unit_type, units, sim_world),
         sim_world,
     )
 }
@@ -1085,43 +1076,6 @@ pub(crate) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
     result
 }
 
-// ---- EEUnitClass.cpp: the facing test's host-read record
-
-pub fn ee_units_ucn_faces_target(
-    owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
-    target: u64,
-    tolerance: bool,
-    sim_world: &crate::World,
-) -> bool {
-    crate::combat::cg_query::Aim::for_unit(
-        owner,
-        (class, unit),
-        crate::combat::cg_query::AimAt::Target(target),
-        tolerance,
-        sim_world,
-    )
-}
-
-pub fn ee_units_ucn_faces_point(
-    owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
-    x: f32,
-    y: f32,
-    tolerance: bool,
-    sim_world: &crate::World,
-) -> bool {
-    crate::combat::cg_query::Aim::for_unit(
-        owner,
-        (class, unit),
-        crate::combat::cg_query::AimAt::Point([x, y]),
-        tolerance,
-        sim_world,
-    )
-}
-
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
@@ -1143,12 +1097,18 @@ pub fn turn_gate_part(
     action
 }
 
+/// Resolve both effect posts in capture order before sampling either position.
+pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &crate::world::Unit) -> [u64; 2] {
+    let query = UnitQueries { class: class.as_handle(), unit: gate.as_handle() };
+    [GatePart::FirstPost, GatePart::SecondPost].map(|part| gate_part(world, query, part))
+}
+
 /// `EEUnitClass::GetPart(gate, index)` (note 29): piece 0..4 of a gate along its linked chain (2 the gate itself, 4
 /// the last linked, 0 the one before it, 3 and 1 the fourth and second parts; 0 for another index).
-pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index: i32) -> u64 {
+pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }: UnitQueries, part: GatePart) -> u64 {
     let mut n = note(world, CaptureTag::GatePart);
-    n.c(world, class).u(world, gate).i(i64::from(index));
-    let part = crate::units::uc_rest::gate_parts(world, gate).get(index as usize).copied().unwrap_or(0);
+    n.c(world, class).u(world, gate).i(part as i64);
+    let part = crate::units::uc_rest::gate_parts(world, gate)[part as usize];
     n.u(world, part);
     n.commit();
     part
@@ -1158,6 +1118,6 @@ pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index
 
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
-pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn fire_shot(owner: &dyn GameWorld, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
     crate::combat::world::ShotTrigger::Direct { class }.run(owner, unit, sim_world);
 }

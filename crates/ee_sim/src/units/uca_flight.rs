@@ -265,7 +265,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn return_to_airport(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
-        ucn_noted::ee_units_ucn_return_to_airport(self.records.owner, class, unit, sim_world);
+        ucn_noted::return_to_airport(
+            self.records.owner,
+            crate::units::unit_queries::UnitQueries { class, unit },
+            sim_world,
+        );
     }
     fn refuel(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) {
         self.edit_unit(unit, UnitEdit::Refuel(class), sim_world);

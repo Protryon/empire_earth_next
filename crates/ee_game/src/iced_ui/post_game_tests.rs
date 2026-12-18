@@ -89,11 +89,11 @@ impl PostGameHost for FakePostGameHost {
         self.history
     }
 
-    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
+    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
         assert!(record > 0 && record < self.history.records);
         assert!(matches!(index, 3 | 4 | 12..=14));
         self.series_reads.push((record, index));
-        self.points.get(&(record, index)).cloned().unwrap_or_default()
+        self.points.get(&(record, index)).map_or(&[], Vec::as_slice)
     }
 
     fn record(&mut self, index: u32) -> EeScreensPgsRecord {

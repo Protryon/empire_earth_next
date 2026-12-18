@@ -324,7 +324,7 @@ pub fn seet(
     let p = call.args;
     Some(match op {
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {
-            use crate::hud::panel_groups::{c_printf, PrintArg};
+            use crate::gamecpp::scenario_text::{c_printf, PrintArg};
             let format = string_new(x, i[2]);
             let mut text = c_printf(c_str(&format), &[PrintArg::Number(i64::from(i[3]))]);
             text.truncate(511); // The editor's 512-byte label buffer included its terminator.

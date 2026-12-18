@@ -71,7 +71,7 @@ pub fn fixture_direct(
             let cur = crate::gamecpp::map::local_player(sim_world);
             if cur != 0 {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::ee_gamecpp_world_player_by_slot(slot, sim_world);
+                let by_slot = gc::world::player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)
             } else {
                 0
@@ -557,13 +557,6 @@ pub fn sed_direct(
                 rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
             }
         }
-        #[cfg(not(test))]
-        O::SeaNew => gc::editor_actions_host::sea_new(
-            a[0] as u32,
-            p,
-            [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32],
-            sim_world,
-        ) as i64,
         #[cfg(not(test))]
         O::ClickNew => {
             crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorClick) as i64

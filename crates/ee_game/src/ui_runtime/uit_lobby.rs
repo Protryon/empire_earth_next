@@ -63,8 +63,8 @@ pub(crate) fn world_long(constant: u32) -> i64 {
 pub(crate) fn sbt_world_long(constant: i64) -> i64 {
     world_long(constant as u32)
 }
-pub(crate) fn upx_refusal_interval(_call: usize, _a: i64, _b: i64) -> i64 {
-    world_long(EEWorldConstant::kWorldRefusalMessageInterval as u32)
+pub(crate) fn refusal_interval() -> u32 {
+    world_long(EEWorldConstant::kWorldRefusalMessageInterval as u32) as u32
 }
 pub(crate) fn pt_points_max() -> i64 {
     world_long(EEWorldConstant::kWorldUnitImprovementPointsMax as u32)

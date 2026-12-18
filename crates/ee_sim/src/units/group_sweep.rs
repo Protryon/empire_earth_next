@@ -11,7 +11,7 @@
 
 use crate::app::capture::Divergence;
 use crate::units::dry::DryHost;
-use crate::units::host::HostRef;
+use crate::units::host::PlayerRef;
 
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;
@@ -548,7 +548,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
 fn run_body(
     c: &SweepCase,
-    player: HostRef,
+    player: PlayerRef,
     host: &mut DryHost<'_, impl crate::units::dry::SweepReads>,
     sim_world: &mut crate::World,
 ) {
@@ -819,15 +819,14 @@ impl GroupSweep {
         sim_world: &mut crate::World,
     ) -> Result<(), Divergence> {
         use crate::units::host::GameHost;
-        use std::ffi::c_void;
         let inputs = std::mem::take(&mut self.inputs);
         self.visit(|player, index, c, units| {
-            let player = player as *mut c_void;
+            let player = PlayerRef(player as u64);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(HostRef(player), c.target as u32, c.technology, c.queued, sim_world);
+                host.research(player, c.target as u32, c.technology, c.queued, sim_world);
             } else {
-                run_body(c, HostRef(player), &mut host, sim_world);
+                run_body(c, player, &mut host, sim_world);
             }
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));

@@ -2,6 +2,7 @@
 //! Front-end commands apply typed effects directly. Other controllers still
 //! share the numeric form operations and model adapters here.
 
+use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
 use core::ffi::c_void;
 use std::sync::Mutex;
 
@@ -45,10 +46,6 @@ pub(crate) enum ControlCall<'a> {
     ComboAppend(&'a [u8]),
     /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
     ComboSelect(u32),
-    /// a text label's `AppendText`
-    AppendLabel(&'a [u8]),
-    /// a text label's `SetAlignment`: centred (true) or left aligned
-    CenterLabel(bool),
     /// `SetDisplayMode(mode)`
     DisplayMode(u32),
     /// `SetTriggerEvent(trigger, event)` on a control
@@ -123,14 +120,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         }
         ControlCall::SetLabel(text) => {
             m.set_label(control, text);
-            (Value(0), None)
-        }
-        ControlCall::AppendLabel(text) => {
-            m.label_append(control, text);
-            (Value(0), None)
-        }
-        ControlCall::CenterLabel(centered) => {
-            m.set_label_centered(control, centered);
             (Value(0), None)
         }
         ControlCall::SetSelectionEvent(event) => {
@@ -255,32 +244,14 @@ impl Form {
             crate::lobby::lobby_form_ffi::set_open_event(b);
             return 0;
         }
-        // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
-        // the top screen's controls' and hot keys' (the in-game options menu's open)
         if self.0.is_null() {
-            use crate::menu::chat::{
-                EE_SCREENS_OP_CH_HOT_KEY, EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, EE_SCREENS_OP_CH_KEYBOARD_EVENT,
-                EE_SCREENS_OP_CH_SEND_KEYS, EE_SCREENS_OP_CH_TABBED_TO, EE_SCREENS_OP_CH_TAB_STOP,
-                EE_SCREENS_OP_CL_BEGIN, EE_SCREENS_OP_CL_CENTER, EE_SCREENS_OP_CL_END,
-            };
             use crate::menu::main_game_options::{
                 EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
             };
             use crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
             use crate::menu::settings_form::{EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_RADIO};
-            const LOG: (u32, u32) = (crate::iced_ui::FORM_CHAT_LOG, crate::iced_ui::chat_log::CTL_LOG);
             let top = || crate::iced_ui::nav_top_form();
             let call = match op {
-                EE_SCREENS_OP_CL_BEGIN => {
-                    control_call(LOG.0, LOG.1, ControlCall::LabelClear);
-                    Some((LOG.0, LOG.1, ControlCall::CenterLabel(false)))
-                }
-                EE_SCREENS_OP_CL_CENTER => Some((LOG.0, LOG.1, ControlCall::CenterLabel(true))),
-                // the label shows its last line
-                EE_SCREENS_OP_CL_END => {
-                    let lines = control_call(LOG.0, LOG.1, ControlCall::LabelLineCount).value();
-                    Some((LOG.0, LOG.1, ControlCall::LabelStartLine(lines.wrapping_sub(1))))
-                }
                 EE_SCREENS_OP_SHOW => top().map(|f| (f, a, ControlCall::DisplayMode(b))),
                 // (control, the trigger, event)
                 EE_SCREENS_OP_TRIGGER_HERE => {
@@ -297,30 +268,8 @@ impl Form {
                     top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
                 }
                 EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => top().map(|f| (f, 0, ControlCall::ClearHotKeys)),
-                // the chat input's: Enter, its other hot keys (Escape, Tab, Shift+Tab) and its recipients' radios
-                EE_SCREENS_OP_CH_SEND_KEYS => {
-                    let hot_key = crate::iced_ui::nav::HotKey {
-                        key: crate::iced_ui::nav::HotKey::KEY_RETURN,
-                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
-                        event: a,
-                    };
-                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
-                }
-                EE_SCREENS_OP_CH_HOT_KEY => {
-                    let hot_key = crate::iced_ui::nav::HotKey { key: a, modifier: b, event: c };
-                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
-                }
                 EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
                 EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
-                // the keyboard's focus: the iced screen's text input keeps it
-                EE_SCREENS_OP_CH_TABBED_TO
-                | EE_SCREENS_OP_CH_KEYBOARD_EVENT
-                | EE_SCREENS_OP_CH_KEYBOARD_CAPTURED
-                | EE_SCREENS_OP_CH_TAB_STOP
-                    if top().is_some() =>
-                {
-                    return 0
-                }
                 _ => None,
             };
             if let Some((form, control, call)) = call {
@@ -448,18 +397,9 @@ impl Form {
         if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
             return control_call(crate::iced_ui::FORM_PAUSE_MENU, arg, ControlCall::SetLabel(text)).value();
         }
-        if self.0.is_null() {
-            let call = match which {
-                crate::menu::chat::EE_SCREENS_TEXT_CL_APPEND => Some((
-                    crate::iced_ui::FORM_CHAT_LOG,
-                    crate::iced_ui::chat_log::CTL_LOG,
-                    ControlCall::AppendLabel(text),
-                )),
-                EE_SCREENS_TEXT_LABEL => crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text))),
-                _ => None,
-            };
-            if let Some((form, control, call)) = call {
-                return control_call(form, control, call).value();
+        if self.0.is_null() && which == EE_SCREENS_TEXT_LABEL {
+            if let Some(form) = crate::iced_ui::nav_top_form() {
+                return control_call(form, arg, ControlCall::SetLabel(text)).value();
             }
         }
         if model_backed(arg >> 16) {
@@ -519,36 +459,80 @@ impl Form {
 }
 
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    fn reset_list(&mut self) {
+        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::EE_SCREENS_CC_SELECT);
+            model.list_clear(CTL_CAMPAIGN_LIST);
+        });
+    }
+    fn files(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, world)
+    }
+    fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, world)
+    }
+    fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
+        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, name, world) != 0
+    }
+    fn append(&mut self, name: &[u8]) {
+        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
+    }
+    fn select_first(&mut self) {
+        let selected =
+            crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
+        if let Some(Some(event)) = selected {
+            crate::iced_ui::queue_nav_event(event);
+        }
+    }
+    fn selected(&mut self) -> Vec<u8> {
+        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+            let line = model.list_selection(CTL_CAMPAIGN_LIST);
+            model.list_line(CTL_CAMPAIGN_LIST, line)
+        })
+        .unwrap_or_default()
+    }
+    fn load(
+        &mut self,
+        name: &[u8],
+        world: &mut ee_sim::World,
+    ) -> Result<crate::menu::custom_campaign::Campaign, Vec<u8>> {
+        match self.campaign_info(name, world) {
+            Some((description, first)) => {
+                Ok(crate::menu::custom_campaign::Campaign { name: name.to_vec(), first, description })
+            }
+            None => Err(self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, world)),
+        }
+    }
+    fn publish(&mut self, campaign: crate::menu::custom_campaign::Campaign, world: &mut ee_sim::World) {
+        self.set_campaign(CampaignField::Name, &campaign.name, world);
+        self.set_campaign(CampaignField::FirstScenario, &campaign.first, world);
+        self.set_campaign(CampaignField::Description, &campaign.description, world);
+    }
+    fn show_description(&mut self, text: &[u8]) {
+        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+            model.set_label(crate::menu::custom_campaign::CC_DESCRIPTION, text)
+        });
+    }
+    fn no_campaigns(&mut self, text: &[u8], world: &mut ee_sim::World) {
+        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, text, world);
+    }
+    fn prepare_scenarios(&mut self, world: &mut ee_sim::World) {
+        self.apply(MenuEffect::UnlockScenarios(false), world);
+    }
+    fn please_wait(&mut self, text: &[u8], world: &mut ee_sim::World) {
+        self.message(text, false, world);
+    }
+    fn open_scenarios(&mut self, world: &mut ee_sim::World) {
+        self.open_form(crate::iced_ui::FORM_CAMPAIGN_SCENARIO, world);
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
-
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_TRIGGER, form, control, trigger, event, sim_world);
+    fn string(&mut self, id: u32, world: &mut ee_sim::World) -> Vec<u8> {
+        MenuHost::string(self, id, world)
     }
-    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0, sim_world);
-    }
-    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0, sim_world);
-    }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
-        self.op(op, a, b, c, 0, sim_world)
-    }
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(which, arg, sim_world)
-    }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        self.put(which, arg, text, sim_world)
-    }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
-    }
-    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        self.get_checked(EE_SCREENS_TEXT_STRING_CHECKED, id, sim_world)
+    fn string_checked(&mut self, id: u32, world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        MenuHost::string_checked(self, id, world)
     }
 }
 
@@ -618,7 +602,7 @@ impl MenuHost for Form {
         let mut game = Ffi;
         match effect {
             MenuEffect::Quit => {
-                ui_objects::ui_post(0x401, core::ptr::null_mut(), core::ptr::null_mut());
+                ui_objects::UiSignal::Quit.post();
             }
             MenuEffect::OpenLobby => game.rc_external_lobby(),
             MenuEffect::LeaveEditor => {
@@ -718,7 +702,7 @@ pub fn ee_screens_event(event: u32, form: usize, entity: usize, sim_world: &mut 
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::menu::debug_sound_ffi::dispatch(&mut host, event, None, sim_world) {
+    if let Some(result) = crate::menu::debug_sound_ffi::dispatch(event, sim_world) {
         return result;
     }
     dispatch(&mut host, &MENUS, event, sim_world);

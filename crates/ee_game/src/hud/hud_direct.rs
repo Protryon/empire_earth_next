@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_void;
+use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
 use crate::ui_runtime::world_form;
 
@@ -53,17 +53,17 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
-    pub mForm: *mut c_void,
+    pub mForm: usize,
     pub mPicked: Option<ee_sim::ids::UnitId>,
     pub mMessage: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
     pub mUnit: Option<ee_sim::ids::UnitId>,
     pub mCaster: Option<ee_sim::ids::UnitId>,
-    pub mCalamity: *mut c_void,
-    pub mOldMedia: *mut c_void,
-    pub mMedia: *mut c_void,
+    pub mCalamity: Option<core::num::NonZeroUsize>,
+    pub mOldMedia: Option<core::num::NonZeroUsize>,
+    pub mMedia: Option<core::num::NonZeroUsize>,
     pub mFirst: Option<ee_sim::ids::UnitId>,
-    pub mTile: *mut c_void,
+    pub mTile: Option<core::num::NonZeroUsize>,
     pub mWall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
     pub mGate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
 }
@@ -103,7 +103,7 @@ impl<'a> FormCallHead<'a> {
         &mut self,
         read: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R,
     ) -> Option<R> {
-        crate::hud::main_form_fields::with_registered_fields(self.o.mForm as usize, |fields, owner, session| {
+        crate::hud::main_form_fields::with_registered_fields(self.o.mForm, |fields, owner, session| {
             self.owner.get_or_insert(owner);
             self.session.get_or_insert_with(|| session.clone());
             read(fields)
@@ -157,10 +157,10 @@ pub(crate) fn main_form(
         }
         // ---- the dialog message's scrolling text and portrait
         EE_SCREENS_MF_OP_INFO_HAS_TEXT => {
-            (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32)) as i64
+            (form != 0 && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32)) as i64
         }
         EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => {
-            (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
+            (form != 0 && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
         }
         EE_SCREENS_MF_OP_INFO_SCROLL => {
             crate::iced_ui::hud_model::dialog::start(a as u32, b as u32);
@@ -192,7 +192,7 @@ pub(crate) fn main_form(
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
             #[cfg(not(test))]
-            crate::ui_host::ui14a_direct::Shortcuts(form.cast()).enable(a as usize, b != 0);
+            crate::input::hud_shortcuts::live::Shortcuts::for_owner(form).enable(a as usize, b != 0);
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
@@ -235,8 +235,10 @@ pub(crate) fn main_form(
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
             #[cfg(not(test))]
-            crate::input::hud_shortcuts::live::Owner::Hud(crate::ui_host::ui14a_direct::Shortcuts(form.cast()))
-                .dispatch(sim_world);
+            crate::input::hud_shortcuts::live::Owner::Hud(crate::input::hud_shortcuts::live::Shortcuts::for_owner(
+                form,
+            ))
+            .dispatch(sim_world);
             0
         }
         EE_SCREENS_MF_OP_BASE => {
@@ -245,7 +247,7 @@ pub(crate) fn main_form(
                 crate::ui_host::ui14a_direct::cancel_selection();
                 crate::ui_host::ui14a_direct::cancel_command();
             }
-            if let Some(state) = world_form::get(form) {
+            if let Some(state) = world_form::get_by_key(form) {
                 match a {
                     EE_SCREENS_MF_BASE_ACTIVATE => state.activate(),
                     EE_SCREENS_MF_BASE_OPEN => state.open(),
@@ -361,10 +363,10 @@ pub(crate) fn status_box(
 /// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
 /// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
 /// form (the main game form).
-pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32, sim_world: &ee_sim::World) -> Option<u32> {
+pub(crate) fn main_game(form: usize, op: u32, a: u32, sim_world: &ee_sim::World) -> Option<u32> {
     use crate::hud::main_game::*;
     let field = |f: &mut dyn FnMut(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> u32| {
-        crate::hud::main_form_fields::with_fields(form as usize, f)
+        crate::hud::main_form_fields::with_fields(form, f)
     };
     match op {
         EE_SCREENS_GAME_MG_UI_STATE => field(&mut |r| r.mUIState as u32),
@@ -387,28 +389,42 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32, sim_world: &ee_sim::
 
 // ------------------------------------------------------------------------------------------------ the cursor
 
-/// Local player, selection and target for one cursor update.
+/// Snapshot identities across pick callbacks. Resolve unit generations again
+/// for each legacy host read and for the final release.
 pub struct EeScreensCursorRead<'a> {
     // The frame owns the world throughout one cursor update, including pick and release.
     pub(crate) owner: Option<&'a crate::sim_world::WorldCell>,
-    pub(crate) player: *mut c_void,
-    pub(crate) group: *mut c_void,
-    pub(crate) first: *mut c_void,
-    pub(crate) target: *mut c_void,
+    pub(crate) player: Option<PlayerId>,
+    pub(crate) group: Option<GroupId>,
+    pub(crate) first: Option<UnitId>,
+    pub(crate) target: Option<UnitId>,
 }
 
-#[cfg(test)]
 impl<'a> EeScreensCursorRead<'a> {
+    pub(crate) fn group_handle(&self) -> u64 {
+        self.group.map_or(0, GroupId::to_raw)
+    }
+
+    pub(crate) fn player_handle(&self, world: &ee_sim::World) -> u64 {
+        self.player.map_or(0, |id| world.player_handle(id))
+    }
+
+    pub(crate) fn target_handle(&self, world: &ee_sim::World) -> usize {
+        crate::gamecpp::records::unit_handle_opt_in(self.target, world)
+    }
+
+    pub(crate) fn first_handle(&self, world: &ee_sim::World) -> u64 {
+        crate::gamecpp::records::unit_handle_opt_in(self.first, world) as u64
+    }
+
+    #[cfg(test)]
     pub(crate) fn empty(_token: &'a ee_sim::world::WorldRead<'a>) -> Self {
-        let null = core::ptr::null_mut();
-        Self { owner: None, player: null, group: null, first: null, target: null }
+        Self { owner: None, player: None, group: None, first: None, target: None }
     }
 }
 
-/// The cursor's world reads (`ee_screenscpp_cursor`, `EE_SCREENS_CURSOR_OP_*`) on the world's views: the first
-/// selected unit's, the target's (the picked `mTarget`), the selection's unit `a` and its cargo `b`; positions and
-/// ranges into `f`. The tests that are a unit's or class's method (gathering, healing, converting, attacking a
-/// class, the protection, the aim) stay the C++'s.
+/// Read cursor facts for the first selected unit, target, group member `a`
+/// or cargo slot `b`. Spatial queries write to `f`.
 pub(crate) fn cursor(
     read: &EeScreensCursorRead,
     op: u32,
@@ -420,14 +436,16 @@ pub(crate) fn cursor(
     use crate::input::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView};
     let t = &ee_sim::world::WorldRead::borrowed(sim_world);
-    let EeScreensCursorRead { owner: _, player, group, first, target } = *read;
-    let unit = |h: *mut c_void| ee_sim::world::UnitView::of(t, h as u64);
+    let group = read.group_handle();
+    let player = read.player_handle(sim_world);
+    let first = read.first_handle(sim_world);
+    let unit = |handle| UnitView::of(t, handle);
     let selected = || {
-        let g = GroupView::of(t, group as u64)?;
-        unit(g.unit_handle(a as usize) as *mut c_void)
+        let g = GroupView::of(t, group)?;
+        unit(g.unit_handle(a as usize))
     };
     let cargo = || selected()?.complex_unit()?.cargo(b as usize);
-    let target = || unit(target);
+    let target = || unit(read.target_handle(sim_world) as u64);
     let class_flag = |u: Option<UnitView<'_>>, k: fn(&ee_sim::world::ClassView<'_>) -> bool| {
         u.and_then(|u| u.class()).is_some_and(|c| k(&c)) as i32
     };
@@ -453,10 +471,10 @@ pub(crate) fn cursor(
         EE_SCREENS_CURSOR_OP_T_KIND => kind_flags(target()),
         EE_SCREENS_CURSOR_OP_T_OWNER => {
             let owner = target().and_then(|u| u.player());
-            if owner.as_ref().map_or(0, |p| p.handle()) == player as u64 {
+            if owner.as_ref().map_or(0, |p| p.handle()) == player {
                 0
             } else {
-                let me = { PlayerView::of(t, player as u64) };
+                let me = { PlayerView::of(t, player) };
                 let id = owner.map_or(0, |p| p.id()) as usize;
                 if me.is_some_and(|p| p.enemy(id) != 0) {
                     1
@@ -477,7 +495,7 @@ pub(crate) fn cursor(
             target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32
         }
         EE_SCREENS_CURSOR_OP_T_COMPLEX => target().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(t, group as u64).map_or(0, |g| g.len() as i32),
+        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(t, group).map_or(0, |g| g.len() as i32),
         EE_SCREENS_CURSOR_OP_SEL_KIND => kind_flags(selected()),
         EE_SCREENS_CURSOR_OP_SEL_ATTACK => attack(selected()),
         EE_SCREENS_CURSOR_OP_SEL_BUILT => {

@@ -283,7 +283,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
             crate::ui_host::ui14a_direct::with_form_call(
                 crate::sim_world::WorldScope::outputs(sim_world),
-                crate::ui_runtime::ui_objects::main_game_form(),
+                crate::ui_runtime::ui_objects::main_game_form().expose_provenance(),
                 |call| {
                     if op == EE_SCREENS_SEUNX_GATE_UPDATE {
                         call.o.mGate = Some(unit_gate(p[1]));

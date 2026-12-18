@@ -25,7 +25,25 @@ pub struct Net {
 // Sending to the local recorder synchronously calls back into the session.
 // Keep the route and the owned message together until the edit releases its
 // borrow. The callback can then issue its own command, including further sends.
-struct PendingMessage(usize);
+pub(crate) struct PendingMessage(usize);
+
+impl PendingMessage {
+    /// Transfer one existing message reference into a queue.
+    pub(crate) fn owned(message: usize) -> Self {
+        Self(message)
+    }
+
+    /// The caller keeps its own reference while the queue takes another.
+    pub(crate) fn retained(message: usize) -> Self {
+        crate::lle::nemsg::reference(message);
+        Self(message)
+    }
+
+    pub(crate) fn handle(&self) -> usize {
+        self.0
+    }
+}
+
 impl Drop for PendingMessage {
     fn drop(&mut self) {
         crate::lle::nemsg::release(self.0);
@@ -50,13 +68,13 @@ fn enqueue(input: Input) -> Result<(), Input> {
 }
 
 pub(super) fn connection_response(server: ServerId, message: usize, slot: u8, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, PendingMessage(message), slot, unregister)) {
+    if let Err(input) = enqueue(Input::Response(server, PendingMessage::owned(message), slot, unregister)) {
         input.deliver().ok();
     }
 }
 
 pub(super) fn lag_status(server: ServerId, message: usize) {
-    if let Err(input) = enqueue(Input::LagStatus(server, PendingMessage(message))) {
+    if let Err(input) = enqueue(Input::LagStatus(server, PendingMessage::owned(message))) {
         input.deliver().ok();
     }
 }
@@ -127,7 +145,11 @@ pub(crate) fn before_local_delivery<R>(edit: impl FnOnce() -> R) -> R {
 
 /// Copy the engine handles without retaining a session guard across callbacks.
 pub fn net(communications: *const c_void) -> Net {
-    super::session_objs::handles(communications as usize)
+    for_session(communications as usize)
+}
+
+pub(crate) fn for_session(key: usize) -> Net {
+    super::session_objs::handles(key)
 }
 
 /// Whether `gCommunications` is set.
@@ -219,7 +241,7 @@ impl Net {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self, PendingMessage(message), player, guaranteed)) {
+        match enqueue(Input::Local(self, PendingMessage::owned(message), player, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

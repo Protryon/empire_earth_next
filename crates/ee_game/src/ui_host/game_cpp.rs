@@ -131,6 +131,8 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 
 impl ShimArg for ee_sim::formations::units::Formation {}
 #[cfg(test)]
+impl ShimArg for crate::hud::main_form::HudUpdate {}
+#[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -168,10 +170,30 @@ impl ShimArg for &CursorRead<'_> {}
 #[cfg(test)]
 impl ShimArg for &mut CursorRead<'_> {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IntroFlag {
+    InGame,
+    LoadingFromGame,
+    Campaign,
+    ScrollToEnd,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PlayerInformation {
+    pub field: u32,
+    pub slot: u32,
+    pub value: i32,
+}
+
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(
+    IntroFlag,
+    PlayerInformation,
+    [i32; 2],
+    std::num::NonZeroI32,
+    &ee_sim::formations::units::Formation,
     FileHandle,
     u8,
     u32,
@@ -395,49 +417,6 @@ recorded_calls! {
     fn form_add_hot_key(form: usize, key: usize);
     fn hot_key_delete(key: usize);
 
-    fn up_attribute(call: usize) -> i64;
-    fn up_set_attribute(call: usize, value: i64);
-    fn up_level(call: usize) -> i64;
-    fn up_set_level(call: usize, value: i64);
-    fn up_last_message(call: usize) -> i64;
-    fn up_set_last_message(call: usize, value: i64);
-    fn up_editor(call: usize) -> bool;
-    fn up_disabled(call: usize) -> bool;
-    fn up_set_disabled(call: usize, value: bool);
-    fn up_editor_complex(call: usize) -> usize;
-    fn up_step(call: usize, unit: usize) -> f32;
-    fn up_cost_factor(call: usize, unit: usize) -> f32;
-    fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32);
-    fn up_sound(which: u32);
-    fn up_help_label(call: usize) -> usize;
-    fn up_bg_opacity(call: usize, opacity: f32);
-    fn up_border_opacity(call: usize, opacity: f32);
-    fn upx_allowed(call: usize, a: i64, b: i64) -> i64;
-    fn upx_can_buy(call: usize, a: i64, b: i64) -> i64;
-    fn upx_editor_unit(call: usize, a: i64, b: i64) -> i64;
-    fn upx_can_raise(call: usize, a: i64, b: i64) -> i64;
-    fn upx_maxed(call: usize, a: i64, b: i64) -> i64;
-    fn upx_level(call: usize, a: i64, b: i64) -> i64;
-    fn upx_text_name(call: usize, a: i64, b: i64);
-    fn upx_text_gain(call: usize, a: i64, b: i64);
-    fn upx_text_string(call: usize, a: i64, b: i64);
-    fn upx_out_append(call: usize, a: i64, b: i64);
-    fn upx_out_set(call: usize, a: i64, b: i64);
-    fn upx_base_help(call: usize, a: i64, b: i64);
-    fn upx_upgrade(call: usize, a: i64, b: i64);
-    fn upx_out_length(call: usize, a: i64, b: i64) -> i64;
-    fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64;
-    fn upx_time(call: usize, a: i64, b: i64) -> i64;
-    fn upx_chat(call: usize, a: i64, b: i64);
-    fn upx_update_help(call: usize, a: i64, b: i64);
-    fn upx_pressed(call: usize, a: i64, b: i64) -> i64;
-    fn upx_base_button_up(call: usize, a: i64, b: i64);
-    fn upx_base_move(call: usize, a: i64, b: i64) -> i64;
-    fn upx_help_text(call: usize, a: i64, b: i64);
-    fn upx_contains(call: usize, a: i64, b: i64) -> i64;
-    fn upx_release_mouse(call: usize, a: i64, b: i64);
-    fn upx_dirty(call: usize, a: i64, b: i64);
-    fn upx_border_thickness(call: usize, a: i64, b: i64);
     fn upb_disabled(button: usize) -> bool;
     fn upb_base_button_down(button: usize);
     fn upb_update_help(button: usize);
@@ -523,8 +502,6 @@ use crate::commands::ae_direct;
 use crate::editor::editor_more_direct;
 #[cfg(not(test))]
 use crate::editor::es_direct;
-#[cfg(not(test))]
-use crate::gamecpp::persist_parts;
 #[cfg(not(test))]
 use crate::gamecpp::persist_save;
 #[cfg(not(test))]
@@ -627,7 +604,7 @@ shims! {
     fn window_set_fixed_size(window: usize, fixed: i32) = es_direct::window_set_fixed_size;
     fn window_set_fullscreen(window: usize, full: i32) = es_direct::window_set_fullscreen;
     fn display_logical_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::display_logical_size;
-    fn window_set_size(window: usize, width: i32, height: i32) = es_direct::window_set_size;
+    fn window_set_size(window: usize, size: [i32;2]) = es_direct::window_set_size;
     fn civ_clear_upgrades() = ui15a_direct::civ_clear_upgrades;
     fn civ_reset_points() = ui15a_direct::civ_reset_points;
     fn civ_builder_points() -> i32 = es_direct::civ_builder_points;
@@ -641,7 +618,7 @@ shims! {
     fn server_paused(server: usize) -> bool = es_direct::server_paused;
     fn server_pause(server: usize) = es_direct::server_pause;
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
-    fn intro_set_flag(which: u32, value: bool) = es_direct::intro_set_flag;
+    fn intro_set_flag(flag: IntroFlag, value: bool) = es_direct::intro_set_flag;
     fn intro_get_sound(spec: FileHandle) = es_direct::intro_get_sound;
     fn spec_new() -> FileHandle = fs_direct::spec_new;
     fn spec_file(spec: FileHandle, out: EeScreensShimOut) = fs_direct::spec_file;
@@ -726,8 +703,8 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    @sim_world: &ee_sim::World; fn header_new() -> usize = persist_parts::hdr_new_usize;
-    fn header_delete(header: usize) = persist_parts::hdr_delete_usize;
+    @sim_world: &ee_sim::World; fn header_new() -> usize = fs_direct::header_new;
+    fn header_delete(header: usize) = fs_direct::header_delete;
     @sim_world: &ee_sim::World; fn header_load(header: usize, spec: FileHandle) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = scr_rec::header_set_major;
     fn header_set_minor(header: usize) = scr_rec::header_set_minor;
@@ -736,7 +713,7 @@ shims! {
     fn intro_prefix_media() = es_direct::intro_prefix_media;
     fn intro_set_file(spec: FileHandle) = form_managers::intro_set_file;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ui15a_direct::parse_cheat;
-    fn send_cheat(code: i64, parameter: i64) = es_direct::send_cheat;
+    fn send_cheat(code: std::num::NonZeroI32, parameter: i32) = es_direct::send_cheat;
     fn last_auto_save(out: EeScreensShimOut) = es_direct::last_auto_save;
     fn last_quick_save(out: EeScreensShimOut) = es_direct::last_quick_save;
     fn open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: EeScreensShimFileOut) -> ee_base::fs::Result<()> = ui15a_direct::open_save_game_file;
@@ -798,7 +775,7 @@ shims! {
     @sim_world: &ee_sim::World; fn unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
     @sim_world: &ee_sim::World; fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
     @sim_world: &ee_sim::World; fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
-    fn send_change_formation(kind: i32) = es_direct::send_change_formation;
+    fn send_change_formation(formation: &ee_sim::formations::units::Formation) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
     @sim_world: &mut ee_sim::World; fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) = ui15a_direct::selected_group_take_formation;
@@ -972,7 +949,8 @@ shims! {
     fn mf_group_reset(rec: &FormCallHead) = ui14a_direct::mf_group_reset;
     @sim_world: &mut ee_sim::World; fn mf_group_refresh(rec: &FormCallHead) = ui14a_direct::mf_group_refresh;
     fn mf_current_group(rec: &FormCallHead) -> u32 = uit_direct::mf_current_group;
-    @sim_world: &ee_sim::World; fn panel_group(rec: &FormCallHead, kind: u32, call: u32) = crate::hud::panel_groups_ffi::ee_screens_group_call;
+    @sim_world: &ee_sim::World; fn refresh_statistics() = crate::hud::statistics::refresh;
+    @sim_world: &ee_sim::World; fn select_statistics() = crate::hud::statistics::select;
     @sim_world: &mut ee_sim::World; fn mf_group_wants_refresh(rec: &FormCallHead) -> bool = ui14a_direct::mf_group_wants_refresh;
     @sim_world: &mut ee_sim::World; fn mf_pick(rec: &mut FormCallHead) -> usize = tk_direct::mf_pick;
     @sim_world: &ee_sim::World; fn mf_picked_is_wall(rec: &FormCallHead) -> bool = uit_direct::mf_picked_is_wall;
@@ -1345,9 +1323,6 @@ shims! {
     @sim_world: &ee_sim::World; fn gt_player(index: u32) -> usize = es_direct::gt_player;
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
-    fn gt_world_campaign_name(out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_world_campaign_name;
-    fn gt_record_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_gt_record_count;
-    fn gt_record_name(index: u32, out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
@@ -1419,37 +1394,6 @@ shims! {
     fn le_map_display(options: usize, out: EeScreensShimOut) = es_direct::le_map_display;
     fn ll_missing_count() -> u32 = persist_save::ll_missing_count;
     fn lobby_missing_add(index: u32) = persist_save::lobby_missing_add;
-    // EEScreens.cpp's post-game summary (post_game_calls.rs)
-    fn pgs_records() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pgs_records;
-    fn pgs_start_time() -> i32 = crate::gamecpp::stats_history::ee_screenscpp_pgs_start_time;
-    fn pgs_end_time() -> i32 = crate::gamecpp::stats_history::ee_screenscpp_pgs_end_time;
-    fn pgs_current_record() -> i32 = crate::gamecpp::stats_history::ee_screenscpp_pgs_current_record;
-    fn pgs_tile_count() -> i32 = crate::gamecpp::stats_history::ee_screenscpp_pgs_tile_count;
-    fn pgs_victory_enabled() -> bool = crate::gamecpp::stats_history::ee_screenscpp_pgs_victory_enabled;
-    fn pgs_is_scenario() -> bool = crate::gamecpp::stats_history::ee_screenscpp_pgs_is_scenario;
-    fn pgs_is_campaign() -> bool = crate::gamecpp::stats_history::ee_screenscpp_pgs_is_campaign;
-    fn pgs_current_slot() -> u8 = crate::gamecpp::stats_history::ee_screenscpp_pgs_current_slot;
-    @sim_world: &ee_sim::World; fn pgs_level(index: u32) -> u32 = scr_rec::pgs_level;
-    fn pr_red(record: u32) -> f32 = crate::gamecpp::stats_history::ee_screenscpp_pr_red;
-    fn pr_green(record: u32) -> f32 = crate::gamecpp::stats_history::ee_screenscpp_pr_green;
-    fn pr_blue(record: u32) -> f32 = crate::gamecpp::stats_history::ee_screenscpp_pr_blue;
-    fn pr_result(record: u32) -> i32 = crate::gamecpp::stats_history::ee_screenscpp_pr_result;
-    fn pr_team(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_team;
-    fn pr_end_time(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_end_time;
-    fn pr_resource(record: u32, index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_resource;
-    fn pr_score(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_score;
-    fn pr_economy_score(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_economy_score;
-    fn pr_epoch_score(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_epoch_score;
-    fn pr_military_score(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_military_score;
-    fn pr_tech_score(record: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_tech_score;
-    fn pr_slot(record: u32) -> u8 = crate::gamecpp::stats_history::ee_screenscpp_pr_slot;
-    fn pr_human(record: u32) -> bool = crate::gamecpp::stats_history::ee_screenscpp_pr_human;
-    fn pr_value(record: u32, series: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_value;
-    fn pr_last_value(record: u32, series: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_last_value;
-    fn pr_increases(record: u32, series: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_increases;
-    fn pr_series_load(record: u32, series: u32) = crate::gamecpp::stats_history::ee_screenscpp_pr_series_load;
-    fn pr_series_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_count;
-    fn pr_series_value(index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_value;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
@@ -1473,7 +1417,7 @@ shims! {
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
-    fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::ee_gamecpp_world_pause;
+    fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;
     fn sc_dsu_clear() = es_direct::sc_dsu_clear;
     fn sc_dsu_unit_clear() = es_direct::sc_dsu_unit_clear;
     @sim_world: &ee_sim::World; fn sc_dsu_first_selected() -> bool = es_direct::sc_dsu_first_selected;
@@ -1490,7 +1434,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sc_dsu_sound10() = ui15a_direct::sc_dsu_sound10;
     fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
     fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
-    fn sc_send_player_information(a: u32, b: u32, value: i32) = es_direct::sc_send_player_information;
+    fn sc_send_player_information(info: PlayerInformation) = es_direct::sc_send_player_information;
     fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
     fn sc_game_state_multiplayer(multiplayer: bool) = scr_rec::sc_game_state_multiplayer;
@@ -1888,7 +1832,7 @@ shims! {
     @sim_world: &ee_sim::World; fn uim_screen_active() = uit_direct::uim_screen_active;
     fn uim_has_manager() -> bool = uit_globals::uim_has_manager;
     fn uim_main_form() -> usize = obj_direct::uim_main_form;
-    @sim_world: &mut ee_sim::World; fn uim_main_rust(main: usize, which: u32, a: i64) = ui14a_direct::uim_main_rust;
+    @sim_world: &mut ee_sim::World; fn hud_update(main: usize, update: crate::hud::main_form::HudUpdate) = crate::hud::main_form_ffi::apply_update;
     fn uim_gfx_post_pause() -> bool = gfx_direct::uim_post_pause;
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
@@ -1926,13 +1870,12 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
     fn ug_save_error() = ui15a_direct::ug_save_error;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_stop_sounds() = crate::gamecpp::startup::ee_gamecpp_startup_stop_sounds;
+    fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_name_length(file: FileHandle) -> u64 = ui15a_direct::ug_file_name_length;
     fn ug_file_scenario_at(file: FileHandle) -> u64 = ui15a_direct::ug_file_scenario_at;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
-    fn ug_one_record() -> bool = crate::gamecpp::stats_history::ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;
     fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ui14a_direct::ug_server_lost_after_loading;
@@ -1986,20 +1929,6 @@ shims! {
     fn civl_close(spec: FileHandle) = civ_direct2::civl_close;
     fn civl_delete(spec: FileHandle) = civ_direct2::civl_delete;
     fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
-    // the settings form's display questions (display_modes.rs, UI lane round 12)
-    fn disp_rasterizer_count() -> usize = es_direct::disp_rasterizer_count;
-    fn disp_rasterizer_index(r: usize) -> u64 = es_direct::disp_rasterizer_index;
-    fn disp_screen_count(r: usize) -> usize = es_direct::disp_screen_count;
-    fn disp_screen_index(r: usize, s: usize) -> u64 = es_direct::disp_screen_index;
-    fn disp_mode_count(r: usize, s: usize) -> usize = es_direct::disp_mode_count;
-    fn disp_mode_width(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_width;
-    fn disp_mode_height(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_height;
-    fn disp_mode_refresh(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_refresh;
-    fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_bits;
-    fn disp_current_width(screen: u32) -> u64 = es_direct::disp_current_width;
-    fn disp_current_height(screen: u32) -> u64 = es_direct::disp_current_height;
-    fn disp_current_refresh(screen: u32) -> u64 = es_direct::disp_current_refresh;
-    fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
     fn mff_read_bool(file: FileHandle, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;

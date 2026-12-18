@@ -983,7 +983,7 @@ fn fill_live(
             super::ambient_io::game_count_unit(complex, sim_world);
         }
     }
-    let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[], sim_world) as usize;
+    let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
     if candidate.tree {
         fill_object_at(out).object = source as u64;
     } else {
@@ -1352,13 +1352,9 @@ impl DrawnHost for DrawnAsk<'_> {
     fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(camera_yaw(), x, y, z);
-        let model = ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(
-            self.unit,
-            &[],
-            &[],
-            sim_world,
-        ) as usize)
-        .model(0);
+        let model =
+            ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world))
+                .model(0);
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

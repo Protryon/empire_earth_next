@@ -23,7 +23,7 @@ use std::ffi::c_void;
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
-use super::{ptr, P};
+use super::P;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -152,7 +152,7 @@ fn sender(m: P, sim_world: &ee_sim::World) -> P {
 
 /// `gWorld.GetPlayerBySlot(slot)` (gamecpp world.rs, which the inline member calls).
 pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> P {
-    super::world::ee_gamecpp_world_player_by_slot(slot as u8, sim_world)
+    super::world::player_by_slot(slot as u8, sim_world)
 }
 
 pub(super) fn num_players(sim_world: &ee_sim::World) -> u32 {
@@ -368,15 +368,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
         format_s(text.0, format.0, &super::mrecord::string(m));
         chat(text.0, 0);
         result = with_save_names(m, |name, directory| {
-            super::persist_save::ee_gamecpp_ps_load_from_directory(
-                name,
-                true,
-                get_bool(m, 2),
-                directory,
-                true,
-                sim_world,
-                world_cell,
-            )
+            super::persist_save::load_from_directory(name, true, get_bool(m, 2), directory, true, sim_world, world_cell)
         }) as i64;
         let response = super::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
@@ -390,7 +382,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
             s.log_response(response).ok();
         }
     } else {
-        crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
+        crate::physics::Physics::current().queue_message(m);
         res(&format, IDS_SAVING_GAME_AS);
         format_s(text.0, format.0, &super::mrecord::string(m));
         chat(text.0, 0);
@@ -503,8 +495,7 @@ pub(super) fn apply_selection(
         let unit = with_selected_members(pl, |members| members.first().copied().unwrap_or(0) as P, sim_world);
         if unit != 0 {
             if center_camera {
-                let mut location = Ge3DPoint::default();
-                crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[], sim_world);
+                let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
                 let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
@@ -662,8 +653,8 @@ pub fn msg_start_loading(
 /// The simulation only returns a rejection for the local owner. Even a
 /// rejection without a reason plays the button sound.
 pub(crate) fn improvement_feedback(bytes: &[u8]) {
-    let button = super::gameops_direct::sound_object_get(0, &[SOUND_BUTTON2], &[]) as usize;
-    super::gameops_direct::so_play_once(button, &[], &[1.0, 0.0, 1.0]);
+    let button = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32);
+    super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
     if !bytes.is_empty() {
         wstr::add_chat_text(bytes);
     }
@@ -693,22 +684,19 @@ pub fn msg_body(
     }
 }
 
-/// The saved game's request (the old EEMLoadOrSaveGame::LoadOrSave; EEPhysics::ServeLoadSaveRequests): the game
-/// saved under the requested name, the auto-saves rotated for an auto-save, the mouse restored and an error box
-/// shown on failure; the request's tick.
-pub fn ee_gamecpp_msg_load_or_save(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) -> i32 {
+/// Save the game while the queue retains the request. The reply identifies
+/// the original request tick, even when the save failed.
+pub(crate) fn execute_save_request(
+    owner: &crate::sim_world::WorldCell,
+    request: &super::net::PendingMessage,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let m = request.handle();
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::ee_gamecpp_ps_save_game(
-            owner,
-            name,
-            get_i32(m, 4) as u32,
-            get_bool(m, 2),
-            directory,
-            sim_world,
-        )
-    }) as i64;
+        super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, get_bool(m, 2), directory, sim_world)
+    });
     if result == 0 {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.saved(owner.shared().clock.saved().mNumTicksDone);
@@ -727,7 +715,7 @@ pub fn ee_gamecpp_msg_load_or_save(owner: &crate::sim_world::WorldCell, m: P, si
     if result != 0 {
         md::ui_show_load_save_error();
     }
-    get_i32(m, 3) as i32
+    get_i32(m, 3)
 }
 
 // ---- the messages' host's actions
@@ -872,7 +860,7 @@ pub fn msg_world_act(
             line.extend_from_slice(&super::mrecord::string(m));
             wstr::add_chat_player_line(sender as P, &line, sim_world);
             let sound = if sender != local {
-                crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_INCOMING_CHAT], &[]) as usize
+                crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
                 0
             };
@@ -931,7 +919,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
-    let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[message_sound_id(cue)], &[]) as usize;
+    let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
     if sound != 0 {
         md::sound_play(sound);
     }

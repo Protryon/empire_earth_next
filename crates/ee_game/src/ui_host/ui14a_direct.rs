@@ -1,15 +1,11 @@
-//! `EEUserInterface.cpp`'s one-statement shims answered in Rust (UI round 14): the calls of
-//! [`Cpp`](crate::ui_host::game_cpp::Cpp) marked `= ui14a_direct::name` in game_cpp.rs. Each was a C++ shim whose
-//! statement read a plain member of a unit, a class, a player or the main game form (all Rust records), made a game
-//! message from such members, or forwarded to a Rust export: the statement is made here in place. The logic over
-//! `Cpp` and its tests on the recording fake are unchanged.
-//!
-//! As the other direct modules do, a NULL object the C++ would have crashed on is the caller's contract.
+//! HUD operations used by the game host and its recorded call tests.
+//! Form keys are looked up on each operation. A callback can destroy the HUD,
+//! change selection or replace an action before the outer call resumes.
 
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
+use core::num::NonZeroUsize;
 
 use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
 use ee_sim::message_ids::EEMessageID as M;
@@ -19,6 +15,7 @@ use crate::editor::es_direct;
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
 use crate::hud::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
+use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::hud::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
@@ -26,23 +23,23 @@ use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
 
-/// The call's form (`R(inRec)->mForm`, the `EEUIFMainGame*`).
-fn form(rec: &FormCallHead) -> *mut c_void {
+/// Registry key for this call, including when a different HUD is now active.
+fn form(rec: &FormCallHead) -> usize {
     rec.o.mForm
 }
 /// Extract a slot before invoking any game callbacks. A nested call may tear
 /// down the form or install a replacement action. Neither may be overwritten.
 fn dispatch_action<R>(
-    form: *mut c_void,
+    form: usize,
     slot: fn(&mut MfO) -> &mut GameAction,
     run: impl FnOnce(&mut GaF) -> R,
 ) -> Option<R> {
-    let mut action = with_objects(form as usize, |objects| core::mem::take(slot(objects)))?;
+    let mut action = with_objects(form, |objects| core::mem::take(slot(objects)))?;
     if action.handle() == 0 {
         return None;
     }
     let result = run(&mut action.fields());
-    with_objects(form as usize, |objects| {
+    with_objects(form, |objects| {
         let target = slot(objects);
         if target.handle() == 0 {
             core::mem::swap(target, &mut action);
@@ -51,28 +48,9 @@ fn dispatch_action<R>(
     Some(result)
 }
 
-/// Keep all form-record access scoped to the operation. Firing a shortcut can
-/// issue a new selection and synchronously replace the command group.
-#[derive(Clone, Copy)]
-pub(crate) struct Shortcuts(pub(crate) *mut crate::ui_runtime::ui_make::RustMainGameForm);
-impl Shortcuts {
-    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut crate::input::hud_shortcuts::Groups) -> R) -> R {
-        crate::hud::main_form_fields::with_shortcuts(self.0 as usize, |slot| {
-            f(slot.get_or_insert_with(Default::default))
-        })
-        .expect("live shortcut HUD")
-    }
-
-    pub(crate) fn release(self) {
-        if let Some(groups) = crate::hud::main_form_fields::with_shortcuts(self.0 as usize, Option::take).flatten() {
-            crate::input::hud_shortcuts::live::destroy(*groups);
-        }
-    }
-}
-
 /// `gUIManager->GetMainGameForm()`.
-fn main_game_form() -> *mut c_void {
-    crate::ui_runtime::ui_objects::main_game_form()
+fn main_game_form() -> usize {
+    crate::ui_runtime::ui_objects::main_game_form().expose_provenance()
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize, sim_world: &ee_sim::World) -> usize {
@@ -90,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
     crate::gamecpp::message::group_unit(
         ctx.owner.unwrap_or_else(|| r::user_interface().owner),
-        ctx.group as usize,
+        ctx.group_handle() as usize,
         i as i32,
         sim_world,
     )
@@ -113,7 +91,7 @@ fn send(kind: M, values: &[V]) {
 /// `mTarget->mComplexUnit->IsProtected()`.
 pub(crate) fn cur_t_protected(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     r::with_unit(
-        complex_of(ctx.target as usize, sim_world),
+        complex_of(ctx.target_handle(sim_world), sim_world),
         |rec| {
             let c = &rec.complex;
             c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)
@@ -122,13 +100,13 @@ pub(crate) fn cur_t_protected(ctx: &CursorRead, sim_world: &ee_sim::World) -> bo
     )
 }
 pub(crate) fn cur_t_has_complex(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    complex_of(ctx.target as usize, sim_world) != 0
+    complex_of(ctx.target_handle(sim_world), sim_world) != 0
 }
 /// `mTarget->mStats->GetScale()`.
 pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     crate::gamecpp::records::with_upgrade(
         ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(
-            ctx.target as usize,
+            ctx.target_handle(sim_world),
             |rec| rec.unit.mStats,
             sim_world,
         )),
@@ -137,10 +115,10 @@ pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     )
 }
 pub(crate) fn cur_t_tile_x(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target as usize, |rec| rec.rts.mTileX, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_handle(sim_world), |rec| rec.rts.mTileX, sim_world) as i32
 }
 pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target as usize, |rec| rec.rts.mTileY, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_handle(sim_world), |rec| rec.rts.mTileY, sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
     uc_is::is_air_base(class_of(selected(ctx, index, sim_world), sim_world) as u64)
@@ -174,7 +152,7 @@ pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
 fn panel<'a>(rec: &FormCallHead<'a>) -> Panel {
-    Panel { group: main_group_key(form(rec) as usize) }
+    Panel { group: main_group_key(form(rec)) }
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     crate::hud::main_group::refresh(&mut panel(rec), sim_world);
@@ -190,42 +168,42 @@ pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
 }
 /// An update may synchronously replace the main group. Mutate only the
 /// selected field, with no retained reference to the old group.
-fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields)) {
-    with_group(main_group_key(form as usize), |group| set(&mut group.fields));
+fn update_group(form: usize, set: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields)) {
+    with_group(main_group_key(form), |group| set(&mut group.fields));
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
     let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
-    with_poll(form(rec) as usize, |slot| *slot = Some(poll));
+    with_poll(form(rec), |slot| *slot = Some(poll));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
-    with_poll(form(rec) as usize, |slot| {
+    with_poll(form(rec), |slot| {
         if let Some(poll) = slot.as_mut() {
             poll.start(&SystemClock);
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_poll(form(rec) as usize, |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
+    with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
         .unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
     with_poll(form, |slot| *slot = None);
 }
 pub(crate) fn mf_pause_text(rec: &FormCallHead, value: i64, sim_world: &mut ee_sim::World) {
-    main_form_ffi::member_of(form(rec), crate::hud::main_form::EE_SCREENS_MF_DO_PAUSE_TEXT, value, sim_world);
+    main_form_ffi::apply_update(form(rec), HudUpdate::PauseText { victory: value != 0 }, sim_world);
 }
 pub(crate) fn mf_chat_top(rec: &FormCallHead, value: i64, sim_world: &mut ee_sim::World) {
-    main_form_ffi::member_of(form(rec), crate::hud::main_form::EE_SCREENS_MF_DO_CHAT_TOP, value, sim_world);
+    main_form_ffi::apply_update(form(rec), HudUpdate::ChatTop(value), sim_world);
 }
 pub(crate) fn mf_hide_messages(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    main_form_ffi::member_of(form(rec), crate::hud::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0, sim_world);
+    main_form_ffi::apply_update(form(rec), HudUpdate::HideMessages, sim_world);
 }
 pub(crate) fn mf_update_cursor(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     crate::input::cursor_ffi::ee_screens_update_cursor_kind(rec.scope, sim_world)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
-    crate::hud::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
+    crate::hud::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec), index as u32)
 }
 /// `mPicked->GetUnitClass()->CanBeAttacked()` (`!mIsFlare`).
 pub(crate) fn md_can_be_attacked(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -376,7 +354,7 @@ pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::Worl
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
-    crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0
+    ee_sim::units::cls_dispatch::class_is_land_building(class as u64)
 }
 /// `class->GetPopulationCost()` (`mWeight`).
 pub(crate) fn sbt_class_population(class: usize, sim_world: &ee_sim::World) -> i64 {
@@ -441,11 +419,6 @@ pub(crate) fn send_saved_group_create(group: u32) {
 pub(crate) fn send_saved_group_clear(group: u32) {
     send(M::kMessageSavedGroupClear, &[V::integer(group as i64)]);
 }
-/// `((EEUIFMainGame*)main)->Rust(which, a)`.
-pub(crate) fn uim_main_rust(main: usize, which: u32, a: i64, sim_world: &mut ee_sim::World) {
-    main_form_ffi::member_of(main as *mut c_void, which, a, sim_world);
-}
-
 // ---- the actions the HUD makes (`new EEAScroll`, ...: each an `EEARust` of its kind and nothing more)
 
 use crate::commands::game_actions::{ActionKind, EeScreensGaFields as GaF};
@@ -453,27 +426,27 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 pub(crate) fn mf_scroll_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Scroll);
-    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mScroll, action)));
+    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mScroll, action)));
 }
 pub(crate) fn mf_mouse_click_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::MouseClick);
-    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mMouseClick, action)));
+    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mMouseClick, action)));
 }
 pub(crate) fn mf_lasso_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Lasso);
-    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mLasso, action)));
+    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mLasso, action)));
 }
 pub(crate) fn mf_build_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Build);
-    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mBuild, action)));
+    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mBuild, action)));
 }
 pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
     let action = GameAction::new(ActionKind::Calamity);
-    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mCalamity, action)));
+    drop(with_objects(form(rec), |o| core::mem::replace(&mut o.mCalamity, action)));
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    with_objects(form(rec) as usize, |o| {
+    with_objects(form(rec), |o| {
         if o.mBuild.handle() != 0 {
             o.mBuild.fields().mTechnology = value as i32;
         }
@@ -481,13 +454,13 @@ pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    with_objects(form(rec) as usize, |o| {
+    with_objects(form(rec), |o| {
         if o.mCalamity.handle() == 0 {
             return;
         }
         let mut a = o.mCalamity.fields();
         a.mTechnology = calamity;
-        a.mCalamityClass = core::num::NonZeroUsize::new(rec.o.mCalamity as usize);
+        a.mCalamityClass = rec.o.mCalamity;
     });
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
@@ -497,7 +470,7 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         |rec| rec.rts.mUnitID,
         sim_world,
     ) as i32;
-    with_objects(form(rec) as usize, |o| {
+    with_objects(form(rec), |o| {
         if o.mCalamity.handle() != 0 {
             o.mCalamity.fields().mCasterID = id;
         }
@@ -633,7 +606,7 @@ pub(crate) fn mf_new_unit_hack(rec: &FormCallHead, sim_world: &ee_sim::World) {
         UnitHack::new(world.unit_classes())
     };
     let lists = UnitLists::default();
-    with_objects(form(rec) as usize, |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
+    with_objects(form(rec), |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
 }
 
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
@@ -641,10 +614,10 @@ pub(crate) fn mfb_unit_hack_delete(form: usize) {
 }
 
 /// A reentrant call finds no active tool, as with the original form host.
-fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
-    if let Some(mut state) = with_objects(form as usize, |o| o.mUnitHack.take()).flatten() {
+fn with_hack(form: usize, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
+    if let Some(mut state) = with_objects(form, |o| o.mUnitHack.take()).flatten() {
         f(&state.units, &mut FormHost { player: 0, c: &mut Ffi, lists: &mut state.lists });
-        with_objects(form as usize, |o| {
+        with_objects(form, |o| {
             o.mUnitHack.get_or_insert(state);
         });
     }
@@ -667,7 +640,7 @@ pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
     with_hack(form(rec), |hack, host| hack.fill_combo_box(host))
 }
 pub(crate) fn ev_load_unit(form: usize) {
-    with_hack(form as *mut c_void, |hack, host| hack.load_unit_data(host))
+    with_hack(form, |hack, host| hack.load_unit_data(host))
 }
 
 // ---- the session's and the local player's
@@ -691,7 +664,7 @@ pub(crate) fn player_group(group: u32, sim_world: &ee_sim::World) -> usize {
 
 /// `gUIManager->GetMainGameForm()->mIsCursorLocked = false`.
 pub(crate) fn pl_unlock_cursor() {
-    crate::hud::main_form_fields::with_fields(main_game_form() as usize, |form| form.mIsCursorLocked = false);
+    crate::hud::main_form_fields::with_fields(main_game_form(), |form| form.mIsCursorLocked = false);
 }
 /// `gUIManager->GetMainGameForm()->SetUIState(0)`.
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
@@ -737,17 +710,14 @@ pub(crate) fn uim_resume(_ui: usize) {
 pub(crate) fn ui_resume_graphics(_ui: usize) {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
-/// `gUserInterface->Post(message, p1, p2)`.
-fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
-    crate::ui_runtime::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void)
-}
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: usize) -> i32 {
-    ui_post(0x40d, form, 0)
+    crate::ui_runtime::ui_objects::UiSignal::OpenForm(form).post();
+    0
 }
 /// `gUserInterface->PostSelectEditorTab(tab, page)`.
 pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
-    ui_post(0x421, tab as usize, page as isize as usize);
+    crate::ui_runtime::ui_objects::UiSignal::SelectTab { tab, page }.post();
 }
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool, sim_world: &mut ee_sim::World) {
@@ -784,7 +754,7 @@ pub(crate) fn uim_delete_error_data(data: usize) {
 /// Each HUD action owns its temporary text and starts with no picked object.
 pub(crate) fn with_form_call<R>(
     scope: crate::sim_world::WorldScope<'static>,
-    form: *mut c_void,
+    form: usize,
     f: impl FnOnce(&mut FormCallHead) -> R,
 ) -> R {
     with_form_args(scope, form, |_| {}, f)
@@ -792,14 +762,14 @@ pub(crate) fn with_form_call<R>(
 
 pub(crate) fn with_form_args<R>(
     mut scope: crate::sim_world::WorldScope<'static>,
-    form: *mut c_void,
+    form: usize,
     init: impl FnOnce(&mut crate::hud::hud_direct::EeScreensFormCallObjects),
     f: impl FnOnce(&mut FormCallHead) -> R,
 ) -> R {
     let mut o = crate::hud::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
     // A stale form must never pick up the replacement HUD's owner.
-    let state = crate::ui_runtime::world_form::get(form);
+    let state = crate::ui_runtime::world_form::get_by_key(form);
     let hud = state.as_ref().and_then(|state| state.hud.as_ref());
     scope.owner = hud.map(|hud| hud.owner);
     f(&mut FormCallHead {
@@ -905,10 +875,13 @@ pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
         .map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
-    let calamity = rec.o.mCalamity;
+    let Some(calamity) = rec.o.mCalamity else { return 0 };
     crate::ui_runtime::ui_objects::ui()
         .and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+            crate::gamecpp::calamity_objects::calamity_class_fields(
+                &ui.session.environment.calamities,
+                calamity.get() as u64,
+            )
         })
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
@@ -955,7 +928,7 @@ fn tree_node(tree: usize, technology: i64, sim_world: &ee_sim::World) -> ee_sim:
 pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let node = rec.o.mNode.expect("the form's tech node");
     let wall_type = tt::unit_class(node, 0, sim_world);
-    if let Some(gate) = crate::hud::main_form_fields::gate(form(rec) as usize) {
+    if let Some(gate) = crate::hud::main_form_fields::gate(form(rec)) {
         gate.set(|g| g.wall_type = wall_type);
     }
 }
@@ -984,19 +957,6 @@ pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: i64, sim_world: &ee
 pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64, sim_world: &ee_sim::World) -> i64 {
     tt::nf(tree_node(tree, technology, sim_world), sim_world).mScenEditorObsoleted as i64
 }
-/// The portrait's name being built (`EEScratch<UWideString>(kScratchPTName)`).
-fn pt_name() -> &'static mut CppWide {
-    crate::gamecpp::records::ref_mut(crate::ui_host::str_direct::scratch(
-        crate::ui_host::scratch::WideSlot::kScratchPTName,
-    ))
-}
-pub(crate) fn pt_name_node(node: usize, sim_world: &ee_sim::World) {
-    load_string(tt::nd(tt::live(node), sim_world).mNameID as i64, pt_name())
-}
-pub(crate) fn pt_name_unit_class(node: usize, sim_world: &ee_sim::World) {
-    let class = r::uc_at_in(sim_world, tt::nd(tt::live(node), sim_world).mUnitClass as usize);
-    load_string(crate::gamecpp::records::with_class(class, |rec| rec.fields.mNameStringID, sim_world) as i64, pt_name())
-}
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::World) {
     let id = (|world: &ee_sim::World| {
         let player = ee_sim::world::WorldView::from_world(world)?.current_player_in(world)?;
@@ -1008,35 +968,21 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = tt::live(research_node(rec, r.technology, sim_world));
-    rec.text.with_wide(|text| {
-        crate::tech_tree::host::ee_gamecpp_tech_cost_string(
-            node,
-            r.unit_type as i32,
-            1.0,
-            core::ptr::from_mut(text).cast(),
-            sim_world,
-        )
-    })
+    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut CppWide, sim_world: &ee_sim::World) {
     let class =
         crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mUnitType, sim_world) as i32;
-    crate::tech_tree::host::ee_gamecpp_tech_cost_string(
-        tt::live(node),
-        class,
-        factor,
-        core::ptr::from_mut(out).cast(),
-        sim_world,
-    )
+    crate::tech_tree::host::write_tech_cost(tt::live(node), class, factor, out, sim_world)
 }
 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
-fn row(table: &ee_data::db_tables::EeDbPtrTable, index: u32) -> *mut c_void {
-    table.at(index as usize)
+fn media_row(index: u32) -> Option<NonZeroUsize> {
+    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize).expose_provenance())
 }
 pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
-    let media = row(ee_data::db_tables::media(), media as i32 as u32);
+    let media = media_row(media as i32 as u32);
     rec.o.mMedia = media
 }
 /// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
@@ -1050,19 +996,19 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::
         &mut Default::default(),
         sim_world,
     );
-    let media = row(ee_data::db_tables::media(), id as u32);
+    let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
 pub(crate) fn mf_media_load(rec: &FormCallHead) {
-    let media = rec.o.mMedia;
+    let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
     if ee_data::db_tables::media().contains(media as u64) {
-        crate::preload_media::media_load(media as usize, true);
+        crate::preload_media::media_load(media, true);
     }
 }
 pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
-    let media = rec.o.mOldMedia;
+    let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
     if ee_data::db_tables::media().contains(media as u64) {
-        crate::preload_media::media_load(media as usize, false);
+        crate::preload_media::media_load(media, false);
     }
 }
 pub(crate) fn sound_unload_media(sound: usize) {
@@ -1074,11 +1020,11 @@ pub(crate) fn sound_unload_media(sound: usize) {
 use ee_net::net::ffi_comms::EeNetCommsField;
 
 fn comms() -> crate::gamecpp::net::Net {
-    crate::gamecpp::net::net(crate::gamecpp::globals::get!(gCommunications) as *const c_void)
+    crate::gamecpp::net::global()
 }
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
-    if let Some(s) = crate::gamecpp::net::net(server as *const c_void).server {
+    if let Some(s) = crate::gamecpp::net::for_session(server).server {
         s.pause_game(false).ok();
     }
 }
@@ -1289,7 +1235,7 @@ pub(crate) fn cancel_command() {
 /// height for the arrow and rechecks the target beneath the press on release.
 pub(crate) fn update_command(
     owner: &'static crate::sim_world::WorldCell,
-    form: *mut c_void,
+    form: usize,
     begin: Option<&std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>>,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1373,7 +1319,7 @@ pub(crate) fn cancel_selection() {
 /// Run the simulation actions only after releasing the HUD lock.
 pub(crate) fn update_selection(
     owner: &'static crate::sim_world::WorldCell,
-    form: *mut c_void,
+    form: usize,
     begin: bool,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1480,7 +1426,7 @@ pub(crate) fn mf_gate_create_ghost(rec: &FormCallHead, sim_world: &mut ee_sim::W
     gate_ghost(rec, &rec.o.mGate.as_ref().expect("active gate placement").snapshot(), sim_world)
 }
 pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(gate) = crate::hud::main_form_fields::gate(form(rec) as usize).map(|p| p.snapshot()) {
+    if let Some(gate) = crate::hud::main_form_fields::gate(form(rec)).map(|p| p.snapshot()) {
         gate_ghost(rec, &gate, sim_world);
     }
 }
@@ -1507,7 +1453,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
     ctx.owner
         .and_then(|_owner| {
             read_unit_in(
-                UnitKey::Handle(ctx.target as usize),
+                UnitKey::Handle(ctx.target_handle(sim_world)),
                 |world, unit| Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height()),
                 sim_world,
             )

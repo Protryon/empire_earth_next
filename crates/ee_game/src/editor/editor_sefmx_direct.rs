@@ -86,7 +86,7 @@ pub(crate) fn answer(
             if let Some(owner) = crate::editor::editor_form_ffi::editor_owner(p[1])
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner))
             {
-                crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, false, sim_world);
+                crate::gamecpp::world::sight_all(owner, false, sim_world);
             }
         }
         EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(
@@ -186,10 +186,7 @@ fn camera_turn(owner: &crate::sim_world::WorldCell, offset: bool, immediate: boo
     }
 }
 
-/// `new EESEARust(kind, NULL, a...)` (an `EEAction*`).
-fn sea_new(kind: u32, a: [i32; 4], sim_world: &mut ee_sim::World) -> usize {
-    sys::ee_screenscpp_sea_new(kind, 0, a, sim_world)
-}
+use crate::gamecpp::editor_actions_host::sea_new;
 
 /// The trigger-only save's file (`SefxFile`): made by `_FILE_NEW`, freed by `_FILE_DELETE`; the save and the load
 /// each make, use and free it within one statement sequence, so there is one at a time.
@@ -207,7 +204,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
         EE_SCREENS_SEX_CENTER_LOCATION, EE_SCREENS_SEX_CENTER_UNIT, EE_SCREENS_SEX_NEW_CENTER,
         EE_SCREENS_SEX_NEW_SAVE_ACTION, EE_SCREENS_SEX_NEW_TEST_ACTION,
     };
-    use crate::editor::editor_whole::{EE_SCREENS_SEW_EXIT, EE_SCREENS_SEW_SAVE, EE_SCREENS_SEW_TEST};
+    use crate::editor::editor_whole::SewKind;
     use crate::ui_host::fs_direct;
     use crate::ui_host::game_cpp::EeScreensShimText as T;
     let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
@@ -216,13 +213,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
         // ---- the actions and events
         EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(ActionKind::Scroll))),
         EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0], sim_world),
-        EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4], sim_world))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => {
-            return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4], sim_world)))
-        }
-        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => {
-            return Some(out(i, sea_new(EE_SCREENS_SEW_TEST, [0; 4], sim_world)))
-        }
+        EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(SewKind::Exit, sim_world))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => return Some(out(i, sea_new(SewKind::Save, sim_world))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => return Some(out(i, sea_new(SewKind::Test, sim_world))),
         _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(ActionKind::CenterCamera))),
         _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
             let id = crate::editor::editor_form_ffi::selected_unit_id(i[0] as u32);
@@ -340,12 +333,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
         _ => return crate::editor::editor_more_direct::sefmx(op, p, i, f, sim_world),
     }
     Some(0)
-}
-
-/// cbindgen:ignore
-mod sys {
-
-    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
 }
 
 /// The unit tab's host ops and statements answered in Rust (were `ee_screenscpp_seunx` cases: `EE_SCREENS_SEUN_OP_*`

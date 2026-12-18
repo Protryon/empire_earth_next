@@ -516,9 +516,7 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
         }
         QuickFile::Save => {
             let action = crate::gamecpp::editor_actions_host::sea_new(
-                crate::editor::editor_whole::EE_SCREENS_SEW_QUICK_SAVE,
-                owner,
-                [0; 4],
+                crate::editor::editor_whole::SewKind::QuickSave { quick_save: owner },
                 sim_world,
             );
             crate::commands::runtime::post(action);

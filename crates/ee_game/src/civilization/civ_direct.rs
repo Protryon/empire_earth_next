@@ -249,12 +249,12 @@ pub(crate) fn cbh_civ_max(c: usize, sim_world: &ee_sim::World) -> i32 {
 
 /// `gWorld.PauseGame()`.
 pub(crate) fn cbh_pause() -> i32 {
-    crate::gamecpp::world::ee_gamecpp_world_pause(true) as i32
+    crate::gamecpp::world::pause(true) as i32
 }
 
 /// `gWorld.UnpauseGame()`.
 pub(crate) fn cbh_unpause() -> i32 {
-    crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
+    crate::gamecpp::world::pause(false) as i32
 }
 
 /// Player keys are resolved on demand.

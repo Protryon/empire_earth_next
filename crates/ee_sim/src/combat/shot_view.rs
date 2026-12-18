@@ -476,7 +476,11 @@ impl Shot<'_> {
         crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit, sim_world);
     }
     pub(super) fn fire(&self, sim_world: &mut crate::World) {
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit, sim_world);
+        crate::units::ucn_noted::fire_shot(
+            self.owner,
+            crate::units::unit_queries::UnitQueries { class: self.class, unit: self.unit },
+            sim_world,
+        );
     }
     pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
         cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);

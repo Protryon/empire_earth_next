@@ -279,6 +279,13 @@ fn release_endpoint(owner: &EffectOwner, unit: u64, sim_world: &mut ee_sim::Worl
     owner.release_effect_unit(unit, None, sim_world);
 }
 
+/// Which retained unit supplies the remembered silhouette on a hidden tile.
+#[derive(Clone, Copy, Debug)]
+pub enum Silhouette {
+    Unit(u64),
+    ComplexUnit(u64),
+}
+
 /// The game services registered for new effects.
 pub struct EeGfxEffectWorld {
     pub effect_graphic:
@@ -295,17 +302,9 @@ pub struct EeGfxEffectWorld {
     pub loading_saved_game: fn(&ee_sim::World) -> bool,
     /// the map's effect regions (`gWorld.mMap->mEffectRegions`, [`EffectRegions::create`]'s; none without a map)
     pub regions: fn(EffectScope<'_>) -> Option<EffectRegionsId>,
-    /// the map tile at (x, y): -1 none, else whether the current player sees it (`IsSeenBy`)
-    pub tile_seen: fn(x: i64, y: i64, sim_world: &ee_sim::World) -> i32,
-    /// `gDoppelgangerManager.HasDoppelganger(the tile at (x, y), unit or its complex unit, the current player)`
-    pub doppelganger: fn(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        x: i64,
-        y: i64,
-        unit: u64,
-        complex: bool,
-        sim_world: &ee_sim::World,
-    ) -> bool,
+    /// None means off-map. Even a free camera cannot display that tile.
+    pub tile_seen: fn([i64; 2], &ee_sim::World) -> Option<bool>,
+    pub doppelganger: fn([i64; 2], Silhouette, &ee_sim::World) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
     /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
@@ -730,8 +729,8 @@ fn tile_visible(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     r: &mut EeGfxEffectRecord,
-    x: i64,
-    y: i64,
+    [x, y]: [i64; 2],
+    seen: bool,
     sim_world: &ee_sim::World,
 ) -> bool {
     let w = world();
@@ -746,7 +745,7 @@ fn tile_visible(
         if alive {
             'tiles: for dy in 0..size {
                 for dx in 0..size {
-                    if (w.tile_seen)(tx + dx as i64, ty + dy as i64, sim_world) == 1 {
+                    if (w.tile_seen)([tx + dx as i64, ty + dy as i64], sim_world) == Some(true) {
                         seen = true;
                         break 'tiles;
                     }
@@ -754,16 +753,16 @@ fn tile_visible(
             }
         }
         if !seen {
-            seen = (w.doppelganger)(ask.owner, x, y, unit.handle, true, sim_world);
+            seen = (w.doppelganger)([x, y], Silhouette::ComplexUnit(unit.handle), sim_world);
         }
         return seen;
     }
-    let seen = (w.tile_seen)(x, y, sim_world) == 1;
+
     if seen || k != kind::ENERGY_WALL {
         return seen;
     }
     let unit = ask.head().unit.handle();
-    let held = (w.doppelganger)(ask.owner, x, y, unit, false, sim_world);
+    let held = (w.doppelganger)([x, y], Silhouette::Unit(unit), sim_world);
     if held {
         r.wall.seen = true;
     }
@@ -796,11 +795,10 @@ impl EeGfxEffectRecord {
         };
         let at = self.display_position(at);
         let (x, y) = (um::floor(at.x) as i64, um::floor(at.y) as i64);
-        let seen = (w.tile_seen)(x, y, sim_world);
-        if seen < 0 {
+        let Some(seen) = (w.tile_seen)([x, y], sim_world) else {
             return 10;
-        }
-        let seen = if is_2d { seen == 1 } else { tile_visible(token, ask, self, x, y, sim_world) };
+        };
+        let seen = if is_2d { seen } else { tile_visible(token, ask, self, [x, y], seen, sim_world) };
         if !seen && !token.session.camera.free() {
             return 10;
         }

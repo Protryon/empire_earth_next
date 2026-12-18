@@ -1,12 +1,11 @@
 //! Presentation inputs and storage for post-game history. The session owns
 //! score calculation, resource changes and the physics random stream.
 
-use ee_sim::app::statistics::{ArchiveSettings, PlayerScore, ScoreSettings, ScoreSheet};
+use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, ScoreSettings, ScoreSheet, StatsHistory};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
 use super::preferences::get_text;
-use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, P};
 
 /// Sample related series from the same player record. Missing players
@@ -42,9 +41,9 @@ pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
     }
 }
 
-fn record_of(mut player: PlayerScore) -> StatsRecord {
+fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
     player.name.extend_from_slice(world_stats_suffix(player.suffix.unwrap_or(0)).as_bytes());
-    StatsRecord {
+    ArchivedPlayer {
         statistics: player.statistics,
         statistics_end_time: player.statistics_end_time,
         name: player.name,
@@ -55,16 +54,13 @@ fn record_of(mut player: PlayerScore) -> StatsRecord {
 
 /// Preserve the RTS slot order during world replacement, including any
 /// registered players that are waiting to be installed in the arena.
-fn roster(_w: P, count: usize, sim_world: &ee_sim::World) -> Vec<u64> {
+fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<u64> {
     (0..count).map(|i| super::records::player_at(&sim_world.shared, i) as u64).collect()
 }
 
-pub fn ee_gamecpp_world_record_statistics(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    w: P,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut ee_sim::World,
-) {
+/// Publish a complete summary in one replacement. Any open UI reader
+/// retains the previous result, including its original series and names.
+pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
     let fields = crate::gamecpp::records::options(options);
@@ -75,17 +71,6 @@ pub fn ee_gamecpp_world_record_statistics(
     let tile_count =
         crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(&sim_world.shared).mMap as P) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
-    stats_history::with(|s| {
-        s.tail.start_time = start_time;
-        s.tail.tile_count = tile_count;
-        s.tail.victory_enabled = victory_enabled;
-        s.tail.teams_locked = teams_locked;
-        s.tail.is_scenario = scenario;
-        s.tail.is_campaign = campaign;
-        if let Some(name) = campaign_name {
-            s.campaign_name = name;
-        }
-    });
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);
@@ -98,31 +83,34 @@ pub fn ee_gamecpp_world_record_statistics(
         default_name: default_text.as_ref().map(|text| text.as_bytes()),
         recording: record_context(sim_world),
     };
-    let players = roster(w, count, sim_world);
-    let sheet = {
-        let arena = &*sim_world;
-        ScoreSheet::capture(arena, &players, settings, random)
-    };
-    stats_history::with(|s| s.tail.end_time = sheet.end_time());
+    let players = roster(count, sim_world);
+    let random = sim_world.shared.random.clone();
+    let sheet = ScoreSheet::capture(sim_world, &players, settings, &random);
+    let end_time = sheet.end_time();
     let scores = sheet.calculate();
-    let players = roster(w, count, sim_world);
+    let players = roster(count, sim_world);
     let archive = ArchiveSettings {
         teams: std::array::from_fn(|i| {
             crate::gamecpp::records::options_player(gobj::opt_slot(options, i as u32)).mTeam
         }),
         recording: record_context(sim_world),
     };
-    let result = {
-        let arena = &mut *sim_world;
-        scores.publish(arena, &players, archive)
-    };
+    let result = scores.publish(sim_world, &players, archive);
     let records = result.records.into_iter().map(record_of).collect();
-    stats_history::with(|s| {
-        s.records = records;
-        if let Some(current) = result.current_index {
-            s.tail.current_record_index = current as i32;
-        }
-        s.tail.is_scenario = result.is_scenario;
+    let previous = &sim_world.stats_history;
+    sim_world.stats_history = std::sync::Arc::new(StatsHistory {
+        records,
+        campaign_name: campaign_name.unwrap_or_else(|| previous.campaign_name.clone()),
+        tail: ee_sim::units::player_stats::EeUnitsStatsHistoryTail {
+            start_time,
+            end_time,
+            current_record_index: result.current_index.map_or(previous.tail.current_record_index, |idx| idx as i32),
+            tile_count,
+            victory_enabled,
+            teams_locked,
+            is_scenario: result.is_scenario,
+            is_campaign: campaign,
+        },
     });
 }
 

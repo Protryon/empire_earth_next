@@ -1,7 +1,5 @@
 //! Direct game calls into simulation services and unit lifecycle operations.
 
-use std::ffi::c_void;
-
 pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     ee_sim::units::cu_small::game::release_pool(_owner, sim_world);
@@ -50,13 +48,9 @@ pub fn ae_clear(owner: &crate::sim_world::WorldCell, effects_only: bool, sim_wor
     }
 }
 
-/// `ee_gamecpp_state_clear(&gGameState)`
+/// `clear(&gGameState)`
 pub fn game_state_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::state::ee_gamecpp_state_clear(
-        owner,
-        super::global_objects::gGameState.as_mut_ptr().cast::<c_void>(),
-        sim_world,
-    );
+    super::state::clear(owner, super::state::StagedGame::current(), sim_world);
 }
 
 #[test]

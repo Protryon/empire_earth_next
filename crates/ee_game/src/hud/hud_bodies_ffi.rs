@@ -11,5 +11,5 @@ pub fn ee_screens_mfb_create_group(form: usize, index: u32) {
 
 pub fn ee_screens_mfb_destroy(form: usize) {
     b::main_destroy(&mut Ffi, form);
-    crate::ui_host::ui14a_direct::Shortcuts(form as _).release();
+    crate::input::hud_shortcuts::live::Shortcuts::for_owner(form).release();
 }

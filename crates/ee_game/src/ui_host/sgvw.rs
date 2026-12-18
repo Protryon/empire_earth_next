@@ -23,12 +23,10 @@ use std::fmt::Write as _;
 use crate::editor::editor_players::*;
 use crate::editor::editor_unit::*;
 use crate::hud::main_game::{EE_SCREENS_GAME_MG_DIALOG_SHOWN, EE_SCREENS_GAME_MG_SELECTED_COMMAND};
-use crate::menu::debug_sound::EE_SCREENS_GAME_DSU_SOUND;
 
 /// The screens' host ops that read the world (`ee_screenscpp_call`'s cases the views replace).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) const HOST_WORLD_OPS: [u32; 3] =
-    [EE_SCREENS_GAME_MG_SELECTED_COMMAND, EE_SCREENS_GAME_MG_DIALOG_SHOWN, EE_SCREENS_GAME_DSU_SOUND];
+pub(crate) const HOST_WORLD_OPS: [u32; 2] = [EE_SCREENS_GAME_MG_SELECTED_COMMAND, EE_SCREENS_GAME_MG_DIALOG_SHOWN];
 
 /// The editor tab hosts' ops that read (or read and write) the world, its players, units, classes and tech trees.
 pub(crate) const EDITOR_WORLD_OPS: [u32; 35] = [

@@ -12,8 +12,8 @@ impl CommandPanel for Panel {
         panic!("unexpected research node {node}");
     }
 }
-impl GroupHost for Panel {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl crate::hud::main_group::golden::Trace for Panel {
+    fn record(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         self.0.push((op, a, b, c));
         0
     }

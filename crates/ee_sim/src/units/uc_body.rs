@@ -2153,7 +2153,11 @@ pub(crate) mod game {
     }
     impl TickHost for SessionGame<'_> {
         fn fire_shot(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
-            crate::units::ucn_noted::ee_units_ucn_fire_shot(self.records.owner, class, unit, sim_world);
+            crate::units::ucn_noted::fire_shot(
+                self.records.owner,
+                crate::units::unit_queries::UnitQueries { class, unit },
+                sim_world,
+            );
         }
         fn step_physics(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
             crate::units::pm::step_of_class_in(self.records.owner, class, unit, sim_world);

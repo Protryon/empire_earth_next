@@ -145,13 +145,7 @@ impl SeplHost for Host {
         if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_WORLD_SET
             && i[0] == crate::editor::editor_players::EE_SCREENS_SEPL_WORLD_POPULATION
         {
-            crate::gamecpp::world::ee_gamecpp_world_set_count(
-                self.0,
-                crate::gamecpp::records::world_handle(&sim_world.shared) as *mut core::ffi::c_void,
-                true,
-                i[1] as u32,
-                sim_world,
-            );
+            crate::gamecpp::world::set_population_limit(self.0, i[1] as u32, sim_world);
             return 0;
         }
         // Resolve the editor slot and edit its computer state together,
@@ -186,7 +180,7 @@ impl SeplHost for Host {
                 }
                 0
             } else if op == crate::editor::editor_players::EE_SCREENS_SEPL_OP_SET_STANCE {
-                crate::gamecpp::world::ee_gamecpp_world_set_stance(self.0, i[0] as u32, i[1], i[2], sim_world);
+                crate::gamecpp::world::set_stance(self.0, i[0] as u32, i[1], i[2], sim_world);
                 0
             } else {
                 crate::editor::editor_direct::sepl(Some(self.0), op, p, i, f, sim_world)

@@ -273,7 +273,12 @@ pub(crate) mod game {
             )
         }
         fn has_gather_point(&mut self, unit: u64, probe: Probe, sim_world: &crate::World) -> bool {
-            crate::units::ucn_noted::ee_units_ucn_has_gather_point(self.owner, probe.class, unit, probe.tree, sim_world)
+            crate::units::ucn_noted::has_gather_point(
+                self.owner,
+                crate::units::unit_queries::UnitQueries { class: probe.class, unit },
+                probe.tree,
+                sim_world,
+            )
         }
     }
     pub fn ee_units_gather_next_tree(

@@ -36,12 +36,10 @@ pub mod mini_map;
 pub(crate) mod mini_map_calls;
 #[cfg(not(test))]
 pub(crate) mod mm_direct;
-pub mod panel_groups;
-#[cfg(not(test))]
-pub(crate) mod panel_groups_ffi;
 pub mod portrait;
 #[cfg(not(test))]
 pub(crate) mod portrait_ffi;
+pub(crate) mod statistics;
 pub mod status_box;
 pub(crate) mod status_box_calls;
 #[cfg(not(test))]
@@ -56,5 +54,3 @@ pub mod upgrade;
 pub(crate) mod upgrade_calls;
 #[cfg(not(test))]
 mod upgrade_ffi;
-#[cfg(test)]
-pub(crate) mod upgrade_ops;

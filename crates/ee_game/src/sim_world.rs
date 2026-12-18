@@ -913,7 +913,7 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
             ScenarioHeader::Cinematic(enabled) => with_world_fields_mut(&session, |f| f.mInCinematic = enabled),
             ScenarioHeader::SavedSpeed(speed) => with_world_fields_mut(&session, |f| f.mSavedGameSpeed = speed),
             ScenarioHeader::Speed(speed) => with_world_rts_mut(&session, |r| r.mGameSpeed = speed),
-            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(hour, &session),
+            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::set_time_of_day(hour, &session),
         }
     }
 
@@ -1432,7 +1432,7 @@ mod tests {
         // Map installation and deletion stay strictly isolated per WorldCell owner.
         let map_a = owner_a.command(|sim_world| map_new_empty(&owner_a, sim_world));
         let map_b = owner_b.command(|sim_world| map_new_empty(&owner_b, sim_world));
-        assert!(!map_a.is_null() && !map_b.is_null());
+        assert!(map_a != 0 && map_b != 0);
         assert_ne!(map_a, map_b);
 
         let caller = Location::caller();

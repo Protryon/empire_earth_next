@@ -1,12 +1,5 @@
-//! EEGameOps.cpp's cases answered in Rust (game core round 25): the units', unit classes', players', world's, map's,
-//! effects' and sounds' calls and members the gamecpp bodies ask for. Each function is the C++ statement it replaced,
-//! with its casts (`long` is `c_long`): a record read or write, or the Rust export the C++ member forwarded to. Game
-//! core round 26: one function per operation, called by its callers directly (were arms behind `h`/`hd`, the
-//! EeGameCpp variants gone); the arguments keep the old entry's form (`p`, the integers, the floats). The tests run
-//! no C++ (and none of these exports), so there every function panics.
-
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-#![allow(clippy::too_many_lines)]
+//! Unit queries, projectile setup and sound playback for the game host.
+//! Test hosts supply recorded answers. Reject accidental live calls in those builds.
 
 #[cfg(not(test))]
 pub(crate) use imp::*;
@@ -17,166 +10,65 @@ pub(crate) use stubs::*;
 #[cfg(test)]
 mod stubs {
     use super::super::P;
-
-    pub(crate) fn un_get_complex(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
-        unreachable!("UnGetComplex: no C++ in the tests")
+    pub(crate) fn unit_position(_: P, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn un_player(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
-        unreachable!("UnPlayer: no C++ in the tests")
+    pub(crate) fn unit_model_in(_: P, _: &ee_sim::World) -> P {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn un_tile_node(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
-        unreachable!("UnTileNode: no C++ in the tests")
+    pub(crate) fn verify(_: bool, _: i64) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn un_position(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
-        unreachable!("UnPosition: no C++ in the tests")
+    pub(crate) fn has_tile_node(_: P, _: &ee_sim::World) -> bool {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn unit_model_in(_: P, _sim_world: &ee_sim::World) -> P {
-        unreachable!("no game models in tests")
+    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> P {
+        unreachable!("no C++ in the tests")
     }
-    pub(crate) fn un_get_model(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
-        unreachable!("UnGetModel: no C++ in the tests")
+    pub(crate) fn pw_gather_units(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &ee_sim::World) -> (P, P) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn pw_cx_set_placement(_: P, _: &ee_base::math::types::GeTransformation) {
-        unreachable!("SetLocation: no C++ in the tests")
+    pub(crate) fn cx_num_goal_queues(_: P, _: &ee_sim::World) -> usize {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _sim_world: &ee_sim::World) -> P {
-        unreachable!("EEGatherGoalCast: no C++ in the tests")
+    pub(crate) fn cx_set_launcher_class(_: P, _: P, _: &mut ee_sim::World) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn pw_gather_units(
-        _: &dyn ee_sim::world::game_hooks::GameWorld,
-        _: P,
-        _sim_world: &ee_sim::World,
-    ) -> (P, P) {
-        unreachable!("the gather goal's units: no C++ in the tests")
+    pub(crate) fn cx_set_velocity(_: P, _: f32, _: &mut ee_sim::World) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn cx_num_goal_queues(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
-        unreachable!("CxNumGoalQueues: no C++ in the tests")
+    pub(crate) fn sound_object_get(_: u32) -> P {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn cx_set_launcher_class(_: P, _: P, _sim_world: &mut ee_sim::World) {
-        unreachable!("CxSetLauncherClass: no C++ in the tests")
+    pub(crate) fn so_play_node(_: P, _: [f32; 3]) -> P {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn cx_set_velocity(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
-        unreachable!("CxSetVelocity: no C++ in the tests")
+    pub(crate) fn so_play(_: P, _: [f32; 3]) -> Option<u32> {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn cx_set_flight_time(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
-        unreachable!("CxSetFlightTime: no C++ in the tests")
+    pub(crate) fn so_play_once(_: P, _: [f32; 3]) -> Option<u32> {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn new_attack_ground(
-        _: &dyn ee_sim::world::game_hooks::GameWorld,
-        _: P,
-        _: &[i64],
-        _: &[f32],
-        _sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        unreachable!("NewAttackGround: no C++ in the tests")
+    pub(crate) fn sound_unload_sample(_: P) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn new_attack_unit(
-        _: &dyn ee_sim::world::game_hooks::GameWorld,
-        _: P,
-        _: &[i64],
-        _: &[f32],
-        _sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        unreachable!("NewAttackUnit: no C++ in the tests")
+    pub(crate) fn sound_stop(_: P) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcIsLandBuilding: no C++ in the tests")
+    pub(crate) fn so_set_params(_: P, _: [f32; 3]) {
+        unreachable!("no C++ in the tests")
     }
-
-    pub(crate) fn world_addr(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("WorldAddr: no C++ in the tests")
-    }
-
-    pub(crate) fn world_unit(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
-        unreachable!("WorldUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn verify(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("Verify: no C++ in the tests")
-    }
-
-    pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoundObjectGet: no C++ in the tests")
-    }
-
-    pub(crate) fn so_play_node(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoPlayNode: no C++ in the tests")
-    }
-
-    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
-        unreachable!("SoPlay: no C++ in the tests")
-    }
-
-    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
-        unreachable!("SoPlayOnce: no C++ in the tests")
-    }
-
-    pub(crate) fn sound_unload_sample(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoundUnloadSample: no C++ in the tests")
-    }
-
-    pub(crate) fn sound_stop(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoundStop: no C++ in the tests")
-    }
-
-    pub(crate) fn so_set_params(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoSetParams: no C++ in the tests")
-    }
-
-    pub(crate) fn node_reference(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("NodeReference: no C++ in the tests")
-    }
-
-    pub(crate) fn node_dereference(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("NodeDereference: no C++ in the tests")
-    }
-
-    pub(crate) fn tile_height_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("TileHeight: no C++ in the tests")
-    }
-
-    pub(crate) fn so_volume_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("SoVolume: no C++ in the tests")
+    pub(crate) fn so_volume(_: P) -> f32 {
+        unreachable!("no C++ in the tests")
     }
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use ee_base::math::types::{Ge3DPoint, GeTransformation};
+    use ee_base::math::types::Ge3DPoint;
 
     use super::super::records as rec;
     use super::super::{map, P};
-
-    // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    /// A pointer argument as the C++ cast it.
-    fn at<'a, T>(x: i64) -> &'a mut T {
-        // SAFETY: the caller's live object of that type (the C++ case dereferenced the same pointer)
-        super::super::records::at_head_mut(x as usize, 0)
-    }
-
-    fn b(x: i64) -> bool {
-        x != 0
-    }
-
-    fn l(x: i64) -> i32 {
-        x as i32
-    }
 
     /// `EEUnitCast<EEComplexUnit>(unit)`.
     fn complex_cast(u: P, sim_world: &ee_sim::World) -> P {
@@ -191,17 +83,10 @@ mod imp {
         }
     }
 
-    /// `cx->mPhysicalModel.GetLocation()`.
-    fn location<'a>(cx: P) -> &'a mut GeTransformation {
-        at((cx
-            + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
-            + core::mem::offset_of!(ee_sim::world::unit::UnitPhysicalModel, location)) as i64)
-    }
-
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
     pub(crate) fn unit_position(u: P, sim_world: &ee_sim::World) -> Ge3DPoint {
         if complex_cast(u, sim_world) != 0 {
-            let t = location(u);
+            let t = rec::with_unit(u, |unit| unit.physical_model.location, sim_world);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
         let r = rec::with_unit(u, |rec| rec.rts, sim_world);
@@ -246,67 +131,14 @@ mod imp {
     }
 
     /// `ESVERIFY_AT(ok, line)`.
-    fn verify_at(ok: bool, line: i64) {
+    pub(crate) fn verify(ok: bool, line: i64) {
         if !ok {
             ee_base::error::verify("C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOps.cpp", line as u32, "a[0] != 0");
         }
     }
 
-    /// The arguments padded to the C++ entry's eight (an operation reads only its own).
-    fn pad(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
-        let mut ai = [0i64; 8];
-        ai[..a.len()].copy_from_slice(a);
-        let mut fi = [0f32; 8];
-        fi[..f.len()].copy_from_slice(f);
-        (ai, fi)
-    }
-
-    /// `UnGetComplex`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_get_complex(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        rec::complex_of(p, sim_world) as i64
-    }
-
-    /// `UnPlayer`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_player(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        rec::unit_player(p, sim_world) as i64
-    }
-
-    /// `UnTileNode`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_sim::ids::TileNodeHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode, sim_world))
-            as i64
-    }
-
-    /// `UnPosition`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_position(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                *at::<Ge3DPoint>(a[0]) = unit_position(p, sim_world);
-                0
-            }
-        }
-    }
-
-    /// `UnGetModel`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        unit_model_in(p, sim_world) as i64
-    }
-
-    // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
-
-    /// `cx->mPhysicalModel.SetLocation(t)`.
-    pub(crate) fn pw_cx_set_placement(cx: P, t: &GeTransformation) {
-        *location(cx) = *t;
+    pub(crate) fn has_tile_node(unit: P, sim_world: &ee_sim::World) -> bool {
+        rec::with_unit(unit, |unit| unit.rts.mTileNode.is_some(), sim_world)
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
@@ -333,12 +165,12 @@ mod imp {
     }
 
     /// Count live queues without copying their handles.
-    pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32], sim_world: &ee_sim::World) -> i64 {
+    pub(crate) fn cx_num_goal_queues(p: P, sim_world: &ee_sim::World) -> usize {
         rec::try_with_unit_in(
             p,
             |unit| {
                 if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    i64::from(unit.goal_queues().len() as u32)
+                    unit.goal_queues().len()
                 } else {
                     0
                 }
@@ -353,183 +185,50 @@ mod imp {
         crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id, sim_world);
     }
 
-    /// `CxSetVelocity`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32], sim_world: &mut ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
+    pub(crate) fn cx_set_velocity(p: P, velocity: f32, sim_world: &mut ee_sim::World) {
         let stats = rec::with_unit(p, |rec| rec.unit.mStats, sim_world);
         let bc = stats.map_or(0.0, |s| {
             rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC, sim_world)
         });
-        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, f[0]), sim_world);
-        0
+        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
-
-    /// `CxSetFlightTime`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32], sim_world: &mut ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let value = l(a[0]);
-                rec::with_unit_mut(p, |rec| rec.complex.mFlightTime = value, sim_world);
-                0
-            }
-        }
+    pub(crate) fn sound_object_get(index: u32) -> P {
+        crate::preload_media::sound_get(index)
     }
-
-    /// `NewAttackGround`.
-    #[allow(unused_variables)]
-    pub(crate) fn new_attack_ground(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        p: P,
-        a: &[i64],
-        f: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let t = *at::<Ge3DPoint>(a[0]);
-                ee_sim::units::goal_calls::attack_ground_in(owner, b(a[1]), [t.x, t.y, t.z], sim_world) as i64
-            }
-        }
-    }
-
-    /// `NewAttackUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn new_attack_unit(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        p: P,
-        a: &[i64],
-        f: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2]), sim_world) as i64
-        }
-    }
-
-    /// `UcIsLandBuilding`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
-    }
-
-    /// `WorldAddr`.
-    #[allow(unused_variables)]
-
-    /// `WorldUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn world_unit(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
-        let (a, f) = pad(a, f);
-        map::world_unit(a[0] as u32 as i64, sim_world) as i64
-    }
-
-    /// `Verify`.
-    #[allow(unused_variables)]
-    pub(crate) fn verify(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                verify_at(a[0] != 0, a[1]);
-                0
-            }
-        }
-    }
-
-    /// `SoundObjectGet`.
-    #[allow(unused_variables)]
-    pub(crate) fn sound_object_get(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        crate::preload_media::sound_get(l(a[0]) as u32) as i64
-    }
-
-    /// `SoPlayNode`.
-    pub(crate) fn so_play_node(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play_node(p: P, [volume, pan, pitch]: [f32; 3]) -> P {
         let Some(row) = crate::preload_media::sound_obj(p) else { return 0 };
-        let (_, f) = pad(&[], f);
         sound_manager()
-            .and_then(|m| m.play_node(row.sample(), f[0], f[1], f[2], row.fields().mLooping))
-            .map_or(0, |n| n.0 as i64)
+            .and_then(|m| m.play_node(row.sample(), volume, pan, pitch, row.fields().mLooping))
+            .map_or(0, |n| n.0 as P)
     }
-
-    /// The playing instance's id (`None`: no such sound object, no sound manager or no instance).
-    fn play_sample(p: P, f: &[f32], once: bool) -> Option<u32> {
+    fn play_sample(p: P, [volume, pan, pitch]: [f32; 3], once: bool) -> Option<u32> {
         let row = crate::preload_media::sound_obj(p)?;
-        let (_, f) = pad(&[], f);
-        let looping = !once && row.fields().mLooping;
-        sound_manager()?.play(row.sample(), f[0], f[1], f[2], looping)
+        sound_manager()?.play(row.sample(), volume, pan, pitch, !once && row.fields().mLooping)
     }
-
-    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
-        play_sample(p, f, false)
+    pub(crate) fn so_play(p: P, params: [f32; 3]) -> Option<u32> {
+        play_sample(p, params, false)
     }
-
-    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
-        play_sample(p, f, true)
+    pub(crate) fn so_play_once(p: P, params: [f32; 3]) -> Option<u32> {
+        play_sample(p, params, true)
     }
-
-    pub(crate) fn sound_unload_sample(p: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn sound_unload_sample(p: P) {
         if let Some(row) = crate::preload_media::sound_obj(p) {
             if let Some(m) = sound_manager() {
                 let _ = m.unload(row.sample());
             }
         }
-        0
     }
-
-    /// `SoundStop`.
-    #[allow(unused_variables)]
-    pub(crate) fn sound_stop(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
+    pub(crate) fn sound_stop(p: P) {
         if let Some((m, n)) = sound_instance(p) {
-            m.stop_node(n, b(a[0]));
+            m.stop_node(n, false);
         }
-        0
     }
-
-    /// `SoSetParams`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_set_params(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
+    pub(crate) fn so_set_params(p: P, [volume, pan, pitch]: [f32; 3]) {
         if let Some((m, n)) = sound_instance(p) {
-            let _ = m.node_set_parameters(n, f[0], f[1], f[2]);
+            let _ = m.node_set_parameters(n, volume, pan, pitch);
         }
-        0
     }
-
-    /// `NodeReference`.
-    #[allow(unused_variables)]
-    pub(crate) fn node_reference(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_audio::sound::objects::node_reference(p);
-        0
-    }
-
-    /// `NodeDereference`.
-    #[allow(unused_variables)]
-    pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_audio::sound::objects::node_dereference(p);
-        0
-    }
-
-    /// `TileHeight`.
-    #[allow(unused_variables)]
-    pub(crate) fn tile_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(map::tile_height(p))
-    }
-
-    /// `SoVolume`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_volume_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(crate::preload_media::sound_fields(p).mVolume)
+    pub(crate) fn so_volume(p: P) -> f32 {
+        crate::preload_media::sound_fields(p).mVolume
     }
 }

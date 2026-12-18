@@ -301,7 +301,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
         return;
     }
     let local = crate::gamecpp::map::local_player(sim_world);
-    let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[], sim_world) as usize;
+    let owner = crate::gamecpp::records::unit_player(u, sim_world);
     let id = super::records::player_id(owner, sim_world) as usize;
     let enemies = super::records::player_saved(local, sim_world).mEnemies;
     if owner == local || enemies[id] == 0 {

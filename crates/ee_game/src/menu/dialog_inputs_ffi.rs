@@ -7,7 +7,6 @@ use crate::menu::dialog::{
     Display,
 };
 use crate::ui_runtime::ui_objects;
-use core::ptr::null_mut;
 
 pub(crate) fn show(kind: u32, request: Request, flag: bool) {
     let mut model = Model::new(request, Display { mode: kind, flag }, |id| {
@@ -20,7 +19,5 @@ pub(crate) fn show(kind: u32, request: Request, flag: bool) {
 pub(crate) fn post_answer(answer: Answer) {
     let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
     let key = ui.queue_answer(answer);
-    if ui.post(0x417, null_mut(), core::ptr::without_provenance_mut(key), true) != 0 {
-        drop(ui.take_answer(key));
-    }
+    ui_objects::UiSignal::Answer(key).post_to(&ui);
 }

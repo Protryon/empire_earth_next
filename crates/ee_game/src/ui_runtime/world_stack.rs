@@ -51,8 +51,8 @@ pub(crate) fn form_by_id(id: u32) -> Handle {
     world_form::by_id(id).map_or(core::ptr::null_mut(), |state| handle(state.address()))
 }
 
-pub(crate) fn is_visible(form: Handle) -> bool {
-    STATE.lock().unwrap().visible.iter().any(|layer| layer.0.address() == form as usize)
+pub(crate) fn is_visible(form: usize) -> bool {
+    STATE.lock().unwrap().visible.iter().any(|layer| layer.0.address() == form)
 }
 
 pub(crate) fn on_stack(form: Handle) -> bool {
@@ -96,10 +96,10 @@ pub(crate) fn reset() {
     *STATE.lock().unwrap() = State::default();
 }
 
-pub(crate) fn forget(form: Handle) {
+pub(crate) fn forget(form: usize) {
     let mut state = STATE.lock().unwrap();
-    state.stack.retain(|layer| layer.0.address() != form as usize);
-    state.visible.retain(|layer| layer.0.address() != form as usize);
+    state.stack.retain(|layer| layer.0.address() != form);
+    state.visible.retain(|layer| layer.0.address() != form);
 }
 
 // Hold the recursive frame guard through each transition, releasing the
@@ -263,7 +263,7 @@ mod tests {
         set_top_covered(false);
         pop_to(a, sim_world);
         assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301]);
-        forget(a);
+        forget(a.expose_provenance());
         assert!(stack_snapshot().is_empty());
         reset();
         world_form::get(a).unwrap().unregister();

@@ -1,14 +1,62 @@
 //! `EEWorld::RecordStatistics` (0x13a845): the post-game statistics. The computer players' gathered totals topped up
 //! against the best human's, every player scored, the players sorted by score, the records' order, local and human
 //! flags and the computers' play times (scaled from the longest human one). The simulation publishes the
-//! adjusted series and caps, leaving localized display names and history storage to the game.
+//! adjusted series and caps, leaving localized display names to the game.
 //!
 //! Integer arithmetic is the C++'s: `long` and `unsigned long` (`c_long`, `c_ulong`) with their wrapping mixes; the
 //! floats are the C++'s `float` and `double` steps in order; `UMFloatToLong` is `lrintf`. The random draws
 //! (`gPhysics->GetRandom`) are made in the C++'s order and count.
 
-use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsRecordTail, RecordContext};
+use crate::units::player_stats::{
+    EeUnitsPlayerStats, EeUnitsStatsHistoryTail, EeUnitsStatsRecordTail, RecordContext, STATS_RECORD_CLEAR,
+};
 use ee_base::random::RandomStream;
+
+/// One player's end-of-game record (`EEStatisticsRecord`; record 0 is gaia's).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArchivedPlayer {
+    /// `mStatistics`: the player's series copied
+    pub statistics: EeUnitsPlayerStats,
+    /// `mStatistics.mEndTime`
+    pub statistics_end_time: u32,
+    /// `mName` (the player's name and the numbered suffix)
+    pub name: Vec<u8>,
+    /// `mNameSuffix` (never set: cleared only)
+    pub name_suffix: Vec<u8>,
+    /// `mColor` .. `mIsHuman`
+    pub tail: EeUnitsStatsRecordTail,
+}
+
+impl Default for ArchivedPlayer {
+    /// `EEStatisticsRecord::Clear`: no names, cleared statistics, white, no slot.
+    fn default() -> Self {
+        ArchivedPlayer {
+            statistics: EeUnitsPlayerStats::default(),
+            statistics_end_time: 0,
+            name: Vec::new(),
+            name_suffix: Vec::new(),
+            tail: STATS_RECORD_CLEAR,
+        }
+    }
+}
+
+/// Immutable results retained for the post-game UI after the player arena
+/// is cleared. A new match replaces the whole archive in one operation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StatsHistory {
+    pub records: Vec<ArchivedPlayer>,
+    /// `mCampaignName`
+    pub campaign_name: Vec<u8>,
+    /// `mStartTime` .. `mIsCampaign`
+    pub tail: EeUnitsStatsHistoryTail,
+}
+
+impl StatsHistory {
+    /// `GetCurrentRecord().mSlot` (0xff, a cleared record's, when the index names none).
+    pub fn current_slot(&self) -> u8 {
+        self.records.get(self.tail.current_record_index as usize).map_or(STATS_RECORD_CLEAR.slot, |r| r.tail.slot)
+    }
+}
 
 /// Match inputs sampled before taking the statistics snapshot. The localized
 /// name affects only the numbering of the displayed computer names.

@@ -936,7 +936,6 @@ impl TimerStep {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
@@ -1302,29 +1301,13 @@ pub mod game {
     }
 
     /// The shield status belongs to this query and uses the same unit records.
-    pub(crate) fn conversion(
+    pub fn conversion(
         owner: &dyn crate::world::game_hooks::GameWorld,
         priest: u64,
         target: u64,
         sim_world: &mut crate::World,
     ) -> (bool, Option<bool>) {
         can_convert(&mut Game::for_owner(owner), priest, target, sim_world)
-    }
-
-    /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
-    /// decision writes it.
-    pub fn ee_units_ucp_can_convert(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        priest: *mut c_void,
-        target: *mut c_void,
-        flag: &mut bool,
-        sim_world: &mut crate::World,
-    ) -> bool {
-        let (result, written) = conversion(owner, priest as usize as u64, target as usize as u64, sim_world);
-        if let Some(value) = written {
-            *flag = value;
-        }
-        result
     }
 }
 

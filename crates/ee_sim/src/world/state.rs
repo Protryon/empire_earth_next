@@ -120,6 +120,9 @@ pub struct World {
     /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
     pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
+    /// Results outlive player teardown. A game start resets this archive,
+    /// while an open summary can retain its snapshot across a new match.
+    pub stats_history: std::sync::Arc<crate::app::statistics::StatsHistory>,
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
@@ -312,6 +315,7 @@ impl World {
             standalone_cinematic: None,
             timing: Default::default(),
             clock_spare: None,
+            stats_history: Default::default(),
             shared,
             published_rts: None,
             live_influence: None,

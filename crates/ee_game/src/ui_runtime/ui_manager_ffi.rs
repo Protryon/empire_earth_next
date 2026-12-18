@@ -56,13 +56,6 @@ pub fn ee_screens_reset_graphics_values() {
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
 pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool, sim_world: &mut ee_sim::World) {
     if let Some(manager) = ui_objects::manager() {
-        crate::gamecpp::startup::ee_gamecpp_startup_change_screen(
-            manager.owner,
-            &manager.session.camera,
-            width,
-            height,
-            flag,
-            sim_world,
-        );
+        crate::gamecpp::startup::change_screen(manager.owner, [width, height], flag, sim_world);
     }
 }

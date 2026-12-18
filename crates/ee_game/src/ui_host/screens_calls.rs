@@ -1,6 +1,6 @@
 //! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
 //! (`UI Events/EEScreens.cpp`: `_ChatCall`, `_MainGameCall`,
-//! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, and the root's
+//! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, and the root's
 //! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
 //! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
 
@@ -17,7 +17,6 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_GAME_LE_START_LOADING,
 };
 use crate::menu::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
-use crate::menu::debug_sound::{EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
 use crate::menu::main_game_options::{
     EE_SCREENS_GAME_GO_BRIEFING, EE_SCREENS_GAME_GO_EXIT, EE_SCREENS_GAME_GO_REQUEST_PAUSE,
 };
@@ -58,7 +57,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> Option<u32> {
-    let float = f32::from_bits;
     Some(match op {
         EE_SCREENS_GAME_HK_SHIFT => c.key_shift_value() as u32,
         // the chat forms' (chat.rs)
@@ -132,36 +130,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.world_pause(true);
             0
         }
-        // the debug sound panel's (debug_sound.rs): the first selected unit's sound of kind a (1..10)
-        EE_SCREENS_GAME_DSU_SOUND => {
-            c.sc_dsu_unit_clear();
-            c.sc_dsu_clear();
-            if !c.sc_dsu_first_selected(sim_world) || !c.sc_dsu_has_complex(sim_world) {
-                return Some(0);
-            }
-            match a {
-                1 => c.sc_dsu_sound1(sim_world),
-                2 => c.sc_dsu_sound2(sim_world),
-                3 => c.sc_dsu_sound3(sim_world),
-                4 => c.sc_dsu_sound4(sim_world),
-                5 => c.sc_dsu_sound5(sim_world),
-                6 => c.sc_dsu_sound6(sim_world),
-                7 => c.sc_dsu_sound7(sim_world),
-                8 => c.sc_dsu_sound8(sim_world),
-                9 => c.sc_dsu_sound9(sim_world),
-                10 => c.sc_dsu_sound10(sim_world),
-                _ => {}
-            }
-            if c.sc_dsu_has_sound() {
-                2
-            } else {
-                1
-            }
-        }
-        EE_SCREENS_GAME_DSU_VOLUME => {
-            c.sc_dsu_volume(float(a));
-            0
-        }
         // the root's (menus.rs, lobby_form.rs)
         EE_SCREENS_GAME_SINGLE | EE_SCREENS_GAME_MULTI => {
             c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
@@ -170,7 +138,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         // The EE1 service has no object to clear in AoC.
         EE_SCREENS_GAME_DELETE_WON => 0,
         EE_SCREENS_GAME_LE_PLAYER_INFO => {
-            c.sc_send_player_information(a, b, cc as i32);
+            c.sc_send_player_information(crate::ui_host::game_cpp::PlayerInformation {
+                field: a,
+                slot: b,
+                value: cc as i32,
+            });
             0
         }
         EE_SCREENS_GAME_LE_SEND_OPTION => {
@@ -371,21 +343,6 @@ mod tests {
     }
 
     #[test]
-    fn the_debug_sound_is_the_first_selected_units_of_its_kind() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 4, 0, 0, sim_world), Some(0));
-        assert_eq!(f.calls(), "sc_dsu_unit_clear()\nsc_dsu_clear()\nsc_dsu_first_selected()");
-        let mut f = Fake::default();
-        f.answer("sc_dsu_first_selected", &[1]).answer("sc_dsu_has_complex", &[1]).answer("sc_dsu_has_sound", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 9, 0, 0, sim_world), Some(2));
-        assert!(f.calls().ends_with("sc_dsu_sound9()\nsc_dsu_has_sound()"));
-        let mut f = Fake::default();
-        f.answer("sc_dsu_first_selected", &[1]).answer("sc_dsu_has_complex", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 11, 0, 0, sim_world), Some(1));
-    }
-
-    #[test]
     fn the_retired_service_is_inert_and_sends_keep_their_signs() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
@@ -396,7 +353,7 @@ mod tests {
         run(&mut f, EE_SCREENS_GAME_MULTI, 0, 0, 0, sim_world);
         assert_eq!(
             f.calls(),
-            "sc_send_player_information(1, 2, -1)\n\
+            "sc_send_player_information(PlayerInformation { field: 1, slot: 2, value: -1 })\n\
              sc_send_start_loading(1, 7)\nsc_game_state_multiplayer(true)"
         );
     }
@@ -421,7 +378,6 @@ mod tests {
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,
-            EE_SCREENS_GAME_DSU_VOLUME,
             EE_SCREENS_GAME_SINGLE,
             EE_SCREENS_GAME_LE_SEND_OPTION,
         ] {

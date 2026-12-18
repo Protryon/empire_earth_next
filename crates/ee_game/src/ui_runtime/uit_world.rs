@@ -35,8 +35,8 @@ pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool 
     p == 0 || p == es_direct::current_player(sim_world)
 }
 /// `gWorld.mUnitImprovementsAllowed == true`.
-pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mUnitImprovementsAllowed as i64
+pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::records::world_fields(&sim_world.shared).mUnitImprovementsAllowed
 }
 pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::world_fields(&sim_world.shared).mLagStatus as i64

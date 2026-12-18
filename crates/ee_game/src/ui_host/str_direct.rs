@@ -276,22 +276,6 @@ pub(crate) fn tt_text_out(o: EeScreensShimOut) {
 
 // ---- EEUserInterface.cpp's
 
-/// `EEScratch<UWideString>(kScratchPTFormat) = UWideString()`.
-pub(crate) fn pt_strings_clear() {
-    clear(scratch(S::kScratchPTFormat));
-}
-/// `EEScratch<UWideString>(kScratchPTName) = UWideString()`.
-pub(crate) fn pt_name_clear() {
-    clear(scratch(S::kScratchPTName));
-}
-/// `gResource->GetString(IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH, EEScratch<UWideString>(kScratchPTFormat))`.
-pub(crate) fn pt_format_research() {
-    get_string(IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH as i32, scratch(S::kScratchPTFormat));
-}
-/// `gResource->GetString(IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT, EEScratch<UWideString>(kScratchPTFormat))`.
-pub(crate) fn pt_format_improvement() {
-    get_string(IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT as i32, scratch(S::kScratchPTFormat));
-}
 /// `gResource->GetString(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY, EEScratch<UWideString>(kScratchMFFormat))`.
 pub(crate) fn mf_wonder_format() {
     get_string(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY as i32, scratch(S::kScratchMFFormat));
@@ -647,12 +631,39 @@ fn print_into(out: *mut CppWide, format: *const CppWide, args: &[PrintArg]) {
     ref_mut(out).assign_bytes(&text);
 }
 
-/// The HUD owns its help text, so formatting does not need a toolkit output string.
-pub(crate) fn portrait_help() -> String {
-    let name = ref_of(scratch(S::kScratchPTName));
-    let format = ref_of(scratch(S::kScratchPTFormat));
-    let text = c_print(format.bytes(), &[PrintArg::Text(name.bytes())]);
-    String::from_utf8_lossy(&text).into_owned()
+/// Each portrait builds its own text. A nested HUD update cannot replace
+/// either the name or the format while this call is in progress.
+pub(crate) enum PortraitHelp {
+    Research,
+    Improvement,
+}
+
+impl PortraitHelp {
+    pub(crate) fn format(self, name: &[u8]) -> String {
+        let id = match self {
+            Self::Research => IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH,
+            Self::Improvement => IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT,
+        };
+        let Some(format) = crate::hud::hud_direct::resource_string(i64::from(id)) else {
+            ee_base::error::record_native_error(1814);
+            return String::new();
+        };
+        // Improvement names can arrive as NUL-terminated resource bytes.
+        let name = name.split(|&b| b == 0).next().unwrap_or_default();
+        let text = c_print(format, &[PrintArg::Text(name)]);
+        String::from_utf8_lossy(&text).into_owned()
+    }
+}
+
+#[test]
+fn portrait_help_does_not_reuse_the_previous_name() {
+    let research = PortraitHelp::Research.format(b"first");
+    let improvement = PortraitHelp::Improvement.format(b"second\0trailing");
+    let empty = PortraitHelp::Research.format(b"");
+    assert!(research.contains("first"));
+    assert!(improvement.contains("second"));
+    assert!(!improvement.contains("trailing"));
+    assert_eq!(empty, research.replace("first", ""));
 }
 
 /// `sprintf(EEScratch<UWideString>(kScratchTextOut), EEScratch<UWideString>(kScratchTextFormat), (size_t)a, (size_t)b)`.

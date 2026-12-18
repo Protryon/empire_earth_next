@@ -287,10 +287,10 @@ impl SettingsHost for SettingsSession {
         self.form.put(which, arg, text, sim_world);
     }
     fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
-        crate::menu::display_modes::modes(&mut crate::ui_host::game_cpp::Ffi, rasterizer, screen)
+        crate::menu::display_modes::modes(rasterizer, screen)
     }
     fn current_mode(&mut self, screen: u32) -> EeScreensVideoMode {
-        crate::menu::display_modes::current_mode(&mut crate::ui_host::game_cpp::Ffi, screen)
+        crate::menu::display_modes::current_mode(screen)
     }
     fn game_size(&mut self, percent: u32, windowed: bool) -> (u32, u32) {
         crate::menu::display_modes::game_size(&mut crate::ui_host::game_cpp::Ffi, percent, windowed)

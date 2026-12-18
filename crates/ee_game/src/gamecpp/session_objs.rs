@@ -205,7 +205,7 @@ impl Sessions {
     }
 }
 
-pub(super) fn handles(id: P) -> Net {
+pub(crate) fn handles(id: P) -> Net {
     sessions().live.get(&id).map(|s| s.net).unwrap_or_default()
 }
 

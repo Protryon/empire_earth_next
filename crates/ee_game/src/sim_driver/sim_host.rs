@@ -370,7 +370,7 @@ pub fn extension(which: i32) -> &'static str {
 /// `gUserInterface->PostCancelGame()` (0x412).
 pub fn cancel_game() {
     #[cfg(not(test))]
-    crate::ui_runtime::ui_objects_ffi::post_if_ui(0x412);
+    crate::ui_runtime::ui_objects::UiSignal::CancelGame.post();
 }
 
 /// The AI manifest's ids.
@@ -630,7 +630,7 @@ fn missile_sweep(
                 {
                     break;
                 }
-                let owner = crate::gamecpp::gameops_direct::un_player(a, &[], &[], sim_world) as usize;
+                let owner = crate::gamecpp::records::unit_player(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::units::uck_dispatch::game::create_unit(
@@ -642,17 +642,13 @@ fn missile_sweep(
                     false,
                     sim_world,
                 ) as usize;
-                let m = if created != 0 {
-                    crate::gamecpp::gameops_direct::un_get_complex(created, &[], &[], sim_world) as usize
-                } else {
-                    0
-                };
+                let m = if created != 0 { crate::gamecpp::records::complex_of(created, sim_world) } else { 0 };
                 if m == 0 {
                     continue;
                 }
                 let mut start = super::sim_ops::location(a, sim_world); // the unit's physical model's location
                 start.m[2][3] += 1.5;
-                crate::gamecpp::gameops_direct::pw_cx_set_placement(m, &start);
+                crate::gamecpp::records::with_unit_mut(m, |unit| unit.physical_model.location = start, sim_world);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
                     if launcher != 0 { launcher } else { crate::gamecpp::records::unit_class(a, sim_world) },
@@ -664,36 +660,28 @@ fn missile_sweep(
                     a as u64,
                     sim_world,
                 );
-                let mut at = [0f32; 3];
-                h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64], sim_world);
+                let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
+                let at = [point.x, point.y, point.z];
                 let goal = if ((i + k) & 1) == 0 {
-                    crate::gamecpp::gameops_direct::new_attack_unit(arena, m, &[target as i64], &[], sim_world)
+                    ee_sim::units::goal_calls::attack_in(arena, false, m as u64, target as u64, false, sim_world)
                 } else {
-                    // the point goes by pointer (the old sim op's form), not in the float arguments
-                    crate::gamecpp::gameops_direct::new_attack_ground(
-                        arena,
-                        0,
-                        &[at.as_ptr() as i64, 0],
-                        &[],
-                        sim_world,
-                    )
+                    ee_sim::units::goal_calls::attack_ground_in(arena, false, at, sim_world)
                 };
                 ee_sim::units::goals::unit_set_goal_in(
                     arena,
                     m as u64,
-                    ee_sim::units::goals::QueueEntry { goal: goal as u64, index: 0 },
+                    ee_sim::units::goals::QueueEntry { goal, index: 0 },
                     false,
                     sim_world,
                 );
                 crate::gamecpp::gameops_direct::cx_set_velocity(
                     m,
-                    &[],
-                    &[crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity, sim_world)],
+                    crate::gamecpp::records::with_unit(a, |rec| rec.complex.mVelocity, sim_world),
                     sim_world,
                 );
                 ee_sim::units::uck_dispatch::game::launch_projectile(arena, class as u64, m as u64, at, sim_world);
                 if crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world) == 0 {
-                    crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[], sim_world);
+                    crate::gamecpp::records::with_unit_mut(m, |unit| unit.complex.mFlightTime = 300, sim_world);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
@@ -710,10 +698,9 @@ fn missile_sweep(
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
                     if flight != 0 {
-                        crate::gamecpp::gameops_direct::cx_set_flight_time(
+                        crate::gamecpp::records::with_unit_mut(
                             m,
-                            &[if flight > elapsed { flight - elapsed } else { 0 } as i64],
-                            &[],
+                            |unit| unit.complex.mFlightTime = if flight > elapsed { flight - elapsed } else { 0 },
                             sim_world,
                         );
                     }
@@ -887,7 +874,7 @@ pub(super) fn end_sweep(
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
-        stats_capture::ee_gamecpp_capture_statistics_sweep(arena, shared, sim_world);
+        stats_capture::capture_sweep(shared, sim_world);
         recording.exclusive(false);
         capture_only(recording, 0);
         recording.close();

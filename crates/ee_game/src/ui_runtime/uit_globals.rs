@@ -61,7 +61,7 @@ pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
-    (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(get!(gPhysics), time);
+    (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(time);
 }
 pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
     crate::civilization::civ_whole_ffi::ee_screens_cb_set_blinking(blinking, sim_world);

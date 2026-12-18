@@ -27,7 +27,7 @@ use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
-use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers, MarkerType};
+use crate::gfx::goal_markers::{EeGfxGoalMarkers, GoalQueries, MarkerType};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effect_store::{self, EffectStore};
 
@@ -56,7 +56,7 @@ pub struct EeGfxManagerWorld {
     /// the game's manager (`gEffectManager`'s Rust object; none between games)
     pub current: fn(&ee_sim::world::WorldRead<'_>) -> Option<&'static EeGfxEffectManager>,
     /// the goal markers' questions (their effect calls are answered here)
-    pub goals: EeGfxGoalHost,
+    pub goals: &'static dyn GoalQueries,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
     pub memory_file: fn() -> EeGfxEffectFile,
     pub memory_file_data: fn(file: ee_base::fs::FileHandle) -> Vec<u8>,
@@ -246,7 +246,7 @@ impl ManagerHost for Objects<'_> {
         ep(e).save(self.token, file, self.version, sim_world)
     }
     fn goals_update(&mut self, sim_world: &mut ee_sim::World) {
-        self.m.goals.borrow_mut().update_in(self.token, self.m.units, &mworld().goals, sim_world);
+        self.m.goals.borrow_mut().update_in(self.token, mworld().goals, sim_world);
     }
     fn goals_load<F: EffectFile>(&mut self, _file: &mut F) -> i32 {
         0
@@ -448,7 +448,7 @@ impl EeGfxEffectManager {
         self.clear(world, sim_world);
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        self.goals.borrow_mut().clear_in(token, self.units, &mworld().goals);
+        self.goals.borrow_mut().clear_in(token, mworld().goals);
     }
 
     /// The detail test and the living units an entry point's kind needs, then the effect made, set up and

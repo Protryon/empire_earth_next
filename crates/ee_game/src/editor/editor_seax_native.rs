@@ -3,8 +3,6 @@
 //! cliffs, the mini map's redraws, the ghosts, the units', classes' and players' members and the units' calls.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
-
 use crate::editor::editor_actions as a;
 use crate::editor::editor_place as pl;
 use crate::editor::editor_seax::*;
@@ -42,15 +40,9 @@ pub(crate) fn native(
     f: &mut [f32],
     sim_world: &mut ee_sim::World,
 ) -> Option<isize> {
-    const SEA: u32 = EE_SCREENS_SEAX_SEA;
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
     const SEP: u32 = EE_SCREENS_SEAX_SEP;
     const SEU: u32 = EE_SCREENS_SEAX_SEU;
-    const PAINT_RECT: u32 = SEA + a::EE_SCREENS_SEA_PAINT_RECT;
-    const SEA_CLIFFS: u32 = SEA + a::EE_SCREENS_SEA_UPDATE_CLIFFS;
-    const SEA_MM_RECT: u32 = SEA + a::EE_SCREENS_SEA_MINIMAP_RECT;
-    const SEA_MM_REFRESH: u32 = SEA + a::EE_SCREENS_SEA_MINIMAP_REFRESH;
-    const FLAT_CLIFFS: u32 = SEA + a::EE_SCREENS_SEA_REMOVE_FLAT_CLIFFS;
     const ROTATE: u32 = SEW + w::EE_SCREENS_SEW_OP_ROTATE;
     const PLAYER_COUNT: u32 = SEW + w::EE_SCREENS_SEW_OP_PLAYER_COUNT;
     const PAINT_TERRAIN: u32 = SEW + w::EE_SCREENS_SEW_OP_PAINT_TERRAIN;
@@ -67,11 +59,9 @@ pub(crate) fn native(
     const KILL_CARGO: u32 = SEU + a::EE_SCREENS_SEU_KILL_CARGO;
     const CARGO: u32 = SEU + a::EE_SCREENS_SEU_CARGO;
     const SEU_UNIT: u32 = SEU + a::EE_SCREENS_SEU_UNIT;
-    const SEA_TIME: u32 = SEA + a::EE_SCREENS_SEA_TIME;
     const PREPARE_SAVE: u32 = SEW + w::EE_SCREENS_SEW_OP_PREPARE_SAVE;
     const DEFAULT_TERRAIN: u32 = SEW + w::EE_SCREENS_SEW_OP_DEFAULT_TERRAIN;
     const SEU_PLAYER_UNIT: u32 = SEU + a::EE_SCREENS_SEU_PLAYER_UNIT;
-    const SEA_TILE: u32 = SEA + a::EE_SCREENS_SEA_TILE;
     const SEP_TERRAIN_PITCH: u32 = SEP + pl::EE_SCREENS_SEP_TERRAIN_PITCH;
     const POINT: u32 = SEW + w::EE_SCREENS_SEW_OP_POINT;
     const TILE: u32 = SEW + w::EE_SCREENS_SEW_OP_TILE;
@@ -80,19 +70,17 @@ pub(crate) fn native(
     const NORMAL: u32 = SEW + w::EE_SCREENS_SEW_OP_NORMAL;
     const SHORELINES: u32 = SEW + w::EE_SCREENS_SEW_OP_SHORELINES;
     const WATER_COLOR: u32 = SEW + w::EE_SCREENS_SEW_OP_WATER_COLOR;
-    const SEA_ELEV: u32 = SEA + a::EE_SCREENS_SEA_ELEVATION_CHANGED;
     const SEW_CAM: u32 = SEW + w::EE_SCREENS_SEW_OP_CAMERA;
     const SEP_LEVEL: u32 = SEP + pl::EE_SCREENS_SEP_LEVEL;
     let i = |k: usize| integers[k];
     // the C++'s (long)i[k] (and its conversion to unsigned long)
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
-    let map = || crate::gamecpp::records::world_rts(&sim_world.shared).mMap as *mut c_void;
+    let map = || crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::rts::map::terrain_mut(crate::gamecpp::map::map_in(sim_world));
-    let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
 
     let class_at = |idx: usize| uc_at_in(sim_world, idx);
     let u_class = |u: usize, sim_world: &mut ee_sim::World| unit_class_in(u, sim_world);
@@ -100,32 +88,20 @@ pub(crate) fn native(
     let u_complex = |u: usize, sim_world: &mut ee_sim::World| complex_of_in(u, sim_world);
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
-        PAINT_RECT => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint_rect(owner?, map(), [l(0), l(1), l(2), l(3)], l(4), l(5));
-            0
-        }
-        SEA_CLIFFS | SEW_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_update_cliffs(owner?, map(), l(0), l(1), l(2), l(3));
-            0
-        }
-        FLAT_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_remove_flat_cliffs(owner?, map(), u(0), u(1), u(2), u(3));
+        SEW_CLIFFS => {
+            crate::gamecpp::map_more::update_cliffs(owner?, map(), [l(0), l(1), l(2), l(3)]);
             0
         }
         PAINT_TERRAIN => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint(owner?, map(), l(0), l(1), l(2));
+            crate::gamecpp::map_more::paint(owner?, map(), [l(0), l(1)], l(2));
             0
         }
-        SEA_MM_RECT => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([l(0), l(1), l(2), l(3)], sim_world);
-            0
-        }
-        SEA_MM_REFRESH | EE_SCREENS_SEAX_MINIMAP_REFRESH => {
+        EE_SCREENS_SEAX_MINIMAP_REFRESH => {
             crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_SET_MAP => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map() as usize, sim_world);
+            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map(), sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL => {
@@ -137,8 +113,8 @@ pub(crate) fn native(
             0
         }
         ROTATE => {
-            crate::editor::editor_actions_ffi::ee_screens_seu_rotate(
-                owner.expect("editor rotation requires a world"),
+            a::rotate_selection(
+                &mut crate::editor::editor_actions_ffi::Selection(owner.expect("editor rotation requires a world")),
                 f[0],
                 sim_world,
             );
@@ -333,7 +309,6 @@ pub(crate) fn native(
             0
         }
         // the map's tiles and their unit lists
-        SEA_TILE => (tile(i(0), i(1)) != 0) as isize,
         EE_SCREENS_SEAX_TILE_HEIGHT => {
             let Some(z) = editor_tile_at(crate::gamecpp::map::map_in(sim_world), i(0), i(1), |tile| tile.height())
             else {
@@ -366,7 +341,6 @@ pub(crate) fn native(
             crate::gamecpp::map::prepare_save(sim_world);
             0
         }
-        SEA_TIME => ee_base::time::current_time() as i32 as isize,
         DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
         EE_SCREENS_SEAX_FOLLOW_529066 => {
             crate::gamecpp::globals::set!(gB529066, false);
@@ -420,7 +394,7 @@ pub(crate) fn native(
                 &players,
                 i(0) as u32,
                 catalog.script_at(i(1) as u32),
-                (seed, map() as usize),
+                (seed, map()),
                 &mut point,
                 sim_world,
             );
@@ -437,14 +411,6 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_POINT_Z => {
             f[0] = SEAX_RMAP.lock().unwrap().1[2];
-            0
-        }
-        SEA_ELEV => {
-            if let Some(rust) = crate::gamecpp::fx_world::current(sim_world) {
-                crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-                    rust.elevation_changed(scope.token(), l(0).into(), l(1).into(), l(2).into(), l(3).into(), sim_world)
-                });
-            }
             0
         }
         SEW_CAM => {

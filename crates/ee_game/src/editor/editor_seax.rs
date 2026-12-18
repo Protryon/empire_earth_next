@@ -1,19 +1,11 @@
-//! The scenario editor's actions' host sequences composed of single C++ statements (port addition). The paint
-//! actions' world edits (`ee_screenscpp_sea`, [`crate::editor::editor_actions`]), the whole actions' world and files
-//! (`ee_screenscpp_sew`, [`crate::editor::editor_whole`]), the placements' (`ee_screenscpp_sep`,
-//! [`crate::editor::editor_place`]) and the selection's (`ee_screenscpp_seu`) host cases that were C++ statement
-//! sequences are answered here, in the C++'s order, from the one-statement cases of `ee_screenscpp_seax`
-//! (`Scenario Editor Actions/EESEARust.cpp`, `EE_SCREENS_SEAX_*` 3000..). The adapters (`editor_actions_ffi.rs`,
-//! `editor_whole_ffi.rs`) call [`sea`], [`sew`], [`sep`] and [`seu`] first and the C++ host for the ops they leave
-//! (`None`), so the older modules and their recorded-stream tests see the same ops.
+//! Editor action sequences. Paint uses typed reads, placement checks and elevation changes.
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeTransformation;
 
 use crate::editor::editor_actions::{
-    EE_SCREENS_SEA_ELEVATION_MODE, EE_SCREENS_SEA_PLANT, EE_SCREENS_SEA_POINT, EE_SCREENS_SEA_RAISE,
-    EE_SCREENS_SEA_TERRAIN, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, EE_SCREENS_SEU_REMOVE_SIMPLE,
-    EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
+    AmbientUnits, ElevationChange, SeaRect, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC,
+    EE_SCREENS_SEU_REMOVE_SIMPLE, EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
 };
 use crate::editor::editor_ids::{EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE_SCREENS_SE_RB_UNIT_TYPES_TECH_LIST};
 use crate::editor::editor_place::{
@@ -268,9 +260,7 @@ pub const EE_SCREENS_SEAX_TYPE_GRANARY: i32 = 0x34;
 pub const EE_SCREENS_SEAX_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
 pub const EE_SCREENS_SEAX_TYPE_CAMERA_OBJECT: i32 = 0x167;
 
-// ---- the merged hosts (round 6): the paint actions' (sea), the whole actions' (sew), the placements' (sep) and the
-// selection's (seu) ops are `ee_screenscpp_seax`'s, at these bases (`editor_seax_ffi::host`)
-pub const EE_SCREENS_SEAX_SEA: u32 = 4200;
+// Remaining action, placement and selection host ranges.
 pub const EE_SCREENS_SEAX_SEW: u32 = 4400;
 pub const EE_SCREENS_SEAX_SEP: u32 = 4600;
 pub const EE_SCREENS_SEAX_SEU: u32 = 4800;
@@ -380,54 +370,51 @@ pub(crate) fn stop_following(
     c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[], sim_world);
 }
 
-/// The `ee_screenscpp_sea` op answered by its statements, `None` for the C++'s own.
-pub fn sea<H: SeaxHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    i: &mut [i32; 6],
-    f: &mut [f32; 5],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    match op {
-        EE_SCREENS_SEA_POINT => {
-            if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &[i[0], i[1]], sim_world) == 0 {
-                return Some(0);
-            }
-            f[0] = cf(h, EE_SCREENS_SEAX_MESH_Z, 0, &[i[0], i[1]], &[], sim_world).1.f[0];
-            Some(1)
-        }
-        EE_SCREENS_SEA_TERRAIN => {
-            i[1] = c(h, EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY, 0, 0, &[i[0]], sim_world) as i32;
-            i[2] = c(h, EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES, 0, 0, &[i[0]], sim_world) as i32;
-            Some(c(h, EE_SCREENS_SEAX_TERRAIN_CHANCE, 0, 0, &[i[0]], sim_world) as i32)
-        }
-        EE_SCREENS_SEA_PLANT => {
-            let args = [i[0], i[1], i[2]];
-            if c(h, EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, &args, sim_world) != 0 {
-                c(h, EE_SCREENS_SEAX_PLANT_CREATE, 0, 0, &args, sim_world);
-            }
-            Some(0)
-        }
-        EE_SCREENS_SEA_ELEVATION_MODE => {
-            use crate::editor::editor_elevation::ElevationTool;
-            Some(match h.elevation_tool() {
-                ElevationTool::Hills => 0,
-                ElevationTool::Cliffs => 1,
-                ElevationTool::CliffPaths => 2,
-            })
-        }
-        EE_SCREENS_SEA_RAISE => {
-            for (k, v) in i.iter().take(4).enumerate() {
-                c(h, EE_SCREENS_SEAX_LONG_SET, 0, 0, &[k as i32, *v], sim_world);
-            }
-            cf(h, EE_SCREENS_SEAX_RAISE, 0, &[i[4]], &[f[0], f[1], f[2], f[3]], sim_world);
-            for (k, v) in i.iter_mut().take(4).enumerate() {
-                *v = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[k as i32], sim_world) as i32;
-            }
-            Some(0)
-        }
-        _ => None,
+pub fn point_height<H: SeaxHost + ?Sized>(h: &mut H, point: [i32; 2], world: &mut ee_sim::World) -> Option<f32> {
+    if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &point, world) == 0 {
+        return None;
     }
+    Some(cf(h, EE_SCREENS_SEAX_MESH_Z, 0, &point, &[], world).1.f[0])
+}
+
+pub fn ambient<H: SeaxHost + ?Sized>(h: &mut H, terrain: i32, world: &mut ee_sim::World) -> AmbientUnits {
+    AmbientUnits {
+        only: c(h, EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY, 0, 0, &[terrain], world) != 0,
+        classes: c(h, EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES, 0, 0, &[terrain], world) as i32,
+        chance: c(h, EE_SCREENS_SEAX_TERRAIN_CHANCE, 0, 0, &[terrain], world) as i32,
+    }
+}
+
+pub fn plant<H: SeaxHost + ?Sized>(h: &mut H, class: i32, [x, y]: [i32; 2], world: &mut ee_sim::World) {
+    let args = [class, x, y];
+    if c(h, EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, &args, world) != 0 {
+        c(h, EE_SCREENS_SEAX_PLANT_CREATE, 0, 0, &args, world);
+    }
+}
+
+pub fn raise<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    r: SeaRect,
+    change: ElevationChange,
+    world: &mut ee_sim::World,
+) -> SeaRect {
+    let mut bounds = [r.left, r.right, r.top, r.bottom];
+    for (k, v) in bounds.iter().enumerate() {
+        c(h, EE_SCREENS_SEAX_LONG_SET, 0, 0, &[k as i32, *v], world);
+    }
+    cf(
+        h,
+        EE_SCREENS_SEAX_RAISE,
+        0,
+        &[i32::from(change.raise)],
+        &[change.height, change.plateau, change.slope, change.roughness],
+        world,
+    );
+    for (k, v) in bounds.iter_mut().enumerate() {
+        *v = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[k as i32], world) as i32;
+    }
+    let [left, right, top, bottom] = bounds;
+    SeaRect { left, right, top, bottom }
 }
 
 /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path point,

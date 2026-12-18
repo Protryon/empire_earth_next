@@ -12,7 +12,7 @@ use crate::hud::main_form::{self, EeScreensMainFormIo, FormHost};
 struct Host<'a, 'scope>(&'a mut FormCallHead<'scope>);
 
 impl Host<'_, '_> {
-    fn form(&self) -> *mut c_void {
+    fn form(&self) -> usize {
         self.0.o.mForm
     }
 }
@@ -128,36 +128,32 @@ pub(crate) fn lifecycle(
         crate::hud::hud_bodies_ffi::ee_screens_mfb_destroy(world.address());
         return 0;
     }
-    with_form_call(
-        crate::sim_world::WorldScope::outputs(sim_world),
-        core::ptr::with_exposed_provenance_mut(world.address()),
-        |call| {
-            let mut host = Host(call);
-            match slot {
-                Slot::Activate => main_form::activate(&mut host, sim_world),
-                Slot::Deactivate => main_form::deactivate(&mut host, sim_world),
-                Slot::Open => {
-                    crate::hud::icon_bar_ops::sounds(&mut crate::ui_host::game_cpp::Ffi, true);
-                    main_form::open(&mut host, sim_world);
-                }
-                Slot::Close => {
-                    main_form::close(&mut host, sim_world);
-                    crate::hud::icon_bar_ops::sounds(&mut crate::ui_host::game_cpp::Ffi, false);
-                    crate::iced_ui::hud_model::close();
-                    if crate::lobby::shell::take_game_return() {
-                        crate::lobby::shell::post_return_from_game();
-                    }
-                }
-                Slot::CopyData => {
-                    let result = main_form::copy_data(&mut host, sim_world);
-                    crate::hud::status_button::refresh_commands(call, sim_world);
-                    return result as i32 as isize;
-                }
-                Slot::Destroy => unreachable!(),
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), world.address(), |call| {
+        let mut host = Host(call);
+        match slot {
+            Slot::Activate => main_form::activate(&mut host, sim_world),
+            Slot::Deactivate => main_form::deactivate(&mut host, sim_world),
+            Slot::Open => {
+                crate::hud::icon_bar_ops::sounds(&mut crate::ui_host::game_cpp::Ffi, true);
+                main_form::open(&mut host, sim_world);
             }
-            0
-        },
-    )
+            Slot::Close => {
+                main_form::close(&mut host, sim_world);
+                crate::hud::icon_bar_ops::sounds(&mut crate::ui_host::game_cpp::Ffi, false);
+                crate::iced_ui::hud_model::close();
+                if crate::lobby::shell::take_game_return() {
+                    crate::lobby::shell::post_return_from_game();
+                }
+            }
+            Slot::CopyData => {
+                let result = main_form::copy_data(&mut host, sim_world);
+                crate::hud::status_button::refresh_commands(call, sim_world);
+                return result as i32 as isize;
+            }
+            Slot::Destroy => unreachable!(),
+        }
+        0
+    })
 }
 
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
@@ -167,25 +163,21 @@ pub fn ee_screens_main_form_show_information(call: &mut FormCallHead, sim_world:
 
 pub(crate) fn construct(form: *mut c_void, sim_world: &mut ee_sim::World) {
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
-    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
+    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form.expose_provenance(), |call| {
         main_form::construct(&mut Host(call), sim_world)
     });
 }
 
 /// Set the HUD's current interaction mode.
-pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64, sim_world: &mut ee_sim::World) {
+pub(crate) fn set_ui_state_of(form: usize, state: i64, sim_world: &mut ee_sim::World) {
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form::set_ui_state(&mut Host(call), state, sim_world)
     });
 }
 
-/// `form->Rust(which, a)` (an `EE_SCREENS_MF_DO_*` member) from Rust, on a call record of the form alone (as
-/// [`set_ui_state_of`]).
-#[cfg(not(test))]
-pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
-    with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-        main_form::member(&mut Host(call), which, a, sim_world)
-    })
+/// Each update gets an independent form call, including nested callbacks.
+pub(crate) fn apply_update(form: usize, update: main_form::HudUpdate, world: &mut ee_sim::World) {
+    with_form_call(crate::sim_world::WorldScope::outputs(world), form, |call| update.apply(&mut Host(call), world))
 }
 
 pub(crate) fn update_input(
@@ -194,10 +186,10 @@ pub(crate) fn update_input(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::ui_runtime::ui_helpers::WorldInput;
-    let form = core::ptr::with_exposed_provenance_mut(world.address());
+    let form = world.address();
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| match pass {
         WorldInput::Keyboard => {
-            let mode = crate::hud::main_form_fields::with_fields(form as usize, |record| {
+            let mode = crate::hud::main_form_fields::with_fields(form, |record| {
                 record.mKeyboardModes.get(record.mUIState as usize).copied().unwrap_or(0)
             })
             .unwrap_or(0);

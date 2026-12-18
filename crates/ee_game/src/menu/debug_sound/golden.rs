@@ -12,9 +12,7 @@ use super::*;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_debug_sound.txt");
 
-/// The kinds' sound fields in the state line's order (acknowledge 0, 1, creation, death, selection 0, 1; the model's
-/// first and second arrays' first entries, then their last).
-const KIND_FIELD: [usize; 11] = [usize::MAX, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const DSU_VALUE_LABELS: [u32; 10] = [0x25e, 0x245, 0x248, 0x24b, 0x24e, 0x251, 0x254, 0x257, 0x25a, 0x25d];
 
 #[derive(Default)]
 struct World {
@@ -29,23 +27,21 @@ struct World {
 }
 
 impl DebugSoundHost for World {
-    fn select_sound(&mut self, kind: u32, _sim_world: &mut ee_sim::World) -> bool {
+    fn select_sound(&mut self, slider: Slider, _sim_world: &mut ee_sim::World) -> bool {
         self.out.push(format!("  firstselected -> {}", self.selection as u32));
         self.kept = None;
         if !self.selection || !self.complex {
             return false;
         }
-        let sound = self.sounds[KIND_FIELD[kind as usize]];
+        let sound = self.sounds[slider as usize];
         self.kept = (sound >= 0).then_some(sound);
         self.kept.is_some()
-    }
-    fn slider_value(&mut self) -> Option<i32> {
-        (self.entity == 1).then_some(self.range)
     }
     fn set_volume(&mut self, volume: f32, _sim_world: &mut ee_sim::World) {
         self.out.push(format!("  volume {} {:08x}", self.kept.unwrap(), volume.to_bits()));
     }
-    fn show_value(&mut self, id: u32, value: i32) {
+    fn show_value(&mut self, slider: Slider, value: i32) {
+        let id = DSU_VALUE_LABELS[slider as usize];
         let kind = self.ids[&id];
         self.out.push(format!("  controlbyid 22 {id} -> {kind}"));
         if kind == 1 {
@@ -69,7 +65,7 @@ fn golden_debug_sound() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let mut sorted_ids: Vec<u32> = DSU_VALUE_LABELS[1..].to_vec();
+    let mut sorted_ids: Vec<u32> = DSU_VALUE_LABELS.to_vec();
     sorted_ids.sort();
     let mut events = std::collections::BTreeSet::new();
     let mut volumes = 0;
@@ -90,7 +86,8 @@ fn golden_debug_sound() {
             w.sounds[k] = t[10 + k].parse().unwrap();
             w.ids.insert(sorted_ids[k], t[21 + k].parse().unwrap());
         }
-        let result = dispatch(&mut w, event, sim_world).unwrap();
+        let range = (w.entity == 1).then_some(w.range);
+        let result = dispatch(&mut w, event, range, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         volumes += w.out.iter().filter(|l| l.starts_with("  volume")).count();
         let expected = &case[2..];

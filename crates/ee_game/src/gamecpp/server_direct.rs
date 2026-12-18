@@ -51,11 +51,6 @@ pub(crate) fn player_name_copy(to: P, from: P) {
     wstr::assign_from(player_name_of(to), player_name_of(from));
 }
 
-/// `&gWorld.mLobbyOptions.mPlayers[i]` (GetLobbyOptions() is the same object).
-pub(crate) fn lobby_player(i: i64, sim_world: &ee_sim::World) -> P {
-    super::msg_direct::lobby_slot(i, sim_world)
-}
-
 // ---- the messages (NEMRecord, EEMRecord)
 
 /// The firewall flag, version, player name and checksum travel in wire order.
@@ -135,28 +130,26 @@ pub(crate) fn local_address(protocol: P) -> P {
 
 // ---- the user interface
 
-fn post(message: u32, p1: usize, p2: usize) {
-    crate::ui_runtime::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void);
-}
+use crate::ui_runtime::ui_objects::UiSignal;
 
 /// `gUserInterface->PostCancelGame()` (0x412).
 pub(crate) fn ui_cancel_game() {
-    post(0x412, 0, 0);
+    UiSignal::CancelGame.post();
 }
 
 /// `gUserInterface->PostHostMigrated()` (0x426).
 pub(crate) fn ui_host_migrated() {
-    post(0x426, 0, 0);
+    UiSignal::HostMigrated.post();
 }
 
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
-    post(0x438, 0, 0);
+    UiSignal::LobbyForm.post();
 }
 
 /// `gUserInterface->PostLobbyShowTransferProgress(x, y)` (0x439).
 pub(crate) fn ui_transfer(x: i64, y: i64) {
-    post(0x439, x as i32 as isize as usize, y as i32 as isize as usize);
+    UiSignal::TransferProgress(x as i32, y as i32).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
@@ -167,12 +160,12 @@ pub(crate) fn ui_open_form(id: i64, sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_form_ffi::post_open(sim_world);
         return;
     }
-    post(0x40d, form_by_id(id) as usize, 0);
+    UiSignal::OpenForm(form_by_id(id)).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
 pub(crate) fn ui_open_main_game_form() {
-    post(0x40d, crate::ui_runtime::ui_objects::main_game_form() as usize, 0);
+    UiSignal::OpenForm(crate::ui_runtime::ui_objects::main_game_form().expose_provenance()).post();
 }
 
 pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {

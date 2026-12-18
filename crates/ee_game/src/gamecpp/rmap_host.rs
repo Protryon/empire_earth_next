@@ -153,17 +153,17 @@ impl RmapWorld<'_> {
         ee_base::error::debug_out_str(line);
     }
     fn set_cliff_texture(&self, texture: i32) {
-        mx::ee_gamecpp_mx_set_cliff_texture(self.owner, std::ptr::with_exposed_provenance_mut(self.map), texture);
+        mx::set_cliff_texture(self.owner, self.map, texture);
     }
     fn update_cliffs(&self) {
         let size = super::map::rts(self.map).mSize;
-        mx::ee_gamecpp_mx_update_cliffs(self.owner, std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
+        mx::update_cliffs(self.owner, self.map, [0, size, 0, size]);
     }
 }
 
 impl MapGame for RmapWorld<'_> {
     fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
-        mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
+        mx::paint(self.owner, self.map, tile, texture);
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture)?;

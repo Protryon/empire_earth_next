@@ -4,7 +4,7 @@
 //! whether its four corners are on the map. The creations (the unit at the ground point facing pi, its reload and
 //! power; the building at its corner, built; the creation sounds) are host calls.
 
-use crate::units::host::{ConstructionHost, HostRef};
+use crate::units::host::{ConstructionHost, PlayerRef};
 
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
@@ -98,7 +98,7 @@ pub(super) fn building_origin(
 /// keeps (the sender's cheat class when it named none).
 pub fn hack_new_unit(
     host: &mut impl ConstructionHost,
-    sender: HostRef,
+    sender: PlayerRef,
     unit_type: i32,
     x: f32,
     y: f32,
@@ -110,7 +110,7 @@ pub fn hack_new_unit(
     match placement {
         Some(Placement::Unit(player)) => host.hack_create_unit(unit_type, x, y, player, sim_world),
         Some(Placement::Building(player, [left, bottom])) => {
-            host.hack_create_building(unit_type, left, bottom, player, sim_world)
+            host.hack_create_building(unit_type, [left, bottom], player, sim_world)
         }
         None => {}
     }
@@ -121,9 +121,8 @@ pub fn hack_new_unit(
 mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
-    use std::ffi::c_void;
 
-    const P: HostRef = HostRef(0x500 as *mut c_void);
+    const P: PlayerRef = PlayerRef(0x500);
 
     fn host() -> MockHost {
         let mut h = MockHost { class_count: 100, hack_class: 6, scale: 3.0, map_size: 50, ..Default::default() };

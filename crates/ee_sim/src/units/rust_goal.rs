@@ -1513,9 +1513,12 @@ impl UnloadHost for OpHost<'_> {
     fn can_unload_at(&mut self, unit: u64, tile: (i32, i32), sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         return match self.transport_class(unit, sim_world) {
-            Some(class) => {
-                super::ucn_noted::ee_units_ucn_can_unload_at(self.owner, class, unit, tile.0, tile.1, sim_world)
-            }
+            Some(class) => super::ucn_noted::can_unload_at(
+                self.owner,
+                crate::units::unit_queries::UnitQueries { class, unit },
+                tile.into(),
+                sim_world,
+            ),
             None => super::uc_rest::tile_free(
                 &mut super::uc_body::game::Game::for_owner(self.owner),
                 tile.0 as u32,
@@ -1532,16 +1535,13 @@ impl UnloadHost for OpHost<'_> {
     fn find_unload_tiles(&mut self, unit: u64, tiles: &mut [(i32, i32); 4], sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let [destination, mut unload, mut first, mut stop] = tiles.map(<[i32; 2]>::from);
+            let [destination, unload, first, stop] = tiles.map(<[i32; 2]>::from);
             let class = super::cu_fwd_view::class_for(self.owner, unit, sim_world);
-            super::ucn_noted::ee_units_ucn_unload_tiles(
+            let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
-                class,
-                unit,
+                crate::units::unit_queries::UnitQueries { class, unit },
                 destination,
-                &mut unload,
-                &mut first,
-                &mut stop,
+                [unload, first, stop],
                 sim_world,
             );
             *tiles = [destination, unload, first, stop].map(Into::into);
@@ -1551,14 +1551,11 @@ impl UnloadHost for OpHost<'_> {
     }
     fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [(i32, i32); 3], sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
-        return super::ucn_noted::ee_units_ucn_can_unload_near(
+        return super::ucn_noted::can_unload_near(
             self.owner,
-            carrier.class,
-            carrier.unit,
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
             carrier.first,
-            tiles[0].into(),
-            tiles[1].into(),
-            tiles[2].into(),
+            tiles.map(Into::into),
             sim_world,
         );
         #[cfg(test)]
@@ -1578,7 +1575,11 @@ impl UnloadHost for OpHost<'_> {
     }
     fn fire_cargo(&mut self, carrier: Carrier, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        super::ucn_noted::ee_units_ucn_fire_shot(self.owner, carrier.class, carrier.unit, sim_world);
+        super::ucn_noted::fire_shot(
+            self.owner,
+            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            sim_world,
+        );
         #[cfg(test)]
         let _ = carrier;
     }
@@ -1669,7 +1670,12 @@ impl LoadHost for OpHost<'_> {
     fn can_load(&mut self, container: u64, unit: u64, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         return self.transport_class(container, sim_world).is_some_and(|class| {
-            super::ucn_noted::ee_units_ucn_can_load(self.owner, class, container, unit, sim_world)
+            super::ucn_noted::can_load(
+                self.owner,
+                crate::units::unit_queries::UnitQueries { class, unit: container },
+                unit,
+                sim_world,
+            )
         });
         #[cfg(test)]
         {
@@ -1687,7 +1693,7 @@ impl LoadHost for OpHost<'_> {
     ) {
         #[cfg(not(test))]
         {
-            super::ucn_noted::ee_units_ucn_boarding_location(self.owner, unit, container, &location, out, sim_world);
+            *out = super::ucn_noted::boarding_location(self.owner, unit, container, location, *out, sim_world);
         }
         #[cfg(test)]
         let _ = (unit, container, location, out);
@@ -1722,14 +1728,11 @@ impl LoadHost for OpHost<'_> {
                 sim_world,
             )
             .unwrap_or_default();
-            let [mut transport, mut passenger] = tiles.map(<[i32; 2]>::from);
-            super::ucn_noted::ee_units_ucn_rendezvous_tiles(
+            let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
-                class,
+                crate::units::unit_queries::UnitQueries { class, unit: container },
                 units,
-                container,
-                &mut transport,
-                &mut passenger,
+                tiles.map(Into::into),
                 sim_world,
             );
             *tiles = [transport.into(), passenger.into()];

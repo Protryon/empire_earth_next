@@ -48,9 +48,9 @@ impl UnitAction {
         key
     }
 
-    pub(super) fn placement(kind: u32, sim_world: &mut ee_sim::World) -> usize {
-        let (action, payload) = crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, 0, [0; 4], sim_world);
-        Self::Placement { _owner: action, payload: payload.expect("known placement action") }.register()
+    pub(super) fn placement(kind: crate::editor::editor_whole::SewKind, sim_world: &mut ee_sim::World) -> usize {
+        let (action, payload) = crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, sim_world);
+        Self::Placement { _owner: action, payload }.register()
     }
 
     fn lookup(key: usize) -> Option<Arc<Self>> {
@@ -197,7 +197,7 @@ fn record(
     })
 }
 
-/// The placement action's calls (`ee_screens_sew_*`, editor_whole_ffi.rs) for the composed ops.
+/// Resolve a shared payload before running a gesture. Release the registry lock first.
 fn sew(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
@@ -205,7 +205,6 @@ fn sew(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     use crate::editor::editor_seunx::SewCall;
-    use crate::editor::editor_whole_ffi::*;
     let action = UnitAction::lookup(match call {
         SewCall::Wall(a, ..)
         | SewCall::Gate(a, ..)
@@ -216,48 +215,18 @@ fn sew(
         | SewCall::PlaceUnit(a, ..) => a,
     });
     let Some(UnitAction::Placement { payload, .. }) = action.as_deref() else { return 0 };
+    let placement = || crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session);
     match call {
-        SewCall::Wall(_, x0, y0, x1, y1, player, tech) => {
-            ee_screens_sew_wall(payload, x0, y0, x1, y1, player, tech, sim_world);
+        SewCall::Wall(_, wall) => payload.place_wall(wall, sim_world),
+        SewCall::Gate(_, gate) => {
+            payload.place_gate(gate, placement(), sim_world);
         }
-        SewCall::Gate(_, x, y, player, tech, direction) => {
-            ee_screens_sew_gate(
-                payload,
-                x,
-                y,
-                player,
-                tech,
-                direction,
-                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
-                sim_world,
-            );
-        }
-        SewCall::Moving(_) => return ee_screens_sew_moving(payload) as i32,
-        SewCall::Cancel(_) => {
-            ee_screens_sew_cancel(payload, sim_world);
-        }
-        SewCall::PickUp(_, id) => {
-            ee_screens_sew_pick_up(
-                payload,
-                id,
-                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
-                sim_world,
-            );
-        }
-        SewCall::PutDown(_) => {
-            ee_screens_sew_put_down(
-                payload,
-                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
-                sim_world,
-            );
-        }
+        SewCall::Moving(_) => return i32::from(payload.moving()),
+        SewCall::Cancel(_) => payload.cancel(sim_world),
+        SewCall::PickUp(_, id) => payload.pick_up(id, placement(), sim_world),
+        SewCall::PutDown(_) => payload.put_down(placement(), sim_world),
         SewCall::PlaceUnit(_, player) => {
-            ee_screens_sew_place_unit(
-                payload,
-                player,
-                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
-                sim_world,
-            );
+            payload.place_unit(player, placement(), sim_world);
         }
     }
     0
@@ -299,7 +268,7 @@ impl SeplHost for Host<'_> {
     }
     fn rotate_units(&mut self, action: usize, angle: f32, sim_world: &mut ee_sim::World) {
         if let Some(UnitAction::Placement { payload, .. }) = UnitAction::lookup(action).as_deref() {
-            crate::editor::editor_whole_ffi::ee_screens_sew_rotate(payload, angle, sim_world);
+            payload.rotate(angle, sim_world);
         }
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
@@ -501,15 +470,6 @@ pub const EE_SCREENS_SEUN_CANCEL_WALL: u32 = 2001;
 pub const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
 pub const EE_SCREENS_SEUN_MOUSE_MOVE: u32 = 14;
 pub const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
-/// Values: `GetLayer`, `GetSortMode`, the unit under the mouse, the placement flags (1 placing, 2 a wall, 4 a gate,
-/// 8 a held gate), the palette, sort and owner last listed; `GetRotationAngle` through `ee_screens_seun_angle`.
-pub const EE_SCREENS_SEUN_GET_LAYER: u32 = 20;
-pub const EE_SCREENS_SEUN_GET_SORT: u32 = 21;
-pub const EE_SCREENS_SEUN_GET_UNDER_MOUSE: u32 = 22;
-pub const EE_SCREENS_SEUN_GET_FLAGS: u32 = 23;
-pub const EE_SCREENS_SEUN_GET_LISTED_MODE: u32 = 24;
-pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
-pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
 pub(crate) fn ee_screens_seun_new(
     shell: usize,
@@ -603,33 +563,6 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
         UnitEvent::ShowUnit(target) => u.show_unit_status(h, target, sim_world),
         UnitEvent::CancelGate(target) => u.cancel_gate(h, target, sim_world),
         UnitEvent::CancelWall(target) => u.cancel_wall(h, target, sim_world),
-    }
-}
-
-/// Read a consistent set of placement flags, including during a build callback.
-pub(crate) fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
-    let Some(u) = unit_tab(tab) else { return 0 };
-    let state = u.state();
-    match what {
-        EE_SCREENS_SEUN_GET_LAYER => u.get_layer(),
-        EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(),
-        EE_SCREENS_SEUN_GET_UNDER_MOUSE => u.under_mouse(),
-        EE_SCREENS_SEUN_GET_FLAGS => {
-            state.placing as i32
-                | (state.placing_wall as i32) << 1
-                | (state.placing_gate as i32) << 2
-                | (state.gate_held as i32) << 3
-        }
-        EE_SCREENS_SEUN_GET_LISTED_MODE => state.type_mode,
-        EE_SCREENS_SEUN_GET_LISTED_SORT => state.sort_mode,
-        EE_SCREENS_SEUN_GET_LISTED_LAYER => state.layer,
-        _ => 0,
-    }
-}
-
-pub(crate) fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
-    if let Some(u) = unit_tab(tab) {
-        u.set_under_mouse(unit);
     }
 }
 

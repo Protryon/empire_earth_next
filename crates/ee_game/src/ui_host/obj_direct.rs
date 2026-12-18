@@ -55,16 +55,10 @@ pub(crate) fn game_window_os(w: usize) -> usize {
 // ---- the main game form's (`R(rec)->mForm`)
 
 pub(crate) fn mf_mouse_x(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
-    crate::ui_runtime::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(
-        crate::ui_runtime::uit_direct::call_form(rec),
-    ))
-    .0
+    crate::ui_runtime::uit_direct::sh_form_mouse(crate::ui_runtime::uit_direct::call_form(rec)).0
 }
 pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
-    crate::ui_runtime::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(
-        crate::ui_runtime::uit_direct::call_form(rec),
-    ))
-    .1
+    crate::ui_runtime::uit_direct::sh_form_mouse(crate::ui_runtime::uit_direct::call_form(rec)).1
 }
 
 /// `gScreenIndex`.
@@ -302,12 +296,9 @@ mod round13 {
 
     /// The cursor's target.
     pub(crate) fn cur_release(ctx: &crate::hud::hud_direct::EeScreensCursorRead, sim_world: &mut ee_sim::World) {
-        if !ctx.target.is_null() {
-            crate::gamecpp::unit_dereference(
-                ctx.owner.expect("cursor pick requires a world"),
-                ctx.target as usize,
-                sim_world,
-            );
+        let target = ctx.target_handle(sim_world);
+        if target != 0 {
+            crate::gamecpp::unit_dereference(ctx.owner.expect("cursor pick requires a world"), target, sim_world);
         }
     }
     /// Release the referenced unit only if its generation is still live.

@@ -72,22 +72,7 @@ pub enum PlayerCommand {
     Acknowledge { unit: u64 },
     UpdateJit,
 }
-/// A gate is built for the player named in the record, independently of
-/// the sender's network slot. Both AI and network commands use this layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GateOrder {
-    tile: [i32; 2],
-    player: i32,
-    technology: i32,
-    direction: i32,
-}
-
-impl GateOrder {
-    #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        crate::units::ucb_gate::game::build(owner, self.tile, self.player, self.technology, self.direction, sim_world);
-    }
-}
+pub use crate::units::ucb_gate::GateOrder;
 
 /// A daylight message carries no payload. The game posts it to physics,
 /// while offline replay applies it at the corresponding input boundary.

@@ -768,14 +768,18 @@ pub mod game {
         match init {
             Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit, sim_world),
             Initializer::Fortress => ucx_transports::fortress_created(host, class, unit, sim_world),
-            Initializer::Gate => {
-                ucb_gate::gate_unit_created(&mut OwnedGate(host.records.owner), class, unit, sim_world)
-            }
+            Initializer::Gate => ucb_gate::gate_unit_created(
+                &mut OwnedGate(host.records.owner),
+                crate::units::unit_queries::UnitQueries { class, unit },
+                sim_world,
+            ),
             Initializer::Helicopter => Lift::Aircraft.create(host, class, unit, pose, sim_world),
             Initializer::HelicopterTransport => Lift::HelicopterTransport.create(host, class, unit, pose, sim_world),
-            Initializer::SpaceBuilding => {
-                ucb_gate::space_unit_created(&mut OwnedGate(host.records.owner), class, unit, sim_world)
-            }
+            Initializer::SpaceBuilding => ucb_gate::space_unit_created(
+                &mut OwnedGate(host.records.owner),
+                crate::units::unit_queries::UnitQueries { class, unit },
+                sim_world,
+            ),
             Initializer::SpaceTransport => Lift::SpaceTransport.create(host, class, unit, pose, sim_world),
             Initializer::Building => ucb_release::unit_created(host, class, unit, sim_world),
             Initializer::Land => ucg_ground::land_created(host, class, unit, sim_world),

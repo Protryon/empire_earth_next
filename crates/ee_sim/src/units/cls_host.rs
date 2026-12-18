@@ -573,10 +573,10 @@ impl CondHost for ClsGame<'_> {
         ConditionAction::Launch(clearance).run(self, unit, sim_world)
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) -> bool {
-        super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit, sim_world)
+        super::ucn_noted::bomb_on_target(self.owner, UnitQueries { class, unit }, sim_world)
     }
     fn away_from_goal(&mut self, class: u64, unit: u64, sim_world: &crate::World) -> bool {
-        super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit, sim_world)
+        super::ucn_noted::away_from_goal(self.owner, UnitQueries { class, unit }, sim_world)
     }
 }
 

@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
 use ee_base::fs::ResultCode as _;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
@@ -112,8 +112,8 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
 }
 
 /// `gPhysics`.
-fn physics() -> *mut c_void {
-    super::globals::get!(gPhysics).cast()
+fn physics() -> usize {
+    super::globals::get!(gPhysics).expose_provenance()
 }
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
@@ -171,15 +171,15 @@ fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>
 
 /// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
 /// player's ally list filled with the allies that share line of sight; the first read error.
-pub(super) fn ee_gamecpp_pph_load(
+pub(super) fn load_players(
     destination: super::persistent::LoadDestination<'_>,
-    helper: *mut c_void,
+    helper: P,
     major: u32,
     minor: u32,
     file: FileHandle,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file));
+    let file = Pf(file);
     let mut count = 0;
     let mut r = PF_OK;
     with_roster(helper, |roster| {
@@ -314,7 +314,7 @@ fn load_player(
                 r = PF_FAILED;
             }
             if r == PF_OK {
-                crate::ai_host::set_ai(owner, cp as *mut c_void, &ai, sim_world);
+                ee_sim::ai::next_game::next_state_set_ai(owner, ee_sim::ai::CpHandle::from(cp as u64), &ai, sim_world);
             }
         }
     }
@@ -377,14 +377,8 @@ fn write_block(file: Pf, bytes: &[u8]) -> i64 {
 /// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a
 /// computer player's engine, AI id, next engine's state and per-unit Lua state); fails for a loading chunk or no
 /// players.
-pub(super) fn ee_gamecpp_pph_save(
-    helper: *mut c_void,
-    major: u32,
-    minor: u32,
-    file: FileHandle,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    let (helper, file) = (helper as P, Pf(file));
+pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, sim_world: &mut ee_sim::World) -> i32 {
+    let file = Pf(file);
     let saved = players(helper);
     let count = saved.len() as u32;
     let f = fields(helper);
@@ -476,9 +470,7 @@ fn player_type(pl: P, sim_world: &ee_sim::World) -> i32 {
 
 // ---------------------------------------------------------------------------------------------- the header
 
-/// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
-/// record is at the header's address). The game options, media strings and chunk tags are C++ members after it.
-#[repr(C)]
+/// Saved fields are encoded individually in file order.
 #[derive(Default)]
 pub struct EeGameSaveHeaderFields {
     /// "Load game name"
@@ -498,134 +490,58 @@ pub struct EeGameSaveHeaderFields {
     pub mChunkTypes: Vec<i32>,
 }
 
-/// The header's own part: its record and the scenario's seven media strings (`EESMMediaStrings`), owned by the
-/// header and borrowed through its lock ([`with_header`], [`edit_header`], [`hdr_media`]).
+/// Header fields and media share a lock.
 #[derive(Default)]
 struct HeaderPart {
     fields: EeGameSaveHeaderFields,
     media: [super::global_objects::UWideStringM; 7],
 }
 
-/// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): its own
-/// part behind a lock, and the game options (`EEGameOptions`), an options record handed out by address
-/// ([`hdr_options`]; the options' own lock).
-#[derive(Default)]
-struct HeaderM {
+/// An owned header. The game options have their own lock and need a stable
+/// address even when the header moves. The strings and tags are Rust values.
+pub(crate) struct Header {
     part: std::sync::Mutex<HeaderPart>,
-    options: super::global_objects::GameOptionsM,
+    options: super::OwnedPtr,
 }
-
-/// The lock of header `header`'s own part, shared (the options next to it are reached by address only).
-fn header_part<'a>(header: P) -> &'a std::sync::Mutex<HeaderPart> {
-    super::records::ref_of(core::ptr::with_exposed_provenance(header + std::mem::offset_of!(HeaderM, part)))
-}
-
-/// Header `header`'s part for one operation (no header access inside `f`).
-fn with_part<R>(header: P, f: impl FnOnce(&mut HeaderPart) -> R) -> R {
-    f(&mut header_part(header).lock().unwrap_or_else(std::sync::PoisonError::into_inner))
-}
-
-/// Read header `header`'s record.
-pub(crate) fn with_header<R>(header: P, f: impl FnOnce(&EeGameSaveHeaderFields) -> R) -> R {
-    with_part(header, |part| f(&part.fields))
-}
-
-/// Change header `header`'s record (no header access inside `f`).
-pub(crate) fn edit_header<R>(header: P, f: impl FnOnce(&mut EeGameSaveHeaderFields) -> R) -> R {
-    with_part(header, |part| f(&mut part.fields))
-}
-
-/// A copy of header `header`'s chunk tags.
-pub(crate) fn hdr_tags(header: P) -> Vec<i32> {
-    with_header(header, |f| f.mChunkTypes.clone())
-}
-
-/// `&header->mGameOptions`.
-pub(crate) fn hdr_options(header: P) -> P {
-    header + std::mem::offset_of!(HeaderM, options)
-}
-
-/// `&header->mMediaStrings`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn hdr_media<T>(header: P, f: impl FnOnce(&mut [UWideString; 7]) -> T) -> T {
-    with_part(header, |part| f(&mut part.media))
-}
-
-/// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
-/// constructor's body ([`hdr_init`]).
-pub fn ee_gamecpp_hdr_new(sim_world: &ee_sim::World) -> *mut c_void {
-    let mut record = Box::<HeaderM>::default();
-    super::options::init(sim_world.tech().epoch_count(), core::ptr::from_mut(&mut record.options).expose_provenance());
-    let header = Box::into_raw(record) as P;
-    hdr_init(header);
-    header as *mut c_void
-}
-
-/// `delete header` of a header [`ee_gamecpp_hdr_new`] made (NULL: nothing): the chunk tags, then the members in
-/// reverse order.
-///
-/// # Safety
-/// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
-pub fn ee_gamecpp_hdr_delete(header: *mut c_void) {
-    hdr_delete_usize(header as usize);
-}
-
-/// A header Rust makes and deletes when it goes (was `Owned::new(O::PsHeaderNew, O::PsHeaderDelete)`).
-pub(crate) struct Header(pub P);
 
 impl Header {
-    pub(crate) fn new(sim_world: &ee_sim::World) -> Header {
-        Header(ee_gamecpp_hdr_new(sim_world) as P)
+    pub(crate) fn new(sim_world: &ee_sim::World) -> Self {
+        let options = super::OwnedPtr::new(
+            Box::into_raw(Box::<super::global_objects::GameOptionsM>::default()).expose_provenance(),
+            super::global_objects::delete_game_options,
+        );
+        super::options::init(sim_world.tech().epoch_count(), options.0);
+        let mut part = HeaderPart::default();
+        part.fields.mName.assign_str("Load game name");
+        part.fields.mDescription.assign_str("Load game description");
+        part.fields.mMinorVersion = 1;
+        part.fields.mNumPlayers = 3;
+        Self { part: std::sync::Mutex::new(part), options }
     }
-}
 
-impl Drop for Header {
-    fn drop(&mut self) {
-        hdr_delete_usize(self.0);
+    fn lock(&self) -> std::sync::MutexGuard<'_, HeaderPart> {
+        self.part.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-}
 
-/// `new EEPSaveGameHeader` (the screens' shim; game_cpp.rs).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn hdr_new_usize(sim_world: &ee_sim::World) -> usize {
-    ee_gamecpp_hdr_new(sim_world) as usize
-}
-
-/// `delete header` (the screens' shim; game_cpp.rs).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn hdr_delete_usize(header: usize) {
-    if header == 0 {
-        return;
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&EeGameSaveHeaderFields) -> R) -> R {
+        f(&self.lock().fields)
     }
-    with_part(header, |part| {
-        part.fields.mChunkTypes = Vec::new();
-        for m in part.media.iter_mut().rev() {
-            super::wstr::free_wide(m);
-        }
-    });
-    super::options::destruct_in_place(hdr_options(header));
-    with_part(header, |part| {
-        let f = &mut part.fields;
-        for s in [&mut f.mDate, &mut f.mPlayerNames, &mut f.mDescription, &mut f.mName] {
-            super::wstr::free_narrow(s);
-        }
-    });
-    drop(super::take_boxed::<HeaderM>(header));
-}
 
-/// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
-/// version 0.1, three players (the strings made by [`ee_gamecpp_hdr_new`]).
-fn hdr_init(header: P) {
-    edit_header(header, |f| {
-        f.mName.assign_str("Load game name");
-        f.mDescription.assign_str("Load game description");
-        f.mMajorVersion = 0;
-        f.mL4E4 = 0;
-        f.mChecksum = 0;
-        f.mMinorVersion = 1;
-        f.mNumPlayers = 3;
-        f.mChunkTypes = Vec::new();
-    });
+    pub(crate) fn edit<R>(&self, f: impl FnOnce(&mut EeGameSaveHeaderFields) -> R) -> R {
+        f(&mut self.lock().fields)
+    }
+
+    pub(crate) fn tags(&self) -> Vec<i32> {
+        self.read(|f| f.mChunkTypes.clone())
+    }
+
+    pub(crate) fn options(&self) -> P {
+        self.options.0
+    }
+
+    pub(crate) fn media<T>(&self, f: impl FnOnce(&mut [UWideString; 7]) -> T) -> T {
+        f(&mut self.lock().media)
+    }
 }
 
 /// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
@@ -649,7 +565,11 @@ fn save_text(rec: &UString, file: Pf) -> i64 {
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
-pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFile, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn load_save_header(
+    header: &Header,
+    memory: &mut super::persistent::MemFile,
+    sim_world: &ee_sim::World,
+) -> i64 {
     use ee_base::fs::TextDecoding;
     let file = Pf(memory.handle());
     // The name and description precede the version and have always been auto-detected.
@@ -658,7 +578,7 @@ pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFil
     if result != PF_OK {
         return result;
     }
-    if !with_header(header, |f| ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion)) {
+    if !header.read(|f| ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion)) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -671,8 +591,8 @@ pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFil
 }
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
-fn load_header(header: P, file: Pf) -> i64 {
-    edit_header(header, |f| load_header_fields(f, file))
+fn load_header(header: &Header, file: Pf) -> i64 {
+    header.edit(|f| load_header_fields(f, file))
 }
 
 fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
@@ -697,12 +617,12 @@ fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 
 /// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs): the header's seven strings through a scenario media
 /// record (copied in, and back after a load).
-fn media_io(header: P, file: Pf, save: bool) -> i64 {
+fn media_io(header: &Header, file: Pf, save: bool) -> i64 {
     #[cfg(not(test))]
     {
         use ee_sim::wide_text::WideText;
         let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
-        hdr_media(header, |strings| {
+        header.media(|strings| {
             for (k, src) in strings.iter().enumerate() {
                 *media.string(k) =
                     if !src.is_allocated() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
@@ -710,7 +630,7 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
         });
         let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0, save);
         if !save {
-            hdr_media(header, |strings| {
+            header.media(|strings| {
                 for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {
                     dst.assign_bytes(src.bytes());
                 }
@@ -726,8 +646,8 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
 }
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
-fn load_body(header: P, file: Pf, sim_world: &ee_sim::World) -> i64 {
-    let mut r = edit_header(header, |f| {
+fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
+    let mut r = header.edit(|f| {
         let mut r = load_header_text(&mut f.mPlayerNames, file);
         if r == PF_OK {
             r = load_header_text(&mut f.mDate, file);
@@ -738,14 +658,14 @@ fn load_body(header: P, file: Pf, sim_world: &ee_sim::World) -> i64 {
         r
     });
     if r == PF_OK {
-        let (maj, min) = with_header(header, |f| (f.mMajorVersion, f.mMinorVersion));
-        r = super::options::load(hdr_options(header), maj, min, file.0, sim_world) as i64;
+        let (maj, min) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
+        r = super::options::load(header.options(), maj, min, file.0, sim_world) as i64;
     }
     if r == PF_OK {
-        r = edit_header(header, |f| file.read_ulong(&mut f.mNumPlayers));
+        r = header.edit(|f| file.read_ulong(&mut f.mNumPlayers));
     }
     if r == PF_OK {
-        edit_header(header, |f| f.mChunkTypes.clear());
+        header.edit(|f| f.mChunkTypes.clear());
         let mut count: i32 = 0;
         r = file.read_long(&mut count);
         if r == PF_OK {
@@ -754,14 +674,14 @@ fn load_body(header: P, file: Pf, sim_world: &ee_sim::World) -> i64 {
                 let mut value: u32 = 0;
                 r = file.read_ulong(&mut value);
                 if r == PF_OK {
-                    edit_header(header, |f| f.mChunkTypes.push(value as i32));
+                    header.edit(|f| f.mChunkTypes.push(value as i32));
                 }
                 i += 1;
             }
             if r == PF_OK {
                 r = media_io(header, file, false);
                 if r == PF_OK {
-                    r = edit_header(header, |f| file.read_ulong(&mut f.mChecksum));
+                    r = header.edit(|f| file.read_ulong(&mut f.mChecksum));
                 }
             }
         }
@@ -770,8 +690,7 @@ fn load_body(header: P, file: Pf, sim_world: &ee_sim::World) -> i64 {
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: FileHandle, sim_world: &ee_sim::World) -> i32 {
-    let header = header as P;
+pub(crate) fn load_header_file(header: &Header, file: FileHandle, sim_world: &ee_sim::World) -> i32 {
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut r = Pf(file).open(1);
     if r != PF_OK {
@@ -787,10 +706,10 @@ pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: FileHandle, sim_
 }
 
 /// `EEPSaveGameHeader::Save`: the name and version part, then the body; the first write error.
-pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
-    let (header, file) = (header as P, Pf(file));
+pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
+    let file = Pf(file);
     // the header part
-    let mut r = with_header(header, |f| {
+    let mut r = header.read(|f| {
         let mut r = save_header_text(&f.mName, file);
         if r != PF_OK {
             return r;
@@ -820,15 +739,15 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    r = super::options::save(hdr_options(header), file.0) as i64;
+    r = super::options::save(header.options(), file.0) as i64;
     if r != PF_OK {
         return r as i32;
     }
-    r = with_header(header, |f| file.write_ulong(f.mNumPlayers));
+    r = header.read(|f| file.write_ulong(f.mNumPlayers));
     if r != PF_OK {
         return r as i32;
     }
-    let tags = hdr_tags(header);
+    let tags = header.tags();
     r = file.write_long(tags.len() as i32);
     if r != PF_OK {
         return r as i32;
@@ -844,7 +763,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     }
     r = media_io(header, file, true);
     if r == PF_OK {
-        r = with_header(header, |f| file.write_ulong(f.mChecksum));
+        r = header.read(|f| file.write_ulong(f.mChecksum));
     }
     r as i32
 }
@@ -860,8 +779,7 @@ pub(super) fn pmh_load(
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let v = match physics::load_multiplayer(physics() as usize, file.0, (major, minor), destination.session, sim_world)
-    {
+    let v = match physics::load_multiplayer(physics(), file.0, (major, minor), destination.session, sim_world) {
         Ok(counters) => counters,
         Err(status) => return status,
     };
@@ -899,7 +817,7 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf, sim_world: &mut ee_sim::World)
         v[2] = comms.client.and_then(|c| c.current_physics_tick()).unwrap_or(0);
     }
     // SAFETY: as Load's (EEPhysics::Save)
-    let mut r = physics::physics_save(physics() as usize, file.0, sim_world) as i64;
+    let mut r = physics::physics_save(physics(), file.0, sim_world) as i64;
     for &x in v.iter() {
         if r != PF_OK {
             return r as i32;
@@ -1219,8 +1137,8 @@ mod tests {
                 file.set_text_decoding(TextDecoding::Windows1252);
             });
             // Stop before the date to exercise the failed header cleanup.
-            assert_ne!(load_save_header(header.0, &mut memory, sim_world), PF_OK);
-            with_header(header.0, |f| {
+            assert_ne!(load_save_header(&header, &mut memory, sim_world), PF_OK);
+            header.read(|f| {
                 assert_eq!(f.mName.bytes(), "é".as_bytes());
                 assert_eq!(f.mDescription.bytes(), "é".as_bytes());
                 assert_eq!(f.mPlayerNames.bytes(), player.as_bytes());
@@ -1234,32 +1152,42 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let a = Header::new(sim_world);
         let b = Header::new(sim_world);
-        with_header(a.0, |f| {
+        a.read(|f| {
             assert_eq!(f.mName.bytes(), b"Load game name");
             assert_eq!(f.mNumPlayers, 3);
             assert_eq!(f.mMinorVersion, 1);
         });
-        edit_header(a.0, |f| f.mName.assign_str("First"));
-        hdr_media(a.0, |media| media[6].assign_str("intro"));
-        edit_header(a.0, |f| f.mChunkTypes.push(77));
-        assert_eq!(hdr_tags(a.0), [77]);
+        a.edit(|f| f.mName.assign_str("First"));
+        a.media(|media| media[6].assign_str("intro"));
+        a.edit(|f| f.mChunkTypes.push(77));
+        assert_eq!(a.tags(), [77]);
         drop(a);
-        assert_eq!(with_header(b.0, |f| f.mName.bytes().to_vec()), b"Load game name");
-        assert_eq!(hdr_media(b.0, |media| media[6].length()), 0);
-        assert!(hdr_tags(b.0).is_empty());
+        assert_eq!(b.read(|f| f.mName.bytes().to_vec()), b"Load game name");
+        assert_eq!(b.media(|media| media[6].length()), 0);
+        assert!(b.tags().is_empty());
+    }
+
+    #[test]
+    fn moving_the_header_preserves_the_options_record() {
+        let world = ee_sim::World::new();
+        let header = Header::new(&world);
+        let options = header.options();
+        let moved = Box::new(header);
+        assert_eq!(moved.options(), options);
+        assert_ne!(moved.options(), Header::new(&world).options());
     }
 
     #[test]
     fn a_header_is_borrowed_through_its_lock_from_two_threads() {
         let sim_world = &mut ee_sim::World::new();
         let header = Header::new(sim_world);
-        let h = header.0;
+        let h = &header;
         // Each edit is the only reference while it runs: another thread waits for it.
         std::thread::scope(|scope| {
             for t in 0..2 {
                 scope.spawn(move || {
                     for i in 0..200 {
-                        edit_header(h, |f| {
+                        h.edit(|f| {
                             let before = f.mChunkTypes.len();
                             f.mChunkTypes.push(t * 1000 + i);
                             f.mChecksum = f.mChecksum.wrapping_add(1);
@@ -1269,17 +1197,17 @@ mod tests {
                 });
             }
         });
-        with_header(h, |f| {
+        h.read(|f| {
             assert_eq!(f.mChunkTypes.len(), 400);
             assert_eq!(f.mChecksum, 400);
         });
         // The options are outside the part's lock: reachable while it is held, and not inside it.
-        let options = hdr_options(h);
-        with_header(h, |_| assert_ne!(options, 0));
-        assert!(!header_part(h).is_poisoned());
+        let options = h.options();
+        h.read(|_| assert_ne!(options, 0));
+        assert!(!h.part.is_poisoned());
         // A copy outlives the borrow; nothing hands out a reference past the closure.
-        let tags = hdr_tags(h);
-        edit_header(h, |f| f.mChunkTypes.clear());
+        let tags = h.tags();
+        h.edit(|f| f.mChunkTypes.clear());
         assert_eq!(tags.len(), 400);
     }
 
@@ -1462,9 +1390,7 @@ mod tests {
     #[test]
     fn the_player_helper_fields_mirror_the_class() {
         let l = std::mem::size_of::<u32>();
-        let f = EePPlayerHelperFields::default();
-        let base = &f as *const _ as usize;
-        assert_eq!(&f.mLoaded as *const _ as usize - base, 2 * l + 1);
+        assert_eq!(std::mem::offset_of!(EePPlayerHelperFields, mLoaded), 2 * l + 1);
     }
 
     #[test]

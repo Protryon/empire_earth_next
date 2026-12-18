@@ -45,9 +45,29 @@ pub(crate) mod live {
     use super::*;
     use crate::editor::editor_form::EditorForm;
     use crate::input::hotkeyobj::{hotkey as lookup, EeUiHotKey};
-    use crate::ui_host::ui14a_direct::Shortcuts;
     use crate::ui_runtime::game_event;
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
+
+    /// Keep all form-record access scoped to the operation. Firing a shortcut can
+    /// issue a new selection and synchronously replace the command group.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Shortcuts(usize);
+    impl Shortcuts {
+        pub(crate) fn for_owner(form: usize) -> Self {
+            Self(form)
+        }
+
+        fn with<R>(&self, f: impl FnOnce(&mut Groups) -> R) -> R {
+            crate::hud::main_form_fields::with_shortcuts(self.0, |slot| f(slot.get_or_insert_with(Default::default)))
+                .expect("live shortcut HUD")
+        }
+
+        pub(crate) fn release(self) {
+            if let Some(groups) = crate::hud::main_form_fields::with_shortcuts(self.0, Option::take).flatten() {
+                destroy(*groups);
+            }
+        }
+    }
 
     /// Take only a short borrow for each lookup. Firing an event can change
     /// the selection and synchronously replace the game's command group.
@@ -77,7 +97,7 @@ pub(crate) mod live {
         /// Retain each event for the binding. The caller owns the original references.
         pub(crate) fn register(&self, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
             let target = match self {
-                Self::Hud(form) => form.0.expose_provenance(),
+                Self::Hud(form) => form.0,
                 Self::Editor(editor) => editor.shell(),
             };
             let key = crate::ui_runtime::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
@@ -100,7 +120,7 @@ pub(crate) mod live {
 
     impl Shortcuts {
         pub(crate) fn copy_command(self, key: HotKey) {
-            let key = crate::ui_runtime::game_event::shortcuts::copy(self.0.expose_provenance(), key);
+            let key = crate::ui_runtime::game_event::shortcuts::copy(self.0, key);
             Owner::Hud(self).publish(2, key);
         }
 
@@ -121,7 +141,7 @@ pub(crate) mod live {
         if crate::ui_runtime::world_form::get(form).is_none() {
             return;
         }
-        let form = Shortcuts(form.cast());
+        let form = Shortcuts::for_owner(form.expose_provenance());
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {

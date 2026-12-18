@@ -48,11 +48,6 @@ fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
     (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
-/// The gate's reads (`EE_SCREENS_SETN_GET_*`, `k` an index).
-pub fn ee_screens_setn_get(tab: &TerrainTab, what: u32, k: u32) -> i32 {
-    tab.get(what, k)
-}
-
 pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
     let group = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + 2);
     crate::editor::editor_groups_ffi::terrain_tab(group)

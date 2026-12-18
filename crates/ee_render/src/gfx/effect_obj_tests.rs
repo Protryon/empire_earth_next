@@ -12,7 +12,7 @@ use crate::gfx::geffect_table::TestEffect;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static TILES: Mutex<i32> = Mutex::new(1);
+static TILES: Mutex<bool> = Mutex::new(true);
 static REGIONS: parking_lot::Mutex<Option<EffectRegionsId>> = parking_lot::Mutex::new(None);
 
 fn log(s: String) {
@@ -83,23 +83,14 @@ fn loading(_: &ee_sim::World) -> bool {
 fn regions() -> Option<EffectRegionsId> {
     *REGIONS.lock()
 }
-fn tile_seen(x: i64, y: i64, _sim_world: &ee_sim::World) -> i32 {
-    if x < 0 || y < 0 {
-        -1
-    } else {
-        *TILES.lock().unwrap()
-    }
+fn tile_seen([x, y]: [i64; 2], _: &ee_sim::World) -> Option<bool> {
+    (x >= 0 && y >= 0).then(|| *TILES.lock().unwrap())
 }
-fn doppelganger(
-    _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _: i64,
-    _: i64,
-    _: u64,
-    _: bool,
-    _: &ee_sim::World,
-) -> bool {
+
+fn doppelganger(_: [i64; 2], _: Silhouette, _: &ee_sim::World) -> bool {
     false
 }
+
 fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
@@ -192,7 +183,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     world_once();
     take();
-    *TILES.lock().unwrap() = 1;
+    *TILES.lock().unwrap() = true;
     let old = REGIONS.lock().replace(EffectRegions::create(4, 10));
     EffectRegions::free(old);
     let o = Box::<FGobj>::default();
@@ -492,12 +483,12 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     t.m[0][3] = 5.0;
     fx(e, |o| o.record.transformation = t);
     assert_eq!(base_queue(token, e, true, sim_world), 0);
-    *TILES.lock().unwrap() = 0;
+    *TILES.lock().unwrap() = false;
     assert_eq!(base_queue(token, e, true, sim_world), 10, "an unseen tile without a free camera");
     token.session.camera.set_free(true);
     assert_eq!(base_queue(token, e, true, sim_world), 0, "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
-    *TILES.lock().unwrap() = 1;
+    *TILES.lock().unwrap() = true;
     fx(e, |o| o.record.bounding_radius = 200.0);
     assert_eq!(base_queue(token, e, true, sim_world), 10, "out of view");
     fx(e, |o| o.record.transformation.m[0][3] = -3.0);

@@ -1,7 +1,5 @@
 //! Technology database loading, presentation and media requests from the simulation.
 
-use std::ffi::c_void;
-
 use ee_sim::ids::TechNodeId;
 use ee_sim::tech::pricing::PreparedCost;
 
@@ -15,7 +13,7 @@ const TK_OK: i64 = 0;
 
 pub(crate) fn show_epoch_name() {
     // gUserInterface->PostShowEpochName()
-    crate::ui_runtime::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
+    crate::ui_runtime::ui_objects::UiSignal::ShowEpochName.post();
     refresh_group();
 }
 
@@ -69,11 +67,11 @@ pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_s
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
 /// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
-pub fn ee_gamecpp_tech_cost_string(
+pub(crate) fn write_tech_cost(
     node: TechNodeId,
     unit_class: i32,
     scale: f32,
-    out: *mut c_void,
+    out: &mut ee_base::ustring::UWideString,
     sim_world: &ee_sim::World,
 ) {
     let (carbon, price) = {
@@ -84,7 +82,7 @@ pub fn ee_gamecpp_tech_cost_string(
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
     text.push(0);
-    crate::gamecpp::wstr::assign(out as P, &text);
+    out.assign_bytes(&text);
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.

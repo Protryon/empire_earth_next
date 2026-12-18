@@ -36,7 +36,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false, sim_world),
         EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(ui, a != 0, b != 0, sim_world),
-        EE_SCREENS_UG_OP_ONE_RECORD => return c.ug_one_record() as i64,
         EE_SCREENS_UG_OP_SERVER_LOST => {
             return (c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading()) as i64
         }

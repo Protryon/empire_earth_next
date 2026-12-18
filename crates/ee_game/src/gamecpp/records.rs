@@ -449,11 +449,6 @@ pub fn complex_of(u: P, sim_world: &ee_sim::World) -> P {
     complex_of_in(u, sim_world)
 }
 
-/// `u->mComplexUnit` as an opaque pointer (`null` when `u == 0` or not a complex unit).
-pub fn complex_ptr(u: P, sim_world: &ee_sim::World) -> *mut core::ffi::c_void {
-    core::ptr::with_exposed_provenance_mut(complex_of(u, sim_world))
-}
-
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
 /// also identify a dying unit still held by the caller.
 pub(crate) enum UnitKey {
@@ -688,8 +683,8 @@ pub fn town<'a>(t: P) -> &'a EeTownFields {
 /// Run `f` with a live physics object, by shared reference.
 pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
     assert_ne!(physics, 0, "a live physics");
-    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): a boxed
-    // `EePhysicsObject` freed only by `destroy`, after its thread has stopped and the global is cleared. Only shared
+    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): an Arc
+    // retained by both the worker and the shutdown callback until the loop exits and the global clears. Only shared
     // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
     // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
     // outlive `f`.

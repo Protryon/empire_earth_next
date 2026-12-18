@@ -143,16 +143,22 @@ pub(crate) fn cem_spec_delete() {
     spec_delete(slots::CAMPAIGN_EDITOR_SPEC.take());
 }
 
-// ---- the saved game headers (`new EEPSaveGameHeader`, `delete header`: the save/load host's, gamecpp persist)
-
-/// `new EEPSaveGameHeader`.
+// The menu host records header creation and deletion separately. Only this
+// adapter needs an address for the header itself.
 pub(crate) fn header_new(sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::persist_parts::hdr_new_usize(sim_world)
+    Box::into_raw(Box::new(crate::gamecpp::persist_parts::Header::new(sim_world))).expose_provenance()
 }
-/// `delete header`.
-pub(crate) fn header_delete(header: usize) {
-    crate::gamecpp::persist_parts::hdr_delete_usize(header);
+
+pub(crate) fn header_delete(handle: usize) {
+    if handle != 0 {
+        drop(crate::gamecpp::take_boxed::<crate::gamecpp::persist_parts::Header>(handle));
+    }
 }
+
+pub(crate) fn with_header<R>(handle: usize, f: impl FnOnce(&crate::gamecpp::persist_parts::Header) -> R) -> R {
+    f(crate::gamecpp::records::ref_of(core::ptr::with_exposed_provenance(handle)))
+}
+
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
 pub(crate) fn lobby_header_new(sim_world: &ee_sim::World) {
     slots::LOBBY_HEADER.set(header_new(sim_world));

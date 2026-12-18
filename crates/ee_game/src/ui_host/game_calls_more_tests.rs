@@ -87,9 +87,12 @@ fn the_main_game() {
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SET_FORMATION, 3, 0, 0, 0, sim_world);
     let calls = f.calls();
-    let pending = calls.strip_prefix(
-        "send_change_formation(3)\nmain_form_group_disable(8)\nmain_form_background_visible(152, false)\nselected_group_take_formation(",
-    ).expect("post before closing the menu and handing off the formation");
+    let (sent, pending) = calls
+        .split_once(
+            "\nmain_form_group_disable(8)\nmain_form_background_visible(152, false)\nselected_group_take_formation(",
+        )
+        .expect("post before closing the menu and handing off the formation");
+    assert_eq!(sent.strip_prefix("send_change_formation("), Some(pending));
     assert!(pending.contains("mType: 3,"));
     assert!(pending.contains("references: 1"));
     let mut f = Fake::default();

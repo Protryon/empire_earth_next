@@ -341,7 +341,7 @@ pub(crate) fn render_to(
             super::gfxops_direct::create_surface(&owner.graphics(), Some(screen as u32), &mut description);
         let result = result as i64;
         capture.surface = CaptureSurface::created(owner.graphics(), held);
-        crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
+        crate::gamecpp::gameops_direct::verify(result == 0, 810);
 
         let fraction_x =
             description.mWidth as f64 / tile_width - (description.mWidth as f64 / tile_width) as i32 as f64;

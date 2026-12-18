@@ -80,7 +80,7 @@ pub(super) fn apply(
                 super::net::global().local_input(message, 0xff).ok();
             }
             CheatOutput::EndGame { victory } => {
-                crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), victory, sim_world);
+                crate::physics::Physics::current().end_game(victory, sim_world);
             }
         }
     }

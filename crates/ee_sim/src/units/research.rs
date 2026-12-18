@@ -2,7 +2,7 @@
 //! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
-use crate::units::host::{Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 
 /// `kTechNone`
 const TECH_NONE: i32 = 100000;
@@ -53,22 +53,22 @@ impl Candidate {
 /// The live implementation borrows a World. Fixtures use their own records.
 pub(super) trait ResearchRead {
     fn building(&mut self, id: u32) -> Option<i64>;
-    fn members(&mut self, selection: HostRef, ids: &mut Vec<u32>);
-    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<ResearchNode>;
+    fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>);
+    fn research_node(&mut self, player: PlayerRef, technology: i32) -> Option<ResearchNode>;
     fn research_candidate(&mut self, unit: u32, building_type: i64) -> Candidate;
     fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
     fn alive(&mut self, unit: u32) -> bool;
 }
 
 pub(super) enum Selection {
-    Group(HostRef),
+    Group(GroupRef),
     Ids(Vec<u32>),
 }
 
 /// Membership and the clicked technology are fixed at issue time. The
 /// next candidate and any interruption depend on the most recent queue.
 pub(super) struct Research {
-    player: HostRef,
+    player: PlayerRef,
     technology: i32,
     five: bool,
     start: Option<(Selection, u32)>,
@@ -96,7 +96,7 @@ impl Queue {
 }
 
 impl Research {
-    pub(super) fn new(player: HostRef, selection: Selection, building: u32, technology: i32, five: bool) -> Self {
+    pub(super) fn new(player: PlayerRef, selection: Selection, building: u32, technology: i32, five: bool) -> Self {
         Self {
             player,
             technology,
@@ -123,7 +123,7 @@ impl Research {
             self.ids = match selection {
                 Selection::Group(group) => {
                     let mut ids = Vec::new();
-                    if !group.0.is_null() {
+                    if !group.is_missing() {
                         view.members(group, &mut ids);
                     }
                     ids
@@ -173,8 +173,8 @@ impl Research {
 #[cfg(test)]
 fn research_technology(
     host: &mut super::host::tests::MockHost,
-    player: HostRef,
-    selection: HostRef,
+    player: PlayerRef,
+    selection: GroupRef,
     building: u32,
     technology: i32,
     five: bool,
@@ -192,7 +192,6 @@ mod tests {
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;
-    use std::ffi::c_void;
 
     const P: usize = 0x500;
     const S: usize = 0x10;
@@ -201,8 +200,8 @@ mod tests {
     const B: u32 = 0x0100_0002;
     const C: u32 = 0x0100_0003;
 
-    fn r(a: usize) -> HostRef {
-        HostRef(a as *mut c_void)
+    fn r<T: From<usize>>(raw: usize) -> T {
+        raw.into()
     }
 
     fn unit(id: u32, unit_type: i64) -> EeUnitRecord {

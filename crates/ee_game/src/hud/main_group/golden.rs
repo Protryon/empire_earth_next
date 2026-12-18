@@ -17,8 +17,8 @@ struct Replay<'a> {
     case: String,
 }
 
-impl GroupHost for Replay<'_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl Trace for Replay<'_> {
+    fn record(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         let want = self.ops.next().unwrap_or_else(|| panic!("{}: an extra op {op} {a} {b} {c}", self.case));
         assert_eq!([op as i64, a, b, c], want[..4], "{}", self.case);
         want[4]
@@ -75,8 +75,8 @@ fn replays_the_golden() {
 fn a_queued_run_counts_on_its_button() {
     let sim_world = &mut ee_sim::World::new();
     struct Log(Vec<(u32, i64, i64)>);
-    impl GroupHost for Log {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+    impl Trace for Log {
+        fn record(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
             self.0.push((op, a, b));
             match op {
                 EE_SCREENS_MGR_OP_UNIT_HP => 10,
@@ -94,4 +94,62 @@ fn a_queued_run_counts_on_its_button() {
     update(&mut h, 1, sim_world);
     let adds: Vec<_> = h.0.iter().filter(|o| o.0 == EE_SCREENS_MGR_OP_ADD_COUNT).collect();
     assert_eq!(adds, [&(EE_SCREENS_MGR_OP_ADD_COUNT, 0x70, 3), &(EE_SCREENS_MGR_OP_ADD_COUNT, 0x71, 1)]);
+}
+
+// Only the archived trace uses the original field numbers.
+pub(crate) trait Trace {
+    fn record(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+    fn get(&mut self, field: i64) -> i64 {
+        self.record(1, field, 0, 0)
+    }
+    fn set(&mut self, field: i64, value: i64) {
+        self.record(2, field, value, 0);
+    }
+}
+impl<T: Trace> GroupHost for T {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _world: &mut ee_sim::World) -> i64 {
+        self.record(op, a, b, c)
+    }
+    fn mode(&mut self) -> i32 {
+        self.get(0) as i32
+    }
+    fn set_mode(&mut self, mode: i32) {
+        self.set(0, mode.into());
+    }
+    fn hit_points(&mut self) -> i32 {
+        self.get(1) as i32
+    }
+    fn set_hit_points(&mut self, hp: i32) {
+        self.set(1, hp.into());
+    }
+    fn shown_id(&mut self) -> u32 {
+        self.get(2) as u32
+    }
+    fn set_shown_id(&mut self, id: u32) {
+        self.set(2, id.into());
+    }
+    fn previous_id(&mut self) -> u32 {
+        self.get(3) as u32
+    }
+    fn set_previous_id(&mut self, id: u32) {
+        self.set(3, id.into());
+    }
+    fn reset_status(&mut self) {
+        self.set(4, 0);
+    }
+    fn set_class_value(&mut self, value: i32) {
+        self.set(5, value.into());
+    }
+    fn has_unit(&mut self) -> bool {
+        self.get(6) != 0
+    }
+    fn set_has_unit(&mut self, shown: bool) {
+        self.set(6, shown.into());
+    }
+    fn reset_pending(&mut self) -> bool {
+        self.get(7) != 0
+    }
+    fn clear_reset(&mut self) {
+        self.set(7, 0);
+    }
 }

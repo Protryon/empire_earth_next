@@ -188,7 +188,7 @@ fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
 /// is not summed.
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
-    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
+    crate::gamecpp::gameops_direct::verify(result == ENTRY_OK, 1578);
     ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
@@ -586,7 +586,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             start_window_system();
             super::window_pump::install(world);
             let com = com_initialize();
-            crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
+            crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
@@ -604,33 +604,31 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::ustring::set_startup_path(false, volume);
             ee_base::ustring::set_startup_path(true, directory);
             let resource = new_resource(instance);
-            crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
+            crate::gamecpp::gameops_direct::verify(resource != 0, 3632);
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
             }) as i64;
-            crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
+            crate::gamecpp::gameops_direct::verify(loaded == ENTRY_OK, 3637);
             if sim {
                 sim_preferences();
             }
-            super::startup::ee_gamecpp_startup_network_settings();
-            world.command(|sim_world| super::startup::ee_gamecpp_startup_data_paths(sim_world));
+            super::startup::apply_network_settings();
+            world.command(|sim_world| super::startup::update_data_paths(sim_world));
             // the original tests the constant 1 here
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
             let mut initialized = world.command(|sim_world| {
-                super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), world, &session, sim_world)
+                super::startup::initialize_services(net_rt.net_handle(), world, &session, sim_world)
             });
             if !sim {
                 splash.stop();
             }
             if initialized {
                 let shared = session.shared.clone();
-                world.command(|sim_world| {
-                    super::startup::ee_gamecpp_startup_menu_screen(world, &shared.camera, sim_world)
-                });
-                world.command(|sim_world| super::startup::ee_gamecpp_startup_part2(world, session.shared, sim_world));
+                world.command(|sim_world| super::startup::show_menu(world, sim_world));
+                world.command(|sim_world| super::startup::initialize_runtime(world, sim_world));
                 world.command(|sim_world| crate::fixture::ffi::ee_fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(world); // TEST ONLY: the simulation driver's thread
@@ -649,7 +647,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     {
                         initialized = false;
                     }
-                    world.command(|sim_world| super::startup::ee_gamecpp_startup_clear_game(world, sim_world));
+                    world.command(|sim_world| super::startup::clear_game(world, sim_world));
                     shared.begin_shutdown();
                     ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();

@@ -29,7 +29,7 @@ use crate::hud::icon_bar::IconUnit;
 use crate::hud::main_form::*;
 use crate::hud::main_group::*;
 use crate::hud::status_button::*;
-use crate::hud::upgrade::*;
+
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
 
@@ -162,16 +162,10 @@ pub(crate) fn cursor_selection<'t>(
     let player = current(t)?;
     let token = WorldRead::borrowed(sim_world);
     let selected = player.selected_group(&token)?;
-    let player = player.handle() as *mut _;
-    let group = selected.handle() as *mut _;
-    let first = selected.first_unit_handle() as *mut _;
-    Some(crate::hud::hud_direct::EeScreensCursorRead {
-        owner: t.owner,
-        player,
-        group,
-        first,
-        target: core::ptr::null_mut(),
-    })
+    let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
+    let group = ee_sim::ids::GroupId::from_raw(selected.handle());
+    let first = sim_world.units().id_of_handle(selected.first_unit_handle());
+    Some(crate::hud::hud_direct::EeScreensCursorRead { owner: t.owner, player, group, first, target: None })
 }
 
 pub(crate) fn local_player_id(scope: &WorldScope) -> i32 {
@@ -363,20 +357,6 @@ pub(crate) fn portrait_production(handle: i64, world: &ee_sim::World) -> i32 {
 pub(crate) fn portrait_research(handle: i64, world: &ee_sim::World) -> i64 {
     let scope = WorldScope::borrowed(world, None);
     unit(&scope, handle).map_or(0, |u| u.current_research())
-}
-
-/// The improvement button's host (`ee_screenscpp_upgrade`): the selection's reads.
-pub(crate) fn upgrade(op: u32, sim_world: &ee_sim::World) -> Option<i64> {
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_UP_OP_HAS_GROUP => group(t).is_some() as i64,
-            EE_SCREENS_UP_OP_FIRST_UNIT => group(t).map_or(0, |g| g.first_unit_handle() as i64),
-            EE_SCREENS_UP_OP_GROUP_COUNT => group(t).map_or(0, |g| g.len() as i64),
-            EE_SCREENS_UP_OP_GROUP_UNIT => group(t).map_or(0, |g| g.unit_handle(0) as i64),
-            _ => return None,
-        })
-    }
 }
 
 /// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's reads.
@@ -716,7 +696,7 @@ fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn main_form_toolkit(form: world_stack::Handle, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn main_form_toolkit(form: usize, op: u32, a: i64, b: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_MF_OP_SET_MODE => {
             crate::iced_ui::hud_model::record_visible(a as u32, b == 1);
@@ -731,7 +711,7 @@ pub(crate) fn main_form_toolkit(form: world_stack::Handle, op: u32, a: i64, b: i
         EE_SCREENS_MF_OP_SET_DIRTY => 0,
         EE_SCREENS_MF_OP_IS_CURRENT => {
             let current = world_stack::current_form_ptr();
-            (current == form) as i64
+            (current.expose_provenance() == form) as i64
         }
         _ => return None,
     })
@@ -855,7 +835,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64, sim_world: &mut ee_sim::World)
             0
         }
         EE_SCREENS_UI_OP_ON_STACK => world_stack::on_stack(a as world_stack::Handle) as i64,
-        EE_SCREENS_UI_OP_VISIBLE => world_stack::is_visible(a as world_stack::Handle) as i64,
+        EE_SCREENS_UI_OP_VISIBLE => world_stack::is_visible(a as usize) as i64,
         EE_SCREENS_UI_OP_REDRAW => {
             crate::frame::request_redraw();
             0

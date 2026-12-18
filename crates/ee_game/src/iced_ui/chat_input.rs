@@ -11,11 +11,9 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::chat::{
-    ChatHost, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES,
-    EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES, EE_SCREENS_GAME_CH_OBSERVER,
+    ChatHost, ChatOp, ChatText, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
+    EE_SCREENS_CH_SEND_TYPE_ALLIES, EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES,
 };
-use crate::menu::menus::EE_SCREENS_TEXT_EDIT;
-use crate::menu::settings_form::EE_SCREENS_OP_RADIO;
 
 /// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = 18;
@@ -141,14 +139,14 @@ impl Snapshot {
             string(IDS_ENEMY, sim_world),
             string(IDS_CUSTOM, sim_world),
         ];
-        let text = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_EDIT, CTL_EDIT, sim_world)).into_owned();
-        let is_observer = host.call(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0, sim_world) != 0;
+        let text = String::from_utf8_lossy(&host.text(ChatText::Input, sim_world)).into_owned();
+        let is_observer = host.call(ChatOp::Observer, sim_world) != 0;
 
-        let recipient = if host.call(EE_SCREENS_OP_RADIO, CTL_ALLY, 0, 0, sim_world) != 0 {
+        let recipient = if host.call(ChatOp::Checked(CTL_ALLY), sim_world) != 0 {
             Recipient::Allies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_ENEMY, 0, 0, sim_world) != 0 {
+        } else if host.call(ChatOp::Checked(CTL_ENEMY), sim_world) != 0 {
             Recipient::Enemies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_CUSTOM, 0, 0, sim_world) != 0 {
+        } else if host.call(ChatOp::Checked(CTL_CUSTOM), sim_world) != 0 {
             Recipient::Custom
         } else {
             Recipient::All

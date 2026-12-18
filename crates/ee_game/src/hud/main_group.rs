@@ -1,20 +1,7 @@
-//! The main game form's main panel group (`EEUIFMGMainGroup`, `User Interface Thread/EEUIFMGMainGroup.cpp`): which
-//! unit the bottom panel shows (`GetSelectedUnit`, `WantsRefresh`, `Refresh`), the new selection (`SetUnit`: the
-//! mode, the market's cloak, the status box, the icon bar, the commands), the same selection again (`Update`: the
-//! queue counts on the research buttons, the airport's timers), the form's controls bound (`Open`), one command
-//! button (`ShowCommandButton`: the behaviour's or formation's face, its hot keys) and the airport's buttons
-//! (`ShowSpecialButtons`). `ShowCommands` stays C++ over `command_panel.rs`' layout.
-//!
-//! Every call on the group, its form, the status box, the units and the world is one host op ([`GroupHost`],
-//! `ee_screenscpp_main_group`), asked where and as often as the original asked it. Units are handles (`EEUnit*`, 0
-//! none).
+//! Main game panel selection, status, command buttons and airport timers.
+//! Command layout lives in [`crate::hud::command_panel`].
+//! State reads and writes resolve the registered group independently. Units are transient handles.
 
-// ---- the host's ops (EE_SCREENS_MGR_OP_*)
-
-/// The group's field a (`EE_SCREENS_MGR_FIELD_*`).
-pub const EE_SCREENS_MGR_OP_FIELD: u32 = 1;
-/// The group's field a = b.
-pub const EE_SCREENS_MGR_OP_SET_FIELD: u32 = 2;
 /// The form's `mUIState`.
 pub const EE_SCREENS_MGR_OP_UI_STATE: u32 = 3;
 /// `gWorld.mInCinematic`.
@@ -103,16 +90,6 @@ pub const EE_SCREENS_MGR_OP_QUEUE_KEY: u32 = 41;
 pub const EE_SCREENS_MGR_OP_BUTTON_TECH: u32 = 42;
 /// The status button a's `mCount += b`.
 pub const EE_SCREENS_MGR_OP_ADD_COUNT: u32 = 43;
-/// The group's fields: `mMode`, `mHitPoints`, `mUnitID`, `mPreviousID`, `mL1C`, `mL20`, `mHasUnit`, `mReset`.
-pub const EE_SCREENS_MGR_FIELD_MODE: i64 = 0;
-pub const EE_SCREENS_MGR_FIELD_HIT_POINTS: i64 = 1;
-pub const EE_SCREENS_MGR_FIELD_UNIT_ID: i64 = 2;
-pub const EE_SCREENS_MGR_FIELD_PREVIOUS_ID: i64 = 3;
-pub const EE_SCREENS_MGR_FIELD_L1C: i64 = 4;
-pub const EE_SCREENS_MGR_FIELD_L20: i64 = 5;
-pub const EE_SCREENS_MGR_FIELD_HAS_UNIT: i64 = 6;
-pub const EE_SCREENS_MGR_FIELD_RESET: i64 = 7;
-
 /// The status box's calls: `Fill(unit)`, `Refresh(unit)`, `HideBackgrounds()`, `UpdateQueuedCounts(the unit's
 /// complex unit, its player's researched improvement of its type)`.
 pub const EE_SCREENS_MGR_BOX_FILL: i64 = 0;
@@ -151,12 +128,20 @@ pub trait GroupHost {
     fn a(&mut self, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
         self.op(op, a, 0, 0, sim_world)
     }
-    fn field(&mut self, field: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_MGR_OP_FIELD, field, 0, 0, sim_world)
-    }
-    fn set_field(&mut self, field: i64, value: i64, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_MGR_OP_SET_FIELD, field, value, 0, sim_world);
-    }
+    fn mode(&mut self) -> i32;
+    fn set_mode(&mut self, mode: i32);
+    fn hit_points(&mut self) -> i32;
+    fn set_hit_points(&mut self, hp: i32);
+    fn shown_id(&mut self) -> u32;
+    fn set_shown_id(&mut self, id: u32);
+    fn previous_id(&mut self) -> u32;
+    fn set_previous_id(&mut self, id: u32);
+    fn reset_status(&mut self);
+    fn set_class_value(&mut self, value: i32);
+    fn has_unit(&mut self) -> bool;
+    fn set_has_unit(&mut self, shown: bool);
+    fn reset_pending(&mut self) -> bool;
+    fn clear_reset(&mut self);
 }
 
 /// `GetSelectedUnit` (0x268162): the first living selected unit (the last one when none lives), else none, else the
@@ -183,9 +168,9 @@ pub fn selected_unit(h: &mut impl GroupHost, sim_world: &mut ee_sim::World) -> i
 /// `WantsRefresh` (0x26915e): the selection is not the unit shown (or a unit is selected while none is shown).
 pub fn wants_refresh(h: &mut impl GroupHost, sim_world: &mut ee_sim::World) -> bool {
     let unit = selected_unit(h, sim_world);
-    if h.field(EE_SCREENS_MGR_FIELD_HAS_UNIT, sim_world) != 0 {
-        let id = h.field(EE_SCREENS_MGR_FIELD_UNIT_ID, sim_world);
-        unit != h.a(EE_SCREENS_MGR_OP_WORLD_UNIT, id, sim_world)
+    if h.has_unit() {
+        let id = h.shown_id();
+        unit != h.a(EE_SCREENS_MGR_OP_WORLD_UNIT, id.into(), sim_world)
     } else {
         unit != 0
     }
@@ -199,29 +184,27 @@ pub fn refresh(h: &mut impl GroupHost, sim_world: &mut ee_sim::World) {
     let shown = h.a(EE_SCREENS_MGR_OP_UI_STATE, 0, sim_world) as i32 != 0
         && h.a(EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, sim_world) == 0;
     h.op(EE_SCREENS_MGR_OP_SET_MODE, CANCEL_UI_MODE, shown as i64, 0, sim_world);
-    if h.field(EE_SCREENS_MGR_FIELD_HAS_UNIT, sim_world) != 0 {
+    if h.has_unit() {
         if unit == 0 {
-            h.set_field(EE_SCREENS_MGR_FIELD_HAS_UNIT, 0, sim_world);
+            h.set_has_unit(false);
             set_unit(h, 0, sim_world);
             h.a(EE_SCREENS_MGR_OP_PANELS_OFF, 0, sim_world);
-        } else if h.a(EE_SCREENS_MGR_OP_UNIT_ID, unit, sim_world) as u32
-            != h.field(EE_SCREENS_MGR_FIELD_UNIT_ID, sim_world) as u32
-        {
+        } else if h.a(EE_SCREENS_MGR_OP_UNIT_ID, unit, sim_world) as u32 != h.shown_id() {
             let id = h.a(EE_SCREENS_MGR_OP_UNIT_ID, unit, sim_world);
-            h.set_field(EE_SCREENS_MGR_FIELD_UNIT_ID, id, sim_world);
+            h.set_shown_id(id as u32);
             set_unit(h, unit, sim_world);
             h.a(EE_SCREENS_MGR_OP_PANELS_OFF, 0, sim_world);
         } else {
-            if h.field(EE_SCREENS_MGR_FIELD_RESET, sim_world) != 0 {
-                h.set_field(EE_SCREENS_MGR_FIELD_RESET, 0, sim_world);
+            if h.reset_pending() {
+                h.clear_reset();
                 set_unit(h, unit, sim_world);
             }
             update(h, unit, sim_world);
         }
     } else if unit != 0 {
-        h.set_field(EE_SCREENS_MGR_FIELD_HAS_UNIT, 1, sim_world);
+        h.set_has_unit(true);
         let id = h.a(EE_SCREENS_MGR_OP_UNIT_ID, unit, sim_world);
-        h.set_field(EE_SCREENS_MGR_FIELD_UNIT_ID, id, sim_world);
+        h.set_shown_id(id as u32);
         set_unit(h, unit, sim_world);
     }
 }
@@ -230,10 +213,10 @@ pub fn refresh(h: &mut impl GroupHost, sim_world: &mut ee_sim::World) {
 /// a market, cloaked; else 0), the hit points and class value kept, the status box filled, the icon bar updated, the
 /// commands shown.
 pub fn set_unit(h: &mut impl GroupHost, unit: i64, sim_world: &mut ee_sim::World) {
-    if h.field(EE_SCREENS_MGR_FIELD_MODE, sim_world) as i32 == 4 {
-        let previous = h.field(EE_SCREENS_MGR_FIELD_PREVIOUS_ID, sim_world);
-        if previous as u32 != 0 {
-            let old = h.a(EE_SCREENS_MGR_OP_PLAYER_UNIT, previous, sim_world);
+    if h.mode() == 4 {
+        let previous = h.previous_id();
+        if previous != 0 {
+            let old = h.a(EE_SCREENS_MGR_OP_PLAYER_UNIT, previous.into(), sim_world);
             if old != 0 {
                 h.op(EE_SCREENS_MGR_OP_CLOAK, 0, old, 0, sim_world);
             }
@@ -242,29 +225,29 @@ pub fn set_unit(h: &mut impl GroupHost, unit: i64, sim_world: &mut ee_sim::World
     let kind = if unit != 0 { h.a(EE_SCREENS_MGR_OP_UNIT_KIND, unit, sim_world) } else { 0 };
     if unit != 0 && kind & 3 == 3 {
         if kind & 4 != 0 {
-            h.set_field(EE_SCREENS_MGR_FIELD_MODE, 3, sim_world);
+            h.set_mode(3);
         } else if kind & 8 != 0 {
-            h.set_field(EE_SCREENS_MGR_FIELD_MODE, 4, sim_world);
+            h.set_mode(4);
             h.op(EE_SCREENS_MGR_OP_CLOAK, 1, unit, 0, sim_world);
         } else {
-            h.set_field(EE_SCREENS_MGR_FIELD_MODE, 3, sim_world);
+            h.set_mode(3);
         }
     } else {
-        h.set_field(EE_SCREENS_MGR_FIELD_MODE, 0, sim_world);
+        h.set_mode(0);
     }
-    let id = h.field(EE_SCREENS_MGR_FIELD_UNIT_ID, sim_world);
-    h.set_field(EE_SCREENS_MGR_FIELD_PREVIOUS_ID, id, sim_world);
+    let id = h.shown_id();
+    h.set_previous_id(id);
     if unit != 0 {
         let hp = h.a(EE_SCREENS_MGR_OP_UNIT_HP, unit, sim_world);
-        h.set_field(EE_SCREENS_MGR_FIELD_HIT_POINTS, hp, sim_world);
+        h.set_hit_points(hp as i32);
         let l294 = h.a(EE_SCREENS_MGR_OP_UNIT_L294, unit, sim_world);
-        h.set_field(EE_SCREENS_MGR_FIELD_L20, l294, sim_world);
+        h.set_class_value(l294 as i32);
     } else {
-        h.set_field(EE_SCREENS_MGR_FIELD_HIT_POINTS, 0, sim_world);
-        h.set_field(EE_SCREENS_MGR_FIELD_L20, 0, sim_world);
+        h.set_hit_points(0);
+        h.set_class_value(0);
     }
     h.op(EE_SCREENS_MGR_OP_BOX, EE_SCREENS_MGR_BOX_FILL, unit, 0, sim_world);
-    h.set_field(EE_SCREENS_MGR_FIELD_L1C, 0, sim_world);
+    h.reset_status();
     h.a(EE_SCREENS_MGR_OP_ICON_BAR, 0, sim_world);
     h.a(EE_SCREENS_MGR_OP_SHOW_COMMANDS, unit, sim_world);
 }
@@ -280,7 +263,7 @@ pub fn open(h: &mut impl GroupHost, sim_world: &mut ee_sim::World) {
         h.a(EE_SCREENS_MGR_OP_BOX_PAIR, i, sim_world);
     }
     h.a(EE_SCREENS_MGR_OP_REMOVE_HOT_KEYS, 2, sim_world);
-    h.set_field(EE_SCREENS_MGR_FIELD_HAS_UNIT, 0, sim_world);
+    h.set_has_unit(false);
 }
 
 /// `ShowCommandButton` (0x2682ea) of the unit's command `button` on the status button `control`: the behaviour's or
@@ -328,7 +311,7 @@ pub fn show_command_button(
     }
     h.op(EE_SCREENS_MGR_OP_HOT_KEY, button, 0, control, sim_world);
     h.op(EE_SCREENS_MGR_OP_HOT_KEY, button, 1, control, sim_world);
-    if h.field(EE_SCREENS_MGR_FIELD_MODE, sim_world) as i32 != 4 {
+    if h.mode() != 4 {
         return;
     }
     h.op(EE_SCREENS_MGR_OP_HOT_KEY, button, 2, control, sim_world);
@@ -369,9 +352,7 @@ pub fn update(h: &mut impl GroupHost, unit: i64, sim_world: &mut ee_sim::World) 
     for i in RESEARCH_BUTTON..RESEARCH_BUTTON + 0x60 {
         h.a(EE_SCREENS_MGR_OP_RESET_COUNT, i, sim_world);
     }
-    if h.a(EE_SCREENS_MGR_OP_UNIT_HP, unit, sim_world) as i32 == 0
-        && h.field(EE_SCREENS_MGR_FIELD_HIT_POINTS, sim_world) as i32 != 0
-    {
+    if h.a(EE_SCREENS_MGR_OP_UNIT_HP, unit, sim_world) as i32 == 0 && h.hit_points() != 0 {
         h.a(EE_SCREENS_MGR_OP_SHOW_COMMANDS, unit, sim_world);
     } else if h.a(EE_SCREENS_MGR_OP_ON_MAP_LOCAL, unit, sim_world) != 0 {
         let worker = h.a(EE_SCREENS_MGR_OP_WORKER, unit, sim_world);
@@ -408,4 +389,4 @@ pub fn update(h: &mut impl GroupHost, unit: i64, sim_world: &mut ee_sim::World) 
 }
 
 #[cfg(test)]
-mod golden;
+pub(crate) mod golden;

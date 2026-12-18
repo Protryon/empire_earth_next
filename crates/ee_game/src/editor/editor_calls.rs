@@ -22,13 +22,8 @@ pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, 
 
 #[cfg(not(test))]
 mod real {
-    use crate::editor::{editor_form_ffi, editor_groups_ffi, editor_tscreen_ffi, editor_unit_ffi};
+    use crate::editor::{editor_form_ffi, editor_groups_ffi, editor_tscreen::TriggerCommand, editor_unit_ffi};
 
-    pub use editor_tscreen_ffi::{
-        EE_SCREENS_SETS_ALPHA_SORT, EE_SCREENS_SETS_DEC_PRIORITY, EE_SCREENS_SETS_DELETE_ENTRY,
-        EE_SCREENS_SETS_DUPLICATE_ENTRY, EE_SCREENS_SETS_INC_PRIORITY, EE_SCREENS_SETS_NEW_ENTRY,
-        EE_SCREENS_SETS_SELECT_ENTRY, EE_SCREENS_SETS_SELECT_NAME, EE_SCREENS_SETS_SHOW_TAB,
-    };
     pub use editor_unit_ffi::{
         EE_SCREENS_SEUN_REFRESH, EE_SCREENS_SEUN_RESELECT, EE_SCREENS_SEUN_SHOW_CARGO, EE_SCREENS_SEUN_SHOW_UNIT,
     };
@@ -49,9 +44,19 @@ mod real {
     pub fn sefm_selected_count() -> u32 {
         editor_form_ffi::selected_unit_count()
     }
+    /// Only the effects and trigger statement hosts still send numbered messages.
     pub fn sets_call(tab: usize, what: u32, a: u32, sim_world: &mut ee_sim::World) {
-        if let Some(tab) = editor_groups_ffi::trigger_tab(tab) {
-            tab.call(what, a, 0., 0., sim_world);
+        let command = match what {
+            8 => TriggerCommand::ShowTab(a),
+            11 | 12 => TriggerCommand::ShowText(what == 12),
+            13 | 14 => TriggerCommand::ShowAlphaSort(what == 14),
+            _ => return,
+        };
+        send_trigger(tab, command, sim_world);
+    }
+    pub fn send_trigger(group: usize, command: TriggerCommand, sim_world: &mut ee_sim::World) {
+        if let Some(tab) = editor_groups_ffi::trigger_tab(group) {
+            tab.handle(command, sim_world);
         }
     }
     pub fn sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
@@ -65,14 +70,6 @@ mod real {
 #[cfg(test)]
 mod real {
     // (the FFI modules' numbers, which the tests do not build)
-    pub(crate) const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
-    pub(crate) const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
-    pub(crate) const EE_SCREENS_SETS_DEC_PRIORITY: u32 = 5;
-    pub(crate) const EE_SCREENS_SETS_DELETE_ENTRY: u32 = 6;
-    pub(crate) const EE_SCREENS_SETS_DUPLICATE_ENTRY: u32 = 7;
-    pub(crate) const EE_SCREENS_SETS_INC_PRIORITY: u32 = 16;
-    pub(crate) const EE_SCREENS_SETS_NEW_ENTRY: u32 = 18;
-    pub(crate) const EE_SCREENS_SETS_SELECT_NAME: u32 = 20;
     pub(crate) const EE_SCREENS_SEUN_RESELECT: u32 = 9;
     pub(crate) const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
     pub(crate) const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
@@ -90,7 +87,12 @@ mod real {
     pub(crate) fn sefm_selected_count() -> u32 {
         0
     }
-    pub(crate) fn sets_call(_: usize, _: u32, _: u32, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn send_trigger(
+        _: usize,
+        _: crate::editor::editor_tscreen::TriggerCommand,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
     pub(crate) fn sets_sub_op(_: usize, _: u32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }

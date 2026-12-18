@@ -79,7 +79,7 @@ pub(super) fn checksum(sim_world: &mut ee_sim::World) -> Option<Checksum> {
     // before any engine checksum callbacks.
     let (owner, saved) =
         gc::records::with_physics(handle as usize, |o| (o.owner, o.members.mLastOutOfSynchChecksum.get()));
-    let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS, sim_world);
+    let checksum = crate::physics::Physics::from_worker(handle as usize).checksum(false, CHECKSUM_FLAGS, sim_world);
     gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
     let (units, count, physics, ai, seed) = {
         let world = &*sim_world;

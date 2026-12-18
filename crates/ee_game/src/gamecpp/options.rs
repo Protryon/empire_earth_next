@@ -135,6 +135,7 @@ pub fn init(epochs: i32, o: P) {
 }
 
 /// The options' twenty strings (the sixteen slots' names, then the four names), in member order.
+#[cfg(not(test))]
 fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UWideString> {
     (0..EE_APP_OPTIONS_SLOTS)
         .map(move |i| gobj::opt_slot_name(o, i))
@@ -145,7 +146,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::UW
         .map(|a| a as *mut ee_base::ustring::UWideString)
 }
 
-/// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
+/// `EEGameOptions()` over zeroed memory Rust allocated for the UI. The
 /// members' strings made, then the constructor.
 #[cfg(not(test))]
 pub(crate) fn construct_in_place(o: P, sim_world: &ee_sim::World) {
@@ -160,17 +161,6 @@ pub(crate) fn construct_in_place(o: P, sim_world: &ee_sim::World) {
         },
         o,
     );
-}
-
-/// `~EEGameOptions()` of options [`construct_in_place`] made: the lock freed, then the strings in reverse order.
-pub(crate) fn destruct_in_place(o: P) {
-    let lock = gobj::set_options_lock(o, core::ptr::null_mut());
-    if !lock.is_null() {
-        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock as P));
-    }
-    for s in strings_of(o).rev() {
-        super::wstr::free_wide(super::records::ref_mut(s));
-    }
 }
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the

@@ -375,8 +375,6 @@ pub const EE_SCREENS_UG_OP_POP: u32 = 65;
 pub const EE_SCREENS_UG_OP_SWAP: u32 = 66;
 /// `gUIManager->GetFormByID(a)` (a `UIForm*`).
 pub const EE_SCREENS_UG_OP_FORM: u32 = 67;
-/// `gWorld.mStatistics.GetRecords().size() == 1`.
-pub const EE_SCREENS_UG_OP_ONE_RECORD: u32 = 68;
 /// `gUIManager->Push(form a)`.
 pub const EE_SCREENS_UG_OP_PUSH: u32 = 69;
 /// The communications are a client's that lost its server after the loading.
@@ -495,7 +493,7 @@ fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world
         }
         match back {
             Back::PostGame => {
-                if op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0, sim_world) != 0 {
+                if h.only_gaia_recorded(sim_world) {
                     op(h, EE_SCREENS_UG_OP_POP, 0, sim_world);
                 } else {
                     op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY, sim_world);
@@ -506,7 +504,7 @@ fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world
             }
             Back::Form(form) => {
                 if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY, sim_world)
-                    && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0, sim_world) != 0
+                    && h.only_gaia_recorded(sim_world)
                 {
                     op(h, EE_SCREENS_UG_OP_POP, 0, sim_world);
                 } else {

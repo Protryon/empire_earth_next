@@ -35,3 +35,46 @@ cargo test -p ee_game --lib unwinding_an_action_releases_both_locks_in_reverse_o
 ## Remaining work
 
 The lower-level host still dispatches numeric operations with argument arrays. Replace those by operation family while keeping the trace adapter in tests. The game action registry still uses numeric IDs, and the runtime queue still belongs to the process-wide UI. Moving the queue to the game session requires updating all posting threads and defining how shutdown cancels their work. The existing game host treats its actions as non-undoable. The history replay exercises undoable entries through its test host.
+
+## Post-game statistics and navigation
+
+The archive belongs to `ee_sim::World`. At match teardown, `gamecpp/world_stats.rs` computes scores and publishes all player records, names, series, and match metadata together as an `Arc<StatsHistory>`. This archive survives player teardown. Initializing the game or starting another match replaces it with an empty result. The WSTA capture reads the same archive directly.
+
+A post-game dispatch or iced text read holds one archive snapshot. A nested navigation event can replace the world's archive without changing the data being displayed. The five starting resource amounts still come from the active options and resource table. `menu/post_game_calls.rs` projects the metadata and the selected player into the summary, including all 31 series maxima, final territory, increase count, and second epoch point. Graph builders borrow point slices. This removes the process-wide history mutex, scratch series mutex, and 33 per-field shims in the retired `gamecpp/stats_history.rs`.
+
+The UI skips the summary only for a single record, which represents Gaia. Its numeric query survives solely in the original navigation trace replay. A missing current record leaves the summary slot zero. An out-of-range player record uses white, slot 255, and zero epoch points. An existing, cleared player has one initial zero epoch point.
+
+The focused checks include isolated worlds, a retained snapshot across teardown and reset, field projection, terminated names, graph rendering, and the original navigation trace.
+
+```sh
+cargo test -p ee_game --lib post_game
+cargo test -p ee_game --lib ui_runtime::ui_game
+cargo test -p ee_game --lib game_view_calls
+cargo test -p ee_game --lib world_stats
+```
+
+The [post-game recording reader](../../crates/ee_game/src/menu/post_game/golden.rs) decodes a 44-byte history and 216-byte player records using their original little-endian field offsets. These sizes belong to the archived test data. The production summary types have native Rust layout. An earlier replay used Rust field offsets and read a non-boolean byte as a flag after the layout changed. The decoder now checks the recorded lengths, skips the two padding bytes after the player flags and retains strict boolean checks and the original event hashes.
+
+## Physics commands and worker delivery
+
+The game, UI, preload queue, and checksum driver now use methods on a nonzero `Physics` receiver. The scheduler invokes the Rust main loop directly. The receiver identifies an existing object and does not extend its lifetime. Startup still publishes its address for callers using the global slot. The main-thread entry points use `gPhysics` to obtain the receiver. Worker callbacks keep the supplied session address.
+
+`WorkerMessage` describes the game messages delivered by the scheduler. The dialog key and load/save request occupy the first payload word. Daylight changes still take effect in queue order. Unrecognized IDs continue to the RTS handler. Posting clones the thread handle before sending, preserving the no-op when the thread is absent. The old six-integer dispatch for thread posts and the untyped pointer forwards have been removed.
+
+Focused checks include `worker_messages_keep_only_their_own_payloads`, `explicit_hud_times_split_at_minute_boundaries` and the `rts::physics` scheduler tests.
+
+## Physics worker ownership
+
+The scheduler closure and the shutdown callback each own an `Arc<EePhysicsObject>`. Construction takes the session directly from the supplied world, initializes the save lock and signals the start event directly. The constructor no longer leaks a box, and shutdown no longer reconstructs one from a global address.
+
+Quit still runs while the global slot is available to queued messages. Once the worker signals completion, shutdown clears the slot, retires the clock and releases the worker resources. The completion event is signaled inside the game loop's final record borrow. The scheduler keeps its reference until that borrow ends, so the shutdown callback can return first. The legacy address-based `with_physics` borrow still requires a live owner. The global slot alone cannot provide one.
+
+The tests `a_worker_can_return_after_the_shutdown_callback`, `the_physics_thread_quits_before_gphysics_goes` and `construction_makes_the_events_timer_thread_and_lock_in_order` cover lifetime, shutdown order and startup order.
+
+## Physics queue and dispatch
+
+The remaining 13 `EePhysCpp` operations and the six-integer argument buffer are gone. Input counters and the last checksum use the worker record directly. Network sends use the engine slot constants. Pause and response logging use the available server handle. The options button blinks only on the main game form.
+
+Save requests use a FIFO of `PendingMessage` owners shared with the network input code. A direct queue call retains an extra reference. Worker delivery transfers an existing reference. The batch holds the reentrant save lock, and each pop releases the queue mutex before game code runs. Each request remains alive while the save handler borrows it and is released before the next pop. Requests appended during a callback join the same batch. One response carries the final request tick. A pending simulation tick still defers the batch. Initialization and teardown release unprocessed references.
+
+`save_batch_includes_reentrant_requests_and_releases_each_reference` checks order, the final result, and reference counts around nested enqueue. `physics_is_borrowed_shared_nested_and_from_two_threads` checks teardown with 1,000 pending references across two producers. Record lookup still uses the live worker address, and the RTS scheduler still has separate platform and test adapters.

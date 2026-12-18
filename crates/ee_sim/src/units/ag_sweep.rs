@@ -374,13 +374,13 @@ mod live {
             let g = s.group(&all, 1, sim_world);
             let goal = moving(far, false, 0.0);
             s.run(g, goal, -1, false, false, sim_world);
-            ag_host::ee_units_ag_spread_around_unit(arena, g, target, tx as i32, ty as i32, sim_world);
+            ag_host::GroupAction::AroundUnit { target, tile: [tx as i32, ty as i32] }.apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             if resource != 0 {
                 let g = s.group(&all, 1, sim_world);
                 let goal = moving(far, false, 0.0);
                 s.run(g, goal, -1, true, false, sim_world);
-                ag_host::ee_units_ag_spread_around_resource(arena, g, resource, sim_world);
+                ag_host::GroupAction::AroundResource(resource).apply(arena, g, sim_world);
                 s.record(g, &all, &[], sim_world);
             }
             let (g, (sx, sy)) = s
@@ -393,18 +393,18 @@ mod live {
                 .unwrap();
             let goal = moving(far, false, 0.0);
             s.run(g, goal, -1, false, false, sim_world);
-            ag_host::ee_units_ag_spread_around_tile(arena, g, sx as i32, sy as i32, 0, sim_world);
+            ag_host::GroupAction::AroundTile([sx as i32, sy as i32]).apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 2, sim_world);
             let goal = moving(far, false, 0.0);
             s.run(g, goal, -1, false, false, sim_world);
-            ag_host::ee_units_ag_spread_around_tile(arena, g, tx as i32, ty as i32, 1, sim_world);
+            ag_host::GroupAction::ForUnload([tx as i32, ty as i32]).apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 0, sim_world);
-            ag_host::ee_units_ag_keep_attackers(arena, g, sim_world);
+            ag_host::GroupAction::KeepAttackers.apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 0, sim_world);
-            ag_host::ee_units_ag_keep_mobile(arena, g, sim_world);
+            ag_host::GroupAction::KeepMobile.apply(arena, g, sim_world);
             s.record(g, &all, &[], sim_world);
             // the reserved destinations: every unit's position told, then points at, near and away from them
             let (g, probes) = s

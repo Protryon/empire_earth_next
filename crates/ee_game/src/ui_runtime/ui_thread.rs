@@ -13,6 +13,11 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// The host: one op with up to three arguments (pointers and values as `i64`) and its answer.
 pub trait UiHost {
+    /// Leaving a match with only Gaia recorded skips the post-game summary.
+    fn only_gaia_recorded(&mut self, world: &mut ee_sim::World) -> bool {
+        world.stats_history.records.len() == 1
+    }
+
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64;
 
     /// A payload is consumed even if the receiving HUD has closed. Only the

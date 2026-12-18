@@ -148,9 +148,11 @@ mod imp {
     }
 
     pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
-        use crate::hud::main_form as mf;
-        let which = if show { mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS } else { mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS };
-        crate::hud::main_form_ffi::member_of(crate::ui_runtime::ui_objects::main_game_form(), which, 0, sim_world);
+        crate::hud::main_form_ffi::apply_update(
+            crate::ui_runtime::ui_objects::main_game_form() as usize,
+            crate::hud::main_form::HudUpdate::BackgroundVisibility(show),
+            sim_world,
+        );
     }
 
     pub(crate) fn brush_rectangle() -> GeRectangle {

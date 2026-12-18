@@ -210,7 +210,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
                 c.window_set_fullscreen(window, 0);
                 c.window_set_fixed_size(window, 0);
                 if c.display_logical_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 && width > 0 {
-                    c.window_set_size(window, width * 4 / 5, height * 4 / 5);
+                    c.window_set_size(window, [width * 4 / 5, height * 4 / 5]);
                 }
                 c.window_set_fixed_size(window, 1);
             }
@@ -240,11 +240,15 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_GAME_SI_SET_FLAG => {
-            for i in 0..4 {
-                if a == 1 << i {
-                    c.intro_set_flag(i, b != 0);
-                }
-            }
+            use crate::ui_host::game_cpp::IntroFlag;
+            let flag = match a {
+                1 => IntroFlag::InGame,
+                2 => IntroFlag::LoadingFromGame,
+                4 => IntroFlag::Campaign,
+                8 => IntroFlag::ScrollToEnd,
+                _ => return Some(0),
+            };
+            c.intro_set_flag(flag, b != 0);
             0
         }
         EE_SCREENS_GAME_SI_PLAY_SOUND => {
@@ -405,8 +409,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             let server = c.server_dynamic();
             c.server_pause(server);
             c.post_pause_information(true);
-            c.intro_set_flag(0, false);
-            c.intro_set_flag(1, true);
+            c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::InGame, false);
+            c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::LoadingFromGame, true);
             c.save_main_game_form();
             0
         }

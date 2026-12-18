@@ -527,7 +527,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
             };
             group_obj::order_goal(&mut groups, state.mGroup, state.mGroupGoal, false, Some(action as i32), sim_world);
         }
-        ag::ee_units_ag_plan(owner, state.mGroup as u64, sim_world);
+        ag::GroupAction::Plan.apply(owner, state.mGroup as u64, sim_world);
     }
 }
 
@@ -538,7 +538,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         self.scene.records(|records| records.group_slot(group, index), sim_world)
     }
     fn group_keep_mobile(&mut self, sim_world: &mut crate::World) {
-        ag::ee_units_ag_keep_mobile(
+        ag::GroupAction::KeepMobile.apply(
             self.scene.owner(),
             self.ctx.run_state_mut().expect("effect run").mGroup as u64,
             sim_world,
@@ -601,12 +601,16 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     fn group_attack(&mut self, target: u32, sim_world: &mut crate::World) {
         let state = self.ctx.run_state_mut().expect("effect run");
         let (unit, [x, y]) = target_tile(self.scene, target, sim_world).unwrap_or_default();
-        ag::ee_units_ag_spread_around_unit(self.scene.owner(), state.mGroup as u64, unit, x, y, sim_world);
+        ag::GroupAction::AroundUnit { target: unit, tile: [x, y] }.apply(
+            self.scene.owner(),
+            state.mGroup as u64,
+            sim_world,
+        );
         self.plan_group(GroupTask::Attack(target), sim_world);
     }
     fn group_spread(&mut self, x: i32, y: i32, sim_world: &mut crate::World) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        ag::ee_units_ag_spread_around_tile(self.scene.owner(), state.mGroup as u64, x, y, 0, sim_world);
+        ag::GroupAction::AroundTile([x, y]).apply(self.scene.owner(), state.mGroup as u64, sim_world);
     }
     fn finish_group(&mut self, player: u32, task: GroupFinish, sim_world: &mut crate::World) {
         let mut finish = Finishing::new(task);

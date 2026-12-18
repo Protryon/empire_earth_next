@@ -180,7 +180,7 @@ fn world(
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     use crate::gamecpp::records;
-    let player = p[1] as *mut c_void;
+    let player = p[1];
     use crate::ui_runtime::ui_objects::{self, UiSignal};
     let mesh = || {
         owner
@@ -197,10 +197,10 @@ fn world(
             ui_objects::ui_post_event(p[1]);
         }
         EE_SCREENS_SELTX_SHOW_LOADED => {
-            ui_objects::ui_post_with(0x40c, || {
-                crate::gamecpp::game_actions_cpp_host::retain(p[1]);
-                player
-            });
+            if let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
+                crate::gamecpp::game_actions_cpp_host::retain(player);
+                UiSignal::QuickLoad(player).post_to(&ui);
+            }
         }
         EE_SCREENS_SELTX_PLAYER => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
