@@ -1852,25 +1852,21 @@ impl LinkChange {
         }
     }
 
-    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
-        #[cfg(not(test))]
-        replace_link(h.world_owner(), unit, |_, _| Some(self));
-        #[cfg(test)]
-        {
-            if self.unchanged() {
-                return;
-            }
-            if self.previous != 0 {
-                h.dereference(unit, self.previous);
-            }
-            self.install(
-                h,
-                |h, field, target| {
-                    h.write_record(unit, Change::Link(field, target));
-                },
-                |h, target| h.reference_other(unit, target),
-            );
+    #[cfg(test)]
+    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        if self.unchanged() {
+            return;
         }
+        if self.previous != 0 {
+            h.dereference(unit, self.previous);
+        }
+        self.install(
+            h,
+            |h, field, target| {
+                h.write_record(unit, Change::Link(field, target));
+            },
+            |h, target| h.reference_other(unit, target),
+        );
     }
 }
 
