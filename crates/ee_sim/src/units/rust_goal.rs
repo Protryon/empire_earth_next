@@ -73,30 +73,146 @@ pub(super) enum Destination {
 
 impl Destination {
     pub(super) fn reserve(self, host: &mut dyn GoalHost, unit: u64, point: [f32; 3]) {
-        super::step::UnitStep::with_world(host.world_owner(), unit, |mut step| {
-            let (goal, edit) = match self {
-                Self::GroupOnly => {
-                    step.reserve_destination(point);
-                    return;
-                }
-                Self::Build { goal, state } => (goal, GoalUpdate::Build(state)),
-                Self::Gather(goal) => (goal, GoalUpdate::Gather(super::gather::Edit::Destination(point))),
-                Self::Load(goal) => (goal, GoalUpdate::Manifest(super::load::Edit::Destination(point))),
-                Self::Explore { goal, state, target } => {
-                    // Exploration announces its claim before publishing the finished search.
-                    if target != 0 {
-                        step.notice_foreign(target);
-                    }
-                    let world = step.reserve_destination(point);
-                    GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
-                    return;
-                }
-            };
-            edit.apply_in(step.world.goals_mut(), goal);
-            step.reserve_destination(point);
-        });
+        GoalPhase::Reserve(self, point).run(host.world_owner(), unit);
         #[cfg(test)]
         host.tell_group(unit, point);
+    }
+
+    fn apply(self, mut step: super::step::UnitStep<'_>, point: [f32; 3]) {
+        let (goal, edit) = match self {
+            Self::GroupOnly => {
+                step.reserve_destination(point);
+                return;
+            }
+            Self::Build { goal, state } => (goal, GoalUpdate::Build(state)),
+            Self::Gather(goal) => (goal, GoalUpdate::Gather(super::gather::Edit::Destination(point))),
+            Self::Load(goal) => (goal, GoalUpdate::Manifest(super::load::Edit::Destination(point))),
+            Self::Explore { goal, state, target } => {
+                // Exploration announces its claim before publishing the finished search.
+                if target != 0 {
+                    step.notice_foreign(target);
+                }
+                let world = step.reserve_destination(point);
+                GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
+                return;
+            }
+        };
+        edit.apply_in(step.world.goals_mut(), goal);
+        step.reserve_destination(point);
+    }
+}
+
+/// The continuation of a unit's goal after animation, target selection,
+/// depletion or boarding. Only the calls below can interrupt a phase.
+enum GoalPhase {
+    Reserve(Destination, [f32; 3]),
+    Explore(u64, super::explore::Explore),
+    Cast(Option<super::calamity::Cast>),
+    Gather(u64, super::world::GatherStep),
+    #[cfg(not(test))]
+    Sound(i64),
+}
+
+enum GoalPause {
+    #[cfg(not(test))]
+    Search {
+        goal: u64,
+        state: super::explore::Explore,
+        search: Box<super::uu_search::game::PreparedSearch>,
+    },
+    Cast(crate::tech::calamity_record::CastAdmission),
+    Gather(u64, super::world::GatherCall),
+}
+
+impl GoalPhase {
+    fn advance(self, world: &mut crate::World, unit: u64) -> Option<GoalPause> {
+        use super::step::UnitStep;
+        match self {
+            Self::Reserve(destination, point) => destination.apply(UnitStep::for_tick(world, unit), point),
+            Self::Explore(goal, state) => {
+                // With no search candidates, commit the destination now.
+                #[cfg(not(test))]
+                if let Some(search) = super::uu_body::game::Search::Explore.prepare(UnitStep::for_tick(world, unit)) {
+                    return Some(GoalPause::Search { goal, state, search: Box::new(search) });
+                }
+                return Self::claim(goal, state, 0).advance(world, unit);
+            }
+            Self::Cast(Some(order)) => {
+                return UnitStep::for_tick(world, unit).cast_after_animation(order).map(GoalPause::Cast)
+            }
+            Self::Cast(None) => {
+                UnitStep::for_tick(world, unit).drop_path();
+            }
+            Self::Gather(resource, phase) => {
+                return phase
+                    .advance(UnitStep::for_tick(world, unit), resource)
+                    .map(|call| GoalPause::Gather(resource, call))
+            }
+            #[cfg(not(test))]
+            Self::Sound(sound) => super::goal_view::play_unit_sound(world, unit, sound),
+        }
+        None
+    }
+
+    fn claim(goal: u64, state: super::explore::Explore, target: u64) -> Self {
+        let (x, y) = state.tile();
+        Self::Reserve(Destination::Explore { goal, state, target }, [x as f32 + 0.5, y as f32 + 0.5, 0.0])
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::world::{GatherCall, GatherStep};
+        loop {
+            let Some(call) = owner.update(|world| self.advance(world, unit)) else { return };
+            self = match call {
+                #[cfg(not(test))]
+                GoalPause::Search { goal, state, search } => Self::claim(goal, state, search.run(owner, unit)),
+                GoalPause::Cast(cast) => {
+                    cast.finish(owner);
+                    return;
+                }
+                GoalPause::Gather(resource, call) => Self::Gather(
+                    resource,
+                    match call {
+                        GatherCall::Turn(facing) => {
+                            #[cfg(not(test))]
+                            {
+                                use crate::units::{cu_more, world::Facing};
+                                let game = &mut super::cu_body::game::Game::for_owner(owner);
+                                match facing {
+                                    Facing::Point(target) => cu_more::face_point_target(game, unit, target),
+                                    Facing::Square { x, y, size } => {
+                                        cu_more::face_toward_square(game, unit, x, y, size)
+                                    }
+                                }
+                            }
+                            #[cfg(test)]
+                            let _ = facing;
+                            GatherStep::Begin
+                        }
+                        GatherCall::Release(link, last) => {
+                            #[cfg(not(test))]
+                            last.finish(owner);
+                            #[cfg(test)]
+                            let _ = last;
+                            GatherStep::Relink(link)
+                        }
+                        GatherCall::Tree(tree) => {
+                            #[cfg(not(test))]
+                            let handle = {
+                                use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
+                                const TYPE_RES_EAGLE: u16 = 0x147;
+                                create_from_slot(owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tree.tile, 0)
+                                    .unwrap_or_else(|| create_unit(owner, 0, 0, tree.tile, 0, false))
+                                    as u64
+                            };
+                            #[cfg(test)]
+                            let handle = 0;
+                            GatherStep::Created(tree, handle)
+                        }
+                    },
+                ),
+            };
+        }
     }
 }
 
@@ -968,17 +1084,7 @@ impl CalamityHost for OpHost<'_> {
         }
     }
     fn after_animation(&mut self, unit: u64, order: Option<super::calamity::Cast>) {
-        let admission = super::step::UnitStep::with_world(self.owner, unit, |mut step| {
-            if let Some(order) = order {
-                step.cast_after_animation(order)
-            } else {
-                step.drop_path();
-                None
-            }
-        });
-        if let Some(cast) = admission {
-            cast.finish(self.owner);
-        }
+        GoalPhase::Cast(order).run(self.owner, unit);
     }
     fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: super::calamity::CastTrigger) -> bool {
         // Fallback for actions dispatched without a prepared unit and event.
@@ -996,12 +1102,7 @@ impl CalamityHost for OpHost<'_> {
 impl ExploreHost for OpHost<'_> {
     fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore, claim: Option<u64>) {
         if let Some(unit) = claim {
-            #[cfg(not(test))]
-            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
-            #[cfg(test)]
-            let target = 0;
-            let (x, y) = state.tile();
-            Destination::Explore { goal, state, target }.reserve(self, unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0]);
+            GoalPhase::Explore(goal, state).run(self.owner, unit);
         } else {
             GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
         }
@@ -1118,51 +1219,6 @@ impl crate::units::world::WorldHost for OpHost<'_> {
     }
 }
 
-impl OpHost<'_> {
-    fn gather(&self, unit: u64, resource: u64, mut phase: super::world::GatherStep) {
-        use super::world::{GatherCall, GatherStep};
-        while let Some(call) = super::step::UnitStep::with_world(self.owner, unit, |step| phase.advance(step, resource))
-        {
-            phase = match call {
-                GatherCall::Turn(facing) => {
-                    #[cfg(not(test))]
-                    {
-                        use crate::units::{cu_more, world::Facing};
-                        let game = &mut super::cu_body::game::Game::for_owner(self.owner);
-                        match facing {
-                            Facing::Point(target) => cu_more::face_point_target(game, unit, target),
-                            Facing::Square { x, y, size } => cu_more::face_toward_square(game, unit, x, y, size),
-                        }
-                    }
-                    #[cfg(test)]
-                    let _ = facing;
-                    GatherStep::Begin
-                }
-                GatherCall::Release(link, last) => {
-                    #[cfg(not(test))]
-                    last.finish(self.owner);
-                    #[cfg(test)]
-                    let _ = last;
-                    GatherStep::Relink(link)
-                }
-                GatherCall::Tree(tree) => {
-                    #[cfg(not(test))]
-                    let handle = {
-                        use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                        const TYPE_RES_EAGLE: u16 = 0x147;
-                        create_from_slot(self.owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tree.tile, 0)
-                            .unwrap_or_else(|| create_unit(self.owner, 0, 0, tree.tile, 0, false))
-                            as u64
-                    };
-                    #[cfg(test)]
-                    let handle = 0;
-                    GatherStep::Created(tree, handle)
-                }
-            };
-        }
-    }
-}
-
 /// Read the goal's resource, classify it and gather the inputs to the
 /// fish search together. Facing the target and drawing both allow reentry.
 struct StartNavalSearch {
@@ -1239,7 +1295,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         } else {
             GatherStep::Regrow
         };
-        self.gather(unit, resource, phase);
+        GoalPhase::Gather(resource, phase).run(self.owner, unit);
     }
     fn prepare_tools(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
@@ -1253,7 +1309,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         }
     }
     fn adopt_resource(&mut self, unit: u64, resource: u64, work: super::world::AdoptResource) {
-        self.gather(unit, resource, super::world::GatherStep::Adopt(work));
+        GoalPhase::Gather(resource, super::world::GatherStep::Adopt(work)).run(self.owner, unit);
     }
     fn find_fish(&mut self, unit: u64, search: super::world::FishSearch) -> u64 {
         let super::world::FishSearch { fish, kind, range } = search;
@@ -1642,7 +1698,7 @@ impl LoadHost for OpHost<'_> {
     fn play_sound(&mut self, unit: u64, sound: i64) {
         #[cfg(not(test))]
         {
-            super::goal_view::play_unit_sound(self.owner, unit, sound);
+            GoalPhase::Sound(sound).run(self.owner, unit);
         }
         #[cfg(test)]
         {
@@ -1701,8 +1757,8 @@ impl BuildHost for OpHost<'_> {
     }
     #[cfg(test)]
     fn finish_production(&mut self, unit: u64, goal: u64) -> bool {
-        super::step::UnitStep::with_world(self.owner, unit, |step| {
-            let unit = step.goal_unit().expect("a unit handle");
+        self.owner.update(|world| {
+            let unit = super::step::UnitStep::for_tick(world, unit).goal_unit().expect("a unit handle");
             unit.complex.mProductionTime = 0;
             unit.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) == goal
         })

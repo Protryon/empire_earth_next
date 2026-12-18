@@ -2,7 +2,7 @@
 //! actions which can change the building, its class, or its player.
 #![cfg(not(test))]
 
-use super::{audio::Cue, cu_records::RecordQuery, rec, step::UnitStep};
+use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -10,15 +10,12 @@ const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
 const TECH_WALL_SPACE: i32 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
-pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    UnitStep::with_world(owner, unit, |step| {
-        let world = step.world;
-        let sound = world.shared.sounds.handle(id as u32) as u64;
-        if sound != 0 {
-            let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
-            Cue::new(world, sound).queue_once(world, params);
-        }
-    });
+pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {
+    let sound = world.shared.sounds.handle(id as u32) as u64;
+    if sound != 0 {
+        let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
+        Cue::new(world, sound).queue_once(world, params);
+    }
 }
 
 /// The original building remains the sound source after the last part
