@@ -1196,8 +1196,12 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
 #[test]
 fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     use ee_sim::{
-        app::active::update_active_units, ids::TilePos, unit_ids::EEUnitCategory, units::ffi::UnitLookup,
+        app::active::update_active_units,
+        ids::{ActionHandle, TilePos},
+        unit_ids::{EEUnitActionID::kActionDead, EEUnitCategory},
+        units::{ffi::UnitLookup, pm, script},
         world::game_hooks::WorldStore,
+        world::unit_class_fields::PhysicsModelHandle,
     };
     const TREE: ClassId = ClassId::new(342);
     const SHOT: ClassId = ClassId::new(289);
@@ -1210,6 +1214,13 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
             class.fields.mCategory = category as u32;
             class.fields.mUnitType = id.raw() as u32;
             class.fields.mIsComplex = i32::from(complex);
+            if complex {
+                let mut commands = Box::<script::Script>::default();
+                commands.actions.insert(kActionDead as i32, Box::new(script::Action::new(kActionDead as u32)));
+                class.links.mAIScript = commands.install(w, b"spent projectile");
+                class.links.mPhysicsModel =
+                    PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+            }
             w.unit_classes_mut().insert(id, class);
         }
     }
@@ -1225,6 +1236,10 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit.rts.mTileX = 2;
         unit.rts.mTileY = 1;
         unit.unit.mUnitClass = Some(class);
+        if complex {
+            unit.complex.mCommand =
+                ActionHandle::from_u64(script::class_action(&source, source.class(SHOT).unwrap(), kActionDead as i32));
+        }
         let (key, _) = source.units_mut().insert(unit, false);
         if complex {
             source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
@@ -1261,6 +1276,9 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         let handle = UnitLookup::Live.resolve_in(&target, id.raw());
         let unit = target.units().get_by_handle(handle as u64).unwrap();
         assert_eq!(unit.reference_count, count);
+        if complex {
+            assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(kActionDead as u32));
+        }
         assert_eq!(unit.rts.mTile, Some(TilePos::new(2, 1)));
         assert!(unit.rts.mIsQueuedForDelete && !unit.rts.mIsValid);
         assert_eq!(unit.tile_node.is_some(), complex);
