@@ -171,7 +171,7 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, host: &
     let mode = c.mg_mode(group);
     view.mode = mode as _;
     if mode == 1 || mode == 3 {
-        let powers = c.mg_rally_powers(player, unit, complex);
+        let powers = c.mg_rally_powers(player, unit);
         view.fanatic = powers.fanaticism;
         view.jit = powers.jit;
         view.jit_on = powers.jit_on;

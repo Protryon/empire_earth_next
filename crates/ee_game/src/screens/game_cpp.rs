@@ -1154,7 +1154,7 @@ shims! {
     fn mg_current_player() -> usize = uit_world::mg_current_player;
     fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
     fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    fn mg_rally_powers(player: usize, unit: usize, complex: usize) -> RallyPowers = uit_direct::mg_rally_powers;
+    fn mg_rally_powers(player: usize, unit: usize) -> RallyPowers = uit_direct::mg_rally_powers;
     fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
     fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
     fn mg_object_position(object: usize) -> i64 = uit_direct::mg_object_position;

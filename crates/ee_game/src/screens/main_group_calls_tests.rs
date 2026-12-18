@@ -89,7 +89,7 @@ fn rally_buttons_share_the_player_power_snapshot() {
         f.answer("mg_rally_powers", &[powers]);
         let mut panel = Panel::default();
         show_commands(&mut f, GROUP, 9, &mut panel);
-        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3, 9, 7)").count(), 1);
+        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3, 9)").count(), 1);
         let shown = |button| panel.0.contains(&(EE_SCREENS_MGR_OP_BUTTON_OBJECT, button, 0, 0));
         assert_eq!(shown(0x28), fanaticism);
         assert_eq!(shown(0x29), manufacturing == Some(0x29));

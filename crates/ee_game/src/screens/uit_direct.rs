@@ -284,10 +284,14 @@ pub(crate) fn mg_player_observer(player: usize) -> bool {
         })
     })
 }
-fn can_rally(world: &ee_sim::World, complex: usize) -> bool {
+fn can_rally(world: &ee_sim::World, unit: usize) -> bool {
     use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
     use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
-    let Some(class) = world.units().get_by_handle(complex as u64).and_then(|unit| world.class(unit.unit.mUnitClass?))
+    let Some(class) = world
+        .units()
+        .get_by_handle(unit as u64)
+        .and_then(|part| world.units().get(part.unit.mComplexUnit?))
+        .and_then(|unit| world.class(unit.unit.mUnitClass?))
     else {
         return false;
     };
@@ -299,7 +303,7 @@ fn can_rally(world: &ee_sim::World, complex: usize) -> bool {
         || f.mUnitType == kUnitTypeCpMissileBase as u32
 }
 
-pub(crate) fn mg_rally_powers(player: usize, unit: usize, complex: usize) -> super::game_cpp::RallyPowers {
+pub(crate) fn mg_rally_powers(player: usize, unit: usize) -> super::game_cpp::RallyPowers {
     use super::game_cpp::RallyPowers;
     use ee_sim::tech_consts::EECivPowerID;
     let Some(ui) = super::ui_objects::ui() else { return RallyPowers::default() };
@@ -309,7 +313,7 @@ pub(crate) fn mg_rally_powers(player: usize, unit: usize, complex: usize) -> sup
             RallyPowers {
                 fanaticism: has(EECivPowerID::kCivPowerFanaticism)
                     && ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.resolve(world),
-                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, complex),
+                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
                 jit_on: p.fields.mJITManufacturing,
             }
         })
