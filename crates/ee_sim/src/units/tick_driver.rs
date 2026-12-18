@@ -345,8 +345,7 @@ impl<'a> PathStep<'a> {
     }
 
     fn after_weather_in(self, cinematic: bool) -> AreaCheck<'a> {
-        #[cfg(test)]
-        let _ = cinematic;
+        use crate::tech::area_manager::{AreaSweep, Callback};
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
@@ -360,10 +359,23 @@ impl<'a> PathStep<'a> {
             }
         }
         // The path guard must be released before an area effect can change a unit.
-        let area_due = tick.timer(crate::World::area_check_due);
-        #[cfg(not(test))]
-        if area_due {
-            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
+        let mut area_due = false;
+        let mut sweep = AreaSweep::default();
+        while let Some(callback) = tick.timer(|world| {
+            if !area_due {
+                area_due = world.area_check_due();
+                if !area_due {
+                    return None;
+                }
+                // Deliver pending path outputs before reading the roster. Yield
+                // only once: standalone owners retain outputs for their caller.
+                if world.has_outputs() {
+                    return Some(Callback::Publish);
+                }
+            }
+            sweep.advance(world, PhysicsTick::AREA_PERIOD_MS, cinematic)
+        }) {
+            sweep.deliver(owner, callback);
         }
         AreaCheck { area_due, tick }
     }

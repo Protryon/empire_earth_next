@@ -375,12 +375,24 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
     }
 }
 
-#[test]
-fn area_rebuild_releases_only_the_due_sessions_previous_list() {
+fn install_active_area(world: &mut World) -> usize {
     use ee_sim::ids::AreaEffectHandle;
     use ee_sim::tech::area_effect::EeAreaEffectCount;
     use ee_sim::world::heads::AreaEffectHead;
 
+    // Keep an independent reference to inspect after the manager releases its own.
+    let id = world.area_effects.effects.insert(AreaEffectHead {
+        template: None,
+        count: EeAreaEffectCount { mReferenceCount: 1 },
+        fields: Default::default(),
+    });
+    world.area_effects.effects.retain(id);
+    world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+    id
+}
+
+#[test]
+fn area_rebuild_releases_only_the_due_sessions_previous_list() {
     fn session(clock_ms: f32) -> (WorldStore, usize) {
         let store = WorldStore::new(World::new());
         store.update(|world| world.set_physics_rate(2, 1.));
@@ -388,17 +400,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
             clock.mTicksToProcess = 1;
             clock.mAreaEffectsClock = clock_ms;
         });
-        // Keep an independent reference to inspect after the manager releases its own.
-        let id = store.update(|world| {
-            let id = world.area_effects.effects.insert(AreaEffectHead {
-                template: None,
-                count: EeAreaEffectCount { mReferenceCount: 1 },
-                fields: Default::default(),
-            });
-            world.area_effects.effects.retain(id);
-            world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap());
-            id
-        });
+        let id = store.update(install_active_area);
         (store, id)
     }
 
@@ -410,14 +412,75 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         let (storms, _) = resources.after_civilization().weather(0., 0., None);
         let (paths, update) = storms.advance_storms();
         assert!(update.is_none());
+        // Standalone delivery keeps pending output until the caller takes it.
+        store.update(|world| world.request_replant(77));
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
+        assert!(store.update(World::take_outputs).unwrap().iter().any(|event| {
+            matches!(event, ee_sim::world::outputs::Output::ProposeReplant { unit_id } if unit_id.raw() == 77)
+        }));
         store.inspect(|world| {
             assert_eq!(world.active_area_effects.is_empty(), expected);
             assert_eq!(
                 world.area_effects.effects.read(*id, |effect| effect.count.mReferenceCount),
                 if expected { 1 } else { 2 }
             );
+        });
+    }
+}
+
+#[test]
+fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
+    struct Connected {
+        store: WorldStore,
+        replace: bool,
+    }
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else { continue };
+                self.store.update(|world| match unit_id.raw() {
+                    // PathUpdate opens the first edit. Queue another notice
+                    // for the edit consuming the area interval.
+                    1 => world.request_replant(2),
+                    2 => {
+                        assert_eq!(world.saved_physics().mAreaEffectsClock, 300.);
+                        assert!(!world.active_area_effects.is_empty());
+                        if self.replace {
+                            *world = World::new();
+                            install_active_area(world);
+                        }
+                    }
+                    _ => unreachable!(),
+                });
+            }
+        }
+    }
+
+    for replace in [false, true] {
+        let owner = Connected { store: WorldStore::default(), replace };
+        owner.store.update(|world| {
+            world.set_physics_rate(2, 1.);
+            install_active_area(world);
+        });
+        set_fixture_clock(&owner.store, |clock| {
+            clock.mTicksToProcess = 1;
+            clock.mAreaEffectsClock = 1800.;
+        });
+        let tick = TickDriver::begin(&owner, 1).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (storms, _) = resources.after_civilization().weather(0., 0., None);
+        let (paths, _) = storms.advance_storms();
+        owner.store.update(|world| world.request_replant(1));
+        assert!(paths.after_weather().area_due);
+        assert_eq!(owner.store.shared().clock.saved().mAreaEffectsClock, 300.);
+        owner.store.inspect(|world| {
+            assert_eq!(!world.active_area_effects.is_empty(), replace);
         });
     }
 }
