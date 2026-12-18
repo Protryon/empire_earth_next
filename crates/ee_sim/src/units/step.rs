@@ -244,7 +244,7 @@ impl<'w> UnitStep<'w> {
                 StepUnit::Retained(key) => return apply(UnitStep::retained(world, key)),
                 StepUnit::Handle(handle) => handle,
                 StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
-                StepUnit::Saved(id) => super::uu_cases::world_unit_in(world, id),
+                StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
                 StepUnit::SavedComplex(id) => {
                     use super::unit_queries::{SavedComplex, UnitAddress};
                     SavedComplex(id).handle(world)
@@ -712,6 +712,38 @@ mod tests {
         // a built land building regenerates
         let built = EeUnitRecord { land_building: 1, ..unit(40, 1000) };
         assert_eq!(regenerate_power(&built, &inp).write, 1);
+    }
+
+    #[test]
+    fn a_saved_walker_requires_standalone_admission_and_the_current_player_bucket() {
+        use crate::ids::{PlayerId, SavedUnitId};
+        let mut world = crate::World::new();
+        let player = PlayerId::new(1).unwrap();
+        let saved = SavedUnitId::from_parts(player, 17).raw();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = saved;
+        unit.rts.mPlayer = Some(player);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let mut seat = Box::new(crate::world::Player::new());
+        let slot = saved as usize & 127;
+        seat.buckets[slot].first = handle as usize;
+        seat.buckets[slot].count = 1;
+        world.set_player(player, seat);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let walker = || StepUnit::Saved(saved);
+        UnitStep::for_owner(&owner, walker(), |step| {
+            assert!(step.key.is_none());
+            step.world.set_standalone_rate(16, 1.);
+        });
+        UnitStep::for_owner(&owner, walker(), |step| {
+            assert!(step.key.is_none());
+            step.world.install_map(Box::new(crate::world::Map::new(1.)));
+        });
+        UnitStep::for_owner(&owner, walker(), |step| {
+            assert_eq!(step.key, Some(key));
+            step.world.player_mut(player).unwrap().buckets[slot].count = 0;
+        });
+        UnitStep::for_owner(&owner, walker(), |step| assert!(step.key.is_none()));
     }
 
     #[test]

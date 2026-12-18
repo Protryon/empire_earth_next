@@ -82,6 +82,16 @@ pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
     }
 }
 
+/// Saved path walkers and ordered groups use the same player bucket.
+/// A staged live map is not enough to admit a headerless player lookup.
+pub(crate) fn saved_order_unit(world: &World, id: u32) -> u64 {
+    if super::rec::standalone_orders(world) {
+        scenario_unit_in(world, id)
+    } else {
+        world_unit_in(world, id)
+    }
+}
+
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> u64 {
