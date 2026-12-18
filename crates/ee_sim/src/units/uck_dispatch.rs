@@ -547,8 +547,6 @@ impl CreationPlayer {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::uc_rest;
-
     use crate::units::uc_body::UcHost;
 
     pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
@@ -720,19 +718,34 @@ pub mod game {
         use crate::units::{
             uc_create, uca_air, ucb_gate, ucb_gate::game::OwnedGate, ucb_release, ucg_ground, ucs_shots, ucx_transports,
         };
-        match host.map_records(|world| initializer(class_kinds(world, class))) {
+        use ee_base::math::types::GeTransformation;
+        use ucx_transports::Lift;
+        let (init, pose) = host.map_records(|world| {
+            let init = initializer(class_kinds(world, class));
+            let pose = match init {
+                Initializer::Helicopter
+                | Initializer::HelicopterTransport
+                | Initializer::SpaceTransport
+                | Initializer::Naval => {
+                    world.units().get_by_handle(unit).map_or(GeTransformation::IDENTITY, |u| u.physical_model.location)
+                }
+                _ => GeTransformation::IDENTITY,
+            };
+            (init, pose)
+        });
+        match init {
             Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(host, class, unit),
             Initializer::Gate => ucb_gate::gate_unit_created(&mut OwnedGate(host.records.owner), class, unit),
-            Initializer::Helicopter => uc_rest::helicopter_priest_created(host, class, unit),
-            Initializer::HelicopterTransport => ucx_transports::helicopter_created(host, class, unit),
+            Initializer::Helicopter => Lift::Aircraft.create(host, class, unit, pose),
+            Initializer::HelicopterTransport => Lift::HelicopterTransport.create(host, class, unit, pose),
             Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut OwnedGate(host.records.owner), class, unit),
-            Initializer::SpaceTransport => ucx_transports::space_created(host, class, unit),
+            Initializer::SpaceTransport => Lift::SpaceTransport.create(host, class, unit, pose),
             Initializer::Building => ucb_release::unit_created(host, class, unit),
             Initializer::Land => ucg_ground::land_created(host, class, unit),
             Initializer::Landable => uca_air::landable_created(host, class, unit),
             Initializer::Missile => ucs_shots::missile_created(host, class, unit),
-            Initializer::Naval => ucg_ground::naval_created(host, class, unit),
+            Initializer::Naval => ucg_ground::naval_created(host, class, unit, pose),
             Initializer::Projectile => ucs_shots::projectile_created(host, class, unit),
             Initializer::Transport => ucx_transports::transport_created(host, class, unit),
             Initializer::Base => uc_create::base_unit_created(host, class, unit),

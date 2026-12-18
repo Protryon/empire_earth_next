@@ -165,7 +165,6 @@ impl VolcanoSite {
 
 /// The helicopter priest needs the flight session for every goal and path query.
 pub trait PriestPath: UcHost {
-    fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     #[cfg(test)]
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
     #[cfg(test)]
@@ -318,16 +317,6 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, uni
     };
     #[cfg(test)]
     h.path_toward(unit, position, target, false);
-}
-
-/// `HelicopterPriestUnitCreated(unit)`: a new helicopter priest at its height over its point.
-pub fn helicopter_priest_created<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = location(&mut UnitContext { h: &mut *h, class, unit }, unit);
-    base_unit_created(&mut *h, class, unit);
-    let z = h.priest_height((class, unit), position_of(&t));
-    t.m[2][3] = z;
-    h.apply_transform(unit, &t.m);
-    h.edit_unit(unit, UnitEdit::Height(z));
 }
 
 fn sight_range(world: &crate::World, unit: u64) -> f32 {
@@ -764,12 +753,7 @@ pub mod game {
         crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append, true);
     }
 
-    impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
-        fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
-            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
-        }
-    }
-
+    impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;

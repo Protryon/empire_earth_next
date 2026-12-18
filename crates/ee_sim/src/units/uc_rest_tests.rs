@@ -30,10 +30,6 @@ pub struct RestFixture {
     facing: Option<([f32; 2], bool)>,
 }
 impl PriestPath for Mock {
-    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
-        self.rest.height_at = Some(self.log.len());
-        4.5
-    }
     fn drop_point(&mut self, _: u64) -> [f32; 3] {
         self.rest.flight.push(Drop);
         [0.; 3]
@@ -202,7 +198,12 @@ fn a_helicopter_priest_aims_at_its_attack_and_lands() {
 #[test]
 fn a_new_helicopter_priest_takes_its_height() {
     let mut h = Mock::default();
-    helicopter_priest_created(&mut h, 1, 2);
+    let mut pose = GeTransformation::IDENTITY;
+    h.read_transform(2, &mut pose.m);
+    crate::units::ucx_transports::Lift::Aircraft.create(&mut h, 1, 2, pose, |host| {
+        host.rest.height_at = Some(host.log.len());
+        4.5
+    });
     let (unit, completed, _) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(completed <= h.class_actions[0].2);
