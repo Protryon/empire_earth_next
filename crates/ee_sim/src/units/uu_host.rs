@@ -243,7 +243,7 @@ impl UuHost for Session<'_> {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)
+        super::uu_cases::read_records_in(self.0, |reader| uu_world_ops::drop_point(reader, target))
     }
 }
 
@@ -253,13 +253,10 @@ fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16)
     manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
 }
 
-impl super::uu_world::InteractionHost for Session<'_> {
-    fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_in_gather_reach(self.0, distance, unit, target)
-    }
-}
-
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
+    fn gather_point(&mut self, target: u64) -> [f32; 3] {
+        uu_world_ops::drop_point(self, target)
+    }
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }

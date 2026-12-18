@@ -76,9 +76,12 @@ impl Mock {
     }
 }
 impl Records for Mock {
-    type Model = u64;
-    fn model(&mut self, unit: u64) -> Self::Model {
-        unit
+    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
+        (self.record_point(TopPoint, unit) != 0).then_some([1., 2., 3.])
+    }
+    fn box_top(&mut self, unit: u64) -> [f32; 3] {
+        self.record_point(BoxTop, unit);
+        [0., 0., -7.]
     }
     fn tile_visibility(&mut self, unit: u64, _player: u64) -> u32 {
         self.record(TileVisibility, unit, 0) as u32
@@ -181,8 +184,7 @@ impl Records for Mock {
     }
 }
 impl UuOps for Mock {
-    type Model = u64;
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = u64>) -> R) -> R {
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
         self.reads += 1;
         f(self)
     }
@@ -229,13 +231,6 @@ impl UuOps for Mock {
         if !self.read(|r| r.paid(unit)) {
             self.record(SetPaid, unit, 0);
         }
-    }
-    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-        (self.record_point(TopPoint, unit) != 0).then_some([1., 2., 3.])
-    }
-    fn box_top(&mut self, unit: u64) -> [f32; 3] {
-        self.record_point(BoxTop, unit);
-        [0., 0., -7.]
     }
     fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
         self.notes.push((a, b, c));
@@ -358,7 +353,7 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.floats.insert(ComplexMaxHitPoints, 4.0);
     // the box top (0, 0, -7) through the location (+10): z 3
     assert_eq!(wall_rise(&mut m, 5), 1.5);
-    assert_eq!(m.reads, 2);
+    assert_eq!(m.reads, 1);
     assert_eq!(m.log.iter().filter(|l| l.0 == 's').map(|l| l.1).collect::<Vec<_>>(), vec![BoxTop, Apply]);
 }
 
@@ -366,18 +361,18 @@ fn wall_rise_of_a_gate_and_of_a_site() {
 fn drop_point_of_the_dead_and_the_living() {
     let mut m = Mock::default();
     m.spots.insert(HitPoints, 3);
-    assert_eq!(drop_point(&mut m, 5), [7.0, 8.0, 9.0]);
+    assert_eq!(m.read(|r| drop_point(r, 5)), [7.0, 8.0, 9.0]);
     assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
-    assert_eq!(drop_point(&mut m, 5), [7.0, 8.0, 9.0]);
-    assert_eq!(m.reads, 2);
+    assert_eq!(m.read(|r| drop_point(r, 5)), [7.0, 8.0, 9.0]);
+    assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, HasComplex, TopPoint, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
     m.spots.insert(TopPoint, 1);
-    assert_eq!(drop_point(&mut m, 5), [12.0, 14.0, 13.0]);
+    assert_eq!(m.read(|r| drop_point(r, 5)), [12.0, 14.0, 13.0]);
 }
 
 #[test]

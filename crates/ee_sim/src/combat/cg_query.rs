@@ -170,7 +170,7 @@ pub(crate) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     }
 }
 
-struct Measurement {
+pub(crate) struct Measurement {
     accepted: bool,
     tag: u32,
     bytes: Vec<u8>,
@@ -187,10 +187,16 @@ fn measure_for(
         (recording, measure(world, source))
     })
     .expect("a live unit");
-    if let Some(rec) = recording {
-        rec.commit(result.tag, &result.bytes);
+    result.finish(recording.as_deref())
+}
+
+impl Measurement {
+    pub(crate) fn finish(self, recording: Option<&crate::app::capture::Recording>) -> bool {
+        if let Some(rec) = recording {
+            rec.commit(self.tag, &self.bytes);
+        }
+        self.accepted
     }
-    result.accepted
 }
 
 fn distance_squared(world: &crate::World, pair: [u64; 2]) -> f32 {
@@ -711,14 +717,9 @@ pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
-#[cfg(not(test))]
-pub fn cgq_in_gather_reach(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    distance_squared: f32,
-    unit: u64,
-    target: u64,
-) -> bool {
-    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], Some(distance_squared)))
+pub(crate) fn cgq_in_gather_reach(world: &crate::World, distance_squared: f32, unit: u64, target: u64) -> Measurement {
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
+    reach_in(world, source, [unit, target], Some(distance_squared))
 }
 
 #[cfg(test)]
@@ -920,12 +921,13 @@ mod tests {
             [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
         );
         world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
-        let gather = reach_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, Some(100.));
+        let gather = cgq_in_gather_reach(&world, 100., pair[0], pair[1]);
         assert_eq!(gather.tag, CBRT);
         assert_eq!(
             words(&gather.bytes),
             [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(gather.accepted)]
         );
+        assert!(!gather.finish(None));
     }
 
     #[test]
