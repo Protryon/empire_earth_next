@@ -54,6 +54,7 @@ impl UnitArchive {
         if self.patrols.present() {
             self.patrols.preflight(world)?;
         }
+        self.launches.check_content(world, self)?;
         self.queued.check_content(world, self, None)?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;

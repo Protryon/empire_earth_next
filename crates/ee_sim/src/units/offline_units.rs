@@ -50,6 +50,9 @@ use resources::Resources;
 
 #[path = "offline_units/active.rs"]
 mod active;
+#[path = "offline_units/launches.rs"]
+mod launches;
+use launches::Launches;
 #[path = "offline_units/citizens.rs"]
 mod citizens;
 use citizens::Citizens;
@@ -107,6 +110,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
+const LAUNCHES: u32 = u32::from_le_bytes(*b"EEUP");
 const CITIZENS: u32 = u32::from_le_bytes(*b"EEUM");
 const PARTS: u32 = u32::from_le_bytes(*b"EEUL");
 const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
@@ -187,6 +191,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    launches: Launches,
     citizens: Citizens,
     parts: Parts,
     herds: Herds,
@@ -296,6 +301,7 @@ impl UnitArchive {
         let retained = activity.holders();
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
+        let mut launches = Launches::default();
         let mut citizens = Citizens::default();
         let mut parts = Parts::default();
         let mut contacts = Contacts::default();
@@ -367,6 +373,7 @@ impl UnitArchive {
             if player.is_some() && (u.complex.mPreviousPart.is_some() || u.complex.mNextPart.is_some()) {
                 return Err("parts require a full unit archive");
             }
+            launches.capture(world, ids, id, u)?;
             citizens.capture(world, ids, id, &u.complex.mCitizenBuildQueue)?;
             parts.capture(world, ids, id, key, &u.complex)?;
             contacts.capture(world, ids, id, u.contacts())?;
@@ -465,6 +472,10 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
             *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
         }
+        for target in launches.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing projectile owner holder")?;
+            *count = count.checked_sub(1).ok_or("missing projectile owner holder")?;
+        }
         for target in citizens.targets() {
             let (count, _) = extra.get_mut(&target).ok_or("missing citizen queue holder")?;
             *count = count.checked_sub(1).ok_or("missing citizen queue holder")?;
@@ -503,6 +514,7 @@ impl UnitArchive {
         queued.check_counts(world, ids, &selections, extra)?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
+            launches,
             citizens,
             parts,
             herds,
@@ -544,6 +556,7 @@ impl UnitArchive {
             order.validate(&self.rows)?;
         }
         self.validate_ghosts()?;
+        self.launches.validate(self)?;
         self.citizens.validate(self)?;
         self.parts.validate(self)?;
         self.herds.validate(self)?;
@@ -658,6 +671,9 @@ impl UnitArchive {
         }
         // An ID lookup is not a holder. Every ghost needs at least one
         // incoming link that the unit archive itself can reconstruct.
+        for target in self.launches.targets() {
+            ghosts.remove(&target);
+        }
         for target in self.rows.values().filter_map(Row::last_attacker) {
             ghosts.remove(&target);
         }
@@ -681,7 +697,8 @@ impl UnitArchive {
         if self.player.is_none() {
             self.herds.preflight(world, self, Some(&current.herds))?;
         }
-        if !self.citizens.accepts(&current.citizens)
+        if !self.launches.accepts(&current.launches)
+            || !self.citizens.accepts(&current.citizens)
             || !self.parts.accepts(&current.parts)
             || !self.contacts.accepts(&current.contacts)
             || !self.cargo.accepts(&current.cargo)
@@ -710,6 +727,7 @@ impl UnitArchive {
         if self.patrols != current.patrols {
             self.patrols.preflight(world)?;
         }
+        self.launches.check_content(world, self)?;
         self.queued.check_content(world, self, Some(&current))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
@@ -749,6 +767,7 @@ impl UnitArchive {
     }
 
     fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        self.launches.restore(world, ids, prior.map(|a| &a.launches));
         self.citizens.restore(world, ids, prior.map(|a| &a.citizens));
         self.parts.restore(world, ids, prior.map(|a| &a.parts));
         self.herds.restore(world, ids, prior.map(|a| &a.herds));
@@ -896,6 +915,9 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        if self.launches.present() {
+            file.write_u32(LAUNCHES).map_err(|_| "cannot write launch header")?;
+        }
         if self.citizens.present() {
             file.write_u32(CITIZENS).map_err(|_| "cannot write citizen queue header")?;
         }
@@ -1016,12 +1038,17 @@ impl UnitArchive {
         if self.citizens.present() {
             self.citizens.write(&mut file).map_err(|_| "cannot write citizen queues")?;
         }
+        if self.launches.present() {
+            self.launches.write(&mut file).map_err(|_| "cannot write launches")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_launches = first == LAUNCHES;
+        let first = if has_launches { file.read_u32().map_err(|_| "missing launch payload")? } else { first };
         let has_citizens = first == CITIZENS;
         let first = if has_citizens { file.read_u32().map_err(|_| "missing citizen queue payload")? } else { first };
         let has_parts = first == PARTS;
@@ -1160,10 +1187,16 @@ impl UnitArchive {
         } else {
             Citizens::default()
         };
+        let launches = if has_launches {
+            Launches::read(&mut file, rows.len()).map_err(|_| "invalid launches")?
+        } else {
+            Launches::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
         let archive = Self {
+            launches,
             citizens,
             parts,
             herds,

@@ -349,6 +349,13 @@ impl Idle {
         // The herd archive checks membership in both directions and binds
         // fresh handles after unit installation. Never serialize the alias.
         restored.mHerd = cx.mHerd;
+        // Launches binds the owner after allocating every projectile and launcher.
+        if cx.mLauncherClass.is_some() {
+            restored.mLauncherClass = cx.mLauncherClass;
+            restored.mOwner = cx.mOwner;
+            restored.mProjectileStart = cx.mProjectileStart;
+            restored.mFlightTime = cx.mFlightTime;
+        }
         // Each occupied construction slot is validated and retained by Citizens.
         restored.mCitizenBuildQueue.clone_from(&cx.mCitizenBuildQueue);
         // Parts checks reciprocal IDs and the independent holder on each side.

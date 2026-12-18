@@ -903,3 +903,85 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
     source.units_mut().release_holder(b);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() {
+    use ee_base::math::types::Ge3DPoint;
+    use ee_sim::{unit_ids::EEUnitCategory, units::pm, world::unit_class_fields::PhysicsModelHandle};
+
+    const SHOT: ClassId = ClassId::new(289);
+    const LAUNCHER: ClassId = ClassId::new(6);
+    fn definitions(world: &mut World) {
+        let mut shot = UnitClass::new();
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mIsComplex = 1;
+        shot.fields.mIsProjectile = true;
+        shot.fields.mAcceleration = 4.5;
+        shot.links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        world.unit_classes_mut().insert(SHOT, shot);
+        let mut launcher = UnitClass::new();
+        launcher.fields.mUnitType = 87;
+        launcher.fields.mMissileDelayTime = 500;
+        world.unit_classes_mut().insert(LAUNCHER, launcher);
+    }
+    fn fixture(reverse: bool) -> (World, [UnitId; 3]) {
+        let (mut world, keys) = complex_roster(reverse);
+        definitions(&mut world);
+        for &key in &keys[..2] {
+            world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(SHOT);
+        }
+        (world, keys)
+    }
+
+    let (mut source, [a, b, owner]) = fixture(false);
+    let start = Ge3DPoint::new(1.5, -3.5, 15.);
+    for (key, time) in [(a, 73), (b, 90)] {
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mLauncherClass = Some(LAUNCHER);
+        cx.mOwner = Some(owner);
+        cx.mProjectileStart = start;
+        cx.mFlightTime = time;
+        source.units_mut().add_holder(owner).unwrap();
+    }
+    assert!(UnitArchive::capture_player(&source, seat()).is_err());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUP");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+
+    let (mut fresh, player, _, _) = content(true);
+    fresh.set_player(seat(), player);
+    definitions(&mut fresh);
+    fresh.class_mut(LAUNCHER).unwrap().fields.mMissileDelayTime = 501;
+    assert!(archive.install(&mut fresh).is_err());
+    assert!(fresh.units().is_empty());
+    fresh.class_mut(LAUNCHER).unwrap().fields.mMissileDelayTime = 500;
+    archive.install(&mut fresh).unwrap();
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+
+    let (mut target, [shot, _, launcher]) = fixture(true);
+    assert_ne!(owner, launcher);
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        let cx = &target.units().get(shot).unwrap().complex;
+        assert_eq!(cx.mOwner, Some(launcher));
+        assert_eq!(cx.mLauncherClass, Some(LAUNCHER));
+        assert_eq!(cx.mFlightTime, 73);
+        assert_eq!(cx.mProjectileStart, start);
+        assert_eq!(target.units().holders(launcher), Some(3));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        target.units_mut().get_mut(shot).unwrap().complex.mFlightTime = 100;
+    }
+    for (offset, raw) in [
+        (4, SavedUnitId::from_parts(seat(), 2).raw()),
+        (4, SavedUnitId::from_parts(seat(), 99).raw()),
+        (8, f32::NAN.to_bits()),
+    ] {
+        let mut corrupt = bytes.clone();
+        let pos = bytes.len() - offset;
+        corrupt[pos..pos + 4].copy_from_slice(&raw.to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    source.units_mut().release_holder(owner);
+    assert!(UnitArchive::capture(&source).is_err());
+}
