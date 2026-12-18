@@ -306,6 +306,7 @@ pub(super) struct Profile {
 }
 
 impl Profile {
+    #[cfg(not(test))]
     pub fn start() -> Self {
         Self { stats: PresentStats::default(), since: Instant::now() }
     }
