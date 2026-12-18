@@ -60,8 +60,9 @@ path. This stops at the first advancing batch, writes the match in memory,
 checks that the simulation sample stayed unchanged and decodes the envelope.
 It prints the physics tick and byte count on success. A rejection names
 the first unsupported state. Do not use this abbreviated output with
-`native-trace`. Installing into a fresh session and comparing both subsequent
-traces is still required for a complete save/load test.
+`native-trace`. Use `--check-install` instead to create a second world from
+the same catalogs, restore the checkpoint there and compare both samples
+and processed input counts. This only checks the boundary.
 
 The standalone `LOADED` line follows first-tick repairs. Compare it to the
 original run's saved physics tick with the input count reset, as the
@@ -91,6 +92,19 @@ save. The original session then continues against the recorded input.
 This also checks that capturing the archive did not change the subsequent
 replay. For a short run use `--batches 2 --check-portable`. The check
 requires tapes and verifies a separate capture marker for each save.
+
+To check continuation from a fresh world, run
+
+```sh
+python3 -I tools/sim_oracle.py native native-probe --resume-portable --batches 2
+```
+
+The test saves after the first advancing batch, drops the old session,
+recreates the catalogs and installs the saved match. The transport counters
+and input tape position stay with the runner. It compares the installed
+state and every subsequent batch against the original trace. Require a
+separate resume marker for every save. Use `--through-end` for full coverage.
+This is a diagnostic until all eight saves pass through the final tick.
 
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
