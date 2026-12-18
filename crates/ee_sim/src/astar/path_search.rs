@@ -2051,9 +2051,12 @@ mod tests {
             assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Find { unit: 0, requested }), (expected, 32));
         }
         assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Short(240)), (240, 32));
-        assert_eq!(fake.short_result(h, 0).1, tiles[1]);
         let goal = configure(fake.session(), Some(h), |_, s| s.goal());
         assert_eq!((goal.start, goal.goal, goal.max_revs), (point(tiles[0]), point(tiles[1]), 240));
+        // Reading the result now also releases the bounded search for reuse.
+        assert_eq!(fake.short_result(h, 0).1, tiles[1]);
+        let reset = configure(fake.session(), Some(h), |_, s| s.goal());
+        assert_eq!((reset.start, reset.goal, reset.max_revs), (point((0, 0)), point((0, 0)), -1));
         fake.free_bounded();
     }
 
