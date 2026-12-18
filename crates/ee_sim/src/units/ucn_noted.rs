@@ -591,46 +591,84 @@ impl<'a> ResourceSearch<'a> {
 
 /// `FindStorage` (note 43).
 pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
-    use super::{
-        citizen::{storage_search, StoragePhase},
-        citizen_host::Arena,
-    };
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut notes = super::gather_world::FarmNotes::default();
-    let (mut n, phase) = prepare(owner, CaptureTag::FindStorage, |n, w| {
-        if n.is_on() {
-            n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+    super::rust_goal::StorageRequest::Dispatched { class, any: any_storage }.find(owner, unit)
+}
+
+impl super::rust_goal::StorageRequest {
+    pub(super) fn find(self, owner: &dyn GameWorld, unit: u64) -> u64 {
+        use super::{
+            citizen::{storage_search, FarmSearch, StoragePhase},
+            citizen_host::Arena,
+            gather_world::FarmNotes,
+            rust_goal::StorageAction,
+        };
+
+        enum Phase {
+            Start(super::rust_goal::StorageRequest),
+            Farm(Note, FarmSearch, Vec<u64>),
         }
-        match storage_search(&mut Arena(w), unit, any_storage) {
-            StoragePhase::Found(result) => {
+        enum Event {
+            Clear(u64),
+            Publish(FarmNotes, Phase),
+            Done(Note, u64),
+        }
+
+        let mut phase = Phase::Start(self);
+        loop {
+            let event = super::step::UnitStep::for_owner(owner, unit, |step| {
+                let world = step.world;
+                let (mut n, result) = match phase {
+                    Phase::Start(request) => {
+                        let (class, any) = match request.resolve(world, unit) {
+                            StorageAction::Search(class, any) => (class, any),
+                            StorageAction::Clear(group) => return Event::Clear(group),
+                        };
+                        let mut n = note(world, CaptureTag::FindStorage);
+                        if n.is_on() {
+                            n.c(world, class).u(world, unit).i(i64::from(any)).resource(world, unit);
+                        }
+                        let result = match storage_search(&mut Arena(&*world), unit, any) {
+                            StoragePhase::Found(result) => result,
+                            StoragePhase::Farm(search) => {
+                                let mut notes = FarmNotes::default();
+                                let sites = notes.drop_sites(world, search.farm);
+                                // UUTL precedes any load edit. Without a recording
+                                // there is no callback to separate the two phases.
+                                if notes.pending() {
+                                    return Event::Publish(notes, Phase::Farm(n, search, sites));
+                                }
+                                search.finish(&mut Arena(&mut *world), sites)
+                            }
+                        };
+                        (n, result)
+                    }
+                    Phase::Farm(n, search, sites) => (n, search.finish(&mut Arena(&mut *world), sites)),
+                };
                 if n.is_on() {
-                    n.u(w, result).resource(w, unit);
+                    n.u(world, result).resource(world, unit);
                 }
-                Break(result)
-            }
-            StoragePhase::Farm(search) => {
-                let sites = notes.drop_sites(w, search.farm);
-                Continue((search, sites))
-            }
-        }
-    });
-    let result = match phase {
-        Break(result) => result,
-        Continue((search, sites)) => {
-            // Publish UUTL before changing the load. The drop sites and
-            // worker can change while the arena is released.
-            notes.publish();
-            super::step::UnitStep::for_owner(owner, unit, |step| {
-                let result = search.finish(&mut Arena(&mut *step.world), sites);
-                if n.is_on() {
-                    n.u(step.world, result).resource(step.world, unit);
+                Event::Done(n, result)
+            });
+            phase = match event {
+                Event::Clear(group) => {
+                    super::group_obj::clear(
+                        &mut super::group_host::GameGroups::for_owner(owner),
+                        group as usize as *mut _,
+                    );
+                    // The group callback can change both class and order.
+                    Phase::Start(Self::Cleared)
                 }
-                result
-            })
+                Event::Publish(notes, next) => {
+                    notes.publish();
+                    next
+                }
+                Event::Done(n, result) => {
+                    n.commit();
+                    return result;
+                }
+            };
         }
-    };
-    n.commit();
-    result
+    }
 }
 
 /// `HasGatherPoint` (note 45).

@@ -167,6 +167,11 @@ enum FarmCall {
 }
 
 impl FarmNotes {
+    #[cfg(not(test))]
+    pub(super) fn pending(&self) -> bool {
+        !self.0.is_empty()
+    }
+
     pub(super) fn drop_sites(&mut self, world: &crate::World, farm: u64) -> Vec<u64> {
         let mut sites = Vec::new();
         let session = super::uu_note::Session::from_world(world);
