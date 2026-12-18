@@ -1158,19 +1158,37 @@ fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
     }
 }
 
-fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
+/// Foundation placement defers town membership until completion. Both
+/// callbacks must admit the same running roster so that completing the
+/// building updates the town hull and its patrol points in standalone play.
+#[derive(Debug, PartialEq, Eq)]
+enum PlacementWork {
+    Skip,
+    WallsOnly,
+    Roster,
+}
+
+fn placement_work(world: &crate::World, player: u64) -> PlacementWork {
     use super::player::PlayerQuery;
-    let state = super::player::CurrentPlay.read(step.world, player);
+    let state = super::player::CurrentPlay.read(world, player);
     if state.loading {
-        return None;
+        PlacementWork::Skip
+    } else if state.game_screen
+        || (super::rec::standalone_orders(world) && world.player_by_handle(player).is_some_and(|p| p.lists.is_some()))
+    {
+        PlacementWork::Roster
+    } else if crate::astar::cm_unit::installed_sectors(world) {
+        PlacementWork::WallsOnly
+    } else {
+        PlacementWork::Skip
     }
-    // The live game waits for its screen. In a running standalone match
-    // the owner's lists admit town and herd membership, including births.
-    // Terrain-only fixtures can still register a blocking footprint.
-    let installed = super::rec::standalone_orders(step.world)
-        && step.world.player_by_handle(player).is_some_and(|p| p.lists.is_some());
-    if !state.game_screen && !installed {
-        return crate::astar::cm_unit::installed_sectors(step.world).then_some((0, false));
+}
+
+fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
+    match placement_work(step.world, player) {
+        PlacementWork::Skip => return None,
+        PlacementWork::WallsOnly => return Some((0, false)),
+        PlacementWork::Roster => {}
     }
     let u = step.roster_info();
     let foundation = step
@@ -1596,7 +1614,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         #[cfg(test)]
-        let (state, installed) = {
+        let work = {
             let tech = self.unit(c).technology;
             let node = self.h.node(tech);
             if self.is_wonder_node(node) {
@@ -1617,11 +1635,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.unit(c).wall {
                 self.h.changes().remove_site(owner, c);
             }
-            (self.h.play_state(), false)
+            let state = self.h.play_state();
+            if state.loading || !state.game_screen {
+                PlacementWork::Skip
+            } else {
+                PlacementWork::Roster
+            }
         };
         #[cfg(not(test))]
-        let (state, installed) = {
-            use super::player::PlayerQuery;
+        let work = {
             use super::player_rest::game::{BuildingClearance, Displacement};
             use std::ops::ControlFlow::{Break, Continue};
             enum Callback {
@@ -1666,8 +1688,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             }
                         }
                     }
-                    let state = super::player::CurrentPlay.read(step.world, player);
-                    Break((state, !state.game_screen && crate::astar::cm_unit::installed_sectors(step.world)))
+                    Break(placement_work(step.world, player))
                 });
                 match next {
                     Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
@@ -1684,11 +1705,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 }
             }
         };
-        if state.loading || !(state.game_screen || installed) {
-            return;
-        }
-        if state.game_screen {
-            self.h.changes().join_town(owner, c);
+        match work {
+            PlacementWork::Skip => return,
+            PlacementWork::Roster => self.h.changes().join_town(owner, c),
+            PlacementWork::WallsOnly => {}
         }
         #[cfg(not(test))]
         crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
