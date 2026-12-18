@@ -219,7 +219,7 @@ impl<'w> UnitStep<'w> {
         Self { world, handle, key, id, capture }
     }
 
-    pub(super) fn for_tick(world: &'w mut crate::World, handle: u64) -> Self {
+    pub(crate) fn for_tick(world: &'w mut crate::World, handle: u64) -> Self {
         let capture = world.shared.recording.active();
         Self::new(world, handle, capture)
     }

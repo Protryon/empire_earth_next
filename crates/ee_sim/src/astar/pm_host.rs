@@ -475,7 +475,7 @@ impl TileRequest {
 impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
-    fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
+    pub(super) fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
         let unit = step.handle;
         let mut resumed = None;
         let (from, to, graph) = match origin {

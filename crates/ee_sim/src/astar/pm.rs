@@ -123,6 +123,10 @@ struct PathOptions {
     arg8: bool,
 }
 
+impl PathOptions {
+    const RESUME: Self = Self { unlimited: false, revs: -1, modifier: None, arg8: false };
+}
+
 pub struct UnitStart {
     pub unit: u64,
     pub from: (i32, i32),
@@ -1294,12 +1298,16 @@ impl PathManager {
 
     fn resume_unit_path(&mut self, host: &mut dyn PathHost, walker: PathWalker, origin: PathOrigin) {
         let Some(input) = host.begin_unit_path(walker, origin) else { return };
-        self.start_unit_path(host, input, PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false });
+        self.start_unit_path(host, input, PathOptions::RESUME);
     }
 
     /// `RequestPendingPaths`: last first, then none is pending.
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
-        for i in (0..self.pending.len()).rev() {
+        self.resume_pending(host, self.pending.len());
+    }
+
+    fn resume_pending(&mut self, host: &mut dyn PathHost, remaining: usize) {
+        for i in (0..remaining).rev() {
             let p = self.pending[i];
             self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: (p.x, p.y) });
         }
@@ -3395,14 +3403,53 @@ impl WaypointProbe {
 /// A request is allocated with its queue ID and graph dimensions before
 /// starting a search. Other callbacks can replace the queues only afterwards.
 enum CallPlan {
-    Graph { start: GraphStart, spec: GraphSpec, revs: i64 },
+    Graph {
+        start: GraphStart,
+        spec: GraphSpec,
+        revs: i64,
+    },
+    Unit {
+        input: UnitStart,
+        options: PathOptions,
+        missing: super::pm_host::MissingUnit,
+        pending_remaining: Option<usize>,
+    },
     Callbacks(PathCall),
 }
 
 impl PathManager {
-    fn prepare_call(&mut self, world: &mut crate::World, c: PathCall) -> CallPlan {
+    fn prepare_call(&mut self, world: &mut crate::World, c: PathCall) -> Option<CallPlan> {
+        use crate::units::step::UnitStep;
         use PathCall as C;
-        match c {
+        Some(match c {
+            // When outputs can change the walker, sample only after delivery.
+            C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } if !world.has_outputs() => {
+                let (input, missing) =
+                    UnitStart::prepare(UnitStep::for_tick(world, unit), PathOrigin::Explicit { from, to, graph })?;
+                let options = PathOptions { unlimited, revs, modifier, arg8 };
+                CallPlan::Unit { input, options, missing, pending_remaining: None }
+            }
+            C::RequestPendingPaths if !world.has_outputs() => {
+                // Walk backwards up to the first search. Its callbacks may replace
+                // any remaining walker, so defer resolving the rest until it returns.
+                for (i, p) in self.pending.iter().enumerate().rev() {
+                    let unit = super::pm_host::saved_unit(world, p.unit);
+                    if unit == 0 {
+                        continue;
+                    }
+                    let origin = PathOrigin::Pending { to: (p.x, p.y) };
+                    if let Some((input, missing)) = UnitStart::prepare(UnitStep::for_tick(world, unit), origin) {
+                        return Some(CallPlan::Unit {
+                            input,
+                            options: PathOptions::RESUME,
+                            missing,
+                            pending_remaining: Some(i),
+                        });
+                    }
+                }
+                self.pending.clear();
+                return None;
+            }
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
                 let player = player as i32;
                 let (request, count) =
@@ -3418,7 +3465,7 @@ impl PathManager {
                 CallPlan::Graph { start, spec: GraphSpec { kind: kind as i32, count }, revs }
             }
             _ => CallPlan::Callbacks(c),
-        }
+        })
     }
 
     /// Every free node released its walker before entering the pool.
@@ -3463,6 +3510,14 @@ impl PathManager {
             CallPlan::Graph { start, spec, revs } => {
                 self.start_graph_path(host, start, spec, revs);
                 return PathReply::Request(start.target.request);
+            }
+            CallPlan::Unit { input, options, missing, pending_remaining } => {
+                missing.emit();
+                self.start_unit_path(host, input, options);
+                if let Some(remaining) = pending_remaining {
+                    self.resume_pending(host, remaining);
+                }
+                return PathReply::Done;
             }
             CallPlan::Callbacks(c) => c,
         };
@@ -3620,21 +3675,19 @@ fn run_prepared<'a, T>(
         |world, running, host, &(call, _, operation)| {
             running.advance(world, |world, m| {
                 scope = super::pm_capture::open_call(world, m, host.owner, &call);
-                if let Some(op) = operation {
-                    let (reply, missing) = op.apply(m);
-                    if let Some(s) = &mut scope {
-                        s.finish(world, m, Some((&call, &reply)));
-                    }
-                    Break((reply, super::pm_host::MissingUnit::record(world, missing)))
+                let (reply, missing) = if let Some(op) = operation {
+                    op.apply(m)
+                } else if let Some(plan) = m.prepare_call(world, call) {
+                    let Some(reply) = m.admit_group(world, &plan) else { return Continue(plan) };
+                    debug_assert!(scope.is_none());
+                    (reply, None)
                 } else {
-                    let plan = m.prepare_call(world, call);
-                    if let Some(reply) = m.admit_group(world, &plan) {
-                        debug_assert!(scope.is_none());
-                        Break((reply, super::pm_host::MissingUnit::default()))
-                    } else {
-                        Continue(plan)
-                    }
+                    (PathReply::Done, None)
+                };
+                if let Some(s) = &mut scope {
+                    s.finish(world, m, Some((&call, &reply)));
                 }
+                Break((reply, super::pm_host::MissingUnit::record(world, missing)))
             })
         },
     );

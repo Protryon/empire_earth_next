@@ -293,7 +293,7 @@ fn graph_requests() {
             modifier: None,
             unlimited: false,
         };
-        let plan = host.session().update(|world| m.prepare_call(world, call));
+        let plan = host.session().update(|world| m.prepare_call(world, call)).unwrap();
         m.run_plan(host, plan).request()
     };
     let r = request(&mut m, &mut host, (9, 9));
@@ -1764,6 +1764,57 @@ fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
 }
 
 #[test]
+fn stale_pending_capture_keeps_the_original_queue_before_discarding_it() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let owner = install_for_test();
+    let store: &dyn GameWorld = owner.as_ref();
+    for unit in [7, 9] {
+        assert_eq!(call(store, PathCall::AddPending { unit, tile: (1, 2) }), PathReply::Done);
+    }
+    let recording = store.inspect(|w| w.shared.recording.clone());
+    let bytes = recorded_on("stale pending paths", recording, |_| {
+        assert_eq!(call(store, PathCall::RequestPendingPaths), PathReply::Done);
+    });
+    let payload: Vec<_> =
+        [10u32, 2, 7, 1, 2, 9, 1, 2, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"PMRQ"), &payload));
+    store.inspect(|world| {
+        assert!(world.path_manager.as_ref().unwrap().queues().unwrap().pending.is_empty());
+        assert!(!world.reported_missing_path_unit);
+    });
+}
+
+#[test]
+fn unit_admission_charges_the_walker_only_after_pending_outputs() {
+    let mut world = crate::World::new();
+    let mut manager = PathManager::default();
+    let mut walker = Box::new(crate::world::Unit::new(true));
+    walker.rts.mUnitID = 7;
+    let (id, unit) = world.units_mut().insert(walker, false);
+    let request = |from| PathCall::RequestUnitPath {
+        unit,
+        from,
+        to: (3, 4),
+        unlimited: false,
+        revs: -1,
+        graph: false,
+        modifier: None,
+        arg8: false,
+    };
+    assert!(manager.prepare_call(&mut world, request((-10000, 1))).is_none());
+    world.request_replant(7);
+    assert!(matches!(manager.prepare_call(&mut world, request((1, 2))), Some(CallPlan::Callbacks(_))));
+    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 0);
+    assert!(world.take_outputs().is_some());
+    let Some(CallPlan::Unit { input, pending_remaining: None, .. }) = manager.prepare_call(&mut world, request((1, 2)))
+    else {
+        panic!("expected a prepared walker")
+    };
+    assert_eq!((input.unit, input.from, input.raw_to), (unit, (1, 2), (3, 4)));
+    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
+}
+
+#[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
     let owner = install_for_test();
     let result = std::panic::catch_unwind(|| {
@@ -2553,9 +2604,9 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     }
     assert!(!probe.owner.0.lock().unwrap().reported_missing_path_unit);
 
-    // The queued entry additionally resolves its saved walker.
+    // Unit 17 has no player bucket. Discard its stale entry in the opening edit.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
-    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 3);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
 
     // With no saved walker left, both PMRQ snapshots fit in the opening edit.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
