@@ -924,7 +924,7 @@ pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64]) {
     });
     let n = Note::for_session(73, Some(session));
     n.i(len.into()).ids(ids.into_iter());
-    uu_world::build_wall(&mut Scoped(owner), group, pieces);
+    uu_world::build_wall(&mut Scoped(owner), group, len, pieces);
 }
 
 pub enum WallSource {

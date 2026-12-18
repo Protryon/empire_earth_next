@@ -823,9 +823,9 @@ impl SiteClearance {
 /// builder at the first piece, the last at the last), then every builder steps along (the first forward, the last
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
+/// Use the builder count sampled with the piece IDs for capture. Membership itself stays live.
+pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, units: i32, pieces: &[u64]) {
     let n = pieces.len() as i32;
-    let units = h.read_search(|reader| reader.group_len(group));
     if units <= 0 || n == 0 {
         return;
     }

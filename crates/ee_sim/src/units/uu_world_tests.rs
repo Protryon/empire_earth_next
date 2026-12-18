@@ -33,6 +33,7 @@ struct World {
     acts: Vec<String>,
     near: Vec<u64>,
     group: Vec<u64>,
+    replacement_builder: Option<u64>,
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
@@ -398,6 +399,9 @@ impl UuWorld for World {
 
     fn add_build_target(&mut self, unit: u64, piece: u64) {
         self.acts.push(format!("build {} {}", h_of(unit), h_of(piece)));
+        if let Some(next) = self.replacement_builder.take() {
+            self.group[1] = next;
+        }
     }
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
@@ -723,11 +727,25 @@ fn the_wall_builders_spread_then_step_along() {
     let pieces: Vec<u64> = (0..5).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     w.units[h_of(w.group[1])].goal = 7;
-    build_wall(&mut w, 9, &pieces);
+    let builders = w.group_len(9);
+    build_wall(&mut w, 9, builders, &pieces);
     assert_eq!(w.acts, vec!["build 5 0", "build 6 2", "build 7 4", "build 5 1", "build 6 1", "build 7 3", "restart 6"]);
     w.acts.clear();
-    build_wall(&mut w, 9, &[]);
+    build_wall(&mut w, 9, builders, &[]);
     assert!(w.acts.is_empty());
+}
+
+#[test]
+fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
+    let mut w = World::new(8, 8);
+    let pieces: Vec<u64> = (0..2).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
+    w.group = (0..2).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
+    let next = w.add(2, 5, 1, 1, |_| {});
+    w.units[h_of(next)].goal = 7;
+    w.replacement_builder = Some(next);
+    let builders = w.group_len(9);
+    build_wall(&mut w, 9, builders, &pieces);
+    assert_eq!(w.acts, vec!["build 2 0", "build 4 1", "restart 4"]);
 }
 
 #[test]
