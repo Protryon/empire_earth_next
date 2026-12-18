@@ -486,12 +486,20 @@ enum Back {
 
 /// [`leave_map`] back to `back` (`None`: one form popped).
 fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
+    release_map(h, sim_world);
+    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
+    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, sim_world);
+    clear_map(h, back, resize, sim_world);
+}
+
+fn release_map(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_UG_OP_RELEASE_SCENE, 0, sim_world);
     for queue in 0..3 {
         op(h, EE_SCREENS_UG_OP_ACTIONS_CLEAR, queue, sim_world);
     }
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
-    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, sim_world);
+}
+
+fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_UG_OP_WORLD_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_PHYSICS_INIT, 0, sim_world);
@@ -540,21 +548,49 @@ pub fn cancel_game(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    finish_cancel_game(h, lost, sim_world);
+    let exit = MapExit::game(h, lost, sim_world);
+    finish_exit(h, exit, sim_world);
 }
 
-pub(super) fn finish_cancel_game(h: &mut impl UiHost, lost: bool, sim_world: &mut ee_sim::World) {
-    if lost {
-        let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, sim_world) != 0;
-        if lobby {
-            op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, sim_world);
+/// Preserve the destination while the preload worker drains the released map.
+pub(super) enum MapExit {
+    Editor,
+    PostGame,
+    ServerLost { lobby: bool },
+}
+
+impl MapExit {
+    pub(super) fn game(h: &mut impl UiHost, lost: bool, world: &mut ee_sim::World) -> Self {
+        if !lost {
+            return Self::PostGame;
         }
-        leave_map(h, 0, true, sim_world);
-        op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE }, sim_world);
-    } else {
-        leave_map_to(h, Some(Back::PostGame), true, sim_world);
+        let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, world) != 0;
+        if lobby {
+            op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, world);
+        }
+        Self::ServerLost { lobby }
     }
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+
+    pub(super) fn release(self, h: &mut impl UiHost, world: &mut ee_sim::World) -> Self {
+        release_map(h, world);
+        self
+    }
+
+    pub(super) fn finish(self, h: &mut impl UiHost, world: &mut ee_sim::World) {
+        let back = matches!(self, Self::PostGame).then_some(Back::PostGame);
+        clear_map(h, back, true, world);
+        if let Self::ServerLost { lobby } = self {
+            op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE }, world);
+        }
+        op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, world);
+    }
+}
+
+fn finish_exit(h: &mut impl UiHost, exit: MapExit, world: &mut ee_sim::World) {
+    let exit = exit.release(h, world);
+    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, world);
+    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, world);
+    exit.finish(h, world);
 }
 
 /// `IDS_HOST_OF_THIS_GAME_HAS_GONE`.
@@ -567,12 +603,7 @@ pub fn close_scenario_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World)
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    finish_close_editor(h, sim_world);
-}
-
-pub(super) fn finish_close_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    leave_map(h, 0, true, sim_world);
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+    finish_exit(h, MapExit::Editor, sim_world);
 }
 
 /// `EEUserInterface::EnterScenarioEditor` (0x277315): the editor form made and swapped in at the menu's size

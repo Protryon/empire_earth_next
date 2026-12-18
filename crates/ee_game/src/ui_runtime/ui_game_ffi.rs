@@ -99,16 +99,19 @@ impl ui_game::UiQueue for GameHost<'_> {
             c.new_client(self.0.owner);
             c.client_start_threads();
         }
+        // Drain between edits. Releasing only the writer inside a live
+        // world borrow lets another writer block on the borrowed store.
+        let exit = owner.command(|world| {
+            let exit = if editor { ui_game::MapExit::Editor } else { ui_game::MapExit::game(self, lost, world) };
+            exit.release(self, world)
+        });
         crate::preload::ee_preload_wait_for_queue(
             &self.0.session.preload,
             crate::gamecpp::globals::get!(gDataPreLoading),
         );
         owner.command(|world| {
-            if editor {
-                ui_game::finish_close_editor(self, world);
-            } else {
-                ui_game::finish_cancel_game(self, lost, world);
-            }
+            self.op(ui_game::EE_SCREENS_UG_OP_WORLD_LOCK, 1, 0, 0, world);
+            exit.finish(self, world);
         });
     }
 
