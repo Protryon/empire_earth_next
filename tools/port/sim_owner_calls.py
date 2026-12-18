@@ -82,7 +82,7 @@ def instrument(root, probes):
         if group == "step":
             methods = step_methods(source)
         prefix, body, suffix = "", source, ""
-        if group == "group" and "trait GroupHost: super::group_host::GroupWorld {" in source:
+        if header == "trait GroupHost {" and "trait GroupHost: super::group_host::GroupWorld {" in source:
             header = "trait GroupHost: super::group_host::GroupWorld {"
         if header:
             before, start, rest = source.partition(header)
