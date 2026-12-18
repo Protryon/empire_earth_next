@@ -251,3 +251,24 @@ fn admitted_shift_order_and_production_history_survive_until_the_next_command() 
     order(&mut live, EEMessageID::kMessageExitShiftMode);
     assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
 }
+
+#[test]
+fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
+    let mut roster = Roster {
+        seats: (0..PlayerId::MAX_SLOTS).map(|n| Seat::human(PlayerId::from_index(n).unwrap())).collect(),
+        teams: vec![vec![id(2), id(1)]],
+    };
+    let gaia = &mut roster.seats[0];
+    gaia.slot = u8::MAX;
+    gaia.next_unit = 123;
+    gaia.saved.mEnemies[1] = 1;
+    let decoded = Roster::decode(&roster.encode().unwrap()).unwrap();
+    let mut world = World::new();
+    decoded.install(&mut world).unwrap();
+    assert_eq!(Roster::capture(&world).unwrap(), roster);
+
+    roster.seats.swap(0, 1);
+    assert!(roster.encode().is_err());
+    roster.seats[0].id = id(0);
+    assert!(roster.encode().is_err());
+}

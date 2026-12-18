@@ -141,7 +141,8 @@ impl Seat {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roster {
-    /// Ascending non-neutral player IDs determine group allocation order.
+    /// Ascending player IDs determine group allocation order. Native matches
+    /// include Gaia at ID zero before the playable seats.
     pub seats: Vec<Seat>,
     /// Preserve both team and member order. One player can belong to
     /// multiple alliances, but cannot appear twice in a single team.
@@ -153,13 +154,13 @@ impl Roster {
         if self.seats.is_empty() || self.teams.len() > u8::MAX as usize {
             return Err("invalid roster size");
         }
-        let mut previous = 0;
+        let mut previous = None;
         let mut slots = [false; PlayerId::MAX_SLOTS];
         for seat in &self.seats {
-            if seat.id.raw() <= previous {
-                return Err("expected increasing non-neutral player IDs");
+            if previous.is_some_and(|id| seat.id.raw() <= id) {
+                return Err("expected increasing player IDs");
             }
-            previous = seat.id.raw();
+            previous = Some(seat.id.raw());
             if seat.next_unit > 0xff_ffff {
                 return Err("invalid next unit number");
             }
@@ -385,7 +386,7 @@ impl Roster {
         };
         let mut input = Reader(bytes.strip_prefix(magic).ok_or("unknown roster")?);
         let [count] = input.read()?;
-        if usize::from(count) >= PlayerId::MAX_SLOTS {
+        if usize::from(count) > PlayerId::MAX_SLOTS {
             return Err("invalid seat count");
         }
         let mut seats = Vec::new();
