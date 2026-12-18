@@ -81,7 +81,7 @@ pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) 
 /// # Safety
 /// `p` came from [`new_players`] and is not used again.
 pub(super) fn delete_players(p: P) {
-    drop(super::persistent::take::<PlayerChunk>(p));
+    super::persistent::retire::<PlayerChunk>(p);
 }
 
 impl super::persistent::ChunkTag for PlayerChunk {

@@ -151,7 +151,7 @@ struct ChecksumChunk {
 }
 
 /// Only these chunks hold an object that may transfer into the running world.
-/// Keep the tag as the first word, compatible with all other chunk allocations.
+/// The discriminant is the tag written to the save file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub(super) enum ObjectKind {
@@ -284,6 +284,13 @@ pub(super) fn register<T: ChunkTag + Send + Sync + 'static>(value: T) -> P {
 pub(super) fn chunk<T: Send + Sync + 'static>(p: P) -> Arc<T> {
     CHUNKS.get(p).expect("live save chunk").value.clone().downcast().expect("correct save chunk type")
 }
+// Retire lookup immediately while allowing a reader to finish its snapshot.
+pub(super) fn retire<T: Send + Sync + 'static>(p: P) {
+    let Some(entry) = CHUNKS.remove(p) else { return };
+    assert!(entry.value.is::<T>(), "incorrect save chunk type");
+}
+
+// Objects and staged calamities transfer ownership into a teardown operation.
 pub(super) fn take<T: Send + Sync + 'static>(p: P) -> T {
     let entry = CHUNKS.take(p);
     Arc::try_unwrap(entry.value.downcast::<T>().expect("correct save chunk type"))
@@ -540,13 +547,13 @@ impl ChunkKind {
 pub(crate) fn delete_handle(p: P, world: &mut ee_sim::World) {
     let Some(kind) = ChunkKind::of(p) else { return };
     match kind {
-        ChunkKind::Checksum => drop(take::<ChecksumChunk>(p)),
-        ChunkKind::Seed => drop(take::<SeedChunk>(p)),
-        ChunkKind::Camera => drop(take::<CameraChunk>(p)),
+        ChunkKind::Checksum => retire::<ChecksumChunk>(p),
+        ChunkKind::Seed => retire::<SeedChunk>(p),
+        ChunkKind::Camera => retire::<CameraChunk>(p),
         ChunkKind::Object(_) => take::<ObjectChunk>(p).release(world),
         ChunkKind::Players => super::persist_parts::delete_players(p),
-        ChunkKind::World => drop(take::<WorldChunk>(p)),
-        ChunkKind::Multiplayer => drop(take::<MultiplayerChunk>(p)),
+        ChunkKind::World => retire::<WorldChunk>(p),
+        ChunkKind::Multiplayer => retire::<MultiplayerChunk>(p),
         ChunkKind::Calamities => super::persist_parts::delete_calamities(p),
     }
 }
@@ -848,6 +855,21 @@ mod tests {
         for p in [checksum, camera, seed, world] {
             delete_handle(p, sim_world);
         }
+    }
+
+    #[test]
+    fn released_chunk_keys_cannot_read_or_delete_another_save() {
+        let mut world = ee_sim::World::new();
+        let old = new_seed(7);
+        let retained = chunk::<SeedChunk>(old);
+        delete_handle(old, &mut world);
+        let live = new_seed(17);
+        assert_ne!(old, live);
+        assert_eq!(tag_of(old), 0);
+        assert_eq!(retained.value.load(Ordering::Relaxed), 7);
+        delete_handle(old, &mut world);
+        assert_eq!(seed_value(live), 17);
+        delete_handle(live, &mut world);
     }
 
     #[test]

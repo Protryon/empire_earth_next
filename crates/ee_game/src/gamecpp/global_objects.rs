@@ -416,7 +416,6 @@ thread_local! {
     static STATE_CHECKSUMS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
-/// gGamePreferences.mSettings' plain members.
 // Legacy map callbacks run during the lifetime of the map published by the
 // world. A tile belongs to that same map, so both access paths share a lock.
 // Do not carry a handle across world replacement or call game code while editing.
@@ -449,6 +448,7 @@ pub(super) fn rasterizer_name() -> UString {
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
     edit_record(&SETTINGS, settings_addr(), SET_RASTERIZER_NAME, |s: &mut UString| s.assign_bytes(bytes))
 }
+/// gGamePreferences.mSettings' plain members.
 static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
 /// the session's `RTSWorld` record.
 static WORLD_RTS: RecordLock = RecordLock::new("the session's RTSWorld record", &WORLD_RTS_HELD);
@@ -1052,6 +1052,19 @@ mod tests {
     }
 
     #[test]
+    fn tile_access_cannot_overlap_an_edit_of_its_map() {
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.reserve_tiles(1);
+        let (_, tile) = map.take_next_tile(3.0).unwrap();
+        let key = map.as_handle() as usize;
+        let tile = tile as usize;
+        assert!(panics(|| edit_map(key, |_| with_tile(tile, |_| ()))));
+        assert!(panics(|| with_map(key, |_| edit_tile(tile, |_| ()))));
+        edit_tile(tile, |t| t.set_height(4.0));
+        assert_eq!(with_tile(tile, |t| t.height()), 4.0);
+    }
+
+    #[test]
     fn settings_reads_nest_and_writes_cannot_alias() {
         let zoom = with_settings(|outer| with_settings(|inner| (outer.mZoomEnabled, inner.mZoomEnabled)));
         assert_eq!(zoom.0, zoom.1);
@@ -1194,7 +1207,10 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 19);
+        assert_eq!(OBJECTS.len(), 16);
+        for retired in ["gAmbientSoundManager", "gGraphicsThreadName", "gDataPreLoadingThreadName"] {
+            assert!(!OBJECTS.iter().any(|o| o.0 == retired));
+        }
         assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
         assert_eq!(REFS.len(), 19);

@@ -59,7 +59,7 @@ impl SeaxHost for Rec {
     fn place_camera(&mut self, unit: usize, t: &GeTransformation, _sim_world: &mut ee_sim::World) {
         assert!(self.camera.replace((self.calls.len(), unit, *t)).is_none());
     }
-    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
+    fn snapshot_units(&mut self, x: i32, y: i32, _world: &ee_sim::World) -> Vec<u64> {
         assert_eq!((x, y), (3, 4));
         self.units.clone()
     }

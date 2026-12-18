@@ -90,7 +90,7 @@ pub(crate) fn native(
     let u_class = |u: usize, sim_world: &ee_sim::World| unit_class_in(u, sim_world);
     let u_player = |u: usize, sim_world: &mut ee_sim::World| unit_player_in(u, sim_world);
     let u_complex = |u: usize, sim_world: &ee_sim::World| complex_of_in(u, sim_world);
-    use crate::gamecpp::map::editor_tile_at;
+
     Some(match op {
         SEW_CLIFFS => {
             crate::gamecpp::map_more::update_cliffs(owner?, map(), [l(0), l(1), l(2), l(3)]);
@@ -298,28 +298,31 @@ pub(crate) fn native(
             0
         }
         SET_Z => {
-            sim_world.map_mut().expect("editor map").terrain.set_z(u(0), u(1), f[0]);
+            crate::gamecpp::map::terrain_mut_in(sim_world).set_z(u(0), u(1), f[0]);
             0
         }
         NORMAL => {
-            sim_world.map_mut().expect("editor map").terrain.compute_vertex_normal(u(0), u(1));
+            crate::gamecpp::map::terrain_mut_in(sim_world).compute_vertex_normal(u(0), u(1));
             0
         }
         SHORELINES => {
-            sim_world.map_mut().expect("editor map").terrain.compute_shorelines(u(0), u(1));
+            crate::gamecpp::map::terrain_mut_in(sim_world).compute_shorelines(u(0), u(1));
             0
         }
         WATER_COLOR => {
-            sim_world.map_mut().expect("editor map").terrain.set_water_color_set(u(0), u(1));
+            crate::gamecpp::map::terrain_mut_in(sim_world).set_water_color_set(u(0), u(1));
             0
         }
         EE_SCREENS_SEAX_MESH_SET_WATER => {
-            sim_world.map_mut().expect("editor map").terrain.set_is_water(u(0), u(1), i(2) != 0);
+            crate::gamecpp::map::terrain_mut_in(sim_world).set_is_water(u(0), u(1), i(2) != 0);
             0
         }
         // the map's tiles and their unit lists
         EE_SCREENS_SEAX_TILE_HEIGHT => {
-            let Some(z) = editor_tile_at(crate::gamecpp::map::map_in(sim_world), i(0), i(1), |tile| tile.height())
+            let Some(z) = sim_world
+                .map_by_handle(crate::gamecpp::map::map_in(sim_world) as u64)
+                .and_then(|map| map.tile(i(0).into(), i(1).into()))
+                .map(|tile| tile.height())
             else {
                 return Some(0);
             };
@@ -327,7 +330,12 @@ pub(crate) fn native(
             1
         }
         EE_SCREENS_SEAX_TILE_SET_HEIGHT => {
-            editor_tile_at(crate::gamecpp::map::map_in(sim_world), i(0), i(1), |tile| tile.set_height(f[0]));
+            if let Some(tile) = sim_world
+                .map_by_handle_mut(crate::gamecpp::map::map_in(sim_world) as u64)
+                .and_then(|map| map.tile_mut(i(0).into(), i(1).into()))
+            {
+                tile.set_height(f[0]);
+            }
             0
         }
         SEP_TERRAIN_PITCH => {

@@ -171,21 +171,13 @@ impl SeaxHost for Seax<'_> {
         });
     }
 
-    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        #[cfg(not(test))]
-        {
-            crate::gamecpp::map::editor_tile_at(
-                crate::gamecpp::records::world_rts(&self.0.expect("editor session").shared()).mMap as usize,
-                x,
-                y,
-                |tile| tile.unit_snapshot(),
-            )
+    fn snapshot_units(&mut self, x: i32, y: i32, world: &ee_sim::World) -> Vec<u64> {
+        let map = crate::gamecpp::map::map_in(world);
+        world
+            .map_by_handle(map as u64)
+            .and_then(|map| map.tile(x.into(), y.into()))
+            .map(|t| t.unit_snapshot())
             .unwrap_or_default()
-        }
-        #[cfg(test)]
-        {
-            unreachable!("no live editor map in tests at ({x}, {y})")
-        }
     }
 
     fn elevation_tool(&self) -> crate::editor::editor_elevation::ElevationTool {

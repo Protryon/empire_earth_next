@@ -290,7 +290,7 @@ pub trait SeaxHost {
     fn pending_unit(&mut self, player: usize, index: usize, sim_world: &ee_sim::World) -> Option<usize>;
     fn queue_pending(&mut self, player: usize, index: usize, sim_world: &mut ee_sim::World);
     fn place_camera(&mut self, unit: usize, t: &GeTransformation, sim_world: &mut ee_sim::World);
-    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
+    fn snapshot_units(&mut self, x: i32, y: i32, world: &ee_sim::World) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::editor::editor_elevation::ElevationTool;
     /// The elevation files: a new spec (`_SPEC_NEW`) in the elevation maps' directory (`_SPEC_DIRECTORY`), its
     /// complete file name, its open for reading (`_SPEC_OPEN`), reads, close (`_SPEC_CLOSE`) and deletion
@@ -426,7 +426,7 @@ pub fn tile_units<H: SeaxHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) -> Vec<(usize, bool)> {
     let mut out = Vec::new();
-    for handle in h.snapshot_units(x, y) {
+    for handle in h.snapshot_units(x, y, sim_world) {
         let mut unit = handle as usize;
         if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[], sim_world) != 0 {
             loop {

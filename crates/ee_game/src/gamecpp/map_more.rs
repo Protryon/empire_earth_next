@@ -30,13 +30,12 @@ const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
 fn scoped(m: P, kind: u32, args: [i32; 6], rect: [i32; 4], edit: impl FnOnce()) {
     let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit();
-    let finish = |map| crate::app::map_capture::capture_map_leave(outer, map, kind, args, rect);
     if m == 0 {
-        finish(None)
+        crate::app::map_capture::capture_map_leave(outer, None, kind, args, rect);
     } else {
         super::global_objects::with_map(m, |map| {
             crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect)
-        })
+        });
     }
 }
 

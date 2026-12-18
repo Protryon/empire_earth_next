@@ -15,7 +15,7 @@ impl<T> Slots<T> {
     pub(crate) fn insert(&self, value: T) -> usize {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let key = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_add(1))
             .expect("handle space exhausted");
         self.0.lock().unwrap().insert(key, Arc::new(value));
         key

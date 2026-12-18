@@ -44,6 +44,11 @@ pub(crate) fn terrain_in(sim_world: &ee_sim::World) -> &TerrainField {
     &sim_world.map_by_handle(map_in(sim_world) as u64).expect("published world map").terrain
 }
 
+pub(crate) fn terrain_mut_in(world: &mut ee_sim::World) -> &mut TerrainField {
+    let key = map_in(world);
+    &mut world.map_by_handle_mut(key as u64).expect("published world map").terrain
+}
+
 /// `gWorld.mNumPlayers`.
 pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
     i64::from(super::records::PublishedWorld::from_world(sim_world).count)
@@ -65,21 +70,6 @@ pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
     with_map(m, |map| map.tile(i64::from(x as u32), i64::from(y as u32)).map_or(0, |tile| tile.as_handle() as P))
 }
 
-/// Look the tile up by coordinates on each editor operation. Neither a raw
-/// address nor a borrow can survive a map replacement between statements.
-#[cfg(not(test))]
-pub(crate) fn editor_tile_at<T>(
-    map: P,
-    x: i32,
-    y: i32,
-    apply: impl FnOnce(&mut ee_sim::world::Tile) -> T,
-) -> Option<T> {
-    if map == 0 {
-        return None;
-    }
-    edit_map(map, |m| m.tile_mut(i64::from(x), i64::from(y)).map(apply))
-}
-
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
 pub(crate) fn rts_create(
     owner: &crate::sim_world::WorldCell,
@@ -91,7 +81,13 @@ pub(crate) fn rts_create(
     sim_world: &mut ee_sim::World,
 ) {
     release_tile_holders(owner, m, sim_world);
-    edit_map(m, |map| crate::rts::map::create(map, width, height, players, create_tiles));
+    crate::rts::map::create(
+        sim_world.map_by_handle_mut(m as u64).expect("installed map"),
+        width,
+        height,
+        players,
+        create_tiles,
+    );
 }
 
 /// `gWorld.GetUnit(id)` (0: none).
@@ -172,8 +168,13 @@ pub(crate) fn tile_doppelgangers(t: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 /// Detach one tile list before each sequence of callbacks. A final release
 /// can destroy a unit and re-enter the map, so no tile borrow survives it.
 fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
-    for i in 0..with_map(m, |map| map.tile_array_len()) {
-        let Some(units) = edit_map(m, |map| map.tile_by_array_index_mut(i).map(|tile| tile.take_units())) else {
+    let Some(map) = sim_world.map_by_handle(m as u64) else { return };
+    for i in 0..map.tile_array_len() {
+        let Some(units) = sim_world
+            .map_by_handle_mut(m as u64)
+            .and_then(|map| map.tile_by_array_index_mut(i))
+            .map(|tile| tile.take_units())
+        else {
             break;
         };
         for unit in units {
@@ -244,20 +245,23 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee
     if map_in(sim_world) == m {
         crate::rts::frame::release_map(owner);
     }
-    free_unit_regions(m);
-    free_effect_regions(m);
+    let Some(map) = sim_world.map_by_handle_mut(m as u64) else { return };
+    map.clear_unit_regions();
+    EffectRegions::free(map.effect_regions());
     release_tile_holders(owner, m, sim_world);
-    edit_map(m, |map| map.clear_tiles());
+    let Some(map) = sim_world.map_by_handle_mut(m as u64) else { return };
+    map.clear_tiles();
     let mut render = owner.terrain_views.take(m);
     let water = render.global_water_set().0;
     terrain_mesh(&mut render, water as i64, false);
-    let n = (rts(m).mSize.wrapping_add(1)) as u32;
+    let n = map.rts.mSize.wrapping_add(1) as u32;
     for x in 0..n {
         for y in 0..n {
-            if with_map(m, |map| map.terrain.is_valid_tile(x, y))
-                && db_media::terrain_get(texture_set_id(m, x, y) as i32).is_some()
-            {
-                terrain_mesh(&mut render, texture_set_id(m, x, y) as i64, false);
+            if map.terrain.is_valid_tile(x, y) {
+                let id = map.terrain.tile(x, y).texture_set_id;
+                if db_media::terrain_get(id as i32).is_some() {
+                    terrain_mesh(&mut render, id as i64, false);
+                }
             }
         }
     }

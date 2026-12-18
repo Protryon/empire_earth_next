@@ -1,29 +1,13 @@
-//! The Rust records the C++ game objects derive from, at the world layout's offsets (ee_sim world layout.rs:
-//! `EEWorldLayoutRegister` registers them from the build's own `static_cast`s): a unit's `EeUnitsRtsUnitFields`,
-//! `EeUnitsUnitFields` and `EeUnitsComplexUnitFields`, a class's `EeUnitsUnitClassFields`, a player's
-//! `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` (were EEGameOps.cpp's `UnRts`,
-//! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
-//! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
+//! Resolve units, classes and players in the supplied simulation world.
+//! Access shared header records through their family's scoped operations.
+//! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::world::heads::CalamityHead;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::P;
-
-/// The record at a head's `offset` in `object` (ee_sim world heads.rs: an `offset_of!`, checked at start-up).
-fn at_head<T>(object: P, offset: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(object + offset)
-}
-
-/// A calamity's plain members (`EeCalamityFields`, its first base).
-pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
-    at_head(c, core::mem::offset_of!(CalamityHead, fields))
-}
 
 pub use super::global_objects::{
     calamity_class, calamity_fields, calamity_links, contagion_functor, edit_calamity, edit_calamity_class,
@@ -169,12 +153,6 @@ pub fn cal_tile(c: P) -> [u32; 2] {
     [t.mX, t.mY]
 }
 
-/// A calamity class's record (`EECalamityClass`'s only base and its only data: no vtable, no member of its own, so the
-/// record is at the class's address; game core round 25, was the KlFields case).
-pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
-    kl as *mut _
-}
-
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
 pub fn world_options_ptr(w: P) -> P {
     w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
@@ -198,21 +176,6 @@ pub fn edit_state_options<R>(st: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R
 /// Change `gGameState.mGameOptions`' plain members.
 pub fn edit_g_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_state_options(super::global_objects::state(), f)
-}
-
-/// A unit's `RTSUnit` record.
-pub fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
-    at_head(u, core::mem::offset_of!(Unit, rts))
-}
-
-/// An `EEUnit`'s record.
-pub fn un_fields(u: P) -> *mut EeUnitsUnitFields {
-    at_head(u, core::mem::offset_of!(Unit, unit))
-}
-
-/// An `EEComplexUnit`'s record.
-pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
-    at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
 /// A short-lived snapshot of the published map and game slots, including players
@@ -296,11 +259,6 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
 /// Resolve a unit class in the caller's arena.
 pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
     with_class_at_in(world, k, |c| c.handle() as P).unwrap_or(0)
-}
-
-/// An `EEUnitClass`'s record.
-pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
-    at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
@@ -716,13 +674,16 @@ mod tests {
     }
 
     #[test]
-    fn the_records_are_the_object_plus_the_struct_offsets() {
-        let o: P = 0x1000;
-        // a unit's records are at `Unit`'s field offsets
-        assert_eq!(un_rts(o) as P, 0x1000 + core::mem::offset_of!(Unit, rts));
-        assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
-        assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
-        assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
+    fn removed_unit_keys_cannot_select_a_replacement() {
+        let mut world = ee_sim::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let removed = world.units_mut().remove(id).unwrap();
+        let (next, next_handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        assert_ne!(next, id);
+        assert!(try_with_unit_in(handle as P, |_| (), &world).is_none());
+        assert!(read_unit_in(UnitKey::Id(id), |_, _| Some(()), &world).is_none());
+        assert_eq!(arena_unit_id_in(next_handle, &world), Some(next));
+        drop(removed);
     }
 
     #[test]

@@ -331,7 +331,7 @@ pub trait GraphicsPlat {
         thread: &ee_base::ts::MessageThread,
         priority: ee_base::ts::ThreadPriority,
     ) -> i32;
-    /// Names the thread `gGraphicsThreadName`.
+    /// Names the graphics thread.
     fn thread_set_name(&mut self, thread: &ee_base::ts::MessageThread);
     fn thread_receive(
         &mut self,
@@ -424,6 +424,7 @@ const FAILED: i32 = 9;
 const MESSAGE_QUIT: u32 = 0x401;
 
 static RECORDS: crate::gamecpp::slots::Slots<Mutex<EeRtsGraphicsFields>> = crate::gamecpp::slots::Slots::new();
+#[cfg(not(test))]
 pub(crate) fn allocate() -> GraphicsId {
     GraphicsId::from_raw(RECORDS.insert(Mutex::default())).unwrap()
 }
