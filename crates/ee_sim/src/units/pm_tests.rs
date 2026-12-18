@@ -1082,6 +1082,20 @@ fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
 }
 
 #[test]
+fn aircraft_motion_uses_the_post_docking_pose_once() {
+    let (mut host, _, plane) = deck_world();
+    host.u(plane).cx.mAngularVelocity.yaw = 0.75;
+    let start = host.aircraft_start(plane, true);
+    assert_eq!(start.command, ACTION_TAXI);
+    assert_eq!(start.yaw_rate, 0.75);
+    assert_eq!(start.pose.m, host.u(plane).location.m);
+    assert_ne!(start.pose.z(), 0.2);
+    let turn = host.aircraft_start(plane, false);
+    assert_eq!(turn.pose.m, start.pose.m);
+    assert_eq!(host.routed, vec![plane]);
+}
+
+#[test]
 fn follow_carrier_places_the_plane_along_the_deck() {
     let (mut w, carrier, plane) = deck_world();
     let u = w.view_of(plane);
