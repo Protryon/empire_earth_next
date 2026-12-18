@@ -62,9 +62,13 @@ trait UnloadState {
     fn get(&mut self, goal: u64) -> Unload;
     fn put(&mut self, goal: u64, state: Unload);
     fn take(&mut self, goal: u64) -> Option<Unload>;
+    fn repair(&mut self, goal: u64, major: u32, minor: u32) -> i32;
 }
 
 impl UnloadState for crate::World {
+    fn repair(&mut self, goal: u64, major: u32, minor: u32) -> i32 {
+        restore(self, goal, None, major, minor)
+    }
     fn get(&mut self, goal: u64) -> Unload {
         match self.goals().kind_state(goal) {
             Some(GoalKind::Unload(u)) => *u,
@@ -91,6 +95,9 @@ struct UnloadOrder<'a> {
 }
 
 impl UnloadState for UnloadOrder<'_> {
+    fn repair(&mut self, goal: u64, major: u32, minor: u32) -> i32 {
+        super::goal_obj::GoalLinks::SavedUnload { snapshot: self.snapshot.take(), major, minor }.run(self.owner, goal)
+    }
     fn get(&mut self, goal: u64) -> Unload {
         if let Some(state) = self.snapshot.take() {
             return state;
@@ -159,7 +166,6 @@ impl Departure {
 }
 
 pub trait UnloadHost: GoalHost {
-    fn restore_carrier(&mut self, id: u32) -> Option<Carrier>;
     fn carrier(&mut self, unit: u64) -> Carrier;
     /// Computer players recalculate the stop for a citizen in the first cargo slot.
     fn departure(&mut self, unit: u64) -> Departure;
@@ -509,9 +515,15 @@ fn load(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &
 
 /// `RepairPointers`: the transport from its id (the unit's complex unit, referenced) and its range; saves up to
 /// 0.218 take the unload tile for all three tiles; 0.
-fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &mut dyn UnloadHost) -> i32 {
-    let mut u = state.get(goal);
-    if let Some(carrier) = host.restore_carrier(u.transport.saved_id()) {
+pub(super) fn restore(world: &mut crate::World, goal: u64, snapshot: Option<Unload>, major: u32, minor: u32) -> i32 {
+    let order = snapshot.unwrap_or_else(|| world.get(goal));
+    let carrier = super::rust_goal::restore_carrier_in(world, order.transport.saved_id());
+    world.put(goal, repaired(order, carrier, major, minor));
+    0
+}
+
+fn repaired(mut u: Unload, carrier: Option<Carrier>, major: u32, minor: u32) -> Unload {
+    if let Some(carrier) = carrier {
         u.transport = Held::of(carrier.unit);
         u.range = carrier.range_squared();
         if major == 0 && minor <= VERSION_TILES {
@@ -521,8 +533,7 @@ fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host:
     } else {
         u.transport = Held::None;
     }
-    state.put(goal, u);
-    0
+    u
 }
 
 struct BodyReq {
@@ -562,7 +573,7 @@ fn body_with(state: &mut impl UnloadState, req: BodyReq, io: &mut EeUnitsGoalIo,
         GoalAction::Start => start(state, goal, a, host),
         GoalAction::Save => return i64::from(save(state, goal, host)),
         GoalAction::Load => return i64::from(load(state, goal, a as u32, b as u32, host)),
-        GoalAction::Repair => return i64::from(repair(state, goal, a as u32, b as u32, host)),
+        GoalAction::Repair => return i64::from(state.repair(goal, a as u32, b as u32)),
         GoalAction::Evaluate => return i64::from(evaluate(state, goal, a, b as i64, host)),
         GoalAction::ReplaceUnit => replace_unit(state, goal, a, b, host),
         GoalAction::Suits => return i64::from(state.get(goal).transport.object() != 0 && a != 0),
@@ -741,15 +752,18 @@ mod tests {
         }
     }
 
+    fn repair(state: &mut crate::World, goal: u64, major: u32, minor: u32, host: &mut World) -> i32 {
+        let order = state.get(goal);
+        let unit = host.find_unit(order.transport.saved_id(), false);
+        let carrier = (unit != 0).then(|| {
+            host.reference(unit);
+            host.carrier(unit)
+        });
+        state.put(goal, repaired(order, carrier, major, minor));
+        0
+    }
+
     impl UnloadHost for World {
-        fn restore_carrier(&mut self, id: u32) -> Option<Carrier> {
-            let unit = self.find_unit(id, false);
-            if unit == 0 {
-                return None;
-            }
-            self.reference(unit);
-            Some(self.carrier(unit))
-        }
         fn carrier(&mut self, unit: u64) -> Carrier {
             Carrier {
                 unit,

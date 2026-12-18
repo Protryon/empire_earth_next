@@ -1322,24 +1322,16 @@ pub(super) fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::Unit
     }
 }
 
-struct RestoreCarrier(u32);
-impl super::goal_obj::GoalMutation for RestoreCarrier {
-    type Pending = Option<Carrier>;
-    fn prepare_in(self, world: &mut crate::World) -> Option<Carrier> {
-        let unit = saved_complex(world, self.0)?;
-        if let Some(key) = world.units().id_of_handle(unit) {
-            world.units_mut().add_holder(key);
-        }
-        let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-        Some(carrier_in(world, unit, &view))
+pub(super) fn restore_carrier_in(world: &mut crate::World, id: u32) -> Option<Carrier> {
+    let unit = saved_complex(world, id)?;
+    if let Some(key) = world.units().id_of_handle(unit) {
+        world.units_mut().add_holder(key);
     }
+    let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+    Some(carrier_in(world, unit, &view))
 }
 
 impl UnloadHost for OpHost<'_> {
-    fn restore_carrier(&mut self, id: u32) -> Option<Carrier> {
-        use super::goal_obj::GoalMutation;
-        RestoreCarrier(id).commit_for(self.owner)
-    }
     fn carrier(&mut self, unit: u64) -> Carrier {
         read_unit_for(self.owner, unit, |w, u| carrier_in(w, unit, u))
     }
@@ -2872,9 +2864,9 @@ mod work_site_tests {
         assert!(host.carried(unit, passenger, true));
         assert!(!host.carried(passenger, unit, false));
         let holders = host.owner.inspect(|w| w.units().holders(key).unwrap());
-        let restored = host.restore_carrier(11).unwrap();
+        let restored = restore_carrier_in(&mut session.0.lock().unwrap(), 11).unwrap();
         assert_eq!((restored.unit, restored.range), (unit, 3.25));
-        assert!(host.restore_carrier(12).is_none());
+        assert!(restore_carrier_in(&mut session.0.lock().unwrap(), 12).is_none());
         assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(holders + 1));
         assert_eq!(host.transport_class(unit), Some(ship_class));
         let before = host.carrier(unit);
