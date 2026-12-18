@@ -225,13 +225,13 @@ impl MoveHost for ClsGame<'_> {
         &mut self,
         (class, unit): (u64, u64),
         attack: u64,
-        approach: Option<(Ge3DPoint, Ge3DPoint)>,
-    ) -> Option<(i32, Option<Ge3DPoint>)> {
+        approach: Option<(u64, Ge3DPoint, Ge3DPoint)>,
+    ) -> mv::DetourStart {
         // Goal-location callbacks precede this edit. Only a first sidestep
         // needs to leave the arena before resetting the attack and reading the path.
         self.owner.update(|world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
-            if let Some((position, target)) = approach {
+            if let Some((path_goal, position, target)) = approach {
                 if let Some((u, Some(class))) = rec::unit_and_class_in(step.world, unit) {
                     let sphere = class.fields.mInnerCollisionSphere;
                     let range = sphere + sphere + 5.;
@@ -252,13 +252,16 @@ impl MoveHost for ClsGame<'_> {
                             };
                             step.drop_path();
                             if first {
-                                return None;
+                                return mv::DetourStart::Sidestep(mv::retarget_candidate(
+                                    step.world, attack, path_goal,
+                                ));
                             }
                         }
                     }
                 }
             }
-            Some(step.begin_route(class, attack))
+            let (count, first) = step.begin_route(class, attack);
+            mv::DetourStart::Route(count, first)
         })
     }
     fn change_motion(&mut self, unit: u64, change: mv::MotionChange) {
@@ -297,10 +300,6 @@ impl MoveHost for ClsGame<'_> {
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool {
         uu_ffi::tile_top_above_in(self.owner, [x, y], 0.0, true).0
     }
-    fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile> {
-        // `EEGetUnitTiles` (53) on an empty vector, noted as its entry point notes it
-        crate::units::uu_ffi::unit_tiles_in(self.owner, unit, margin)
-    }
     fn tile_line(
         &mut self,
         capture: &crate::units::uu_line::CombatCapture,
@@ -332,7 +331,7 @@ impl MoveHost for ClsGame<'_> {
         (class, unit): (u64, u64),
         count: i32,
         tile: Tile,
-    ) -> Option<(i32, Option<mv::Obstacle>, crate::units::uu_line::CombatCapture)> {
+    ) -> Option<(i32, crate::units::uu_line::CombatCapture)> {
         // Destination callbacks may have replaced the path. Keep the original count.
         self.owner.update(|world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
@@ -344,19 +343,28 @@ impl MoveHost for ClsGame<'_> {
             }) {
                 return None;
             }
+            // The blocker and its footprint are both simulation data. Record
+            // the footprint before appending its tiles to the bounded path.
+            let world = &*step.world;
             let u = rec::unit_in(world, unit);
             let index = mv::Route::read(world, class, u).bounded_index(count);
             let blocker = u.and_then(|u| world.units().get(u.complex.mBlockingUnit?));
-            let obstacle = blocker.map(|b| {
+            let (single, footprint) = if let Some(b) = blocker {
                 let radius =
                     b.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere);
                 if radius >= 2. {
-                    mv::Obstacle::Footprint(b.as_handle())
+                    (None, uu_ffi::unit_tiles_matching(world, b.as_handle(), 0., None))
                 } else {
-                    mv::Obstacle::One([b.rts.mTileX, b.rts.mTileY])
+                    (Some([b.rts.mTileX, b.rts.mTileY]), Vec::new())
                 }
-            });
-            Some((index, obstacle, crate::units::uu_line::CombatCapture::new(&world.shared.recording)))
+            } else {
+                (None, Vec::new())
+            };
+            let capture = crate::units::uu_line::CombatCapture::new(&world.shared.recording);
+            if let Some(motion) = step.motion() {
+                mv::MotionChange::Blocked { single, footprint }.apply(motion.cx);
+            }
+            Some((index, capture))
         })
     }
     fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
@@ -397,9 +405,6 @@ impl MoveHost for ClsGame<'_> {
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
         use goal_obj::GoalMutation;
         (attack, change).commit_for(self.owner);
-    }
-    fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64> {
-        super::uu_cases::read_records_in(self.owner, |view| mv::retarget_candidate(view.0, attack, goal))
     }
     fn failed_detour(&mut self, unit: u64, goal: u64) {
         RoutePlan::FailedDetour(goal, None).apply(self.owner, unit);
