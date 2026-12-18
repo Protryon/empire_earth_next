@@ -507,6 +507,24 @@ fn plan_dropoff_queues_takes_or_moves_beside_the_storage() {
 }
 
 #[test]
+fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
+    let mut m = Mock::new();
+    let resource = m.soldier(7., 8.);
+    let worker = m.soldier(1., 0.);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
+    let mut cursor = Plan::new(group);
+    assert_eq!(cursor.advance(&m), None);
+    // Delivery changes the resource before the continent test can run.
+    m.set(resource, |s| s.tile_x = 90);
+    m.can_get_to = false;
+    plan_from(&mut m, cursor);
+    assert_eq!(m.plan_reads.get(), 1);
+    assert!(m.has(&format!("act {worker} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(m.log.iter().any(|line| line.starts_with("new location") && line.contains("[7.0, 8.0, 0.0]")));
+}
+
+#[test]
 fn unchanged_gather_goal_continues_to_the_next_member_in_the_same_read() {
     let mut m = Mock::new();
     let resource = m.soldier(7., 8.);
