@@ -349,6 +349,9 @@ impl Idle {
         // The herd archive checks membership in both directions and binds
         // fresh handles after unit installation. Never serialize the alias.
         restored.mHerd = cx.mHerd;
+        // Parts checks reciprocal IDs and the independent holder on each side.
+        restored.mPreviousPart = cx.mPreviousPart;
+        restored.mNextPart = cx.mNextPart;
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {
