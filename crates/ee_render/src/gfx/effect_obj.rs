@@ -330,6 +330,7 @@ pub struct EeGfxEffectAnswers3D {
         r: &mut EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
+        x: &mut DrawList,
     ) -> i32,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
@@ -2143,8 +2144,6 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
 struct DrawQueuedHost<'a> {
     queued: &'a QueuedEffect,
     ground_cursor: usize,
-    /// the command confirmation textures, read from the held system before the pass
-    command_textures: &'a [EeGfxTexture; 3],
 }
 
 impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
@@ -2194,9 +2193,6 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn terrain_z(&mut self, _: f32, _: f32) -> f32 {
         debug_assert!(false, "DrawPass2..6 invoked 2D terrain_z");
         0.0
-    }
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture {
-        self.command_textures[(index as usize).min(2)]
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
@@ -2306,15 +2302,9 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
     EeGfxTexture::loaded(texture)
 }
 
-fn draw_queued_effect(
-    system: &mut System,
-    queued: &QueuedEffect,
-    op: EeGfxEffect3DOp,
-    raster: &EeGfxRaster,
-    command_textures: &[EeGfxTexture; 3],
-) {
+fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, raster: &EeGfxRaster) {
     let mut record = queued.record.clone();
-    let mut host = DrawQueuedHost { queued, ground_cursor: 0, command_textures };
+    let mut host = DrawQueuedHost { queued, ground_cursor: 0 };
     raster.drawn_in(system, op.draws(), |l| {
         if queued.is_2d {
             effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
@@ -2340,16 +2330,12 @@ pub fn queues_draw(system: &mut System, pass: u32) {
     let entries: Vec<(u64, Vec<Arc<QueuedEffect>>)> =
         QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let raster = world().raster;
-    let command_textures = {
-        let tables = system.renderer().raster_tables();
-        [0, 1, 2].map(|i| crate::gfx::ro_units::command_texture_in(tables.media, i))
-    };
     for (texture, effects) in entries {
         if pass != 3 {
             crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
-            draw_queued_effect(system, queued, op, raster, &command_textures);
+            draw_queued_effect(system, queued, op, raster);
         }
         if pass != 3 {
             crate::gfx::effect_batch::BatchRecorder::new(raster, system).flush_all();

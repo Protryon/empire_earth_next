@@ -242,14 +242,14 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_scale(model, size);
     x.model_opacity(model, value);
     if c.draw_state == 0 {
-        let texture = h.command_texture(1);
+        let texture = h.command_texture(x, 1);
         x.model_texture(model, texture);
     } else if c.draw_state == 3 {
-        let texture = h.command_texture(2);
+        let texture = h.command_texture(x, 2);
         x.texture_frame(texture, c.draw_frame);
         x.model_texture(model, texture);
     } else {
-        let texture = h.command_texture(0);
+        let texture = h.command_texture(x, 0);
         x.model_texture(model, texture);
     }
     let res = x.model_draw(model, 1.0);
