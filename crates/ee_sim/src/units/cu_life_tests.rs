@@ -1289,3 +1289,27 @@ fn native_class_flags_restore_collision_and_preserve_saved_motion() {
     assert_eq!(unit.mIsCollidable, 0);
     assert!(!unit.mCanBeHidden);
 }
+
+#[test]
+fn missing_pulse_palette_skips_only_the_color_update() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mIsTinted = true;
+    unit.complex.mCloaked = 100;
+    unit.complex.mColor.red = 0.75;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let start = world.fanaticism_colors;
+    let sample = PulseSample::begin(UnitStep::for_tick(&mut world, handle), 20).unwrap();
+    sample.tint().apply(UnitStep::for_tick(&mut world, handle));
+    assert_eq!(world.fanaticism_colors, start);
+    let cx = &world.units().get(key).unwrap().complex;
+    assert_eq!(cx.mColor.red, 0.75);
+    assert_eq!(cx.mCloaked, 100);
+    assert!(cx.mIsTinted);
+    assert!(FanaticismColors::sample(20, 80, -1, [0.; 6]).is_none());
+    assert!(PulseSample::begin(UnitStep::for_tick(&mut world, handle), 101).is_none());
+    let cx = &world.units().get(key).unwrap().complex;
+    assert_eq!(cx.mCloaked, 0);
+    assert!(!cx.mIsTinted);
+}
