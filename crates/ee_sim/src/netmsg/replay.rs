@@ -36,6 +36,10 @@ pub enum Supplement<'a> {
     #[default]
     None,
     Chat(&'a [u8]),
+    /// Other message strings (including empty ones). These are recorded
+    /// bytes only. A lobby field or filename does not authorize host I/O,
+    /// and a civilization request never implies a successful grant.
+    Text(&'a [u8]),
     /// Captured editor mode. Modes other than 9 and 10 do not edit a sphere.
     CollisionMode(i32),
     /// For a grant, capture the wire name or, when resource is nonzero,
@@ -384,7 +388,8 @@ impl Message<'_> {
                 let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
                 migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
-            // Only a recorded server approval commits the upgrades.
+            // Legacy requests omit the proposed name. New tapes retain
+            // it as Text. Only an explicit approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
             None if self.kind == t::CIV_UPGRADES_PURCHASED => {
                 let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
