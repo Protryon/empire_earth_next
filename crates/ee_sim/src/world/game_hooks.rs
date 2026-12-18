@@ -169,12 +169,8 @@ struct DeliveredDraw {
 }
 
 impl DeliveredDraw {
-    fn resume<R: Default>(self, world: &crate::World) -> ControlFlow<R, f32> {
-        if std::ptr::eq(self.source.0.as_ptr(), world.shared.as_ref()) {
-            ControlFlow::Continue(self.value)
-        } else {
-            ControlFlow::Break(R::default())
-        }
+    fn resume(self, world: &crate::World) -> Option<f32> {
+        std::ptr::eq(self.source.0.as_ptr(), world.shared.as_ref()).then_some(self.value)
     }
 }
 
@@ -533,9 +529,9 @@ impl dyn GameWorld + '_ {
             let result = self.edit_phase(|world| {
                 let input = match resumed.take() {
                     None => None,
-                    Some((state, draw)) => match draw.resume::<()>(world) {
-                        Break(()) => return (Break(T::default()), false),
-                        Continue(value) => Some((state, value)),
+                    Some((state, draw)) => match draw.resume(world) {
+                        None => return (Break(T::default()), false),
+                        Some(value) => Some((state, value)),
                     },
                 };
                 let (state, wait, publish) = match advance(world, input) {
@@ -1075,8 +1071,7 @@ fn delivered_draw_cannot_resume_after_replacement_even_if_the_old_session_surviv
     let delivered = wait.deliver(&store).unwrap();
     let seed = original.random.seed();
     store.update(|world| *world = crate::World::new());
-    let result: ControlFlow<Option<()>, f32> = store.inspect(|world| delivered.resume(world));
-    assert_eq!(result, ControlFlow::Break(None));
+    assert_eq!(store.inspect(|world| delivered.resume(world)), None);
     assert_ne!(seed, store.inspect(crate::World::gameplay_seed));
 }
 

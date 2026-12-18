@@ -98,11 +98,12 @@ python3 -I tools/port/sim_globals.py
 
 Report direct static sites and which phases no longer need an owner.
 Track remaining boundary acquisitions separately. The compiler probe
-counts uses of `inspect`, `update` and `prepare_update` on the session.
-The last method prepares an edit from a read and can stop without draining
-queued outputs. Count the site once even when most calls return early.
-When reporting two columns, include it in the update column. The probe
-recognizes older revisions containing only the first two methods.
+counts calls to `inspect`, `update`, `prepare_update` and `draw_phase` on
+the session. A prepared edit can stop without draining queued outputs.
+A draw phase can resume after an observer runs. Count each call site once,
+including read-only exits. Include both phase methods in the update column
+and exclude their internal calls to `edit_phase` to avoid double counting.
+Use the round 271 or newer probe for comparisons across this change.
 
 Concrete store access, shared session state and wrapper call chains
 require review. Replacing an owner with another
