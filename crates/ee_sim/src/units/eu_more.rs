@@ -330,7 +330,7 @@ pub(super) fn init_complex(world: &mut crate::World, unit: u64, class: u64, play
 /// No callbacks occur between simple-unit publication and its initial
 /// placement. Move without an update, preserving the off-map no-op.
 pub(super) fn create_simple(world: &mut crate::World, class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
-    let (_, unit) = publish(world, new_record(false), false, true);
+    let unit = publish_simple(world);
     init_start(world, unit, class, player, false);
     super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
     unit
@@ -365,6 +365,11 @@ fn new_record(complex: bool) -> Box<crate::world::Unit> {
 #[cfg(test)]
 pub(super) fn allocate_unit(complex: bool) -> u64 {
     Game.records(|w| publish(w, new_record(complex), complex, false).1)
+}
+
+/// Publish an unlinked, uninitialized simple unit for placement or load.
+pub fn publish_simple(world: &mut crate::World) -> u64 {
+    publish(world, new_record(false), false, true).1
 }
 
 /// A complex unit enters its first reset in the edit that publishes it.
@@ -436,9 +441,6 @@ pub mod game {
         fn invalidate(&mut self, unit: u64) {
             crate::units::player_roster::invalidate(self.owner, unit);
         }
-    }
-    pub fn new_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        Game::for_owner(owner).records(|world| publish(world, new_record(false), false, true).1)
     }
 }
 

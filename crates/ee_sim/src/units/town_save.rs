@@ -159,6 +159,9 @@ pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<P
                 }
                 if r == OK && size > 0 {
                     let mut read = 0;
+                    if host.remaining_bytes().is_some_and(|remaining| remaining < size as usize) {
+                        return (BEYOND_END, None);
+                    }
                     town.area.resize(size as usize, 0);
                     r = host.read_bytes(&mut town.area, &mut read);
                     if r == OK && read != size {

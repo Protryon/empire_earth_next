@@ -388,6 +388,17 @@ impl<'a> Run<'a> {
             return Advance::Profile { session: self.tick.session.clone(), player, time: self.tick.time };
         }
         self.pending = self.step_in(world);
+        // An earlier dispatch may have reentered the simulation. Sample
+        // the installed game clock anew before each Lua dispatch, including
+        // module load. The scheduler deadline can differ from the game time.
+        if matches!(
+            self.pending,
+            Some(Work::Start(_) | Work::Restore(..) | Work::Run(..) | Work::Player(TurnAction::Engine { .. }))
+        ) && matches!(self.scripts.source, VmSource::Standalone(_))
+            && self.scripts.world.view().is_none()
+        {
+            self.scripts.installed_time = Some(world.saved_physics().mGameTime);
+        }
         if self.pending.is_some() {
             Advance::Work
         } else {
@@ -460,7 +471,8 @@ impl<'a> Run<'a> {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
                     micro.pending = start.issue(session, deadline.player, scripts).then_some(deadline);
                 }
-                Work::Run(player, lua) => {
+                Work::Run(player, mut lua) => {
+                    lua.set_installed_time(scripts.installed_time);
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
                     let (lua, outcome) = micro_script(time, player, lua);
                     micro.returned = Some((player, lua));

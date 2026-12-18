@@ -52,6 +52,7 @@ impl VmSource<'_> {
 pub struct ScriptInputs<'a> {
     pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
     source: VmSource<'a>,
+    installed_time: Option<i32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     world: &'a WorldRead<'a>,
 }
@@ -64,7 +65,7 @@ impl<'a> ScriptInputs<'a> {
         token: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner, source: VmSource::Game(owner), catalog, world: token }
+        Self { owner, source: VmSource::Game(owner), installed_time: None, catalog, world: token }
     }
 
     pub(crate) fn standalone(
@@ -72,7 +73,7 @@ impl<'a> ScriptInputs<'a> {
         world: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner: store.as_ref(), source: VmSource::Standalone(store), catalog, world }
+        Self { owner: store.as_ref(), source: VmSource::Standalone(store), installed_time: None, catalog, world }
     }
 }
 
@@ -223,10 +224,6 @@ impl Cp<'_, CpHandle> {
 
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
-}
-
-fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
-    session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -398,8 +395,9 @@ impl<'t> std::ops::Deref for G<'t> {
 impl<'t> Seat<'t> {
     /// The caller already holds this player's read context. Sample caps and
     /// the current trace manager again for every line, as callbacks can run.
-    pub(super) fn trace_line(&self, manager: Option<&str>, event: &str, text: &[u8]) {
-        super::trace_line::TraceSample::from_player(self.game_time(), Some(self.me)).write(
+    pub(super) fn trace_line(&self, installed_time: u32, manager: Option<&str>, event: &str, text: &[u8]) {
+        let time = self.t.view().map_or(installed_time, |v| v.game_time() as u32);
+        super::trace_line::TraceSample::from_player(time, Some(self.me)).write(
             manager,
             cstr(event.as_bytes()).as_bytes(),
             cstr(text).as_bytes(),
@@ -476,11 +474,8 @@ impl<'t> Seat<'t> {
     fn players(&self) -> u64 {
         self.t.view().map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |v| v.num_players())
     }
-    pub(super) fn game_time(&self) -> u32 {
-        self.t.view().map_or_else(
-            || self.me.player().ai_session().shared.clock.saved().mGameTime as u32,
-            |v| v.game_time() as u32,
-        )
+    pub(super) fn game_time_in(&self, world: &crate::World) -> u32 {
+        self.t.view().map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32)
     }
     fn player_in<'w>(&self, world: &'w crate::World, slot: u64) -> Option<PlayerView<'w>>
     where
@@ -1476,7 +1471,7 @@ impl ViewInputs {
             }
         }
         if let (Some(town), Some(map)) = (town, g.map_in(world)) {
-            let first = forest_target(world, map, g.game_time(), town, s);
+            let first = forest_target(world, map, g.game_time_in(world), town, s);
             v.wood_ready = wood_target(world, map, g.me, s, town, first).is_some() as i32;
             if let Some(t) = first {
                 if t.tile_in(world).is_some() {
@@ -1612,14 +1607,14 @@ impl<'t> Strategy<'t> {
                 return Continue(Step::Done);
             }
             if std::mem::take(&mut self.begin) {
-                let zones = me.begin_strategy(world, s, time, g.game_time());
+                let zones = me.begin_strategy(world, s, time, g.game_time_in(world));
                 if let Some(flight) = reflex::flight_in(world, g, zones) {
                     return Continue(Step::Flee(flight));
                 }
             }
             let saved = scope(session, "next");
             let tree = g.tree();
-            let now = g.game_time();
+            let now = g.game_time_in(world);
             let town = g.town_tile();
             v.time = now as i32;
             (v.town_x, v.town_y) = town.unwrap_or((-1, -1));
@@ -1677,7 +1672,9 @@ impl<'t> Strategy<'t> {
                 self.priced = true;
             }
             Continue(Step::TraceEvents) => {
-                if v.time as u32 % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
+                if v.time as u32 % 60000 < 1000
+                    && g.session.switches_for(cp.ctx.data.clone()).experiment(u64::from(g.id()), "sitetrace")
+                {
                     trace_sites(g, v);
                 }
                 trace_events(&g.session, me, v);
@@ -1914,7 +1911,7 @@ pub(crate) fn trace_hit_in(
     if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
         return;
     }
-    let now = g.game_time() as i32;
+    let now = t.view().expect("published trace").game_time() as i32;
     let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
@@ -1979,7 +1976,7 @@ fn trace_death_in(
         return;
     }
     let boat = category == CAT_NAVAL_CITIZEN;
-    let now = g.game_time() as i32;
+    let now = t.view().expect("published trace").game_time() as i32;
     trace::with_losses(&g.session, id as usize, now, |_| ());
     let (x, y) = xy(&u);
     let killer = g.unit(c.last_attacker_handle());
@@ -2031,6 +2028,7 @@ fn trace_death_in(
     let kname =
         if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
     g.trace_line(
+        now as u32,
         NEXT,
         "next.death",
         format!(
@@ -2168,6 +2166,7 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
     let seat = Cp { owner: scripts.owner, ctx: me };
     let mut lua = new_host(session, seed, me, Some(scripts));
+    lua.set_installed_time(scripts.installed_time);
     let module = cstr(script);
     let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
@@ -2355,6 +2354,7 @@ fn strategy_step(
             return;
         }
     };
+    lua.set_installed_time(scripts.installed_time);
     let value = {
         let source = lua.session();
         next_value::to_value(view, &results, &mut |t| class_name(&source, t))
@@ -2615,6 +2615,30 @@ impl StrategyLoad {
 
     pub(crate) fn report(self) {
         trace(self.player, NEXT, "next.load", &self.message);
+    }
+}
+
+/// Native staging runs before any script input or Lua binding is available.
+pub(crate) fn install_unstarted(world: &mut crate::World, player: CpHandle, state: NextState) {
+    assert!(state.lua.is_none());
+    let (_, slot) = LiveNext::for_player(world, player);
+    slot.apply(|fresh| *fresh = state);
+}
+
+/// A private candidate may fail after only some seats were linked. There
+/// is no interpreter to finalize, and the World owns the separate unit
+/// memory. Retire only the allocated strategy records.
+pub(crate) fn discard_unstarted(world: &mut crate::World) {
+    use super::units_state::{DetachedVm, Retirement};
+    let seats: Vec<_> = world
+        .players()
+        .filter_map(|(_, seat)| {
+            LiveNext::existing(&seat.computer()?.objects)?;
+            Some(CpHandle::from(seat.as_handle()))
+        })
+        .collect();
+    for seat in seats {
+        DetachedVm(Retirement::Reset.detach(seat, world)).close();
     }
 }
 

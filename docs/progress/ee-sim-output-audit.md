@@ -53,6 +53,43 @@ physical references and loader waits outside the rule path.
 
 ## Effects, groups and swaps
 
+### Area icons and saved counters
+
+The [unit rebuild](../../crates/ee_sim/src/units/cu_world.rs) resets
+`mNumAreaEffects` and increments it once per installed template. Initial
+placement skips that increment. Running saves restore the archived counter
+after rebuilding. The counter can remain positive without a corresponding
+icon, so consuming it at rebuild time would change the save.
+
+The issuing [World](../../crates/ee_sim/src/world/effects.rs) accepts
+square and circular icons on a unit with a complex parent. Scripted unit
+placements follow the same path. The output carries the source generation
+and any reserved handle. Each [effect update](../../crates/ee_sim/src/world/effect_store.rs)
+drains cancellations first, then resolves admitted icons in newest-first
+order. A dead source retires without consuming a count. A live source
+consumes at most one positive signed count on its current complex parent.
+Only surviving icons need the viewer, group and ghost projection.
+
+**Intentional compatibility change.** Low detail used to prevent creation or
+discard an icon during pointer repair. That could change saved counters,
+unit lifetimes and later effect IDs. Detail now hides the projection while
+the icon still steps, holds its source and survives save/load. The standard
+running save layout is unchanged. Portable checkpoints add the count only
+when nonzero and identify icon records by their saved graphic definition.
+
+Connected play, including EE-SIM, still installs the manager during world
+setup. That manager owns the effect list and runs the simulation cursor
+between other effects. A connected session missing its manager between games
+has no running list. Linked effects created directly by the manager still
+use its creation path and shared handle sequence. A standalone server uses
+the [session list](../../crates/ee_sim/src/world/effect_store/offline.rs)
+without a renderer. Start that session before draining setup outputs. The
+[headless checks](../../crates/ee_sim/tests/standalone_projectiles.rs)
+cover discarded projections, detail changes, cancellation, swaps, duplicate
+icons and restoration onto new unit generations.
+
+### Projectiles and other live effects
+
 Round 173 adds a [standalone projectile manager](../../crates/ee_sim/src/world/effect_store/offline.rs).
 It consumes typed requests while leaving ordered outputs available to the
 caller. It applies cancellations and impacts after units, then releases the

@@ -8,6 +8,14 @@ use crate::world::environment::StormRect;
 use ee_base::fs::{effect_file::EffectFile, FileIo, Result};
 use ee_base::math::u2d::{point_io_long, rect_io_long};
 
+/// Geometry saved separately from the environment manager in a native
+/// weather effect. Supply only the effects belonging to this manager.
+pub struct NativeFootprint<'a> {
+    pub effect: u32,
+    pub center: [i32; 2],
+    pub tiles: &'a [[i32; 2]],
+}
+
 pub struct StormRecord {
     pub effect: u32,
     pub state: StormState,

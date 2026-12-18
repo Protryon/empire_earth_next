@@ -1,4 +1,4 @@
-//! Standalone projectile references. The same EffectUpdate that drives live
+//! Standalone projectile and area icon references. The same EffectUpdate that drives live
 //! records owns deadlines, cancellation, newest-first order and settlement.
 //! The two releases correspond to the effect's index and list references.
 #[path = "projectile_checkpoint.rs"]
@@ -7,9 +7,9 @@ mod checkpoint;
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::UnitId;
 use crate::world::{
-    effects::{EffectHandle, EffectPlace, EffectRequest},
+    effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
-    graphic_effects::GraphicEffects,
+    graphic_effects::{GraphicEffects, GraphicKind},
     outputs::{Output, UnitSwap},
     unit::Units,
 };
@@ -43,6 +43,19 @@ pub(crate) struct Projectiles {
 }
 
 impl Projectiles {
+    /// Icon records share the same ordering, handles and two-release protocol
+    /// as projectiles. Their attachment is the source part, never the parent
+    /// complex unit whose retirement count is checked during the walk.
+    fn admit(&mut self, held: Holders, reserved: Option<EffectHandle>, flight: Option<Projectile>) {
+        self.next = self.next.checked_add(1).expect("effect key space exhausted");
+        let key = self.next;
+        let handle = self.store.admit(key, reserved.is_none(), reserved.unwrap_or_default().0, flight);
+        if flight.is_none() {
+            self.store.bind_icon(key, handle, Some(held.attachment));
+        }
+        self.holders.insert(key, held);
+    }
+
     /// Camera and scenario replacement have finished. The swap queue
     /// still owns both units during live swaps. During startup the surviving
     /// arena entries predate the new projectile holders. Neither transfer
@@ -50,7 +63,7 @@ impl Projectiles {
     pub(crate) fn swap(&mut self, units: &mut Units, pair: UnitSwap) {
         let mut key = self.store.head();
         while key != 0 {
-            let held = self.holders.get_mut(&key).expect("indexed projectile");
+            let held = self.holders.get_mut(&key).expect("indexed effect");
             let mut transfer = |id: &mut UnitId| {
                 if *id == pair.old {
                     let left = units.release_holder(pair.old).expect("held original");
@@ -63,13 +76,17 @@ impl Projectiles {
             if let Some(target) = &mut held.target {
                 transfer(target);
             }
-            self.store.rebind_projectile(key, Some(held.attachment), held.target);
+            if let Some(icon) = self.store.icons.get_mut(&key) {
+                icon.attachment = Some(held.attachment);
+            } else {
+                self.store.rebind_projectile(key, Some(held.attachment), held.target);
+            }
             key = self.store.next(key);
         }
     }
 
     fn release(&mut self, key: EffectKey) -> Option<Holders> {
-        let held = self.holders.get_mut(&key).expect("held projectile");
+        let held = self.holders.get_mut(&key).expect("held effect");
         if !held.released_once {
             held.released_once = true;
             return None;
@@ -100,7 +117,7 @@ impl QueuedEndpoints {
 }
 
 impl crate::World {
-    /// Each flight owns one attachment and optionally one target. A beam
+    /// Each icon or flight owns one attachment and optionally one target. A beam
     /// aimed at its own source holds that generation twice. Include pending
     /// cancellations until the stepping pass actually releases the units.
     pub(crate) fn projectile_holders(&self) -> impl Iterator<Item = UnitId> + '_ {
@@ -126,6 +143,7 @@ impl crate::World {
                         self.launch_offline(request, reserved);
                     }
                 }
+                Output::AreaIcon(icon) => self.attach_offline_icon(icon),
                 Output::SwapEffects(pair) if pair.handles(self).is_some() => self.swap_projectiles(pair),
                 Output::DestroyEffect(handle) => self.cancel_offline(handle),
                 _ => {}
@@ -155,6 +173,24 @@ impl crate::World {
             EffectPlace::UnitToPoint { unit, .. } => (unit, None),
             _ => unreachable!(),
         };
+        self.hold_effect(request.graphic_effect as usize, attachment, target, reserved, Some(projectile));
+    }
+
+    pub(crate) fn attach_offline_icon(&mut self, icon: AreaIcon) {
+        if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
+            return;
+        }
+        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None);
+    }
+
+    fn hold_effect(
+        &mut self,
+        graphic_effect: usize,
+        attachment: u64,
+        target: Option<u64>,
+        reserved: Option<EffectHandle>,
+        flight: Option<Projectile>,
+    ) {
         let table = self.shared.graphic_effects.clone();
         let mut retain = |handle| {
             let id = self.units().id_of_handle(handle).expect("admitted unit");
@@ -162,14 +198,11 @@ impl crate::World {
             id
         };
         let attachment = retain(attachment);
-        let graphic = Graphic { table, handle: request.graphic_effect as usize };
+        let graphic = Graphic { table, handle: graphic_effect };
         graphic.table.retain(graphic.handle);
         let target = target.map(retain);
         let session = self.offline_projectiles.as_mut().unwrap();
-        session.next = session.next.checked_add(1).expect("projectile key space exhausted");
-        let key = session.next;
-        session.holders.insert(key, Holders { attachment, target, graphic, released_once: false });
-        session.store.admit(key, reserved.is_none(), reserved.unwrap_or_default().0, Some(projectile));
+        session.admit(Holders { attachment, target, graphic, released_once: false }, reserved, flight);
     }
 
     pub(crate) fn cancel_offline(&mut self, handle: EffectHandle) {
@@ -197,6 +230,11 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
         let projectiles = world.offline_projectiles.as_mut()?;
         match update.advance(&mut projectiles.store)? {
             EffectAction::UpdateGoals => {}
+            EffectAction::AreaIcon(_) => {
+                if let super::IconResolution::Retires(Some(pending)) = update.resolve_icon(world) {
+                    pending.consume(world);
+                }
+            }
             EffectAction::Step(_, tick) => {
                 if let Some(child) = tick.linked_impact {
                     if let Some(at) = child.position_in(world) {

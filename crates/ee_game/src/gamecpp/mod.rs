@@ -965,15 +965,6 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
     }
 }
 
-/// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    goal: P,
-) -> ee_base::math::types::Ge3DPoint {
-    let [x, y, z] = owner.inspect(|world| ee_sim::units::goal_calls::visual_location_in(world, goal as u64));
-    ee_base::math::types::Ge3DPoint { x, y, z }
-}
-
 /// A packed snapshot of a locked 32-bit GE surface.
 pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
     #[cfg(not(test))]

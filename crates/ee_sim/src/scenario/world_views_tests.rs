@@ -638,3 +638,40 @@ fn installed_controller_snapshot_survives_a_reentrant_draw() {
     assert_eq!(scene.player_choice(3.into()).fixed().ok(), Some(vec![1]));
     assert_eq!(scene.player_choice(4.into()).fixed().ok(), Some(vec![3, 5]));
 }
+
+#[test]
+fn effect_clock_follows_the_retained_session_and_respects_publication() {
+    use crate::world::view::{PublishedWorld, WorldRead};
+
+    let mut world = crate::World::new();
+    let replacement = crate::World::new();
+    world.set_standalone_rate(4, 1.5);
+    world.set_scenario_cycle(1);
+    let header = crate::world::view_tests::FakeWorld::default();
+    let records = WorldView::fixture(&header).fixture_records().records;
+    let retained = WorldRead::records_only(&PublishedWorld::new(records, &world.shared));
+    let scene = ScenarioContext::from(retained.view().unwrap());
+    assert!(!capture_clock(&world, scene, false).running);
+    world.shared.clock.publish();
+    assert!(capture_clock(&world, scene, false).running);
+    assert!(capture_clock(&replacement, scene, false).running);
+    world.shared.clock.retire();
+    assert!(!capture_clock(&world, scene, false).running);
+
+    let offline = ScenarioContext {
+        offline: Some(crate::scenario::trigger_members::OfflineTrigger {
+            manager: world.scenario_mut().new_manager(),
+            difficulty: 0,
+            time_of_day: 0.3,
+            cinematic: true,
+        }),
+        shared: Some(&world.shared),
+        ..Default::default()
+    };
+    for current in [&world, &replacement] {
+        let clock = capture_clock(current, offline, true);
+        assert_eq!((clock.speed, clock.running, clock.weather), (1.5, true, true));
+    }
+    let admitted = ScenarioContext { offline_speed: Some(3.), ..offline };
+    assert_eq!(capture_clock(&world, admitted, false).speed, 3.);
+}

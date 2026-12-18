@@ -55,7 +55,7 @@ impl Climate {
         store.update(install_map);
         let terrain = install_terrain(store);
         let shared = store.shared();
-        shared.clock.set_standalone_rate(1, 1.);
+        store.update(|world| world.set_standalone_rate(1, 1.));
         let schedule = if let Some(bytes) = saved {
             StormSchedule::restore_checkpoint(store, MANAGER, StormSchedule::default().max_storms, bytes)
                 .map_err(invalid)?

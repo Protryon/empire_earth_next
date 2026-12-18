@@ -23,22 +23,8 @@ mod game {
         found
     }
     pub(crate) fn nearby_allies(world: &crate::World, unit: u64, radius: f32) -> Vec<u64> {
-        use crate::units::uu_reads;
-        let mut out = Vec::new();
         let center = UnitView::from_world_handle(world, unit).map_or([0.; 3], |u| u.location_in(world));
-        let Some(map) = crate::astar::world_view::published_map(world) else { return out };
-        let Some(regions) = map.unit_regions_ref() else { return out };
-        let footprint = |handle| {
-            let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
-            let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
-            ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
-        };
-        let keep = |handle| {
-            let pos = UnitView::from_world_handle(world, handle).map_or([0.; 3], |u| u.location_in(world));
-            uu_reads::in_circle(pos, center, radius)
-        };
-        uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
-        out
+        crate::units::uu_ffi::units_near_in(world, center, radius)
     }
     pub(crate) fn firing_ring(owner: &dyn GameWorld, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];

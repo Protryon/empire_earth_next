@@ -641,30 +641,28 @@ pub mod game {
         });
         model.map_or(space, |model| model.top_z() < 0.)
     }
-    pub(in crate::units) fn simple_unit_created(
-        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+    /// Placement and initial health use the same live class. Only a panel
+    /// refresh can intervene before resource fields are read.
+    pub(in crate::units) fn initialize_simple(
+        world: &mut crate::World,
         class: u64,
         unit: u64,
-    ) {
-        use crate::units::uc_body::UnitEdit;
-        let (resource, panel) = crate::units::step::UnitStep::for_owner(host.records.owner, unit, |step| {
-            let world = step.world;
-            let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
-            let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
-            let maximum = if resource {
-                target.view().and_then(|u| u.stats()).map(|stats| stats.max_hit_points())
-            } else {
-                target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
-            };
-            let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
-            (resource, panel)
-        });
+    ) -> Option<(crate::world::ui_posts::IconRefresh, bool)> {
+        let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
+        let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
+        let maximum = if resource {
+            target.view().and_then(|u| u.stats()).map(|stats| stats.max_hit_points())
+        } else {
+            target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
+        };
+        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
         if let Some(panel) = panel {
-            crate::units::host_fwd::post_424(&panel);
+            return Some((panel, resource));
         }
         if resource {
-            host.edit_unit(unit, UnitEdit::ResourceFrom(class));
+            crate::units::uc_body::UnitEdit::ResourceFrom(class).apply_in(world, unit);
         }
+        None
     }
     pub(in crate::units) fn unit_created(
         host: &mut crate::units::uc_body::game::SessionGame<'_>,

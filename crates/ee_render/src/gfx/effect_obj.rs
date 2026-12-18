@@ -369,9 +369,6 @@ pub struct EeGfxEffectAnswers2D {
     pub effect_visibility: fn() -> EffectVisibility,
     pub tile_blocked: fn(x: i32, y: i32) -> bool,
 
-    pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
-    pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
-    pub icons_selected: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_glow::EeGfxGlowArea,
     pub glow_rows: fn() -> u32,
@@ -1384,6 +1381,7 @@ fn facts_at(
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
         projectile: tick.projectile,
+        icon: tick.icon,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
@@ -1397,7 +1395,7 @@ fn facts_at(
     // initialization and the fire and farm visibility passes. The later draw
     // passes use prepared opacity and visibility, never the live unit.
     let needs_health = match op {
-        EeGfxEffect3DOp::Step => true,
+        EeGfxEffect3DOp::Step => !ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon(),
         EeGfxEffect3DOp::SetUp => kind == crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD,
         EeGfxEffect3DOp::Queue => matches!(kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
         _ => false,
@@ -1408,6 +1406,13 @@ fn facts_at(
     if g.is_some() {
         let ge = token.graphic(g);
         let r = ge.fields();
+        // Detail filters only a visible projection. It must never suppress
+        // retirement or change which unit owns the saved counter.
+        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+        {
+            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+        }
         let object = ge.object();
         f.size = r.mSize;
         f.start_size = r.mStartSize;
@@ -1790,9 +1795,6 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
         confirm_goal: c.confirm_goal,
         animation_sound: c.animation_sound,
         tile_blocked: c.tile_blocked,
-        area_effects: c.area_effects,
-        set_area_effects: c.set_area_effects,
-        icons_selected: c.icons_selected,
         ground_point: c.ground_point,
         glow_area: c.glow_area,
         glow_rows: c.glow_rows,

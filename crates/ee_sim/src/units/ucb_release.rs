@@ -185,7 +185,7 @@ impl RallyOrder {
         Some(Self { goal, rally, last: index + 1 == entries.len() })
     }
 
-    fn first(world: &crate::World, unit: u64) -> Option<Rally> {
+    pub(super) fn first(world: &crate::World, unit: u64) -> Option<Rally> {
         Self::read(world, unit, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
     }
 }
@@ -281,32 +281,17 @@ fn select<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, naval: bool) -> bo
 }
 
 pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, choice: Departure) {
-    let Departure { cargo, refresh, mut rally, .. } = choice;
-    if refresh {
-        #[cfg(not(test))]
-        {
-            let owner = h.action_owner();
-            super::goals::clear_queue_in(owner, cargo, 0);
-            rally = super::step::UnitStep::for_owner(owner, cargo, |step| {
-                super::goals::refresh_both_in(step.world, cargo);
-                RallyOrder::first(step.world, cargo)
-            });
-        }
-        #[cfg(test)]
-        {
-            h.clear_orders(cargo, true);
-            rally = h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally);
-        }
-    }
+    let Departure { cargo, refresh, rally, .. } = choice;
+    #[cfg(not(test))]
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), cargo, unit, refresh, rally);
+    #[cfg(test)]
+    let rally = if refresh {
+        h.clear_orders(cargo, true);
+        h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
+    } else {
+        rally
+    };
     if let Some(rally) = rally {
-        #[cfg(not(test))]
-        {
-            let owner = h.action_owner();
-            super::goals::clear_queue_in(owner, cargo, 0);
-            super::step::UnitStep::for_owner(owner, cargo, |step| {
-                UnitEdit::ExitingUnit(step.id as i32).apply_in(step.world, unit);
-            });
-        }
         #[cfg(test)]
         {
             h.clear_orders(cargo, false);
@@ -417,7 +402,7 @@ pub enum ReleaseOrders {
 impl ReleaseOrders {
     /// Unloading can change both the passenger and the building. Resolve
     /// the current passenger before orienting it and choosing rally orders.
-    fn landed(world: &mut crate::World, unit: u64, cargo: u64, yaw: f32) -> Self {
+    pub(super) fn landed(world: &mut crate::World, unit: u64, cargo: u64, yaw: f32) -> Self {
         UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }).apply_in(world, cargo);
         if let Some(id) = world.units().id_of_handle(cargo) {
             super::uu_cloak::assign_planet(world, id);
@@ -1033,10 +1018,7 @@ pub(crate) mod game {
             crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation, yaw: f32) -> (u64, ReleaseOrders) {
-            use crate::units::eu_more::UnitRecords;
-            let cargo = cu_body::game::unload_cargo_by_id_matrix(self.records.owner, unit, i64::from(id), &location.m);
-            let orders = self.records.records(|world| ReleaseOrders::landed(world, unit, cargo, yaw));
-            (cargo, orders)
+            crate::units::cu_cargo::release_from_building(self.records.owner, unit, id, &location.m, yaw)
         }
         fn set_home(&mut self, cargo: u64, base: u64) {
             cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base)

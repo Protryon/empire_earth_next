@@ -28,7 +28,7 @@ impl<'w> TickLog<'w> {
         let ai = owner
             .inspect(|world| Tick::begin_in(world, self.time, log_open, inputs))
             .map(|tick| AiTick { owner, tick });
-        (TickCompletion(self.tick), ai)
+        (TickCompletion { owner, clock: self.tick.clock }, ai)
     }
 }
 

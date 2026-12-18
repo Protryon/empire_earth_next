@@ -82,11 +82,7 @@ impl Healing {
         None
     }
 
-    fn advance(
-        &mut self,
-        world: &mut World,
-        elapsed: f32,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    fn advance(&mut self, world: &mut World, elapsed: f32) -> Option<crate::world::ui_posts::IconRefresh> {
         loop {
             let unit = self.target.or_else(|| self.pass.next(world))?;
             self.target = Some(unit);
@@ -113,7 +109,6 @@ mod live {
     use crate::units::{cu_world, host_fwd, rec};
     use crate::world::game_hooks::GameWorld;
     use ee_base::math::types::Ge2DPoint;
-    use std::sync::Arc;
 
     fn update_generated(world: &mut World) {
         let mut pass = Pass::start(world);
@@ -159,7 +154,7 @@ mod live {
         Select { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Release(AreaLinks),
-        Notify(Arc<crate::world::game_hooks::SharedWorld>),
+        Notify(crate::world::ui_posts::IconRefresh),
     }
 
     impl Tick {
@@ -250,7 +245,7 @@ mod live {
                     replacement = Some((unit, kept));
                 }
                 Callback::Release(links) => links.release(owner),
-                Callback::Notify(ui) => host_fwd::post_424(&ui),
+                Callback::Notify(ui) => ui.deliver(),
             }
         }
     }

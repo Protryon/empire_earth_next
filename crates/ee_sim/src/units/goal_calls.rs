@@ -239,6 +239,19 @@ pub fn visual_location_in(world: &crate::World, goal: u64) -> [f32; 3] {
     }
 }
 
+/// Resolve only marker targets. The garrison and attack goals hold the
+/// unit already, so drawing a segment needs no goal action or new holder.
+pub fn visual_target_in(world: &crate::World, goal: u64) -> Option<crate::ids::UnitId> {
+    use crate::world::GoalKind;
+    let order = world.goals().get_raw(goal)?;
+    let target = match &order.state {
+        GoalKind::Load(load) if order.kind == super::load::GOAL_LOAD_GARRISON => load.container(),
+        GoalKind::AttackUnit(attack) if order.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT => attack.target,
+        _ => return None,
+    };
+    world.units().id_of_handle(target)
+}
+
 pub fn location_goal_of_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {
     crate::units::location::get_in(world, goal)
 }
@@ -545,6 +558,38 @@ mod tests {
         assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
         let state = heal_of_for(owner, id);
         assert_eq!((state.target, state.elapsed), (17, 8));
+    }
+
+    #[test]
+    fn only_a_garrison_marker_tracks_its_container() {
+        use super::super::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (unit, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        for (kind, expected) in [(GOAL_LOAD_GARRISON, Some(unit)), (GOAL_LOAD_TRANSPORT, None)] {
+            let manifest = LoadOrder { kind, arg: false, container, handles: &mut Vec::new() }.prepare_in(&mut world);
+            let holders = world.units().holders(unit);
+            assert_eq!(visual_target_in(&world, manifest.goal), expected);
+            assert_eq!(world.units().holders(unit), holders);
+        }
+    }
+
+    #[test]
+    fn visual_attack_target_follows_the_live_unit_without_taking_a_holder() {
+        use crate::combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT};
+        let mut world = crate::World::new();
+        let (unit, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0).to_raw();
+        world.goals_mut().set_kind_state(
+            goal,
+            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }),
+        );
+        let holders = world.units().holders(unit);
+        assert_eq!(visual_target_in(&world, goal), Some(unit));
+        assert_eq!(world.units().holders(unit), holders);
+        let removed = world.units_mut().remove(unit).unwrap();
+        assert_eq!(visual_target_in(&world, goal), None);
+        drop(removed);
     }
 
     #[test]

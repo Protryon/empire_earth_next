@@ -43,7 +43,72 @@ impl Default for SimulationData {
     }
 }
 
+// Validate the entire counted table before any row reaches the fixed-layout
+// codecs. Those codecs also support partial records and zero-fill short reads.
+fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'_, u8>> {
+    let (count, payload) = bytes.split_first_chunk::<4>()?;
+    let rows = payload.chunks_exact(width);
+    (rows.remainder().is_empty() && rows.len() == u32::from_le_bytes(*count) as usize).then_some(rows)
+}
+
 impl SimulationData {
+    /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
+    /// tables before binding any classes. Standalone links use the slot
+    /// plus one within each table, with zero reserved for absent rows.
+    /// Animals keep load order and have no presentation resources.
+    pub fn install_class_inputs(
+        &mut self,
+        unit_behavior: &[u8],
+        upgrades: &[u8],
+        animals: &[u8],
+    ) -> Result<(), &'static str> {
+        let behaviors = compiled_rows(unit_behavior, DbUnitBehavior::SIZE).ok_or("invalid dbunitbehavior table")?;
+        let upgrades = compiled_rows(upgrades, DbUpgrade::SIZE).ok_or("invalid dbupgrade table")?;
+        let animals = compiled_rows(animals, DbAnimal::SIZE).ok_or("invalid dbanimals table")?;
+        self.behaviors = behaviors
+            .enumerate()
+            .map(|(slot, bytes)| unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(|row| (slot + 1, row)))
+            .collect();
+        self.upgrades = upgrades
+            .enumerate()
+            .map(|(slot, bytes)| upgrade_fields(&DbUpgrade::from_bytes(bytes)).map(|row| (slot + 1, row)))
+            .collect();
+        self.animals = animals.map(|bytes| (animal_fields(&DbAnimal::from_bytes(bytes)).0, 0)).collect();
+        Ok(())
+    }
+
+    /// Game variants use a dense index after skipping disabled rows, just
+    /// like the list populated by the connected database loader.
+    pub fn install_game_variants(&mut self, variants: &[u8]) -> Result<(), &'static str> {
+        let rows =
+            compiled_rows(variants, std::mem::size_of::<DbGameVariant>()).ok_or("invalid dbgamevariant table")?;
+        self.variants = rows.filter_map(|row| game_variant_fields(&DbGameVariant::from_bytes(row))).collect();
+        Ok(())
+    }
+
+    /// Install compiled dbworld entries in constant ID order.
+    pub fn install_world_entries(&mut self, world: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(world, EeDataWorldEntry::SIZE).ok_or("invalid dbworld table")?;
+        self.world_entries = rows.map(EeDataWorldEntry::from_bytes).collect();
+        Ok(())
+    }
+
+    /// Install a compiled dbcpbehavior table and the corresponding raw
+    /// gameoptions.yaml before creating controllers. Neither input is
+    /// published until both have passed the game's decoding rules.
+    pub fn install_computer_inputs(&mut self, behaviors: &[u8], options: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(behaviors, EeDataCpBehavior::SIZE).ok_or("invalid dbcpbehavior table")?;
+        let options = crate::rules::game_options_from_bytes(options).map_err(|_| "invalid gameoptions document")?;
+        let mut table = [EeDataCpBehavior::default(); EE_DATA_CP_BEHAVIORS];
+        for row in rows {
+            let bytes: [u8; EeDataCpBehavior::SIZE] = row.try_into().expect("validated CP behavior record");
+            cp_behavior_store(&mut table, &bytes.into_record());
+        }
+        self.rules.game_options = options;
+        self.cp_behaviors = table;
+        Ok(())
+    }
+
     /// Called by the loading host, between table writes and outside World
     /// borrows. Keep sparse slots and the addresses used by saved links.
     pub fn capture() -> Self {
@@ -163,5 +228,146 @@ impl SimulationData {
     }
     pub fn button(&self, handle: usize) -> Option<Arc<dyn Button>> {
         self.buttons.iter().flatten().find(|r| r.0 == handle)?.1.upgrade()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_inputs_keep_sparse_slots_and_animal_order_without_media() {
+        let mut behavior = DbUnitBehavior::zeroed();
+        behavior.mIndex = -1;
+        let mut behaviors = 2u32.to_le_bytes().to_vec();
+        behaviors.extend(behavior.to_bytes());
+        behavior.mIndex = 1;
+        behavior.mCanFlee = 1;
+        behaviors.extend(behavior.to_bytes());
+
+        let mut upgrade = DbUpgrade::zeroed();
+        upgrade.mAttackStep = 1.25;
+        let mut upgrades = 2u32.to_le_bytes().to_vec();
+        upgrades.extend(upgrade.to_bytes());
+        upgrade.mIndex = -1;
+        upgrades.extend(upgrade.to_bytes());
+
+        let mut animal = DbAnimal::zeroed();
+        animal.mUnitType = 77;
+        animal.mMinBirthInterval = 3;
+        animal.mMedia = 1;
+        let mut animals = 2u32.to_le_bytes().to_vec();
+        animals.extend(animal.to_bytes());
+        animal.mAnimalID = 1;
+        animals.extend(animal.to_bytes());
+
+        let mut data = SimulationData::default();
+        data.install_class_inputs(&behaviors, &upgrades, &animals).unwrap();
+        assert_eq!(data.behavior_count(), 2);
+        assert_eq!(data.behavior_handle(0), 0);
+        assert_eq!(data.behavior_index(data.behavior_handle(1)), Some(1));
+        assert!(data.behavior(1).unwrap().mCanFlee);
+        assert_eq!(data.upgrade_by_addr(data.upgrade_handle(0)).unwrap().mFactors[1].mOffset, 1.25);
+        assert_eq!(data.upgrade_handle(1), 0);
+        assert_eq!(data.animal_fields(data.animal_handle(0)).unwrap().mMinBirthInterval, 3000);
+        assert_eq!(data.find_animal_id(77), Some(1));
+        assert_eq!(data.animal_media(data.animal_handle(1)), Some(0));
+
+        // Reject a bad header, a truncated record or a trailing byte before
+        // replacing any of the three tables, even if earlier inputs are valid.
+        let empty = 0u32.to_le_bytes();
+        let original = data.clone();
+        assert!(data.install_class_inputs(&u32::MAX.to_le_bytes(), &empty, &empty).is_err());
+        upgrades.pop();
+        assert!(data.install_class_inputs(&empty, &upgrades, &empty).is_err());
+        animals.push(0);
+        assert!(data.install_class_inputs(&empty, &empty, &animals).is_err());
+        assert_eq!(data.behaviors, original.behaviors);
+        assert_eq!(data.upgrades, original.upgrades);
+        assert_eq!(data.animals, original.animals);
+    }
+
+    #[test]
+    fn compiled_variants_skip_negative_rows_and_reject_partial_input_atomically() {
+        let mut row = DbGameVariant::zeroed();
+        let mut bytes = 2u32.to_le_bytes().to_vec();
+        row.mIndex = -1;
+        bytes.extend(row.to_bytes());
+        row.mIndex = 9;
+        row.mMoraleBonus = 17;
+        bytes.extend(row.to_bytes());
+        let mut data = SimulationData::default();
+        data.install_game_variants(&bytes).unwrap();
+        assert!(data.install_game_variants(&bytes[..bytes.len() - 1]).is_err());
+        assert_eq!(data.game_variant(0).unwrap().mMoraleBonus, 17);
+        assert!(data.game_variant(1).is_none());
+    }
+
+    #[test]
+    fn compiled_world_entries_belong_to_the_receiving_data() {
+        let csv =
+            b"#eedata dbworld\n#format 3\nrow,id,mFloatValue,mFloatValue2,mLongValue,mLongValue2\n0,solo,1.5,0,-7,2\n";
+        let bytes = crate::content::compile_table(b"dbworld", csv).unwrap();
+        let mut data = SimulationData::default();
+        data.install_world_entries(&bytes).unwrap();
+        assert!(data.install_world_entries(&bytes[..3]).is_err());
+        let row = data.world_entry(0).unwrap();
+        assert_eq!((row.mFloatValue, row.mLongValue, row.mLongValue2), (1.5, -7, 2));
+        assert!(data.world_entry(1).is_none());
+        assert!(SimulationData::default().world_entry(0).is_none());
+    }
+
+    #[test]
+    fn computer_inputs_bind_indexed_rows_and_difficulty_to_one_session() {
+        let mut behaviors = 4u32.to_le_bytes().to_vec();
+        for (index, value) in [(48i32, 1.5f32), (5, 2.), (0, 3.), (48, 4.)] {
+            let mut bytes = [0u8; EeDataCpBehavior::SIZE];
+            bytes[4..8].copy_from_slice(&index.to_le_bytes());
+            bytes[48..52].copy_from_slice(&value.to_le_bytes());
+            bytes[52] = 2;
+            behaviors.extend(bytes);
+        }
+        let options = b"eedata: gameoptions
+difficulties:
+  - id: custom
+    ai_level: 2
+    ai_cheats: [cost, retire]
+    damage_scale_human_target: difficulty_damage_scale.F2
+";
+        let mut data = SimulationData::default();
+        let scale = crate::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as usize;
+        data.world_entries.resize(scale + 1, EeDataWorldEntry::default());
+        data.world_entries[scale].mFloatValue2 = 0.75;
+        crate::rules::add_override(b"gameoptions.custom.ai_level=0").unwrap();
+        let result = data.install_computer_inputs(&behaviors, options);
+        crate::rules::clear_overrides();
+        result.unwrap();
+        assert_eq!(data.cp_behavior(0), EeDataCpBehavior::default());
+        assert_eq!(data.cp_behavior(5).mFloatValue, 2.);
+        assert!(data.cp_behavior(5).mIsSettable);
+        assert_eq!(data.cp_behavior(48).mFloatValue, 16.);
+        let difficulty = &data.rules.game_options.difficulties[0];
+        assert_eq!(difficulty.ai_level, 2);
+        assert_eq!(difficulty.ai_cheats, 1 | 1 << 6);
+        assert_eq!(data.rule_float(&difficulty.scale_human_target), 0.75);
+
+        let saved = data.clone();
+        let empty = 0u32.to_le_bytes();
+        for invalid in [
+            b"eedata: combat".as_slice(),
+            b"format: 999",
+            b"difficulties: []",
+            b"difficulties:\n  - id: invalid\n    ai_level: 3",
+        ] {
+            assert!(data.install_computer_inputs(&empty, invalid).is_err());
+        }
+        assert!(data.install_computer_inputs(&behaviors[1..], b"").is_err());
+        assert_eq!(data.cp_behaviors, saved.cp_behaviors);
+        assert_eq!(data.rules.game_options, saved.rules.game_options);
+
+        data.install_computer_inputs(&empty, b"").unwrap();
+        assert_eq!(data.cp_behavior(48), EeDataCpBehavior::default());
+        assert_eq!(data.rules.game_options, Rules::default().game_options);
+        assert_eq!(saved.cp_behavior(48).mFloatValue, 16.);
     }
 }

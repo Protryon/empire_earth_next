@@ -12,6 +12,28 @@ fn valid(x: i32, y: i32) -> bool {
 }
 
 impl Explore {
+    /// Native streams keep the sparse traversal order and store two
+    /// separate flags before the radius. Rebuild in the live load order.
+    pub(in crate::units) fn read_native(
+        file: &mut crate::units::save_prim::NativeFields<'_>,
+    ) -> std::result::Result<Self, &'static str> {
+        let mut search = Self::default();
+        for _ in 0..file.number()? {
+            let x = file.number()? as i32;
+            let y = file.number()? as i32;
+            if !valid(x, y) {
+                return Err("invalid explored tile");
+            }
+            Arc::make_mut(&mut search.bad).insert(point(x, y));
+        }
+        search.x = file.number()? as i32;
+        search.y = file.number()? as i32;
+        search.no_unexplored = file.flag()?;
+        search.no_nonvisible = file.flag()?;
+        search.radius = file.number()?;
+        Ok(search)
+    }
+
     pub(in crate::units) fn write_checkpoint(&self, file: &mut MemoryBuffer) -> Result<()> {
         let mut points = Vec::new();
         self.bad.points(PointList::All(1), &mut points);

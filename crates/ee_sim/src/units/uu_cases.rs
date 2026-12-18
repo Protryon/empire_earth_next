@@ -67,11 +67,6 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
 
 impl<T: super::eu_more::UnitRecords> Updates for T {}
 
-/// Resolve the unit, owner, sight radius and switch in a single world read.
-pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
-    read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
-}
-
 /// Scenario callbacks can replace a unit between each edit. Follow the
 /// current player bucket, including when only installed seats exist.
 pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
@@ -105,11 +100,17 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
 }
 
 impl View<'_> {
-    fn sight_ready(&self, a: u64) -> bool {
-        self.0.sight_updates_enabled
-            && crate::world::UnitView::from_world_handle(self.0, a).is_some_and(|u| {
-                u.player_in(self.0).is_some_and(|p| p.save_vis_map()) && crate::units::unit_geom::line_of_sight(&u) > 0.
-            })
+    pub(super) fn sight_source(&self, handle: u64) -> Option<(u64, f32)> {
+        if !self.0.sight_updates_enabled {
+            return None;
+        }
+        let unit = crate::world::UnitView::from_world_handle(self.0, handle)?;
+        let player = unit.player_in(self.0)?;
+        if !player.save_vis_map() {
+            return None;
+        }
+        let radius = crate::units::unit_geom::line_of_sight(&unit);
+        (radius > 0.).then_some((player.handle(), radius))
     }
     pub(super) fn gate_side_part(&self, a: u64) -> bool {
         unit_in(self.0, a).is_some_and(|u| {
@@ -547,16 +548,16 @@ mod tests {
         unit.rts.mPlayer = Some(id);
         unit.complex.mSight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
-        assert!(View(&w).sight_ready(handle));
+        assert_eq!(View(&w).sight_source(handle), Some((w.player_handle(id), 3.)));
         w.enable_sight(false);
-        assert!(!View(&w).sight_ready(handle));
+        assert_eq!(View(&w).sight_source(handle), None);
         assert!(World::new().sight_updates_enabled);
         w.enable_sight(true);
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
-        assert!(!View(&w).sight_ready(handle));
+        assert_eq!(View(&w).sight_source(handle), None);
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
         w.units_mut().get_mut(uid).unwrap().complex.mSight = 0.0;
-        assert!(!View(&w).sight_ready(handle));
+        assert_eq!(View(&w).sight_source(handle), None);
     }
 
     #[test]
@@ -794,14 +795,14 @@ mod tests {
 
         assert!(sight_updates_enabled_in(&owner_a));
         assert!(sight_updates_enabled_in(&owner_b));
-        assert_eq!(sight_ready_in(&owner_a, u_a), 1);
-        assert_eq!(sight_ready_in(&owner_b, u_b), 0);
+        assert_eq!(read_records_in(&owner_a, |r| r.sight_source(u_a).map(|(_, radius)| radius)), Some(5.));
+        assert_eq!(read_records_in(&owner_b, |r| r.sight_source(u_b)), None);
 
         // Disabling sight updates in world A leaves world B enabled.
         set_sight_updates_in(&owner_a, false);
         assert!(!sight_updates_enabled_in(&owner_a));
         assert!(sight_updates_enabled_in(&owner_b));
-        assert_eq!(sight_ready_in(&owner_a, u_a), 0);
+        assert_eq!(read_records_in(&owner_a, |r| r.sight_source(u_a)), None);
 
         use super::super::uu_world::DepositReader;
         let site = |owner: &dyn GameWorld, unit| {

@@ -279,6 +279,7 @@ pub trait TreeRecords {
     fn epoch(&mut self, index: i32) -> TechNodeId {
         self.tree_fields(|t| t.epoch(index.into()).expect("an epoch on the list"))
     }
+    #[cfg(test)]
     fn node(&mut self, id: i32) -> Option<TechNodeId> {
         let tree = self.tree().0;
         self.read_store(|s, _| s.tree_get(tree, id))
@@ -357,10 +358,6 @@ fn tree_saved<H: TreeRecords + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeTechTree
     h.update_tree(|t| f(t.mSaved.get_or_insert_with(Box::default)))
 }
 
-fn tree_saved_copy<H: TreeRecords + ?Sized>(h: &H) -> EeTechTreeSaved {
-    h.tree_fields(|t| t.mSaved.as_deref().cloned().unwrap_or_default())
-}
-
 fn state(s: &store::TechStore, t: Tree, epoch_count: i32) -> EeTechTreeState {
     let v = s.tree_fields(t.0);
     EeTechTreeState {
@@ -426,7 +423,19 @@ pub(super) fn obsolete_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i
 
 /// `EETechTreeNode::SetPrerequisite`'s body.
 pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) {
+    apply_prerequisite(h, n, id, None);
+}
+
+pub(super) fn apply_prerequisite<H: TechHost + ?Sized>(
+    h: &mut H,
+    n: TechNodeId,
+    id: i32,
+    trace: Option<&mut cap::NodeTrace>,
+) {
     let available = h.commit_node(|s| {
+        if let Some(trace) = trace {
+            trace.prerequisite(s, n, id);
+        }
         let node = view(s, n);
         let outcome = tree::set_prerequisite(&node, id, s.epoch_count());
         let fields = s.fields_mut(n);
@@ -484,22 +493,8 @@ pub(crate) fn grant_scenario_node(world: &mut crate::World, node: TechNodeId, re
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
 /// the research delay counts down as the event left it.
 pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-    let (result, researched) = h.commit_node(|s| {
-        let node = view(s, n);
-        let decision = tree::research_node(&node);
-        if !decision.research {
-            let fields = s.fields_mut(n);
-            fields.mResearchDelay = tree::research_delay_after(fields.mResearchDelay);
-            return ((decision.result, None), NodeNotice::None);
-        }
-        s.fields_mut(n).mIsResearched = true;
-        let event = s.node_data(n).expect("loaded technology").fields.mResearchedEvent;
-        ((decision.result, Some(node.id)), NodeNotice::Event { event, id: node.id, unit })
-    });
-    if let Some(id) = researched {
-        h.finish_research(id, Some(n));
-    }
-    result
+    let tree = h.tree();
+    apply_research(h, tree, n, ResearchTarget::Node, unit, None)
 }
 
 impl store::TechStore {
@@ -622,8 +617,17 @@ fn counter(f: &EeTechNodeFields) -> EeTechEpochCounter {
 
 /// Commit the counter and availability together, then release the store before
 /// firing the event. An availability refresh also propagates the epoch prerequisite.
-fn update_counter<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, add: bool) {
+pub(super) fn update_counter<H: TechHost + ?Sized>(
+    h: &mut H,
+    t: Tree,
+    e: TechNodeId,
+    add: bool,
+    trace: Option<&mut cap::NodeTrace>,
+) {
     let update = h.commit_node(|s| {
+        if let Some(trace) = trace {
+            trace.counter(s, e, add);
+        }
         let id = s.node_data(e).expect("a loaded epoch's data").fields.mID;
         let before = counter(s.fields(e));
         let tree = state(s, t, s.epoch_count());
@@ -655,11 +659,11 @@ fn update_counter<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, add: 
 
 /// One more technology counts toward the next epoch.
 pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    update_counter(h, t, e, true);
+    update_counter(h, t, e, true, None);
 }
 
 pub fn epoch_update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    update_counter(h, t, e, false);
+    update_counter(h, t, e, false, None);
 }
 
 impl store::TechStore {
@@ -870,32 +874,88 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
+    apply_research(h, t, e, ResearchTarget::Epoch(id), unit, None)
+}
+
+pub(super) enum ResearchTarget {
+    Node,
+    Epoch(i32),
+    Virtual,
+}
+
+impl ResearchTarget {
+    pub(super) fn epoch_id(self, store: &store::TechStore, n: TechNodeId) -> Option<i32> {
+        match self {
+            Self::Node => None,
+            Self::Epoch(id) => Some(id),
+            Self::Virtual => {
+                let id = store.node_data(n).expect("loaded technology").fields.mID;
+                store.is_epoch_id(id).then_some(id)
+            }
+        }
+    }
+}
+
+/// Select the concrete operation, record its prefix and commit the decision
+/// against one version of the node. Member research has its own nested record.
+pub(super) fn apply_research<H: TechHost + ?Sized>(
+    h: &mut H,
+    t: Tree,
+    target_node: TechNodeId,
+    target: ResearchTarget,
+    unit: Option<crate::ids::UnitId>,
+    trace: Option<&mut cap::TargetTrace>,
+) -> i32 {
     enum Research {
         Member(TechNodeId),
         Result(i32),
-        Epoch(Vec<TechNodeId>),
+        Node(i32),
+        Epoch(i32, Vec<TechNodeId>),
     }
-    let research = h.write_store(|s| {
-        if s.node_data(e).expect("loaded epoch").fields.mID != id {
-            return s.epoch_member(e, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member);
+    let research = h.commit_node(|s| {
+        let epoch = target.epoch_id(s, target_node);
+        if let Some(trace) = trace {
+            trace.begin(s, t, target_node, epoch);
         }
-        let decision = tree::research_epoch(&view(s, e), &state(s, t, s.epoch_count()));
+        let Some(id) = epoch else {
+            let node = view(s, target_node);
+            let decision = tree::research_node(&node);
+            if !decision.research {
+                let fields = s.fields_mut(target_node);
+                fields.mResearchDelay = tree::research_delay_after(fields.mResearchDelay);
+                return (Research::Result(decision.result), NodeNotice::None);
+            }
+            s.fields_mut(target_node).mIsResearched = true;
+            let event = s.node_data(target_node).expect("loaded technology").fields.mResearchedEvent;
+            return (Research::Node(node.id), NodeNotice::Event { event, id: node.id, unit });
+        };
+        if s.node_data(target_node).expect("loaded epoch").fields.mID != id {
+            return (
+                s.epoch_member(target_node, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member),
+                NodeNotice::None,
+            );
+        }
+        let decision = tree::research_epoch(&view(s, target_node), &state(s, t, s.epoch_count()));
         if !decision.research {
-            return Research::Result(decision.result);
+            return (Research::Result(decision.result), NodeNotice::None);
         }
-        s.fields_mut(e).mIsResearched = true;
-        Research::Epoch(s.epoch_nodes(e))
+        s.fields_mut(target_node).mIsResearched = true;
+        (Research::Epoch(id, s.epoch_nodes(target_node)), NodeNotice::None)
     });
-    let nodes = match research {
+    let (id, nodes) = match research {
         Research::Result(result) => return result,
         Research::Member(node) => return h.research_node(node, unit),
-        Research::Epoch(nodes) => nodes,
+        Research::Node(id) => {
+            h.finish_research(id, Some(target_node));
+            return tree::RESULT_RESEARCHED;
+        }
+        Research::Epoch(id, nodes) => (id, nodes),
     };
     for n in nodes {
         h.set_prerequisite(n, id);
     }
     h.commit_node(|s| {
-        let event = s.node_data(e).expect("loaded epoch").fields.mResearchedEvent;
+        let event = s.node_data(target_node).expect("loaded epoch").fields.mResearchedEvent;
         ((), NodeNotice::Event { event, id, unit })
     });
     h.update_tree(|f| f.mCurrentEpoch = id);
@@ -935,14 +995,26 @@ pub fn tree_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, id: i32, prerequis
 /// `EETechTree::Research`'s body: in the id's epoch; an epoch updates statistics series 0xc, a node counting toward
 /// the next epoch adds to its count.
 pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: Option<crate::ids::UnitId>) {
+    let _ = research_with_trace(h, id, unit, None);
+}
+
+pub(super) fn research_with_trace<H: TechHost + ?Sized>(
+    h: &mut H,
+    id: i32,
+    unit: Option<crate::ids::UnitId>,
+    trace_tree: Option<Tree>,
+) -> Option<cap::ResearchTrace> {
     let tree = h.tree();
     // The next epoch is fixed before research. Its contents and the technology's
     // contribution are read after any scenario events have run.
-    let Some((epoch, next)) = h.read_store(|s, _| {
+    let (epoch, next, trace) = h.read_store(|s, world| {
         let fields = s.tree_fields(tree.0);
-        Some((fields.epoch(s.epoch_of(id).into())?, fields.mCurrentEpoch.wrapping_add(1)))
-    }) else {
-        return;
+        let next = fields.mCurrentEpoch.wrapping_add(1);
+        let trace = trace_tree.map(|t| cap::ResearchTrace::begin(t, s, world, id, unit, next));
+        (fields.epoch(s.epoch_of(id).into()), next, trace)
+    });
+    let Some(epoch) = epoch else {
+        return trace;
     };
     let result = h.research_epoch(epoch, id, unit);
     let (after, counter) = h.read_store(|s, _| {
@@ -964,6 +1036,7 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: O
         }
         tree::EeTechTreeResearchAfter::Nothing => {}
     }
+    trace
 }
 
 /// `EETechTree::ResearchToEpoch`: every epoch up to `epoch` unlocked and researched with events off, its kind-7
@@ -1210,14 +1283,15 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
         if result == OK {
             // Keep the ID list fixed, but release the borrow before verification
             // and read any remaining records after its callback returns.
-            let (start, ids) =
-                h.read_store(|s, _| (s.tree_fields(t.0).mStartEpoch, s.tree_ids(t.0).collect::<Vec<_>>()));
-            let mut ids = ids.into_iter();
+            let mut selection = None;
             let mut kept = Vec::new();
             while !h.read_store(|s, _| {
-                for id in &mut ids {
+                let (start, ids) = selection.get_or_insert_with(|| {
+                    (s.tree_fields(t.0).mStartEpoch, s.tree_ids(t.0).collect::<Vec<_>>().into_iter())
+                });
+                for id in ids {
                     let Some((researched, obsolete, editor)) = s.id_state(t.0, id) else { return false };
-                    if obsolete || editor || (researched && s.epochs.epoch_of(id) >= start) {
+                    if obsolete || editor || (researched && s.epochs.epoch_of(id) >= *start) {
                         kept.push(id);
                     }
                 }
@@ -1276,22 +1350,35 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
 /// `EETechTree::ApplySavedResearch`: the saved obsolete ids obsoleted (media kept), the researched ones made
 /// available and researched.
 pub fn tree_apply_saved_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree) {
-    let saved = tree_saved_copy(h);
-    for id in saved.obsolete {
-        if let Some(n) = h.node(id) {
-            node_set_obsolete(h, n, true, true);
+    let tree = h.tree();
+    // Freeze both lists together before the first event. Only keep IDs
+    // across callbacks so each later lookup uses the current catalog.
+    let mut obsolete = None;
+    let mut researched = Vec::new();
+    loop {
+        let next = h.read_store(|s, _| {
+            let ids = obsolete.get_or_insert_with(|| {
+                let Some(saved) = s.tree_fields(tree.0).mSaved.as_ref() else { return Vec::new().into_iter() };
+                researched = saved.researched.clone();
+                saved.obsolete.clone().into_iter()
+            });
+            ids.find_map(|id| s.tree_get(tree.0, id))
+        });
+        let Some(node) = next else { break };
+        node_set_obsolete(h, node, true, true);
+        if obsolete.as_ref().is_some_and(|ids| ids.as_slice().is_empty()) {
+            break;
         }
     }
-    let tree = h.tree();
-    for id in saved.researched {
+    let mut ids = researched.into_iter();
+    while !ids.as_slice().is_empty() {
         let ready = h.write_store(|s| {
-            let node = s.tree_get(tree.0, id)?;
+            let node = ids.find_map(|id| s.tree_get(tree.0, id))?;
             s.fields_mut(node).mIsAvailable = true;
             Some(node)
         });
-        if let Some(n) = ready {
-            h.research_node(n, None);
-        }
+        let Some(node) = ready else { break };
+        h.research_node(node, None);
     }
 }
 
@@ -1336,23 +1423,24 @@ pub fn tree_apply_saved_state<H: TechHost + ?Sized>(h: &mut H, t: Tree, apply_ob
     }
     // Keep the count fixed but allow each availability callback to replace
     // subsequent entries. Enable counting before resolving the next slot.
-    let (count, mut next) = h.write_store(|s| {
-        let count = s.restore_counters(t.0);
-        (count, s.tree_fields(t.0).epoch(0))
-    });
-    for index in 0..count {
-        let epoch = next.expect("an epoch on the list");
-        h.update_availability(epoch);
-        next = h.write_store(|s| {
+    let mut count = None;
+    let mut previous = None;
+    let mut index = 0;
+    while let Some(epoch) = h.commit_node(|s| {
+        let count = *count.get_or_insert_with(|| s.restore_counters(t.0));
+        if let Some(epoch) = previous {
             s.fields_mut(epoch).mIsCountingSOL = true;
-            if index + 1 < count {
-                s.tree_fields(t.0).epoch(i64::from(index + 1))
-            } else {
-                None
-            }
-        });
+        }
+        if index >= count {
+            return (None, NodeNotice::Refresh(TechRefresh::CurrentEpoch));
+        }
+        let epoch = s.tree_fields(t.0).epoch(i64::from(index)).expect("an epoch on the list");
+        (Some(epoch), NodeNotice::None)
+    }) {
+        h.update_availability(epoch);
+        previous = Some(epoch);
+        index += 1;
     }
-    h.refresh(TechRefresh::CurrentEpoch);
 }
 
 // ---- the tech tree file's record and the nodes' fill from it
@@ -1864,8 +1952,9 @@ impl<'a> TreeMutation<'a> {
         }
         #[cfg(not(test))]
         {
-            // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
-            let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
+            // A published roster slot alone cannot receive a staged tree's statistics.
+            let player = crate::tech::tree_objects::attached_player_in(world, self.id);
+            let series = crate::units::player_stats::series(player, 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),

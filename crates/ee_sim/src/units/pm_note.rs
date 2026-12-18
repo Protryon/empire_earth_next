@@ -209,13 +209,18 @@ mod tests {
         unit.rts.mUnitID = 37;
         let (_, handle) = world.units_mut().insert(unit, true);
         let record = |w: &mut crate::World| UnitStep::new(w, handle, true).note_physics(1, 3).unwrap().record;
-        world.shared.clock.update(|clock| clock.mNumTicksDone = 14);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: 14,
+            ..world.shared.clock.saved()
+        });
         assert!(record(&mut world).is_none());
         assert_eq!(world.unit_diagnostics.physics.tick, 0);
-        world.shared.clock.set_standalone_rate(4, 2.);
+        world.set_standalone_rate(4, 2.);
         record(&mut world);
         assert!(record(&mut world).is_none());
-        world.shared.clock.update(|clock| clock.mNumTicksDone += 1);
+        let mut saved = world.shared.clock.saved();
+        saved.mNumTicksDone += 1;
+        world.install_legacy_physics(saved);
         let [tick, calls, ..] = record(&mut world).unwrap();
         assert_eq!((tick, calls), (14, 2));
     }

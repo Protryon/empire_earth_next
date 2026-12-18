@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 230. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 244. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,48 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 230
+## Match inputs through round 244
+
+Pass table snapshots with the admitted turn and controller. Preserve
+the manufacturing delay if an RNG trace replaces the database. Install
+the native multiplayer clock before player setup queues fixups. Stage
+all owner chains and actions before resolving references. Keep pending
+fixups private until the rest of the archive can be installed.
+
+Stage roster records with the compiled class, research, civilization,
+behavior and script inputs. Preserve initial upgrade level one and retain
+pending goal IDs for the link pass. Sample unit timing during the initial
+sweep and read the completion clock only for capture. Keep icon lifetime
+and counter changes at the corresponding simulation list position.
+
+The content provider supplies named unit scripts, family and unit-set
+tables, behaviors, upgrades and world constants. Reject unresolved or
+cyclic links and enforce the same expansion limits in either row order.
+A scripted command borrows only from its original session. Preserve
+the position of each observed random draw relative to gameplay edits.
+
+Validate the saved player chunk with the exact compiled object and
+technology catalogs and AI manifest. Reject trailing records and unknown
+controllers. Validate batch fields before consuming pending daylight.
+Outstanding debt after repairs takes precedence over incoming batch errors.
+Sample installed strategy time with the current session before each Lua
+dispatch.
+
+Daylight commands arrive as ordered session inputs without waiting for
+the frame lock. Read the latest committed clock with pending commands
+applied. Only World consumes them. Preserve the point of delivery of each
+snap even when a later toggle changes the flag. For tick admission reject
+a replacement session after a random observer returns.
+
+Use the receiving World to set physics rates. Keep the random stream
+from the admitting session across callbacks. Native path replay requires
+the saved manager history, terrain repairs, clock and weather schedule.
+Only retain forest patches wholly within the repaired subsector.
+
+Only the session owner can admit a tick. Supply the recording from that
+same session to unit updates. The standalone patrol case checkpoints both
+directions after movement begins. Continue to reject gate-dependent routes
+when the saved inputs cannot establish the gate owner.
 
 The game submits the timer sample before acknowledging start. Keep that
 sample local to its session. Draw storm, herd and quake randomness from

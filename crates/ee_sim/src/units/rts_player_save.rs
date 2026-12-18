@@ -50,7 +50,7 @@ trait PlayerRecordIo {
 
 const OK: i32 = 0;
 /// The id buckets the save walks (`RTSPlayer::mUnitBuckets`).
-const BUCKETS: u32 = 0x80;
+pub(super) const BUCKETS: u32 = 0x80;
 
 /// Scalar reads update the live field even on a short read. Stop before
 /// touching any later member, including shade when the colour read fails.
@@ -85,16 +85,20 @@ fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitPlan {
     Class(u64),
-    StandIn { complex: bool },
+    ComplexStandIn,
+    SimpleStandIn(u64),
 }
 
 impl UnitPlan {
-    fn select(world: &crate::World, ty: u32, complex: bool) -> Self {
+    fn select(world: &mut crate::World, ty: u32, complex: bool) -> Self {
         let slot = super::player_upgrades::SlotAt(ty as usize).read(world, 0);
         if super::player_save::class_fits(slot.details, complex) {
             Self::Class(slot.handle)
+        } else if complex {
+            // Complex reset can reenter the simulation.
+            Self::ComplexStandIn
         } else {
-            Self::StandIn { complex }
+            Self::SimpleStandIn(super::eu_more::publish_simple(world))
         }
     }
 
@@ -109,7 +113,7 @@ impl UnitPlan {
                 }
                 None
             }
-            Self::StandIn { .. } => {
+            Self::ComplexStandIn | Self::SimpleStandIn(_) => {
                 let id = loaded.map_or(0, |u| u.rts.mUnitID);
                 let lists = world
                     .player_by_handle_mut(player)
@@ -349,8 +353,8 @@ impl PlayerRecordIo for PlayerRecord {
                     std::f32::consts::PI,
                 )
             }
-            UnitPlan::StandIn { complex: true } => super::u12a_small::game::create_unit(owner),
-            UnitPlan::StandIn { complex: false } => super::eu_more::game::new_unit(owner),
+            UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner),
+            UnitPlan::SimpleStandIn(unit) => unit,
         };
         (unit, super::unit_file::load_unit(owner, unit, self.0))
     }
@@ -459,6 +463,23 @@ mod tests {
     }
     use std::collections::VecDeque;
     use Step::*;
+
+    #[test]
+    fn missing_class_publishes_only_the_simple_stand_in_before_load() {
+        let mut world = crate::World::new();
+        assert_eq!(UnitPlan::select(&mut world, 5, true), UnitPlan::ComplexStandIn);
+        assert!(world.units().is_empty());
+        let UnitPlan::SimpleStandIn(unit) = UnitPlan::select(&mut world, 5, false) else {
+            panic!("missing simple class should yield a stand-in");
+        };
+        let id = crate::units::rec::unit_id_in(&world, unit).unwrap();
+        let row = world.units().get(id).unwrap();
+        assert_eq!(row.rts.mObjectKind.mValue, crate::units::kinds::EE_OBJECT_UNIT);
+        assert_eq!(row.rts.mUnitID, u32::MAX);
+        assert!(row.rts.mTileNode.is_none());
+        assert_eq!(world.units().holders(id), Some(0));
+        assert_eq!(world.units().len(), 1);
+    }
 
     #[test]
     fn tail_respects_the_bucket_length_and_stale_links() {
@@ -619,7 +640,7 @@ mod tests {
                 assert!(world.player_by_handle(player).is_some());
                 let mut u = Box::new(crate::world::Unit::new(self.stand_in));
                 if self.stand_in {
-                    assert_eq!(plan, UnitPlan::StandIn { complex: true });
+                    assert_eq!(plan, UnitPlan::ComplexStandIn);
                     u.rts.mUnitID = 45;
                 } else {
                     assert!(matches!(plan, UnitPlan::Class(_)));

@@ -33,9 +33,27 @@ pub trait CuMoreHost: CuHost {
         transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         self.set_unit_transformation(unit, unit, &transform.m);
     }
+    #[cfg(test)]
     fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool);
 }
 
+pub(super) fn research_prefix(
+    owner: std::sync::Arc<crate::app::capture::Recording>,
+    technology: i32,
+    front: bool,
+    mut read: impl FnMut(Query) -> i64,
+) -> Record {
+    let mut r = Record::for_recording(TQRS, owner);
+    r.i32(read(Query::PlayerId) as i32);
+    r.i32(read(Query::UnitId) as i32);
+    r.i32(read(Query::Class(ClassField::UnitType)) as i32);
+    r.i32(technology);
+    r.u32(u32::from(front));
+    r.u32(read(Query::QueueSize) as u32);
+    r
+}
+
+#[cfg(test)]
 /// `QueueResearch(technology, front)`: the queue's body; a capture records TQRS (the player, unit, class type,
 /// technology, front flag and the queue's size before and after). The caller commits the returned record.
 pub fn queue_research<H: CuMoreHost + ?Sized>(
@@ -49,13 +67,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(
         h.queue_uncaptured(unit, technology, front);
         return None;
     };
-    let mut r = Record::for_recording(TQRS, owner);
-    r.i32(h.read_record(unit, Query::PlayerId) as i32);
-    r.i32(h.read_record(unit, Query::UnitId) as i32);
-    r.i32(h.read_record(unit, Query::Class(ClassField::UnitType)) as i32);
-    r.i32(technology);
-    r.u32(u32::from(front));
-    r.u32(h.read_record(unit, Query::QueueSize) as u32);
+    let mut r = research_prefix(owner, technology, front, |query| h.read_record(unit, query));
     h.queue_uncaptured(unit, technology, front);
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
     Some(r)
@@ -316,10 +328,6 @@ pub mod game {
             );
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
-        }
-
-        fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
-            crate::units::cu_cargo::queue_research(self, unit, i64::from(technology), front);
         }
     }
 

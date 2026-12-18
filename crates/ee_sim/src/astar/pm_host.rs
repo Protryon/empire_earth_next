@@ -174,8 +174,18 @@ fn blocked_tiles(
     goal: (i64, i64),
     wide: bool,
 ) -> Option<Vec<(i64, i64)>> {
-    let (mut blocked, contacts) = rec::with_world_unit_in(owner, handle, |world, id, _| {
-        let walker = UnitView::from_world_id(world, id)?;
+    let blockers = rec::with_world_unit_in(owner, handle, |world, _, _| Blockers::read(world, handle))??;
+    Some(blockers.tiles(goal, wide, |h, margin| unit_tiles(owner, h, margin, None)))
+}
+
+struct Blockers {
+    blocked: Vec<(i64, i64)>,
+    contacts: Vec<u64>,
+}
+
+impl Blockers {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let walker = UnitView::from_world_handle(world, handle)?;
         let game_time = PathClock::read(world).time;
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
@@ -191,15 +201,48 @@ fn blocked_tiles(
                 }
             }
         }
-        Some((walker.bounded_path_tiles(), contacts))
-    })??;
-    let margin = if wide { 2.0 } else { 1.0 };
-    let mut found = Vec::new();
-    for h in contacts {
-        new_blocked(&unit_tiles(owner, h, margin, None), goal, &blocked, &mut found);
+        Some(Self { blocked: walker.bounded_path_tiles(), contacts })
     }
-    blocked.extend(found);
-    Some(blocked)
+
+    fn tiles(
+        self,
+        goal: (i64, i64),
+        wide: bool,
+        mut footprint: impl FnMut(u64, f32) -> Vec<(i64, i64)>,
+    ) -> Vec<(i64, i64)> {
+        let Self { mut blocked, contacts } = self;
+        let margin = if wide { 2.0 } else { 1.0 };
+        let mut found = Vec::new();
+        for h in contacts {
+            new_blocked(&footprint(h, margin), goal, &blocked, &mut found);
+        }
+        blocked.extend(found);
+        blocked
+    }
+}
+
+/// Without a capture writer the walker and all contact footprints can
+/// share the same terrain and unit records.
+pub(super) fn quiet_obstacles(
+    world: &crate::World,
+    unit: u64,
+    goal: TilePoint,
+    wide: bool,
+) -> (Vec<TilePoint>, Vec<TilePoint>) {
+    #[cfg(not(test))]
+    let tiles = |handle, margin, domains| {
+        let Some((_, tiles)) = crate::units::uu_ffi::matching_footprint(world, handle, margin, domains) else {
+            return Vec::new();
+        };
+        tiles.into_iter().map(|[x, y]| (i64::from(x), i64::from(y))).collect()
+    };
+    #[cfg(test)]
+    let tiles = |_: u64, _: f32, _: Option<u8>| Vec::new();
+    let own = tiles(unit, 0.0, Some(MOVEMENT_SEA));
+    let blocked = Blockers::read(world, unit)
+        .map(|b| b.tiles((goal.x.into(), goal.y.into()), wide, |h, margin| tiles(h, margin, None)))
+        .unwrap_or_default();
+    (points(own), points(blocked))
 }
 
 fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> bool {
@@ -414,34 +457,11 @@ fn complex_handle(world: &crate::World, handle: u64) -> u64 {
 
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
-pub(super) fn stranded_unit(world: &crate::World, id: u32) -> u64 {
+pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
     if rec::standalone_orders(world) {
         return complex_handle(world, crate::units::uu_cases::scenario_unit_in(world, id));
     }
-    saved_unit(world, id)
-}
-
-pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
     complex_handle(world, crate::units::uu_cases::world_unit_in(world, id))
-}
-
-impl PathBindings {
-    fn restore(world: &crate::World, walker: u64, graph: Option<&EePathSavedGraph>) -> Self {
-        let unit = complex_handle(world, walker);
-        let mut result = Self { unit, ..Default::default() };
-        if let Some(saved) = graph {
-            let table = sub_sectors_in(world);
-            result.graph_size = (table.len() + 1) as i32;
-            if saved.goal[14] != -1 {
-                result.goal_unit = saved_unit(world, saved.goal[14] as u32);
-            }
-            result.endpoints_present =
-                saved.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(|&h| h != 0));
-        } else if unit != 0 {
-            result.map = world.map().map_or(0, |m| m.as_handle());
-        }
-        result
-    }
 }
 
 impl TileRequest {
@@ -524,7 +544,6 @@ pub enum PathDelivery<'a> {
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
     fn held_unit(&mut self, id: u32) -> u64;
-    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
@@ -541,10 +560,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn held_unit(&mut self, id: u32) -> u64 {
         UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)
-    }
-    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings {
-        let walker = walker.map_or(StepUnit::Handle(0), StepUnit::Saved);
-        UnitStep::for_owner(self.owner, walker, |step| PathBindings::restore(step.world, step.handle, graph))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
@@ -733,12 +748,11 @@ mod tests {
         assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
         let mut saved = EePathSavedGraph::default();
         saved.goal[14..=16].copy_from_slice(&[-1, 1, -1]);
-        let bindings = PathBindings::restore(&world, 0, Some(&saved));
-        assert_eq!(bindings.graph_size, 3);
-        assert!(bindings.endpoints_present);
+        saved.machine[7] = 3;
+        assert!(saved.valid_sectors(&world));
         for id in [0, 2, -2] {
             saved.goal[16] = id;
-            assert!(!PathBindings::restore(&world, 0, Some(&saved)).endpoints_present);
+            assert!(!saved.valid_sectors(&world));
         }
     }
 

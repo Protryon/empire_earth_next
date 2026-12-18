@@ -693,6 +693,44 @@ fn granting_technology_rechecks_construction_after_enabling_the_original_class()
 }
 
 #[test]
+fn installed_grants_wait_for_admission_and_respect_empty_publication() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let header = FakeWorld::default();
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(7).unwrap();
+    let mut p = Box::new(crate::world::Player::new());
+    p.rts.mPlayerID = u32::from(slot.raw());
+    p.objects.mTechnologies = Some(world.tech_mut().create_player_tree());
+    let player = p.as_handle();
+    world.set_player(slot, p);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTechnology = 1025;
+    let class_id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(class_id, class);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mPlayer = Some(slot);
+    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.mComplexUnit = Some(key);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mIsBuilt = true;
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let research = |w: &crate::World| {
+        let mut grant = UnitGrant::Begin;
+        assert!(matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Enable(1025)))));
+        matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Research(1025))))
+    };
+    assert!(!research(&world));
+    world.set_standalone_rate(2, 1.);
+    assert!(research(&world));
+    world.units_mut().get_mut(key).unwrap().complex.mIsBuilt = false;
+    assert!(!research(&world));
+    world.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert!(!research(&world));
+}
+
+#[test]
 fn live_cancellation_and_queue_repair_each_publish_once() {
     use crate::world::game_hooks::GameWorld;
     use std::panic::Location;

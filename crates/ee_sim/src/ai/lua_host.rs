@@ -115,12 +115,15 @@ pub struct Config {
     pub open_context: *mut c_void,
 }
 
+/// The read token and owner are borrowed together by each unit binding.
+pub(super) type VmBinding = (crate::world::WorldRead<'static>, BindingOwner);
+
 /// Stable userdata held by LuaHost from before lua_newstate until lua_close returns.
 /// Allocation can occur while the host is borrowed. Its counters are disjoint from that borrow.
 struct AllocState {
     // Keep the read outside the mutable host. A binding may call back into
     // the host or raise via longjmp, so its stack cannot own this token.
-    world: Option<(crate::world::WorldRead<'static>, BindingOwner)>,
+    world: Option<VmBinding>,
     host: RefCell<Host>,
     bytes: AtomicUsize,
     peak: AtomicUsize,
@@ -148,6 +151,8 @@ struct Host {
     sort_scratch: Vec<i64>,
     #[cfg(not(test))]
     player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
+    #[cfg(not(test))]
+    installed_time: Option<i32>,
 }
 
 /// Owning handle to a sandboxed Lua 5.5 state (`EECPLuaState`).
@@ -225,6 +230,13 @@ pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
 }
 
+/// Copied for the current dispatch. Only a headerless installed script
+/// can use this input. A published game still reads its live clock.
+#[cfg(not(test))]
+pub(super) fn installed_time(l: LuaCtx<'_>) -> i32 {
+    with_host(l, |h| h.installed_time.expect("admitted standalone script"))
+}
+
 /// Keep ownership in the VM while a large ai.players() result is pushed.
 /// An allocation error can skip the binding's normal return via longjmp.
 #[cfg(not(test))]
@@ -252,8 +264,8 @@ pub(super) fn with_bindings<R>(
     f: impl for<'a> FnOnce(LuaCtx<'a>, &'a crate::world::WorldRead<'static>) -> R,
 ) -> R {
     with_alloc(l, |alloc| {
-        let (token, owner) = alloc.world.as_ref().expect("unit binding requires gameplay");
-        f(l.bind(owner), token)
+        let binding = alloc.world.as_ref().expect("unit binding requires gameplay");
+        f(l.bind(binding), &binding.0)
     })
 }
 
@@ -1171,6 +1183,11 @@ impl LuaHost {
         self.host().config.session.clone()
     }
 
+    #[cfg(not(test))]
+    pub(super) fn set_installed_time(&mut self, time: Option<i32>) {
+        self.host_mut().installed_time = time;
+    }
+
     /// The player, store and publication must still be the ones that
     /// installed the closures. Never inspect a stale Lua player upvalue.
     #[cfg(not(test))]
@@ -1235,6 +1252,8 @@ impl LuaHost {
             sort_scratch: Vec::new(),
             #[cfg(not(test))]
             player_teams: None,
+            #[cfg(not(test))]
+            installed_time: None,
         });
         let alloc = Rc::new(AllocState {
             world,
@@ -1288,6 +1307,18 @@ impl LuaHost {
 
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
     fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
+        // A callback may release the driver's last store reference. Pin the
+        // original arena above lua_pcall, never on a binding stack that a Lua
+        // error can skip. The VM itself retains only the weak command owner.
+        let _session = match &self.alloc.world {
+            Some((_, BindingOwner::Standalone(store))) => {
+                let Some(store) = store.upgrade() else {
+                    return self.fail(Status::NoState, b"closed Lua session".to_vec());
+                };
+                Some(store)
+            }
+            _ => None,
+        };
         self.error.clear();
         {
             let mut h = self.host_mut();
@@ -1615,7 +1646,11 @@ mod tests {
     fn seed_binding(l: LuaCtx<'_>) -> i32 {
         with_bindings(l, |l, _| {
             let seed = l.check_integer(1);
-            l.owner().update(|world| world.set_ai_seed(seed as u32));
+            {
+                let command = l.token().script_command(l.owner()).expect("standalone seed binding");
+                let owner: &dyn crate::world::game_hooks::GameWorld = &command;
+                owner.update(|world| world.set_ai_seed(seed as u32));
+            }
             l.charge(l.check_integer(2));
             0
         })
@@ -1676,7 +1711,7 @@ mod tests {
     }
 
     #[test]
-    fn standalone_vm_borrows_only_its_original_store_and_never_pins_it() {
+    fn standalone_vm_releases_its_original_store_after_a_budget_error() {
         use crate::world::game_hooks::WorldStore;
         use std::sync::Arc;
 
@@ -1704,6 +1739,37 @@ mod tests {
         with_bindings(script.ctx(), |_, token| {
             assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), None);
         });
+    }
+
+    #[test]
+    fn standalone_call_pins_its_store_until_return_but_never_between_jobs() {
+        use crate::world::game_hooks::WorldStore;
+        use std::{cell::Cell, sync::Arc};
+
+        let store = Arc::new(WorldStore::default());
+        let weak = Arc::downgrade(&store);
+        let mut gameplay = config(12);
+        gameplay.session = store.inspect(|world| world.ai_session().clone());
+        gameplay.world =
+            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
+        let driver = RefCell::new(Some(store));
+        let alive = Rc::new(Cell::new(false));
+        let during_print = alive.clone();
+        let original = weak.clone();
+        gameplay.write = Some(Rc::new(move |_| {
+            drop(driver.take());
+            during_print.set(original.upgrade().is_some());
+        }));
+        let mut script = LuaHost::new(gameplay);
+        assert_eq!(weak.strong_count(), 1);
+        assert!(script.run(b"print('release')", c"run", &mut Value::Nil));
+        assert!(alive.get());
+        assert!(weak.upgrade().is_none());
+        let rng = script.rng_state();
+        assert!(!script.run(b"return ai.random(10)", c"closed", &mut Value::Nil));
+        assert_eq!(script.status(), Status::NoState);
+        assert_eq!(script.error(), b"closed Lua session");
+        assert_eq!(script.rng_state(), rng);
     }
 
     #[test]
