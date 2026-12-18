@@ -159,13 +159,6 @@ pub fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) {
     }
 }
 
-/// A locked surface: the first pixel of the locked rectangle in its CPU memory and the row pitch in bytes.
-#[derive(Clone, Copy, Debug)]
-pub struct LockedMemory {
-    pub memory: *mut u8,
-    pub pitch: i32,
-}
-
 impl Display {
     /// The screens' capture count.
     pub(crate) fn capture_state(&self) -> CaptureState {
@@ -258,20 +251,19 @@ impl Display {
         self.gx.get_attached(surface, caps)
     }
 
-    /// `Lock`: the surface's CPU memory and pitch.
-    pub(crate) fn surface_lock(
-        &mut self,
-        surface: SurfaceId,
-        rect: Option<Rect>,
-        flags: u32,
-    ) -> Result<LockedMemory, GxResult> {
-        let memory = self.gx.lock(surface, rect, flags)?;
-        Ok(LockedMemory { memory, pitch: self.gx.surface_desc(surface).lPitch })
+    /// Lock the surface and report its pitch. Pixel storage stays with GX.
+    pub(crate) fn surface_lock(&mut self, surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<i32, GxResult> {
+        self.gx.lock(surface, rect, flags)?;
+        Ok(self.gx.surface_desc(surface).lPitch)
     }
 
     /// The CPU storage, read while the caller has a live surface lock.
     pub(crate) fn surface_bytes(&self, surface: SurfaceId) -> Option<&[u8]> {
-        self.gx.s(surface).memory.as_deref()
+        let surface = self.gx.s(surface);
+        if !surface.locked {
+            return None;
+        }
+        surface.memory.as_deref()
     }
 
     pub(crate) fn surface_unlock(&mut self, surface: SurfaceId) -> GxResult {
