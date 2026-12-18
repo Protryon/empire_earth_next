@@ -10,12 +10,23 @@ use std::ops::ControlFlow;
 use std::panic::Location;
 use std::sync::Arc;
 
+/// A queued media release must still observe shutdown if it began after
+/// admission. Only the owning session can signal the transition.
+#[derive(Debug, Default)]
+pub(crate) struct Shutdown(std::sync::atomic::AtomicBool);
+
+impl Shutdown {
+    pub(crate) fn started(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub(crate) shutdown: std::sync::atomic::AtomicBool,
+    pub(crate) shutdown: Arc<Shutdown>,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
@@ -93,11 +104,11 @@ impl SharedWorld {
     /// Signal the end of this session before running teardown callbacks.
     /// Clearing the current map for another game leaves this flag alone.
     pub fn begin_shutdown(&self) {
-        self.shutdown.store(true, std::sync::atomic::Ordering::Release);
+        self.shutdown.0.store(true, std::sync::atomic::Ordering::Release);
     }
 
     pub fn shutting_down(&self) -> bool {
-        self.shutdown.load(std::sync::atomic::Ordering::Acquire)
+        self.shutdown.started()
     }
 }
 
