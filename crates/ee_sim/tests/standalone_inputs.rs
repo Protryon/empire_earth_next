@@ -1088,3 +1088,74 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     assert_eq!(b.store.update(|world| take_completed(world, handles[&99])).unwrap(), route);
     assert_eq!(a.store.inspect(pm::land::checkpoint).unwrap(), b.store.inspect(pm::land::checkpoint).unwrap());
 }
+
+#[test]
+fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
+    use ee_sim::{
+        astar::pm::land,
+        units::{
+            pm,
+            tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Server, UnitArchive},
+        },
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+
+    fn setup() -> (Session, u64, UnitId) {
+        let (session, handle) = land_session();
+        let key = session.store.update(|world| {
+            let key = world.units().id_of_handle(handle).unwrap();
+            // land_session removes the activation list to isolate path
+            // updates. Its activation hold must go with it for a full save.
+            assert_eq!(world.units_mut().release_holder(key), Some(1));
+            let class = world.class_mut(ClassId::new(17)).unwrap();
+            class.fields.mIsComplex = 1;
+            class.links.mPhysicsModel =
+                PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            drop(world.take_outputs());
+            key
+        });
+        (session, handle, key)
+    }
+
+    let save = |session: &Session, server: &Server| {
+        MatchArchive::save(
+            &session.store,
+            server,
+            MatchSections { units: MatchUnits::All, ai: false, round: None, terrain: false },
+        )
+    };
+    let (source, first, a) = setup();
+    let (target, second, b) = setup();
+    let server = Server::default();
+    source.store.update(World::start_offline_projectiles);
+    queue_land(&source.store, first);
+    source.store.update(|world| {
+        drop(world.take_outputs());
+        assert_eq!(world.units().holders(a), Some(3));
+        assert!(UnitArchive::capture(world).is_err());
+        world.units_mut().release_holder(a);
+    });
+    assert!(save(&source, &server).is_err());
+    source.store.update(|w| w.units_mut().add_holder(a));
+    let bytes = save(&source, &server).unwrap();
+    let saved = MatchArchive::decode(&bytes).unwrap();
+    let units = saved.units.as_ref().unwrap();
+    let mut corrupt = units.encode().unwrap();
+    assert_eq!(&corrupt[..4], b"EEUW");
+    let last = corrupt.len() - 4;
+    corrupt[last..].copy_from_slice(&(FIRST + 1).to_le_bytes());
+    assert!(UnitArchive::decode(&corrupt).is_err());
+
+    target.store.update(|world| {
+        units.restore(world).unwrap();
+        assert_eq!(world.units().holders(b), Some(1));
+    });
+    let resumed = saved.restore_turn(&target.store, None).unwrap();
+    assert_eq!(target.store.inspect(|world| world.units().holders(b)), Some(3));
+    assert_eq!(save(&target, &resumed).unwrap(), bytes);
+    for (session, unit, key) in [(&source, first, a), (&target, second, b)] {
+        advance_land(&session.store, unit);
+        assert_eq!(session.store.inspect(|w| w.units().holders(key)), Some(1));
+    }
+    assert_eq!(source.store.inspect(land::checkpoint).unwrap(), target.store.inspect(land::checkpoint).unwrap());
+}

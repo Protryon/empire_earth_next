@@ -251,6 +251,32 @@ impl RunningState {
     }
 }
 
+/// Unit archives account for the manager node and machine independently.
+/// Check both identities before charging either. The actual frontier stays
+/// in the server turn, which restores both references together.
+#[cfg(not(test))]
+pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::SavedUnitId>> {
+    let mut walkers = BTreeSet::new();
+    let Some(installed) = &world.path_manager else { return Ok(walkers) };
+    let manager = installed.queues().ok_or(Error::AlreadyExists)?;
+    for &index in &manager.paths {
+        let node = manager.nodes.get(index as usize).ok_or(Error::Failed)?;
+        let actor = walker(world, node.unit).ok_or(Error::Failed)?;
+        let unit = world.units().get(actor.key).ok_or(Error::Failed)?;
+        if node.request != 0
+            || node.graph_machine != 0
+            || unit.rts.mUnitID != node.unit
+            || unit.complex.mNumPathRequests == 0
+            || unit.waypoints.is_none()
+            || !walkers.insert(crate::ids::SavedUnitId::new(node.unit))
+        {
+            return Err(Error::Failed);
+        }
+        PathSearch::checked_route(world, node, unit.as_handle(), actor.machine).ok_or(Error::Failed)?;
+    }
+    Ok(walkers)
+}
+
 /// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
