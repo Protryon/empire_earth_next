@@ -38,6 +38,34 @@ pub struct Entry {
     pub lobby_difficulties: Vec<Vec<u8>>,
 }
 
+/// Compare the ordered EARP v1 fields. The lobby menu lists the choices
+/// offered before a match. The selected seat difficulty lives in the save.
+/// Destructure every field so new manifest options require a replay decision.
+pub(super) fn same_replay_catalog(saved: &[Entry], supplied: &[Entry]) -> bool {
+    saved.len() == supplied.len()
+        && saved.iter().zip(supplied).all(|(entry, other)| {
+            let Entry {
+                id,
+                name,
+                script,
+                description,
+                random,
+                sees_all,
+                fills_garrison,
+                classic,
+                lobby_difficulties: _,
+            } = entry;
+            *id == other.id
+                && *name == other.name
+                && *script == other.script
+                && *description == other.description
+                && *random == other.random
+                && *sees_all == other.sees_all
+                && *fills_garrison == other.fills_garrison
+                && *classic == other.classic
+        })
+}
+
 /// Saved seat identifiers match complete manifest ids, including their case.
 pub fn find_id(entries: &[Entry], id: &[u8]) -> Option<usize> {
     entries.iter().position(|a| a.id == id)

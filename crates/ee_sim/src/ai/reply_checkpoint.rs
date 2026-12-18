@@ -230,6 +230,22 @@ mod tests {
     }
 
     #[test]
+    fn replay_permits_lobby_menu_changes_but_checks_the_saved_script_and_flags() {
+        use crate::ai::manifest::same_replay_catalog;
+        let mut live = checkpoint();
+        live.catalog[0].lobby_difficulties = vec![b"easy".to_vec(), b"hard".to_vec()];
+        let restored = ReplyCheckpoint::decode(&live.encode().unwrap()).unwrap();
+        assert_ne!(restored.catalog, live.catalog);
+        assert!(same_replay_catalog(&restored.catalog, &live.catalog));
+        assert!(!same_replay_catalog(&restored.catalog, &[]));
+        live.catalog[0].sees_all = true;
+        assert!(!same_replay_catalog(&restored.catalog, &live.catalog));
+        live.catalog[0].sees_all = false;
+        live.catalog[0].script = b"different".to_vec();
+        assert!(!same_replay_catalog(&restored.catalog, &live.catalog));
+    }
+
+    #[test]
     fn empty_v1_checkpoint_has_a_fixed_layout_without_native_word_sizes() {
         // 6 header bytes, three little-endian u64s, 16 empty (u64, u32)
         // answers and a zero catalog count. Request sequences start at 1.
