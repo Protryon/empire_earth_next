@@ -74,6 +74,19 @@ ee_base = {path = "../ee_base", features = ["future_ui"]}
             if extra:
                 self.assertIn("ee_sim -> ee_base -> winit -> tokio", log.getvalue())
 
+    def test_simulation_consumes_model_records_without_the_decoder(self):
+        metadata = json.dumps({"workspace_members": ["sim", "models"], "packages": [
+            {"name": "ee_sim", "id": "sim"}, {"name": "ee_models", "id": "models"}]})
+        graph = "0|ee_sim v1\n1|ee_models v1\n"
+        for extra in ["", "gltf", "serde_json"]:
+            log = io.StringIO()
+            tree = graph + (f"2|{extra} v1\n" if extra else "")
+            with mock.patch.object(subprocess, "check_output", side_effect=[metadata, tree]), \
+                    contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                self.assertEqual(rust_build.sim_dependencies(), 1 if extra else 0)
+            if extra:
+                self.assertIn(f"ee_sim -> ee_models -> {extra}", log.getvalue())
+
     def test_invalid_graph_cannot_pass(self):
         for tree in ["", "0|ee_game v1", "0|ee_sim v1\n2|ee_base v1", "0|ee_sim v1\nnew format"]:
             with self.subTest(tree=tree), self.assertRaises(ValueError):

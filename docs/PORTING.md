@@ -291,9 +291,10 @@ The **full check** before a `main` merge runs all of them.
 The Rust gate starts with `python -I tools/rust_build.py sim-deps`. Run it separately to check the
 [simulation boundary](progress/ee-sim-deterministic-engine.md) without compiling. Cargo resolves
 `ee_sim` with its default features for all targets, including normal and build dependencies and
-excluding dev dependencies. Only `ee_base` and `ee_data` may appear as other workspace packages,
-even indirectly. The check also enforces the Cargo manifests' exclusions of `tokio`, `reqwest` and
-`serde_json`. A failure prints a dependency path. Keep the lockfile current.
+excluding dev dependencies. Only `ee_base`, `ee_data` and `ee_models` may appear as other workspace
+packages, even indirectly. Production uses the model records alone. The renderer and simulation
+tests enable the `ee_models/gltf` feature to decode assets. The guard excludes `gltf`, `serde_json`,
+`tokio` and `reqwest` from production. A failure prints a dependency path. Keep the lockfile current.
 
 The separate platform report lists known third-party windowing, desktop and network utilities
 still pulled in by `ee_base`. They remain cleanup work. A pass only verifies the Cargo package
