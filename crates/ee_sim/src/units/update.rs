@@ -144,29 +144,29 @@ pub(super) trait TickData: Completion {
 /// Operations which can reenter the simulation run between borrowed phases.
 pub(super) trait UpdateSteps: Completion {
     type Heal;
-    fn goal_queues(&mut self);
-    fn hide_conversion_effects(&mut self);
-    fn release_conversion_effect(&mut self);
-    fn start_production(&mut self);
-    fn goal_work(&mut self, heal: Self::Heal);
-    fn refresh_sound(&mut self);
-    fn turrets(&mut self);
-    fn physics_step(&mut self);
-    fn wheels(&mut self);
-    fn orbitals(&mut self);
-    fn effects(&mut self);
-    fn update_citizen(&mut self);
+    fn goal_queues(&mut self, sim_world: &mut crate::World);
+    fn hide_conversion_effects(&mut self, sim_world: &mut crate::World);
+    fn release_conversion_effect(&mut self, sim_world: &mut crate::World);
+    fn start_production(&mut self, sim_world: &mut crate::World);
+    fn goal_work(&mut self, heal: Self::Heal, sim_world: &mut crate::World);
+    fn refresh_sound(&mut self, sim_world: &mut crate::World);
+    fn turrets(&mut self, sim_world: &mut crate::World);
+    fn physics_step(&mut self, sim_world: &mut crate::World);
+    fn wheels(&mut self, sim_world: &mut crate::World);
+    fn orbitals(&mut self, sim_world: &mut crate::World);
+    fn effects(&mut self, sim_world: &mut crate::World);
+    fn update_citizen(&mut self, sim_world: &mut crate::World);
     fn update_conversion(&mut self);
-    fn camouflage_timer(&mut self);
-    fn animate(&mut self) -> u32;
-    fn fire_on_attack_frame(&mut self, steps: u32, frame: u32);
-    fn regenerate(&mut self);
-    fn animal(&mut self);
-    fn update_building(&mut self);
-    fn resource_unit(&mut self);
-    fn next_flight_state(&mut self) -> u32;
-    fn update_armed(&mut self);
-    fn deplete_mine(&mut self, mine: u64);
+    fn camouflage_timer(&mut self, sim_world: &mut crate::World);
+    fn animate(&mut self, sim_world: &mut crate::World) -> u32;
+    fn fire_on_attack_frame(&mut self, steps: u32, frame: u32, sim_world: &mut crate::World);
+    fn regenerate(&mut self, sim_world: &mut crate::World);
+    fn animal(&mut self, sim_world: &mut crate::World);
+    fn update_building(&mut self, sim_world: &mut crate::World);
+    fn resource_unit(&mut self, sim_world: &mut crate::World);
+    fn next_flight_state(&mut self, sim_world: &crate::World) -> u32;
+    fn update_armed(&mut self, sim_world: &mut crate::World);
+    fn deplete_mine(&mut self, mine: u64, sim_world: &mut crate::World);
 }
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum GatePart {
@@ -608,45 +608,45 @@ impl<T: TickData> Tick<'_, T> {
     }
 }
 impl UpdateSequence {
-    fn moved(self, step: bool, host: &mut impl UpdateSteps) -> Read {
+    fn moved(self, step: bool, host: &mut impl UpdateSteps, sim_world: &mut crate::World) -> Read {
         use UpdateSequence::*;
         if step {
-            host.physics_step();
+            host.physics_step(sim_world);
             if matches!(self, Land | Naval | BasicPriest | Spaceship) {
-                host.turrets();
+                host.turrets(sim_world);
             }
             if self == BasicPriest {
-                host.orbitals();
+                host.orbitals(sim_world);
             }
         }
         match self {
             SpaceBuilding | NavalBuilding => {
-                host.refresh_sound();
+                host.refresh_sound(sim_world);
                 return if self == SpaceBuilding { Read::Regeneration(0) } else { Read::Building };
             }
             AirAnimal => {
-                host.animate();
-                host.refresh_sound();
+                host.animate(sim_world);
+                host.refresh_sound(sim_world);
                 return Read::Attack(0);
             }
-            Land => host.wheels(),
-            Naval | Spaceship | Helicopter | Landable => host.orbitals(),
+            Land => host.wheels(sim_world),
+            Naval | Spaceship | Helicopter | Landable => host.orbitals(sim_world),
             _ => {}
         }
         if !matches!(self, Helicopter | Spaceship) {
-            host.effects();
+            host.effects(sim_world);
         }
         if matches!(self, Transport | LandTransport | HelicopterTransport | Fortress | NavalCitizen) {
-            self.animate(host)
+            self.animate(host, sim_world)
         } else {
             Read::Timers
         }
     }
 
-    fn animate(self, host: &mut impl UpdateSteps) -> Read {
-        host.camouflage_timer();
-        let steps = host.animate();
-        host.refresh_sound();
+    fn animate(self, host: &mut impl UpdateSteps, sim_world: &mut crate::World) -> Read {
+        host.camouflage_timer(sim_world);
+        let steps = host.animate(sim_world);
+        host.refresh_sound(sim_world);
         if self == Self::BasicPriest {
             Read::Medic(steps)
         } else {
@@ -656,41 +656,47 @@ impl UpdateSequence {
 }
 
 impl<H> Action<H> {
-    pub(super) fn run(self, kind: UpdateSequence, frame: u32, host: &mut impl UpdateSteps<Heal = H>) -> Option<Read> {
+    pub(super) fn run(
+        self,
+        kind: UpdateSequence,
+        frame: u32,
+        host: &mut impl UpdateSteps<Heal = H>,
+        sim_world: &mut crate::World,
+    ) -> Option<Read> {
         use UpdateSequence::*;
         match self {
             Self::Done => {}
-            Self::Animal => host.animal(),
-            Self::Fish => host.resource_unit(),
+            Self::Animal => host.animal(sim_world),
+            Self::Fish => host.resource_unit(sim_world),
             Self::Flight(flight) => {
                 if let Some((state, time, left)) = flight {
-                    let next = host.next_flight_state();
+                    let next = host.next_flight_state(sim_world);
                     if state != next {
                         return Some(Read::FlightOrder { state, next, time, left });
                     }
                 }
                 if kind == Landable {
-                    host.goal_queues();
+                    host.goal_queues(sim_world);
                 }
                 return Some(Read::Step);
             }
             Self::FlightReady => {
                 if kind == Landable {
-                    host.goal_queues();
+                    host.goal_queues(sim_world);
                 }
                 return Some(Read::Step);
             }
-            Self::Move(step) => return Some(kind.moved(step, host)),
-            Self::Animate => return Some(kind.animate(host)),
+            Self::Move(step) => return Some(kind.moved(step, host, sim_world)),
+            Self::Animate => return Some(kind.animate(host, sim_world)),
             Self::SamplePalette(steps, sample) => return Some(Read::AfterPalette(steps, sample.tint())),
             Self::Attack { steps, fire } => {
                 if fire {
-                    host.fire_on_attack_frame(steps, frame);
+                    host.fire_on_attack_frame(steps, frame, sim_world);
                 }
                 match kind {
                     Land => return Some(Read::Medic(steps)),
                     LandCitizen => return Some(Read::Production),
-                    NavalCitizen => host.update_citizen(),
+                    NavalCitizen => host.update_citizen(sim_world),
                     BasicPriest => return Some(Read::ClearConversion),
                     Spaceship | Helicopter | Transport | LandTransport | HelicopterTransport | Fortress => {
                         return Some(Read::Regeneration(steps))
@@ -700,19 +706,19 @@ impl<H> Action<H> {
             }
             Self::Production(pending) => {
                 if pending {
-                    host.start_production();
+                    host.start_production(sim_world);
                 }
-                host.update_citizen();
+                host.update_citizen(sim_world);
             }
             Self::Heal { steps, goal } => {
                 if let Some(goal) = goal {
-                    host.goal_work(goal);
+                    host.goal_work(goal, sim_world);
                 }
                 return Some(Read::Regeneration(steps));
             }
             Self::Regenerate { steps, enabled } => {
                 if enabled {
-                    host.regenerate();
+                    host.regenerate(sim_world);
                 }
                 match kind {
                     BasicPriest => {
@@ -720,20 +726,20 @@ impl<H> Action<H> {
                         return Some(Read::PriestCommand(steps));
                     }
                     SpaceBuilding => return Some(Read::Building),
-                    LandTransport => host.wheels(),
-                    HelicopterTransport => host.orbitals(),
+                    LandTransport => host.wheels(sim_world),
+                    HelicopterTransport => host.orbitals(sim_world),
                     Transport | Fortress => {}
                     _ => host.done(),
                 }
             }
             Self::Convert => host.update_conversion(),
             Self::ClearEffects => {
-                host.release_conversion_effect();
-                host.hide_conversion_effects();
+                host.release_conversion_effect(sim_world);
+                host.hide_conversion_effects(sim_world);
             }
             Self::Standing { camouflage } => {
                 if camouflage {
-                    host.camouflage_timer();
+                    host.camouflage_timer(sim_world);
                 }
                 if kind == MiningBuilding {
                     return Some(Read::Mine);
@@ -741,24 +747,24 @@ impl<H> Action<H> {
             }
             Self::Unarmed { step, capitol } => {
                 if step {
-                    host.physics_step();
+                    host.physics_step(sim_world);
                 }
                 if capitol {
                     return Some(Read::Capitol);
                 }
-                host.update_building();
+                host.update_building(sim_world);
                 return Some(Read::Farm);
             }
             Self::Capitol => {
-                host.update_building();
+                host.update_building(sim_world);
                 return Some(Read::Farm);
             }
             Self::Armed => {
-                host.update_armed();
+                host.update_armed(sim_world);
                 return Some(Read::Farm);
             }
             Self::Deplete(mine) => {
-                host.deplete_mine(mine);
+                host.deplete_mine(mine, sim_world);
                 return Some(Read::CreditMine);
             }
         }
@@ -1034,79 +1040,79 @@ mod tests {
     }
     impl UpdateSteps for Mock {
         type Heal = ();
-        fn goal_queues(&mut self) {
+        fn goal_queues(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
         }
-        fn hide_conversion_effects(&mut self) {
+        fn hide_conversion_effects(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_HIDE_CONVERSION_EFFECTS, 0, 0));
         }
-        fn release_conversion_effect(&mut self) {
+        fn release_conversion_effect(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_RELEASE_CONVERSION_EFFECT, 0, 0));
         }
-        fn start_production(&mut self) {
+        fn start_production(&mut self, _sim_world: &mut crate::World) {
             self.started = true;
         }
-        fn goal_work(&mut self, (): ()) {
+        fn goal_work(&mut self, (): (), _sim_world: &mut crate::World) {
             self.log.push((TRACE_GOAL_WORK, 0, 0));
         }
-        fn refresh_sound(&mut self) {
+        fn refresh_sound(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_REFRESH_SOUND, 0, 0));
         }
-        fn turrets(&mut self) {
+        fn turrets(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_TURRETS, 0, 0));
         }
-        fn physics_step(&mut self) {
+        fn physics_step(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_PHYSICS_STEP, 0, 0));
         }
-        fn wheels(&mut self) {
+        fn wheels(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_WHEELS, 0, 0));
         }
-        fn orbitals(&mut self) {
+        fn orbitals(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_ORBITALS, 0, 0));
         }
-        fn effects(&mut self) {
+        fn effects(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_EFFECTS, 0, 0));
         }
-        fn update_citizen(&mut self) {
+        fn update_citizen(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_UPDATE_CITIZEN, 0, 0));
         }
         fn update_conversion(&mut self) {
             self.log.push((TRACE_UPDATE_CONVERSION, 0, 0));
         }
-        fn camouflage_timer(&mut self) {
+        fn camouflage_timer(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_CAMOUFLAGE_TIMER, 0, 0));
         }
-        fn animate(&mut self) -> u32 {
+        fn animate(&mut self, _sim_world: &mut crate::World) -> u32 {
             self.log.push((TRACE_ANIMATE, 0, 0));
             if let Some(c) = self.after_animate {
                 self.command = c;
             }
             77
         }
-        fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
+        fn fire_on_attack_frame(&mut self, steps: u32, frame: u32, _sim_world: &mut crate::World) {
             self.queued = true;
             self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
         }
-        fn regenerate(&mut self) {
+        fn regenerate(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_REGENERATE, 0, 0));
         }
-        fn animal(&mut self) {
+        fn animal(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_ANIMAL, 0, 0));
         }
-        fn update_building(&mut self) {
+        fn update_building(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_UPDATE_BUILDING, 0, 0));
         }
-        fn resource_unit(&mut self) {
+        fn resource_unit(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_RESOURCE_UNIT, 0, 0));
         }
-        fn next_flight_state(&mut self) -> u32 {
+        fn next_flight_state(&mut self, _sim_world: &crate::World) -> u32 {
             self.log.push((TRACE_NEXT_FLIGHT_STATE, 0, 0));
             self.next_state
         }
-        fn update_armed(&mut self) {
+        fn update_armed(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_UPDATE_ARMED, 0, 0));
         }
-        fn deplete_mine(&mut self, mine: u64) {
+        fn deplete_mine(&mut self, mine: u64, _sim_world: &mut crate::World) {
             assert_eq!(mine, 101);
             self.log.push((TRACE_DEPLETE_MINE, 0, 0));
             if let Some((owner, resource)) = self.after_depletion {
@@ -1127,17 +1133,23 @@ mod tests {
     }
 
     impl UpdateSequence {
-        fn run(self, frame: u32, host: &mut Mock, record: &mut dyn FnMut() -> Option<EeUnitRecord>) {
+        fn run(
+            self,
+            frame: u32,
+            host: &mut Mock,
+            record: &mut dyn FnMut() -> Option<EeUnitRecord>,
+            sim_world: &mut crate::World,
+        ) {
             let mut read = Some(Read::Begin);
             while let Some(phase) = read {
                 host.phases += 1;
-                read = phase.prepare(self, host, record).run(self, frame, host);
+                read = phase.prepare(self, host, record).run(self, frame, host, sim_world);
             }
         }
     }
 
-    fn run(kind: UpdateSequence, m: &mut Mock) {
-        kind.run(9, m, &mut || None);
+    fn run(kind: UpdateSequence, m: &mut Mock, sim_world: &mut crate::World) {
+        kind.run(9, m, &mut || None, sim_world);
     }
 
     fn soldier() -> Mock {
@@ -1146,8 +1158,9 @@ mod tests {
 
     #[test]
     fn only_a_fresh_palette_suspends_the_attack_and_preserves_the_animation_steps() {
+        let sim_world = &mut crate::World::new();
         let mut cached = soldier();
-        run(UpdateSequence::Land, &mut cached);
+        run(UpdateSequence::Land, &mut cached, sim_world);
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mCloaked = 10;
@@ -1155,7 +1168,7 @@ mod tests {
         world.fanaticism_colors.time = u32::MAX;
         let mut fresh = soldier();
         fresh.palette = PulseSample::live(crate::units::step::UnitStep::for_tick(&mut world, handle));
-        run(UpdateSequence::Land, &mut fresh);
+        run(UpdateSequence::Land, &mut fresh, sim_world);
         assert_eq!(fresh.phases, cached.phases + 1);
         assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_REGENERATE_POWER).count(), 1);
         assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_FANATICISM_COLOR).count(), 1);
@@ -1164,16 +1177,18 @@ mod tests {
 
     #[test]
     fn attacks_use_the_unsigned_frame_from_before_animation() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.after_animate = Some(ACTION_ATTACK_LOCATION);
-        UpdateSequence::Land.run(u32::MAX, &mut m, &mut || None);
+        UpdateSequence::Land.run(u32::MAX, &mut m, &mut || None, sim_world);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, i64::from(u32::MAX))));
     }
 
     #[test]
     fn a_land_unit_runs_its_leaves_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
-        run(UpdateSequence::Land, &mut m);
+        run(UpdateSequence::Land, &mut m, sim_world);
         assert_eq!(
             ops(&m),
             vec![
@@ -1196,30 +1211,32 @@ mod tests {
 
     #[test]
     fn the_command_after_the_animation_picks_the_attack_frame() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.after_animate = Some(ACTION_FACE_LOCATION);
-        run(UpdateSequence::Land, &mut m);
+        run(UpdateSequence::Land, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
         // the naval class does not fire on facing
         let mut m = soldier();
         m.after_animate = Some(ACTION_FACE_LOCATION);
-        run(UpdateSequence::Naval, &mut m);
+        run(UpdateSequence::Naval, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
         let mut m = soldier();
         m.after_animate = Some(ACTION_UNIT_ROTTING);
-        run(UpdateSequence::Naval, &mut m);
+        run(UpdateSequence::Naval, &mut m, sim_world);
         assert_eq!(ops(&m)[ops(&m).len() - 2], TRACE_ROTTING);
     }
 
     #[test]
     fn animals_medics_and_the_off_map() {
+        let sim_world = &mut crate::World::new();
         // a herd member, nature's unit, a map animal: the animal update only
         for (herd, owner, animal) in [(true, 2, false), (false, 0, false), (false, 2, true)] {
             let mut m = soldier();
             m.herd = herd;
             m.owner = owner;
             m.animal_on_map = animal;
-            run(UpdateSequence::Land, &mut m);
+            run(UpdateSequence::Land, &mut m, sim_world);
             assert_eq!(ops(&m), vec![TRACE_ANIMAL]);
         }
         // off the map: no step; a medic healing: the search and the work; regeneration
@@ -1228,7 +1245,7 @@ mod tests {
         m.medic = true;
         m.goal_kind = 15; // kGoalHealUnit
         m.regenerates = true;
-        run(UpdateSequence::Land, &mut m);
+        run(UpdateSequence::Land, &mut m, sim_world);
         let o = ops(&m);
         assert!(!o.contains(&TRACE_PHYSICS_STEP));
         assert_eq!(
@@ -1238,42 +1255,45 @@ mod tests {
         // a fish
         let mut m = soldier();
         m.unit_type = UNIT_TYPE_RES_FISH;
-        run(UpdateSequence::Naval, &mut m);
+        run(UpdateSequence::Naval, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_RESOURCE_UNIT]);
     }
 
     #[test]
     fn the_record_answers_the_store_fields() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         // the record says: in a herd
         let rec = EeUnitRecord { herd: 1, owner: 2, ..Default::default() };
-        UpdateSequence::Land.run(9, &mut m, &mut || Some(rec));
+        UpdateSequence::Land.run(9, &mut m, &mut || Some(rec), sim_world);
         assert_eq!(ops(&m), vec![TRACE_ANIMAL]);
         // a wall's family and hit points from the record
         let mut m = soldier();
         let rec = EeUnitRecord { family: i64::from(FAMILY_WALLS), hit_points: 5, ..Default::default() };
-        UpdateSequence::Building.run(9, &mut m, &mut || Some(rec));
+        UpdateSequence::Building.run(9, &mut m, &mut || Some(rec), sim_world);
         assert!(m.log.is_empty());
     }
 
     #[test]
     fn citizen_resamples_production_only_after_a_firing_callback() {
+        let sim_world = &mut crate::World::new();
         let mut idle = soldier();
         idle.command = ACTION_UNIT_ROTTING;
-        run(UpdateSequence::LandCitizen, &mut idle);
+        run(UpdateSequence::LandCitizen, &mut idle, sim_world);
         assert!(!idle.started);
         let mut firing = soldier();
         firing.command = ACTION_ATTACK_LOCATION;
-        run(UpdateSequence::LandCitizen, &mut firing);
+        run(UpdateSequence::LandCitizen, &mut firing, sim_world);
         assert!(firing.started);
         assert_eq!(firing.phases, idle.phases + 1);
     }
 
     #[test]
     fn citizens_and_transports() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.after_animate = Some(ACTION_ATTACK_LOCATION);
-        run(UpdateSequence::LandCitizen, &mut m);
+        run(UpdateSequence::LandCitizen, &mut m, sim_world);
         assert_eq!(
             ops(&m),
             vec![
@@ -1293,22 +1313,22 @@ mod tests {
         // a naval citizen never fires; it rots
         let mut m = soldier();
         m.command = ACTION_ATTACK_ENEMY_UNIT;
-        run(UpdateSequence::NavalCitizen, &mut m);
+        run(UpdateSequence::NavalCitizen, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_FIRE_ON_ATTACK_FRAME));
         assert_eq!(*ops(&m).last().unwrap(), TRACE_UPDATE_CITIZEN);
         // the transports: the land one's wheels, the helicopter's orbitals, the fortress's teleporter power and no
         // wheels
         let mut m = soldier();
         m.regenerates = true;
-        run(UpdateSequence::LandTransport, &mut m);
+        run(UpdateSequence::LandTransport, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[o.len() - 2..].to_vec(), vec![TRACE_REGENERATE, TRACE_WHEELS]);
         let mut m = soldier();
-        run(UpdateSequence::HelicopterTransport, &mut m);
+        run(UpdateSequence::HelicopterTransport, &mut m, sim_world);
         assert_eq!(*ops(&m).last().unwrap(), TRACE_ORBITALS);
         let mut m = soldier();
         m.unit_type = UNIT_TYPE_TELEPORTER;
-        run(UpdateSequence::Fortress, &mut m);
+        run(UpdateSequence::Fortress, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[0], TRACE_REGENERATE_POWER);
         assert!(!o.contains(&TRACE_WHEELS));
@@ -1325,51 +1345,54 @@ mod tests {
 
     #[test]
     fn a_priest_converts_or_clears_its_conversion() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.command = ACTION_CONVERT_ENEMY_UNIT;
-        run(UpdateSequence::BasicPriest, &mut m);
+        run(UpdateSequence::BasicPriest, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..4].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_TURRETS, TRACE_ORBITALS]);
         assert_eq!(o[o.len() - 3..].to_vec(), vec![TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_CONVERSION]);
         // the resources rotting: nothing after the power
         let mut m = soldier();
         m.command = ACTION_RESOURCES_ROTTING;
-        run(UpdateSequence::BasicPriest, &mut m);
+        run(UpdateSequence::BasicPriest, &mut m, sim_world);
         assert_eq!(*ops(&m).last().unwrap(), TRACE_REGENERATE_POWER);
         // otherwise: the start time cleared only when set, then the effects
         let mut m = soldier();
         m.conversion_start = 5;
-        run(UpdateSequence::BasicPriest, &mut m);
+        run(UpdateSequence::BasicPriest, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(
             o[o.len() - 3..].to_vec(),
             vec![TRACE_CLEAR_CONVERSION_START, TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]
         );
         let mut m = soldier();
-        run(UpdateSequence::BasicPriest, &mut m);
+        run(UpdateSequence::BasicPriest, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_CLEAR_CONVERSION_START));
     }
 
     #[test]
     fn a_priest_resolves_conversion_cleanup_only_after_firing() {
+        let sim_world = &mut crate::World::new();
         let mut host = soldier();
         host.command = ACTION_ATTACK_LOCATION;
         let kind = UpdateSequence::BasicPriest;
         let fire = Read::PriestCommand(77).prepare(kind, &mut host, &mut || None);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER]);
         host.log.clear();
-        let next = fire.run(kind, 9, &mut host).unwrap();
+        let next = fire.run(kind, 9, &mut host, sim_world).unwrap();
         assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME]);
         // The callback may have installed a conversion while the arena was free.
         host.conversion_start = 3;
         let cleanup = next.prepare(kind, &mut host, &mut || None);
         assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME, TRACE_CLEAR_CONVERSION_START]);
-        assert!(cleanup.run(kind, 9, &mut host).is_none());
+        assert!(cleanup.run(kind, 9, &mut host, sim_world).is_none());
         assert_eq!(&ops(&host)[2..], &[TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]);
     }
 
     #[test]
     fn the_flight_time_and_state() {
+        let sim_world = &mut crate::World::new();
         assert_eq!(flight_left(500, 30), 470);
         assert_eq!(flight_left(10, 30), 0);
         assert_eq!(flight_left(i32::MIN, 1), i32::MAX);
@@ -1384,60 +1407,61 @@ mod tests {
             m
         };
         let mut m = flying(2050, 1, 2);
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert_eq!(m.log[0], (TRACE_SET_FLIGHT_TIME, 1950, 0));
         assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 2, 0)));
         // the same second: no change
         let mut m = flying(2550, 1, 2);
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
         // the last second: a change
         let mut m = flying(550, 1, 2);
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 2, 0)));
         // state 5 to another state at once, and to state 5 at once
         let mut m = flying(2550, 5, 3);
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 3, 0)));
         let mut m = flying(2550, 3, 5);
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(m.log.contains(&(TRACE_SET_PHYSICS_ORDER, 5, 0)));
         // facing an enemy holds the landable's state, not the air animal's
         let mut m = flying(2050, 1, 2);
         m.command = ACTION_FACE_ENEMY_UNIT;
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
         let mut m = flying(2050, 1, 2);
         m.command = ACTION_FACE_ENEMY_UNIT;
-        run(UpdateSequence::AirAnimal, &mut m);
+        run(UpdateSequence::AirAnimal, &mut m, sim_world);
         assert!(ops(&m).contains(&TRACE_SET_PHYSICS_ORDER));
         // circling: no state asked; nature's landable keeps its time, the air animal does not; idle: nothing
         let mut m = flying(2050, 1, 2);
         m.command = ACTION_CIRCLE;
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_NEXT_FLIGHT_STATE));
         let mut m = flying(2050, 1, 2);
         m.owner = 0;
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert!(!ops(&m).contains(&TRACE_SET_FLIGHT_TIME));
         let mut m = flying(2050, 1, 2);
         m.owner = 0;
-        run(UpdateSequence::AirAnimal, &mut m);
+        run(UpdateSequence::AirAnimal, &mut m, sim_world);
         assert!(ops(&m).contains(&TRACE_SET_FLIGHT_TIME));
         let mut m = flying(2050, 1, 2);
         m.cinematic = true;
         m.command = ACTION_IDLE;
-        run(UpdateSequence::Landable, &mut m);
+        run(UpdateSequence::Landable, &mut m, sim_world);
         assert_eq!(ops(&m)[0], TRACE_GOAL_QUEUES);
     }
 
     #[test]
     fn fading_out_in_space() {
-        let fade = |z: f32| {
+        let sim_world = &mut crate::World::new();
+        let mut fade = |z: f32| {
             let mut m = soldier();
             m.command = ACTION_FADING_OUT_IN_SPACE;
             m.position_z = z;
-            run(UpdateSequence::Landable, &mut m);
+            run(UpdateSequence::Landable, &mut m, sim_world);
             let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
             (opacity, m.phases)
         };
@@ -1484,24 +1508,25 @@ mod tests {
 
     #[test]
     fn buildings() {
+        let sim_world = &mut crate::World::new();
         // a standing wall: the camouflage under the calamity only
         let mut m = building_mock();
         m.family = FAMILY_WALLS;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert!(m.log.is_empty());
         m.calamity_camouflage = true;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_CAMOUFLAGE_TIMER]);
         // a dead house updates as a building; an armed one as armed; a priest building as armed
         let mut m = building_mock();
         m.unit_type = UNIT_TYPE_HOUSE;
         m.hit_points = 0;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
         let mut m = building_mock();
         m.class_unarmed = true;
         m.is_priest = true;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
         // an unarmed capitol with power, stepping
         let mut m = building_mock();
@@ -1510,18 +1535,19 @@ mod tests {
         m.stats_power = 3;
         m.physics_action = 2;
         m.physics_model = true;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_BUILDING]);
         // the missile base is unarmed by its type
         let mut m = building_mock();
         m.unit_type = UNIT_TYPE_CP_MISSILE_BASE;
-        run(UpdateSequence::Building, &mut m);
+        run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_BUILDING]);
     }
 
     #[test]
     fn the_robotic_farm_harvests() {
-        let farm = |game: u32, graze: u32, built: bool| {
+        let sim_world = &mut crate::World::new();
+        let mut farm = |game: u32, graze: u32, built: bool| {
             let mut m = building_mock();
             m.unit_type = UNIT_TYPE_ROBOTIC_FARM;
             m.class_unarmed = true;
@@ -1530,7 +1556,7 @@ mod tests {
             m.built = built;
             m.gather_time_6 = 3001;
             m.work_time_factor = 0.5f32;
-            run(UpdateSequence::Building, &mut m);
+            run(UpdateSequence::Building, &mut m, sim_world);
             m
         };
         let m = farm(10_000, 10_000, true);
@@ -1554,14 +1580,15 @@ mod tests {
 
     #[test]
     fn the_gate_opens_and_closes() {
-        let gate_at = |command: u32, open: f32, first: bool, next: bool| {
+        let sim_world = &mut crate::World::new();
+        let mut gate_at = |command: u32, open: f32, first: bool, next: bool| {
             let mut m = building_mock();
             m.command = command;
             m.open_fraction = open;
             m.first_part = first;
             m.has_next_part = next;
             m.family = FAMILY_WALLS;
-            run(UpdateSequence::Gate, &mut m);
+            run(UpdateSequence::Gate, &mut m, sim_world);
             m.log.iter().find(|l| l.0 == TRACE_SET_OPEN_FRACTION).map(|l| f32::from_bits(l.1 as u32))
         };
         assert_eq!(gate_at(ACTION_OPENING, 0.4, true, true), Some(0.4f32 + 0.2f32));
@@ -1575,6 +1602,7 @@ mod tests {
 
     #[test]
     fn harvesting_refreshes_the_recipient_and_delay_after_each_callback() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock {
             command: ACTION_GATHER_RESOURCE,
             mine: true,
@@ -1582,22 +1610,24 @@ mod tests {
             after_credit: Some(73),
             ..building_mock()
         };
-        run(UpdateSequence::MiningBuilding, &mut m);
+        run(UpdateSequence::MiningBuilding, &mut m, sim_world);
         assert_eq!(m.credited_owner, Some(7));
         assert_eq!(m.log[1..], [(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 4, 1), (TRACE_SET_WORK_TIMER, 73, 0)]);
     }
 
     #[test]
     fn ambient_countdown_and_part_updates_share_one_borrow() {
+        let sim_world = &mut crate::World::new();
         let mut m = Mock { command: ACTION_UNIT_ROTTING, ..Default::default() };
-        run(UpdateSequence::Ambient, &mut m);
+        run(UpdateSequence::Ambient, &mut m, sim_world);
         assert_eq!(m.phases, 1);
         assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
     }
 
     #[test]
     fn the_mine_works() {
-        let mine = |timer: i32, tick: i32, has_mine: bool| {
+        let sim_world = &mut crate::World::new();
+        let mut mine = |timer: i32, tick: i32, has_mine: bool| {
             let mut m = building_mock();
             m.command = ACTION_GATHER_RESOURCE;
             m.work_timer = timer;
@@ -1605,7 +1635,7 @@ mod tests {
             m.mine = has_mine;
             m.mine_resource_type = 5;
             m.gather_time_2 = 4000;
-            run(UpdateSequence::MiningBuilding, &mut m);
+            run(UpdateSequence::MiningBuilding, &mut m, sim_world);
             m.log[1..].to_vec()
         };
         assert_eq!(mine(500, 100, true), vec![(TRACE_SET_WORK_TIMER, 400, 0)]);
@@ -1622,39 +1652,41 @@ mod tests {
 
     #[test]
     fn floating_buildings_and_ambients() {
+        let sim_world = &mut crate::World::new();
         let mut m = building_mock();
         m.physics_model = true;
         m.regenerates = true;
-        run(UpdateSequence::SpaceBuilding, &mut m);
+        run(UpdateSequence::SpaceBuilding, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_REFRESH_SOUND, TRACE_REGENERATE, TRACE_UPDATE_ARMED]);
         let mut m = building_mock();
         m.regenerates = true;
-        run(UpdateSequence::NavalBuilding, &mut m);
+        run(UpdateSequence::NavalBuilding, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_REFRESH_SOUND, TRACE_UPDATE_ARMED]);
         let mut m = building_mock();
-        run(UpdateSequence::Ambient, &mut m);
+        run(UpdateSequence::Ambient, &mut m, sim_world);
         assert!(m.log.is_empty());
         m.command = ACTION_UNIT_ROTTING;
-        run(UpdateSequence::Ambient, &mut m);
+        run(UpdateSequence::Ambient, &mut m, sim_world);
         assert_eq!(m.log, vec![(TRACE_ROTTING, 0, 0), (TRACE_SET_PARTS_ROTTING, 1234, 0)]);
     }
 
     #[test]
     fn spaceships_submarines_and_helicopters() {
+        let sim_world = &mut crate::World::new();
         let mut m = soldier();
         m.regenerates = true;
-        run(UpdateSequence::Spaceship, &mut m);
+        run(UpdateSequence::Spaceship, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..4].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_TURRETS, TRACE_ORBITALS]);
         assert!(!o.contains(&TRACE_EFFECTS));
         assert_eq!(o[o.len() - 3..].to_vec(), vec![TRACE_REGENERATE_POWER, TRACE_REGENERATE, TRACE_DONE]);
         let mut m = soldier();
-        run(UpdateSequence::SubmergedNaval, &mut m);
+        run(UpdateSequence::SubmergedNaval, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_EFFECTS]);
         let mut m = soldier();
         m.command = ACTION_WAIT_FOR_RELOAD;
-        run(UpdateSequence::Helicopter, &mut m);
+        run(UpdateSequence::Helicopter, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[1..3].to_vec(), vec![TRACE_PHYSICS_STEP, TRACE_ORBITALS]);
         assert!(m.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));

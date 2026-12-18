@@ -25,33 +25,37 @@ pub(crate) const EE_SCREENS_LE_OPEN_FORM: u32 = 0x1a28;
 const FIRED_LIMIT: usize = 256;
 
 /// Apply a model update, then run any triggers it fired with their own control ids.
-fn on_model<R>(mut host: LobbyFormHost, f: impl FnOnce(&mut dyn LobbyHost) -> R) -> R {
-    let r = f(&mut host);
+fn on_model<R>(
+    mut host: LobbyFormHost,
+    f: impl FnOnce(&mut dyn LobbyHost, &mut ee_sim::World) -> R,
+    sim_world: &mut ee_sim::World,
+) -> R {
+    let r = f(&mut host, sim_world);
     for _ in 0..FIRED_LIMIT {
         let Some((event, control)) = crate::iced_ui::with_lobby(|m| m.fired.pop_front()) else { break };
         let mut h = LobbyFormHost::new(control);
-        crate::screens::lobby_form::dispatch(&mut h, &LOBBY, event);
+        crate::screens::lobby_form::dispatch(&mut h, &LOBBY, event, sim_world);
     }
     r
 }
 
 /// One of the lobby's posted events or a button on its load screen.
-pub(crate) fn dispatch(event: u32) -> bool {
-    dispatch_on(event, 0)
+pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> bool {
+    dispatch_on(event, 0, sim_world)
 }
 
-pub(crate) fn answer_boot(player: LobbyPlayer, accepted: bool) {
+pub(crate) fn answer_boot(player: LobbyPlayer, accepted: bool, sim_world: &mut ee_sim::World) {
     let event = if accepted { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
     let mut host = LobbyFormHost::new(0);
     host.boot = Some(player);
     host.page = LobbyPage::for_event(event);
-    on_model(host, |h| crate::screens::lobby_form::dispatch(h, &LOBBY, event));
+    on_model(host, |h, sim_world| crate::screens::lobby_form::dispatch(h, &LOBBY, event, sim_world), sim_world);
 }
 
 /// A control event names its screen by event type and the control by index.
-pub(crate) fn dispatch_on(event: u32, entity: u32) -> bool {
+pub(crate) fn dispatch_on(event: u32, entity: u32, sim_world: &mut ee_sim::World) -> bool {
     if event == EE_SCREENS_LE_OPEN_FORM {
-        open(true);
+        open(true, sim_world);
         return true;
     }
     if !is_lobby_event(event) || matches!(event, EE_SCREENS_LE_BOOT_YES | EE_SCREENS_LE_BOOT_NO) {
@@ -59,7 +63,7 @@ pub(crate) fn dispatch_on(event: u32, entity: u32) -> bool {
     }
     let mut host = LobbyFormHost::new(entity);
     host.page = LobbyPage::for_event(event);
-    on_model(host, |h| crate::screens::lobby_form::dispatch(h, &LOBBY, event))
+    on_model(host, |h, sim_world| crate::screens::lobby_form::dispatch(h, &LOBBY, event, sim_world), sim_world)
 }
 
 /// The form's open event set (`SetEvent`).
@@ -68,38 +72,48 @@ pub(crate) fn set_open_event(event: u32) {
 }
 
 /// The session's `OpenForm(kFormLobby)`, posted to the UI thread (the form has no object to post).
-pub(crate) fn post_open() {
-    game_calls::call(&mut Ffi, 0, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_LE_OPEN_FORM, 0, 0, 0);
+pub(crate) fn post_open(sim_world: &mut ee_sim::World) {
+    game_calls::call(
+        &mut Ffi,
+        0,
+        EE_SCREENS_OP_POST_EVENT,
+        EE_SCREENS_LE_OPEN_FORM,
+        0,
+        0,
+        0,
+        sim_world,
+        crate::screens::ui_objects::ui().expect("active menu interface").owner,
+    );
 }
 
 /// The single player server's `Push(kFormLobby)`: at once, as the manager's push was (the server's lobby updates
 /// that follow find the form current).
-pub(crate) fn push() {
-    open(false);
+pub(crate) fn push(sim_world: &mut ee_sim::World) {
+    open(false, sim_world);
 }
 
 /// The form opened (`OpenForm`: the toolkit's top form swapped for it; `Push`: pushed on it): its controls as their
 /// table rows have them, the screen pushed on the screen stack, its open event.
-fn open(swap: bool) {
+fn open(swap: bool, sim_world: &mut ee_sim::World) {
     let event = crate::iced_ui::with_lobby(|m| {
         m.reset();
         m.open_event
     });
     if crate::iced_ui::nav_top_form() != Some(LE_FORM_LOBBY) {
-        if swap && !crate::iced_ui::nav_pop() {
+        if swap && !crate::iced_ui::nav_pop(sim_world) {
             // The previous screen may still be a toolkit screen.
-            crate::screens::scr_direct::manager_pop();
+            crate::screens::scr_direct::manager_pop(sim_world);
         }
-        crate::iced_ui::nav_push(LE_FORM_LOBBY);
+        crate::iced_ui::nav_push(LE_FORM_LOBBY, sim_world);
     }
     if event != 0 {
-        dispatch(event);
+        dispatch(event, sim_world);
     }
 }
 
 /// A control of the form picked, checked or clicked as a person does (the fixture's commands): the control's
 /// trigger event run.
-pub(crate) fn act(control: u32, act: LobbyAct) {
+pub(crate) fn act(control: u32, act: LobbyAct, sim_world: &mut ee_sim::World) {
     crate::iced_ui::with_lobby(|m| match act {
         LobbyAct::Pick(line) => {
             m.pick(control, line);
@@ -107,7 +121,7 @@ pub(crate) fn act(control: u32, act: LobbyAct) {
         LobbyAct::Check(checked) => m.check(control, checked),
         LobbyAct::Click => m.click(control),
     });
-    on_model(LobbyFormHost::new(0), |_| ());
+    on_model(LobbyFormHost::new(0), |_, _sim_world| (), sim_world);
 }
 
 /// A combo box's line set without its event (the screen's own pick runs the event itself).
@@ -138,13 +152,14 @@ impl LobbyFormHost {
 }
 
 impl LobbyHost for LobbyFormHost {
-    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
-        crate::gamecpp::records::user_interface()
-            .owner
-            .inspect(std::panic::Location::caller(), |world| world.tech().epoch_titles())
+    fn epoch_titles(&self, sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
+        {
+            let world = &*sim_world;
+            world.tech().epoch_titles()
+        }
     }
 
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_LE_BOOT_FREE {
             self.boot = None;
             return 0;
@@ -166,18 +181,18 @@ impl LobbyHost for LobbyFormHost {
                 return crate::iced_ui::with_lobby(|m| m.apply(control_op));
             }
         }
-        self.game.op(op, a, b, c, d)
+        self.game.op(op, a, b, c, d, sim_world)
     }
-    fn text(&mut self, form: u32, which: u32, arg: u32) -> Vec<u8> {
-        self.text_checked(form, which, arg).unwrap_or_default()
+    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.text_checked(form, which, arg, sim_world).unwrap_or_default()
     }
-    fn text_checked(&mut self, form: u32, which: u32, arg: u32) -> Option<Vec<u8>> {
+    fn text_checked(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         if self.page.on_lobby(form) && which == EE_SCREENS_TEXT_LE_CHECK_LABEL {
             return check_label(arg).map(|id| self.string(id));
         }
-        self.game.get_checked(which, arg)
+        self.game.get_checked(which, arg, sim_world)
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
         if which == EE_SCREENS_TEXT_LE_BOOT_QUESTION {
             if let Some(player) = self.boot.take() {
                 super::dialog_inputs_ffi::show(
@@ -200,7 +215,7 @@ impl LobbyHost for LobbyFormHost {
                 return 0;
             }
         }
-        self.game.put(which, arg, text)
+        self.game.put(which, arg, text, sim_world)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         game_calls::string(id)
@@ -212,51 +227,51 @@ impl LobbyHost for LobbyFormHost {
         // The file picker has a file list but no combo boxes.
         (false, 0)
     }
-    fn player(&mut self, source: u32, index: u32) -> LobbyPlayer {
+    fn player(&mut self, source: u32, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
         if source == EE_SCREENS_LE_SOURCE_BOOT {
             return self.boot.clone().unwrap_or_default();
         }
-        crate::screens::lobby_calls::player(&mut Ffi, source, index)
+        crate::screens::lobby_calls::player(&mut Ffi, source, index, sim_world)
     }
-    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer) {
+    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World) {
         if source == EE_SCREENS_LE_SOURCE_BOOT {
             self.boot = Some(player.clone());
             return;
         }
-        crate::screens::lobby_calls::put_player(&mut Ffi, source, index, player)
+        crate::screens::lobby_calls::put_player(&mut Ffi, source, index, player, sim_world)
     }
-    fn options(&mut self, source: u32) -> EeScreensLobbyOptionsRecord {
-        crate::screens::lobby_calls::options(&mut Ffi, source)
+    fn options(&mut self, source: u32, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+        crate::screens::lobby_calls::options(&mut Ffi, source, sim_world)
     }
 }
 
 /// `LobbyUpdatePlayer`: the given parts (`LobbyShowPlayer`'s flags) of one slot's row.
-pub fn ee_screens_lobby_update_player(slot: i32, flags: i32) {
-    on_model(LobbyFormHost::new(0), |h| update_player(h, &LOBBY, slot, flags));
+pub fn ee_screens_lobby_update_player(slot: i32, flags: i32, sim_world: &mut ee_sim::World) {
+    on_model(LobbyFormHost::new(0), |h, sim_world| update_player(h, &LOBBY, slot, flags, sim_world), sim_world);
 }
 
 /// `LobbyUpdateGameOptions`: the lobby's game options redrawn.
-pub fn ee_screens_lobby_update_game_options() {
-    on_model(LobbyFormHost::new(0), |h| update_game_options(h));
+pub fn ee_screens_lobby_update_game_options(sim_world: &mut ee_sim::World) {
+    on_model(LobbyFormHost::new(0), |h, sim_world| update_game_options(h, sim_world), sim_world);
 }
 
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
-pub fn ee_screens_lobby_update_form() {
-    on_model(LobbyFormHost::new(0), |h| update_form(h, &LOBBY));
+pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
+    on_model(LobbyFormHost::new(0), |h, sim_world| update_form(h, &LOBBY, sim_world), sim_world);
 }
 
 /// `LobbyShowTransferProgress`: a client's file transfer on its row.
-pub fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8) {
-    on_model(LobbyFormHost::new(0), |h| show_transfer_progress(h, slot, progress));
+pub fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8, sim_world: &mut ee_sim::World) {
+    on_model(LobbyFormHost::new(0), |h, sim_world| show_transfer_progress(h, slot, progress, sim_world), sim_world);
 }
 
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
 /// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
-pub fn ee_screens_lobby_set_option(option: u32, value: i64) {
+pub fn ee_screens_lobby_set_option(option: u32, value: i64, sim_world: &ee_sim::World) {
     use crate::screens::lobby_options::*;
     let v = value as i32;
     let on = v != 0;
-    crate::gamecpp::records::edit_lobby_options(|o| match option as i32 {
+    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |o| match option as i32 {
         0 => o.mLoadType = v as u32,
         EE_SCREENS_OPTION_MAP_SIZE => o.mMapSize = v as u32,
         EE_SCREENS_OPTION_RESOURCES => o.mResources = v as u32,

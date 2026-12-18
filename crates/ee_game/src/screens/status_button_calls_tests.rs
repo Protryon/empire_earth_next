@@ -5,6 +5,7 @@ use crate::screens::game_cpp::Fake;
 
 #[test]
 fn unload_uses_the_selected_transport() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     call(
         &mut f,
@@ -13,14 +14,24 @@ fn unload_uses_the_selected_transport() {
         EE_SCREENS_SB_SEND_UNLOAD,
         0,
         0,
+        sim_world,
     );
     assert_eq!(f.calls(), "sbt_send_unload(form)");
 }
 
 #[test]
 fn the_texts() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    call(&mut f, &mut FormCallHead::new(&crate::sim_world::WorldScope::read()), EE_SCREENS_SB_OP_CHAT_STRING, 33, 0, 0);
+    call(
+        &mut f,
+        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
+        EE_SCREENS_SB_OP_CHAT_STRING,
+        33,
+        0,
+        0,
+        sim_world,
+    );
     assert_eq!(f.calls(), "sbt_string_clear()\nsbt_string_load(33)\nsbt_chat_add_string()");
     let mut f = Fake::default();
     f.answer("sbt_text_length", &[2]);
@@ -31,7 +42,8 @@ fn the_texts() {
             EE_SCREENS_SB_OP_HELP_TEXT,
             EE_SCREENS_SB_TEXT_STRING,
             33,
-            0
+            0,
+            sim_world
         ),
         2
     );
@@ -40,6 +52,7 @@ fn the_texts() {
 
 #[test]
 fn the_units() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("sbt_unit", &[0, 5]).answer("sbt_unit_is_priest", &[1]);
     assert_eq!(
@@ -49,7 +62,8 @@ fn the_units() {
             EE_SCREENS_SB_OP_UNIT_PRIEST,
             2,
             0,
-            0
+            0,
+            sim_world
         ),
         0
     );
@@ -60,7 +74,8 @@ fn the_units() {
             EE_SCREENS_SB_OP_UNIT_PRIEST,
             2,
             0,
-            0
+            0,
+            sim_world
         ),
         1
     );
@@ -73,7 +88,8 @@ fn the_units() {
             EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
             1,
             0,
-            0
+            0,
+            sim_world
         ),
         0
     );
@@ -84,11 +100,20 @@ fn the_units() {
             EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
             1,
             0,
-            0
+            0,
+            sim_world
         ),
         1
     );
     let mut f = Fake::default();
-    call(&mut f, &mut FormCallHead::new(&crate::sim_world::WorldScope::read()), EE_SCREENS_SB_OP_MAIN_GROUP, 0, 0, 0);
+    call(
+        &mut f,
+        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
+        EE_SCREENS_SB_OP_MAIN_GROUP,
+        0,
+        0,
+        0,
+        sim_world,
+    );
     assert_eq!(f.calls(), "sbt_main_group_l1c(1)\nsbt_main_group_reset()");
 }

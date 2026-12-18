@@ -38,9 +38,14 @@ impl Departure {
     }
 }
 
-fn notify_airport(owner: &dyn GameWorld, change: (u64, i64), reason: i32) {
+fn notify_airport(owner: &dyn GameWorld, change: (u64, i64), reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    crate::units::cu_misc::finish_disabled(&mut crate::units::cu_body::game::Game::for_owner(owner), change, reason);
+    crate::units::cu_misc::finish_disabled(
+        &mut crate::units::cu_body::game::Game::for_owner(owner),
+        change,
+        reason,
+        sim_world,
+    );
     #[cfg(test)]
     let _ = (owner, change, reason);
 }
@@ -68,10 +73,10 @@ impl Launch {
         Some(Self::Started)
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld) {
+    pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Self::Airport { change, caster, graphic } = self {
-            notify_airport(owner, change, 0x10);
-            MediaRequest::effect(visual(caster, graphic)).submit(owner);
+            notify_airport(owner, change, 0x10, sim_world);
+            MediaRequest::effect(visual(caster, graphic)).submit(owner, sim_world);
         }
     }
 }
@@ -103,12 +108,12 @@ impl Hold {
         Self::OffMap(unit.as_handle())
     }
 
-    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<crate::ids::UnitId> {
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<crate::ids::UnitId> {
         match self {
             Self::Missing => {}
-            Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4),
+            Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4, sim_world),
             Self::Airport(key, change) => {
-                notify_airport(owner, change, 0);
+                notify_airport(owner, change, 0, sim_world);
                 return Some(key);
             }
         }
@@ -172,10 +177,11 @@ fn arrive(
     class: &ClassSnapshot,
     key: crate::ids::UnitId,
     request: crate::units::uc_produce::FindPlacement,
+    sim_world: &mut crate::World,
 ) -> Option<Arrival> {
     let unit = request.unit;
-    let transform = calamity_placement::find_placement(owner, &request)?;
-    calamity_placement::set_transformation(owner, unit, &transform);
+    let transform = calamity_placement::find_placement(owner, &request, sim_world)?;
+    calamity_placement::set_transformation(owner, unit, &transform, sim_world);
     let destination = [transform.x(), transform.y(), transform.z()];
     let effect = visual(caster, class.effects[1]);
     Some(Arrival { key, share: class.teleport_damage_share, phase: Landing::Visual(destination, effect) })
@@ -188,6 +194,7 @@ pub(super) fn jump(
     owner: &dyn GameWorld,
     links: &super::calamity_record::EeCalamityLinks,
     class: &ClassSnapshot,
+    sim_world: &mut crate::World,
 ) -> Option<Arrival> {
     let caster = links.mCasterUnit as u64;
     let at = links.mTargetLocation;
@@ -195,13 +202,18 @@ pub(super) fn jump(
     let mut original = None;
     for _ in 0..2 {
         let tile = point.map(|v| ee_base::math::um::floor(v) as u32);
-        let attempt = rec::with_world_unit_in(owner, rec::UnitKey::ComplexOf(caster), |world, key, unit| {
-            let fallback = &unit.complex.mU0DC;
-            (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))
-        });
+        let attempt = rec::with_world_unit_in(
+            owner,
+            rec::UnitKey::ComplexOf(caster),
+            |world, key, unit| {
+                let fallback = &unit.complex.mU0DC;
+                (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))
+            },
+            sim_world,
+        );
         let Some((key, fallback, request)) = attempt else { break };
         original.get_or_insert(key);
-        if let Some(arrival) = request.and_then(|request| arrive(owner, caster, class, key, request)) {
+        if let Some(arrival) = request.and_then(|request| arrive(owner, caster, class, key, request, sim_world)) {
             return Some(arrival);
         }
         // A placement can change the complex link. Re-resolve on retry,
@@ -209,10 +221,13 @@ pub(super) fn jump(
         point = fallback;
     }
     if let Some(key) = original {
-        if let Some(unit) = rec::with_world_unit_in(owner, key, |_, _, unit| {
-            crate::units::unit_calls::LifecycleUnit::read(unit.as_handle(), Some(unit))
-        }) {
-            unit.kill(owner, true, false, false);
+        if let Some(unit) = rec::with_world_unit_in(
+            owner,
+            key,
+            |_, _, unit| crate::units::unit_calls::LifecycleUnit::read(unit.as_handle(), Some(unit)),
+            sim_world,
+        ) {
+            unit.kill(owner, true, false, false, sim_world);
         }
     }
     None
@@ -229,6 +244,7 @@ mod tests {
 
     #[test]
     fn caster_health_controls_departure_but_the_complex_part_keeps_the_fallback() {
+        let sim_world = &mut crate::World::new();
         let owner: &dyn GameWorld = &TestOwner::default();
         let (head, part, caster) = owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
@@ -246,13 +262,13 @@ mod tests {
         assert!(owner.update(|world| Launch::prepare(world, caster, &class)).is_none());
         owner.update(|w| w.units_mut().get_mut(part).unwrap().unit.mHitPoints = 2);
         assert!(owner.inspect(|world| alive(world, caster)));
-        owner.update(|world| Launch::prepare(world, caster, &class)).unwrap().finish(owner);
+        owner.update(|world| Launch::prepare(world, caster, &class)).unwrap().finish(owner, sim_world);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect { request: visual(caster, 89), reserved: None }]
         );
         let hold = owner.update(|world| Hold::prepare(world, caster, None));
-        assert!(hold.deliver(owner).is_none());
+        assert!(hold.deliver(owner, sim_world).is_none());
         owner.inspect(|w| {
             let cx = &w.units().get(head).unwrap().complex;
             assert!(cx.mIsDisabled);
@@ -282,7 +298,7 @@ mod tests {
         assert!(world.units().get(key).unwrap().complex.mIsDisabled);
         assert!(world.take_outputs().is_none());
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        launch.finish(owner);
+        owner.update(|sim_world| launch.finish(owner, sim_world));
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect { request: visual(caster, 65), reserved: None }]
@@ -298,6 +314,7 @@ mod tests {
 
     #[test]
     fn hold_after_airport_notification_samples_the_original_complex_generation() {
+        let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(4);
         let mut airport = crate::world::UnitClass::new();
@@ -315,7 +332,7 @@ mod tests {
         let hold = Hold::prepare(&mut world, caster, None);
         assert!(matches!(hold, Hold::Airport(_, (_, 1))));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        let resume = hold.deliver(owner);
+        let resume = hold.deliver(owner, sim_world);
         assert_eq!(resume, Some(key));
         owner.update(|world| {
             let (other, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -344,19 +361,25 @@ mod tests {
         }
         impl OutputSink for Session {
             fn deliver(&self, batch: OutputBatch<'_>) {
+                self.store.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
                 assert!(matches!(batch.records(), [Output::Effect { .. }]));
-                self.store.update(|world| {
-                    let item = world.units_mut().get_mut(self.key).unwrap();
-                    assert_eq!(item.unit.mHitPoints, 40);
-                    assert!(item.complex.mIsDisabled);
-                    item.unit.mHitPoints = 14;
-                    if self.recycle {
-                        world.units_mut().remove(self.key);
-                        let mut replacement = Box::new(Unit::new(true));
-                        replacement.unit.mHitPoints = 90;
-                        world.units_mut().insert(replacement, true);
+                {
+                    let world = &mut *sim_world;
+                    {
+                        let item = world.units_mut().get_mut(self.key).unwrap();
+                        assert_eq!(item.unit.mHitPoints, 40);
+                        assert!(item.complex.mIsDisabled);
+                        item.unit.mHitPoints = 14;
+                        if self.recycle {
+                            world.units_mut().remove(self.key);
+                            let mut replacement = Box::new(Unit::new(true));
+                            replacement.unit.mHitPoints = 90;
+                            world.units_mut().insert(replacement, true);
+                        }
                     }
-                });
+                };
             }
         }
         for recycle in [false, true] {

@@ -20,7 +20,11 @@ use super::{debug_out, lobby_screens, ScreenId};
 /// An action that replaces the top screen ends the batch. Check the complete sender identity,
 /// including the world form when present, so that a new instance never receives queued actions.
 #[cfg(not(test))]
-pub(super) fn dispatch_actions<K: PartialEq + Copy>(sender: (ScreenId, K), top: impl FnMut() -> Option<(ScreenId, K)>) {
+pub(super) fn dispatch_actions<K: PartialEq + Copy>(
+    sender: (ScreenId, K),
+    top: impl FnMut() -> Option<(ScreenId, K)>,
+    sim_world: &mut ee_sim::World,
+) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let dropped = run_batch(actions, sender, top, |action| {
         if let ScreenAction::PlaySound(path) = action {
@@ -36,12 +40,12 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(sender: (ScreenId, K), top: 
         }
         // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the UI's lock
         let action = match action {
-            ScreenAction::Lobby(act) => return run_lobby_action(act),
+            ScreenAction::Lobby(act) => return run_lobby_action(act, sim_world),
             other => other,
         };
         let _frame = crate::frame::FrameGuard::hold();
         let _world = crate::gamecpp::WorldReadGuard::acquire();
-        run_action(action);
+        run_action(action, sim_world);
     });
     if dropped > 0 {
         debug_out(&format!(
@@ -53,17 +57,23 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(sender: (ScreenId, K), top: 
 
 /// Execute one action under the frame and world locks.
 #[cfg(not(test))]
-pub(super) fn run_action(action: ScreenAction) {
+pub(super) fn run_action(action: ScreenAction, sim_world: &mut ee_sim::World) {
     match action {
-        ScreenAction::Menu(act) => menus::run_menu_action(act),
-        ScreenAction::Setup(act) => setup::run_setup_action(act),
-        ScreenAction::InGame(act) => hud::run_in_game_action(act),
-        ScreenAction::PostGame(act) => post_game::run_post_game_action(act),
-        ScreenAction::Editor(EditorAction::ScenarioEditor(act)) => editor::dispatch_scenario_editor_action(act),
-        ScreenAction::Editor(EditorAction::EditorSubscreens(act)) => editor::dispatch_editor_subscreens_action(act),
-        ScreenAction::Editor(EditorAction::EditorTriggers(act)) => editor::dispatch_editor_triggers_action(act),
+        ScreenAction::Menu(act) => menus::run_menu_action(act, sim_world),
+        ScreenAction::Setup(act) => setup::run_setup_action(act, sim_world),
+        ScreenAction::InGame(act) => hud::run_in_game_action(act, sim_world),
+        ScreenAction::PostGame(act) => post_game::run_post_game_action(act, sim_world),
+        ScreenAction::Editor(EditorAction::ScenarioEditor(act)) => {
+            editor::dispatch_scenario_editor_action(act, sim_world)
+        }
+        ScreenAction::Editor(EditorAction::EditorSubscreens(act)) => {
+            editor::dispatch_editor_subscreens_action(act, sim_world)
+        }
+        ScreenAction::Editor(EditorAction::EditorTriggers(act)) => {
+            editor::dispatch_editor_triggers_action(act, sim_world)
+        }
         ScreenAction::Editor(EditorAction::CampaignEditor(act)) => {
-            campaign_editor::dispatch_campaign_editor_action(act)
+            campaign_editor::dispatch_campaign_editor_action(act, sim_world)
         }
         ScreenAction::PlaySound(path) => mailbox(|m| {
             m.sound_cache.play_ui_sound(path);
@@ -75,11 +85,11 @@ pub(super) fn run_action(action: ScreenAction) {
 
 /// A lobby action, outside the UI's lock (it may run the lobby's modal loops: a confirmation, the join's wait).
 #[cfg(not(test))]
-fn run_lobby_action(action: LobbyAction) {
+fn run_lobby_action(action: LobbyAction, sim_world: &ee_sim::World) {
     match action {
         LobbyAction::LanLobby(act) => lobby_screens::dispatch_lan_lobby_action(act),
         LobbyAction::LobbyInternet(act) => lobby_screens::dispatch_lobby_internet_action(act),
-        LobbyAction::LobbyDialogs(act) => lobby_screens::dispatch_lobby_dialogs_action(act),
+        LobbyAction::LobbyDialogs(act) => lobby_screens::dispatch_lobby_dialogs_action(act, sim_world),
         LobbyAction::LobbyStaging(act) => lobby_screens::dispatch_lobby_staging_action(act),
     }
 }

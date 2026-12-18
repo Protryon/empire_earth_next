@@ -131,18 +131,24 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Reads labels, initial edit text, observer flag, and active recipient radio from `host`.
-    pub fn read(host: &mut impl ChatHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let radio_labels = [string(IDS_ALLY), string(IDS_ALL), string(IDS_ENEMY), string(IDS_CUSTOM)];
-        let text = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_EDIT, CTL_EDIT)).into_owned();
-        let is_observer = host.call(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0) != 0;
+    pub fn read(host: &mut impl ChatHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(IDS_TITLE, sim_world);
+        let radio_labels = [
+            string(IDS_ALLY, sim_world),
+            string(IDS_ALL, sim_world),
+            string(IDS_ENEMY, sim_world),
+            string(IDS_CUSTOM, sim_world),
+        ];
+        let text = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_EDIT, CTL_EDIT, sim_world)).into_owned();
+        let is_observer = host.call(EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0, sim_world) != 0;
 
-        let recipient = if host.call(EE_SCREENS_OP_RADIO, CTL_ALLY, 0, 0) != 0 {
+        let recipient = if host.call(EE_SCREENS_OP_RADIO, CTL_ALLY, 0, 0, sim_world) != 0 {
             Recipient::Allies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_ENEMY, 0, 0) != 0 {
+        } else if host.call(EE_SCREENS_OP_RADIO, CTL_ENEMY, 0, 0, sim_world) != 0 {
             Recipient::Enemies
-        } else if host.call(EE_SCREENS_OP_RADIO, CTL_CUSTOM, 0, 0) != 0 {
+        } else if host.call(EE_SCREENS_OP_RADIO, CTL_CUSTOM, 0, 0, sim_world) != 0 {
             Recipient::Custom
         } else {
             Recipient::All

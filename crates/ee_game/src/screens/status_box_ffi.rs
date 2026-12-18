@@ -25,7 +25,7 @@ impl Host<'_> {
 }
 
 impl BoxHost for Host<'_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &ee_sim::World) -> i64 {
         use status_box::*;
         let editor = self.editor.is_some();
         if op == EE_SCREENS_BOX_OP_BACKGROUND {
@@ -41,8 +41,12 @@ impl BoxHost for Host<'_> {
                     if clear {
                         self.write(a, BoxWrite::Reset);
                     }
-                    let unit = if clear { 0 } else { crate::screens::uit_direct::status_box_unit(self.call) as usize };
-                    let portrait = crate::screens::portrait_ffi::hud_portrait(self.call.owner, unit);
+                    let unit = if clear {
+                        0
+                    } else {
+                        crate::screens::uit_direct::status_box_unit(self.call, sim_world) as usize
+                    };
+                    let portrait = crate::screens::portrait_ffi::hud_portrait(unit, sim_world);
                     self.model(|m| m.portrait = portrait);
                     return 0;
                 }
@@ -123,38 +127,46 @@ impl BoxHost for Host<'_> {
                 }
             }
         }
-        crate::screens::hud_direct::status_box(self.call, op, a, b, c).unwrap_or_else(|| {
-            crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.call, op, a, b, c)
+        crate::screens::hud_direct::status_box(self.call, op, a, b, c, sim_world).unwrap_or_else(|| {
+            crate::screens::status_box_calls::call(
+                &mut crate::screens::game_cpp::Ffi,
+                self.call,
+                op,
+                a,
+                b,
+                c,
+                sim_world,
+            )
         })
     }
-    fn view(&mut self, fill: bool) -> EeScreensHudUnit {
-        let unit = crate::screens::uit_direct::status_box_unit(self.call);
+    fn view(&mut self, fill: bool, sim_world: &ee_sim::World) -> EeScreensHudUnit {
+        let unit = crate::screens::uit_direct::status_box_unit(self.call, sim_world);
         let two_bars = self.editor.is_none();
-        crate::screens::hud_views::status_box_view(unit, two_bars, fill)
+        crate::screens::hud_views::status_box_view(unit, two_bars, fill, sim_world)
     }
 }
 
 /// `EEUIFMGStatusBox::Fill` (`unit`: the call's unit is set).
-pub fn ee_screens_status_box_fill(call: &mut BoxCallHead, unit: bool) {
-    status_box::fill(&mut Host { call, editor: None }, unit);
+pub fn ee_screens_status_box_fill(call: &mut BoxCallHead, unit: bool, sim_world: &ee_sim::World) {
+    status_box::fill(&mut Host { call, editor: None }, unit, sim_world);
 }
 
 /// The editor uses the same status box plan with just the left and middle bars.
-pub(crate) fn fill_editor(call: &mut BoxCallHead, unit: bool, model: &mut HudModel) {
-    status_box::fill(&mut Host { call, editor: Some(model) }, unit);
+pub(crate) fn fill_editor(call: &mut BoxCallHead, unit: bool, model: &mut HudModel, sim_world: &ee_sim::World) {
+    status_box::fill(&mut Host { call, editor: Some(model) }, unit, sim_world);
 }
 
 /// `EEUIFMGStatusBox::Refresh`.
-pub fn ee_screens_status_box_refresh(call: &mut BoxCallHead) {
-    status_box::refresh(&mut Host { call, editor: None });
+pub fn ee_screens_status_box_refresh(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
+    status_box::refresh(&mut Host { call, editor: None }, sim_world);
 }
 
 /// `EEUIFMGStatusBox::UpdateQueuedCounts`.
-pub fn ee_screens_status_box_update_queued(call: &mut BoxCallHead) {
-    status_box::update_queued_counts(&mut Host { call, editor: None });
+pub fn ee_screens_status_box_update_queued(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
+    status_box::update_queued_counts(&mut Host { call, editor: None }, sim_world);
 }
 
 /// `EEUIFMGStatusBox::HideBackgrounds`.
-pub fn ee_screens_status_box_hide_backgrounds(call: &mut BoxCallHead) {
-    status_box::hide_backgrounds(&mut Host { call, editor: None });
+pub fn ee_screens_status_box_hide_backgrounds(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
+    status_box::hide_backgrounds(&mut Host { call, editor: None }, sim_world);
 }

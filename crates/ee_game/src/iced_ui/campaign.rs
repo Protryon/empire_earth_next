@@ -105,11 +105,12 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost, menus: &Menus) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(STR_TITLE);
-        let description_header = string(STR_DESCRIPTION_HEADER);
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
+    pub fn read(host: &mut impl MenuHost, menus: &Menus, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(STR_TITLE, sim_world);
+        let description_header = string(STR_DESCRIPTION_HEADER, sim_world);
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let descriptions =
             std::array::from_fn(|n| String::from_utf8_lossy(&campaign_description(menus, n)).into_owned());
         Texts { title, description_header, labels, descriptions }

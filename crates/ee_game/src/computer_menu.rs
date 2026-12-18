@@ -28,8 +28,8 @@ pub struct ComputerAi {
 /// Whether the running game's Lock Difficulty holds: no computer's AI or difficulty changes. A multiplayer game's
 /// only (the LAN lobby's choice; a single player game offers none, so a remembered lock does not hold there). Every
 /// machine reads the same world options, so Diplomacy's menu and the change's receivers (gamecpp message.rs) agree.
-pub fn difficulty_locked() -> bool {
-    let o = crate::gamecpp::records::world_options(crate::gamecpp::records::g_world());
+pub fn difficulty_locked(sim_world: &ee_sim::World) -> bool {
+    let o = crate::gamecpp::records::world_options(crate::gamecpp::records::world_handle(&sim_world.shared));
     o.mIsMultiplayer && o.mLockDifficulty
 }
 

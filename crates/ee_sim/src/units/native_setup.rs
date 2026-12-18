@@ -184,7 +184,7 @@ impl NativeSetup {
             return Err("native repairs require terrain and unit overrides");
         }
         let store = WorldStore::new(std::mem::take(&mut self.world));
-        let diagnostic = LoadQueue::records_for(&store).next();
+        let diagnostic = store.update(|world| LoadQueue::records_for(&store, world).next());
         self.world = store.into_world();
         if diagnostic.is_some() {
             return Err("unexpected host record during native repairs");

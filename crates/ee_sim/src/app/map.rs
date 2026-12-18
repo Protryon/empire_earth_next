@@ -70,10 +70,10 @@ pub trait MapHost {
 
 /// The simulation's sight changes, separated from terrain painting and asset loading.
 pub(crate) trait SightMap {
-    fn next_water(&mut self, scan: &mut SightScan) -> Option<(u64, [i32; 2])>;
-    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool);
+    fn next_water(&mut self, scan: &mut SightScan, sim_world: &crate::World) -> Option<(u64, [i32; 2])>;
+    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World);
     /// Notify the minimap before changing the terrain reference count.
-    fn show(&mut self, at: [i32; 2], on: bool);
+    fn show(&mut self, at: [i32; 2], on: bool, sim_world: &mut crate::World);
 }
 
 #[allow(clippy::unnecessary_cast)]
@@ -179,12 +179,20 @@ impl SightScan {
 
 /// `AddSight` (`add`) / `RemoveSight`: the player's own or shared sight of the mesh-flagged tiles near a point; the
 /// mini map's counts and the mesh's references too when the local player sees through it.
-pub(crate) fn sight(h: &mut impl SightMap, x: f32, y: f32, radius: f32, shared: bool, add: bool) {
+pub(crate) fn sight(
+    h: &mut impl SightMap,
+    x: f32,
+    y: f32,
+    radius: f32,
+    shared: bool,
+    add: bool,
+    sim_world: &mut crate::World,
+) {
     let mut scan = SightScan { center: [x, y], radius, shared, visible: false, remaining: None };
-    while let Some((tile, at)) = h.next_water(&mut scan) {
-        h.sight_at(tile, at, add, shared);
+    while let Some((tile, at)) = h.next_water(&mut scan, sim_world) {
+        h.sight_at(tile, at, add, shared, sim_world);
         if scan.visible {
-            h.show(at, add);
+            h.show(at, add, sim_world);
         }
     }
 }

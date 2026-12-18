@@ -182,7 +182,7 @@ impl FsWrite for Stage<'_> {
 }
 
 impl Restore for Stage<'_> {
-    fn edit(&mut self, edit: UnitEdit) {
+    fn edit(&mut self, edit: UnitEdit, _sim_world: &mut crate::World) {
         if matches!(&edit,UnitEdit::ResizeHeld(n) if *n>self.file.0.len()/4) {
             self.reject("invalid held unit count");
         }
@@ -200,12 +200,12 @@ impl Loader for Stage<'_> {
         }
         true
     }
-    fn restore_pose(&mut self, pose: SavedPose) {
+    fn restore_pose(&mut self, pose: SavedPose, _sim_world: &mut crate::World) {
         self.pose = Some(pose);
     }
     // A fresh, detached record has no previous owner or attacker to release.
-    fn release_attacker(&mut self) {}
-    fn release_owner(&mut self) {}
+    fn release_attacker(&mut self, _sim_world: &mut crate::World) {}
+    fn release_owner(&mut self, _sim_world: &mut crate::World) {}
     fn waypoints(&mut self, points: &mut EeUnitsWaypoints) -> i32 {
         let Ok(count) = self.read_i32() else { return 1 };
         if count < 0 {
@@ -219,7 +219,7 @@ impl Loader for Stage<'_> {
         }
         0
     }
-    fn goal_queues(&mut self) -> i32 {
+    fn goal_queues(&mut self, _sim_world: &mut crate::World) -> i32 {
         match self.queues() {
             Ok(()) => 0,
             Err(e) => self.reject(e),
@@ -230,9 +230,9 @@ impl Loader for Stage<'_> {
         *out = value;
         0
     }
-    fn location(&mut self) -> i32 {
+    fn location(&mut self, sim_world: &mut crate::World) -> i32 {
         let Ok(value) = codec::transform_load(self) else { return 1 };
-        self.edit(UnitEdit::Location(value));
+        self.edit(UnitEdit::Location(value), sim_world);
         0
     }
     fn orientation(&mut self, out: &mut GeOrientation) -> i32 {
@@ -253,7 +253,7 @@ impl Loader for Stage<'_> {
         *out = value;
         0
     }
-    fn path(&mut self) -> i32 {
+    fn path(&mut self, _sim_world: &mut crate::World) -> i32 {
         let mut closed = false;
         if SaveIo::read_bool(self, &mut closed) != 0 {
             return 1;
@@ -273,7 +273,7 @@ impl Loader for Stage<'_> {
 impl NativeComplex {
     /// Decode immediately after a complex [super::NativeUnitBase]. Preserve
     /// the input on unsupported goal records and malformed sections.
-    pub fn read(bytes: &mut &[u8], version: (u32, u32)) -> Result<Self, &'static str> {
+    pub fn read(bytes: &mut &[u8], version: (u32, u32), sim_world: &mut crate::World) -> Result<Self, &'static str> {
         if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
             return Err("unsupported unit version");
         }
@@ -293,7 +293,7 @@ impl NativeComplex {
         crate::units::unit_bulk::reset(&mut unit.complex, &Default::default());
         unit.waypoints = Some(Box::default());
         let input = EeUnitsUnitSaveIn { major: version.0, minor: version.1, live_state: 1, running_state: 1 };
-        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, &input, 0, None);
+        let status = unit_load::complex_load_rest(&mut reader, &mut unit.complex, &input, 0, None, sim_world);
         if let Some(error) = reader.error {
             return Err(error);
         }
@@ -425,12 +425,13 @@ mod tests {
 
     #[test]
     fn impossible_turret_count_fails_before_resizing_or_consuming_input() {
+        let sim_world = &mut crate::World::new();
         // Empty build, citizen, cargo and waypoint sections. The saved pose
         // ends with five ID links and action following the launcher.
         let mut data = vec![0; 16 + 12 + 64 + 1 + 4 + 4 + 24 + 8 + 28];
         data.extend(u32::MAX.to_le_bytes());
         let mut input = data.as_slice();
-        assert_eq!(NativeComplex::read(&mut input, (0, 285)).err(), Some("invalid turret count"));
+        assert_eq!(NativeComplex::read(&mut input, (0, 285), sim_world).err(), Some("invalid turret count"));
         assert_eq!(input, data);
     }
 }

@@ -4,7 +4,12 @@ use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
 fn restore_simulation(owner: &dyn GameWorld) {
-    assert!(game_hooks::LoadQueue::records_for(owner).next().is_none(), "unexpected host record");
+    assert!(
+        support_session::update(owner, |sim_world| game_hooks::LoadQueue::records_for(owner, sim_world)
+            .next()
+            .is_none()),
+        "unexpected host record"
+    );
 }
 
 #[test]
@@ -49,8 +54,8 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
     let second = WorldStore::default();
     let group = first.update(setup);
     assert_eq!(group, second.update(setup));
-    flush_world(&first);
-    flush_world(&first);
+    first.update(|sim_world| flush_world(&first, sim_world));
+    first.update(|sim_world| flush_world(&first, sim_world));
     first.inspect(|world| {
         let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [group]);
@@ -287,7 +292,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(second.update(|w| notify_flare(w, player_a, (1, 1))), 0);
     let mut flare = EventBatch::flare(player_a, (1, 1));
     while let Some(boundary) = first.update(|world| flare.advance(world)) {
-        boundary.deliver(&first);
+        first.update(|sim_world| boundary.deliver(&first, sim_world));
     }
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
@@ -299,22 +304,36 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a = group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0) as u64;
-    let group_b = group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0) as u64;
+    let group_a =
+        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world)) as u64;
+    let group_b =
+        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world)) as u64;
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
-    group_obj::add(&mut groups_a, group_a as _, unit_a);
-    group_obj::add(&mut groups_b, group_b as _, unit_b);
+    first.update(|sim_world| group_obj::add(&mut groups_a, group_a as _, unit_a, sim_world));
+    second.update(|sim_world| group_obj::add(&mut groups_b, group_b as _, unit_b, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 1);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 1);
-    group_obj::clear(&mut groups_a, group_a as _);
-    group_obj::clear(&mut groups_b, group_b as _);
+    first.update(|sim_world| group_obj::clear(&mut groups_a, group_a as _, sim_world));
+    second.update(|sim_world| group_obj::clear(&mut groups_b, group_b as _, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a as _)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b as _)), 0);
-    assert_eq!(ee_sim::units::unit_geom::position_of_for(&first, unit_a), [111.0, 0.0, 0.0]);
-    assert_eq!(ee_sim::units::unit_geom::position_of_for(&second, unit_b), [222.0, 0.0, 0.0]);
-    assert!(ee_sim::units::rec::with_unit_in(&first, unit_a, |u| u.as_handle() == unit_a).unwrap_or(false));
-    assert!(ee_sim::units::rec::with_unit_in(&first, unit_b, |_| ()).is_none());
+    assert_eq!(
+        first.inspect(|sim_world| ee_sim::units::unit_geom::position_of_for(&first, unit_a, sim_world)),
+        [111.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        second.inspect(|sim_world| ee_sim::units::unit_geom::position_of_for(&second, unit_b, sim_world)),
+        [222.0, 0.0, 0.0]
+    );
+    assert!(first.inspect(|sim_world| ee_sim::units::rec::with_unit_in(
+        &first,
+        unit_a,
+        |u| u.as_handle() == unit_a,
+        sim_world
+    )
+    .unwrap_or(false)));
+    assert!(first.inspect(|sim_world| ee_sim::units::rec::with_unit_in(&first, unit_b, |_| (), sim_world).is_none()));
     for owner in [&first, &second] {
         owner.inspect(|records| {
             assert_eq!(records.path_area_at(0, 0), 0);
@@ -338,10 +357,14 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         }),
         222
     );
-    group_obj::show_selection_areas(&mut groups_a, group_a as _);
-    group_obj::show_selection_areas(&mut groups_b, group_b as _);
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a);
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b);
+    first.update(|sim_world| group_obj::show_selection_areas(&mut groups_a, group_a as _, sim_world));
+    second.update(|sim_world| group_obj::show_selection_areas(&mut groups_b, group_b as _, sim_world));
+    first.update(|sim_world| {
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a, sim_world)
+    });
+    second.update(|sim_world| {
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b, sim_world)
+    });
     assert_eq!(
         first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
         unit_a as usize
@@ -350,19 +373,23 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
         unit_b as usize
     );
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0);
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0);
+    first.update(|sim_world| {
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0, sim_world)
+    });
+    second.update(|sim_world| {
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
+    });
 
-    let town_a = new_town_in(&first, player_a, 1);
-    let town_b = new_town_in(&second, player_b, 1);
-    let herd_a = new_herd_in(&first, player_a, (3, 1));
-    let herd_b = new_herd_in(&second, player_b, (4, 1));
+    let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
+    let town_b = second.update(|sim_world| new_town_in(&second, player_b, 1, sim_world));
+    let herd_a = first.update(|sim_world| new_herd_in(&first, player_a, (3, 1), sim_world));
+    let herd_b = second.update(|sim_world| new_herd_in(&second, player_b, (4, 1), sim_world));
     assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
     assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
-    delete_town_in(&first, town_a);
-    delete_town_in(&second, town_b);
-    delete_herd_in(&first, herd_a);
-    delete_herd_in(&second, herd_b);
+    first.update(|sim_world| delete_town_in(&first, town_a, sim_world));
+    second.update(|sim_world| delete_town_in(&second, town_b, sim_world));
+    first.update(|sim_world| delete_herd_in(&first, herd_a, sim_world));
+    second.update(|sim_world| delete_herd_in(&second, herd_b, sim_world));
 
     let tree_a = first.update(|world| {
         let s = world.tech_mut();
@@ -383,10 +410,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
     let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
     assert_eq!(dm_a, dm_b);
-    dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw());
+    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw(), sim_world));
     assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
-    dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw());
+    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw(), sim_world));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 
@@ -404,32 +431,50 @@ mod goals {
         let start =
             EeUnitsLocationGoal { location: [12.5, 17.25, 1.0], yaw: 0.75, forced_move: true, ..Default::default() };
         let other = EeUnitsLocationGoal { location: [50.5, 8.0, 7.0], ..Default::default() };
-        let a = goal_new_location_in(&first, true, start);
-        let b = goal_new_location_in(&second, false, other);
+        let a = first.update(|sim_world| goal_new_location_in(&first, true, start, sim_world));
+        let b = second.update(|sim_world| goal_new_location_in(&second, false, other, sim_world));
         assert_eq!(a, b);
-        assert_eq!(capture_location_in(&first, a), (GOAL_LOCATION, 1, start.location));
-        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
-        assert_eq!(invoke_in(&first, a, GoalAction::StartAction, (0, 0)), ACTION_PREPARE_TO_MOVE);
+        assert_eq!(
+            first.update(|sim_world| capture_location_in(&first, a, sim_world)),
+            (GOAL_LOCATION, 1, start.location)
+        );
+        assert_eq!(
+            second.update(|sim_world| capture_location_in(&second, b, sim_world)),
+            (GOAL_LOCATION, 1, other.location)
+        );
+        assert_eq!(
+            first.update(|sim_world| invoke_in(&first, a, GoalAction::StartAction, (0, 0), sim_world)),
+            ACTION_PREPARE_TO_MOVE
+        );
 
         // Clone while another session is borrowed. The copy has its own identity and movement state.
-        let copy = second.inspect(|_| clone_goal_in(&first, a));
+        let copy = second.inspect(|_| first.update(|sim_world| clone_goal_in(&first, a, sim_world)));
         assert_ne!(copy, a);
-        location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0]);
-        assert_eq!(capture_location_in(&first, a).2, [21.0, 22.0, 23.0]);
-        assert_eq!(capture_location_in(&first, copy), (GOAL_LOCATION, 2, start.location));
+        first.update(|sim_world| location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0], sim_world));
+        assert_eq!(first.update(|sim_world| capture_location_in(&first, a, sim_world).2), [21.0, 22.0, 23.0]);
+        assert_eq!(
+            first.update(|sim_world| capture_location_in(&first, copy, sim_world)),
+            (GOAL_LOCATION, 2, start.location)
+        );
         assert_eq!(first.inspect(|world| location_goal_of_in(world, copy)), start);
         assert!(first.inspect(|w| goal_base_in(w, copy).unwrap().b1c));
         assert!(!second.inspect(|w| goal_base_in(w, b).unwrap().b1c));
 
-        goal_delete_in(&first, a);
-        let replacement = goal_new_location_in(&first, false, other);
+        first.update(|sim_world| goal_delete_in(&first, a, sim_world));
+        let replacement = first.update(|sim_world| goal_new_location_in(&first, false, other, sim_world));
         assert_ne!(replacement, a);
-        assert_eq!(clone_goal_in(&first, a), 0);
-        assert_eq!(capture_location_in(&first, replacement), (GOAL_LOCATION, 3, other.location));
-        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
-        goal_delete_in(&first, replacement);
-        goal_delete_in(&first, copy);
-        goal_delete_in(&second, b);
+        assert_eq!(first.update(|sim_world| clone_goal_in(&first, a, sim_world)), 0);
+        assert_eq!(
+            first.update(|sim_world| capture_location_in(&first, replacement, sim_world)),
+            (GOAL_LOCATION, 3, other.location)
+        );
+        assert_eq!(
+            second.update(|sim_world| capture_location_in(&second, b, sim_world)),
+            (GOAL_LOCATION, 1, other.location)
+        );
+        first.update(|sim_world| goal_delete_in(&first, replacement, sim_world));
+        first.update(|sim_world| goal_delete_in(&first, copy, sim_world));
+        second.update(|sim_world| goal_delete_in(&second, b, sim_world));
         assert!(first.inspect(|w| w.goals().is_empty()));
         assert!(second.inspect(|w| w.goals().is_empty()));
     }
@@ -466,24 +511,24 @@ mod goals {
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
         first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
-        let order = patrol_in(&first, true, route, current);
-        let copy = clone_goal_in(&first, order);
+        let order = first.update(|sim_world| patrol_in(&first, true, route, current, sim_world));
+        let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world));
         assert_eq!(first.inspect(|world| patrol::group_in(world, copy)), route);
-        assert_eq!(capture_location_in(&first, order).2, [7.5, 0., 0.]);
-        assert_eq!(capture_location_in(&first, copy).2, [3.5, 0., 0.]);
+        assert_eq!(first.update(|sim_world| capture_location_in(&first, order, sim_world).2), [7.5, 0., 0.]);
+        assert_eq!(first.update(|sim_world| capture_location_in(&first, copy, sim_world).2), [3.5, 0., 0.]);
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));
 
         // Clear the route's point list. Each goal still owns its individual target.
         first.update(|w| patrol_group::set_group_points(w, route, &[]));
-        goal_delete_in(&first, seed);
-        goal_delete_in(&first, order);
+        first.update(|sim_world| goal_delete_in(&first, seed, sim_world));
+        first.update(|sim_world| goal_delete_in(&first, order, sim_world));
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 1));
         assert!(first.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
-        goal_delete_in(&first, copy);
+        first.update(|sim_world| goal_delete_in(&first, copy, sim_world));
         assert_eq!(holders(&first, previous), 1);
         assert!(first.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
         assert!(second.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
-        goal_delete_in(&second, other);
+        second.update(|sim_world| goal_delete_in(&second, other, sim_world));
         assert!(second.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
     }
 
@@ -496,17 +541,20 @@ mod goals {
         owner.update(|w| grow_unit_goal_queues(w.units_mut().get_by_handle_mut(worker).unwrap(), 1));
         let resource = add_unit(&owner, 2, 9.0);
         let storage = add_unit(&owner, 3, 5.0);
-        let gather = gather_in(&owner, true, resource, storage);
+        let gather = owner.update(|sim_world| gather_in(&owner, true, resource, storage, sim_world));
         let target = [3.5, 4.25, -1.0];
-        let attack = attack_ground_in(&owner, false, target);
+        let attack = owner.update(|sim_world| attack_ground_in(&owner, false, target, sim_world));
         for goal in [gather, attack] {
-            unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal });
+            owner.update(|sim_world| unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal }, sim_world));
         }
-        assert_eq!(queue_len(&owner, worker, 0), Some(2));
-        assert_eq!(capture_location_in(&owner, attack), (GOAL_ATTACK_GROUND, 2, target));
+        assert_eq!(owner.inspect(|sim_world| queue_len(worker, 0, sim_world)), Some(2));
+        assert_eq!(
+            owner.update(|sim_world| capture_location_in(&owner, attack, sim_world)),
+            (GOAL_ATTACK_GROUND, 2, target)
+        );
         assert_eq!((holders(&owner, resource), holders(&owner, storage)), (2, 2));
-        clear_queue_in(&owner, worker, 0);
-        assert_eq!(queue_len(&owner, worker, 0), Some(0));
+        owner.update(|sim_world| clear_queue_in(&owner, worker, 0, sim_world));
+        assert_eq!(owner.inspect(|sim_world| queue_len(worker, 0, sim_world)), Some(0));
         assert_eq!((holders(&owner, resource), holders(&owner, storage)), (1, 1));
         assert!(owner.inspect(|w| w.goals().is_empty()));
     }
@@ -518,7 +566,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     use ee_sim::world::outputs::Output;
     let first = WorldStore::default();
     let second = WorldStore::default();
-    let owner: &dyn GameWorld = &first;
+    let owner = &first;
     let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
     let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
@@ -569,31 +617,31 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
     fn run(store: &WorldStore) -> (u32, u32, u32) {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
-        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
         assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
         let first = effects.add(1, true, 0);
-        let held = owner.retain_effect_unit(unit);
+        let held = store.update(|sim_world| owner.retain_effect_unit(unit, sim_world));
         assert_eq!(held, Some(id));
-        assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(2));
+        assert_eq!(store.inspect(|w| w.units().holders(id)), Some(2));
 
-        let (next, reused) = owner.update(|w| {
+        let (next, reused) = store.update(|w| {
             let old = w.units_mut().remove(id).unwrap();
             w.units_mut().insert(old.unit, false)
         });
         assert_eq!(unit, reused);
         assert_ne!(next, id);
         let second = effects.add(2, true, 0);
-        let current = owner.retain_effect_unit(reused);
+        let current = store.update(|sim_world| owner.retain_effect_unit(reused, sim_world));
         assert_eq!(current, Some(next));
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
-        owner.release_effect_unit(unit, held);
+        store.update(|sim_world| owner.release_effect_unit(unit, held, sim_world));
         effects.unlink(effects.find(first));
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
-        assert_eq!(owner.inspect(|w| w.units().holders(next)), Some(2));
-        owner.release_effect_unit(reused, current);
-        (first, second, owner.inspect(|w| w.units().holders(next).unwrap()))
+        assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));
+        store.update(|sim_world| owner.release_effect_unit(reused, current, sim_world));
+        (first, second, store.inspect(|w| w.units().holders(next).unwrap()))
     }
 
     assert_eq!(run(&WorldStore::default()), (1, 2, 1));
@@ -625,11 +673,11 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
             let records = batch.into_records();
             let [Output::DestroyEffect(EffectHandle(id))] = records.as_slice() else { panic!("unexpected batch") };
             let owner: &dyn GameWorld = self;
-            let tick = owner.inspect(World::tick_count);
+            let tick = support_session::inspect(owner, World::tick_count);
             self.seen.lock().unwrap().push((*id, tick));
             if *id == 1 {
-                owner.update(World::note_tick);
-                owner.update(|w| w.destroy_effect(EffectHandle(2)));
+                support_session::update(owner, World::note_tick);
+                support_session::update(owner, |w| w.destroy_effect(EffectHandle(2)));
             }
         }
     }
@@ -637,9 +685,9 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     let first = Session::default();
     let second = Session::default();
     let owner: &dyn GameWorld = &first;
-    owner.update(World::note_tick);
+    support_session::update(owner, World::note_tick);
     assert!(first.seen.lock().unwrap().is_empty());
-    owner.update(|w| w.destroy_effect(EffectHandle(1)));
+    support_session::update(owner, |w| w.destroy_effect(EffectHandle(1)));
     assert_eq!(*first.seen.lock().unwrap(), [(1, 1), (2, 2)]);
     assert!(first.store.update(World::take_outputs).is_none());
     assert!(second.seen.lock().unwrap().is_empty());
@@ -671,9 +719,9 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
     }
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
-        let shared = owner.inspect(|w| w.shared.clone());
+        let shared = support_session::inspect(owner, |w| w.shared.clone());
         restore_simulation(owner);
-        owner.update(|w| {
+        support_session::update(owner, |w| {
             let mut saved = w.physics_snapshot(None);
             saved.mCurrentTick += 1;
             w.install_legacy_physics(saved);
@@ -681,7 +729,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
             let draw = shared.random.generate_int(0, 1000);
             w.improvement_rejected(draw.to_le_bytes().to_vec());
         });
-        owner.update(|w| w.request_replant(unit + 1));
+        support_session::update(owner, |w| w.request_replant(unit + 1));
         (shared.clock.saved().mCurrentTick, shared.random.seed())
     }
 
@@ -777,7 +825,7 @@ fn empty_world_flush_needs_only_the_initial_borrow() {
         }
     }
     let session = Empty { store: WorldStore::default(), entered: AtomicBool::new(false) };
-    ee_sim::app::active::flush_world(&session);
+    support_session::update(&session, |sim_world| ee_sim::app::active::flush_world(&session, sim_world));
     assert!(session.entered.load(Ordering::Relaxed));
 }
 
@@ -845,10 +893,13 @@ fn connected_replant_commits_only_after_the_read_only_admission() {
     }
     impl game_hooks::OutputSink for Session {
         fn deliver(&self, batch: game_hooks::OutputBatch<'_>) {
+            self.store.update(|w| self.deliver_in(batch, w))
+        }
+        fn deliver_in(&self, batch: game_hooks::OutputBatch<'_>, world: &mut World) {
             assert!(matches!(batch.records(), [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
             self.delivered_at.store(self.acquisitions.load(Ordering::Relaxed), Ordering::Relaxed);
-            // The callback may reenter the store only after the decision releases its borrow.
-            assert!(self.store.update(World::take_outputs).is_none());
+            // The decision has released its records before the callback.
+            assert!(world.take_outputs().is_none());
         }
     }
 
@@ -860,10 +911,10 @@ fn connected_replant_commits_only_after_the_read_only_admission() {
             // decision still commits before the final active-list flush.
             session.store.update(|w| w.unit_classes_mut().insert(ClassId::new(0), UnitClass::new()));
         }
-        AcceptedReplant::new(3, farm.raw() + 1).apply(&session);
+        session.store.update(|sim_world| AcceptedReplant::new(3, farm.raw() + 1).apply(&session, sim_world));
         assert_eq!(session.delivered_at.load(Ordering::Relaxed), 0);
         session.acquisitions.store(0, Ordering::Relaxed);
-        AcceptedReplant::new(3, farm.raw()).apply(&session);
+        session.store.update(|sim_world| AcceptedReplant::new(3, farm.raw()).apply(&session, sim_world));
         assert_eq!(session.delivered_at.load(Ordering::Relaxed), if installed { 1 } else { 2 });
     }
 }
@@ -879,9 +930,9 @@ fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position(
     assert_eq!(proposals, [Output::ProposeReplant { unit_id: farm }, Output::ProposeReplant { unit_id: farm }]);
     // An unrelated stale order does not flush pending work. The accepted
     // granary command does, even when no farm technology is available.
-    AcceptedReplant::new(3, farm.raw() + 1).apply(&store);
+    store.update(|sim_world| AcceptedReplant::new(3, farm.raw() + 1).apply(&store, sim_world));
     store.inspect(|world| assert_eq!(world.player(slot).unwrap().group_lists.as_ref().unwrap().pending, [group]));
-    AcceptedReplant::new(3, farm.raw()).apply(&store);
+    store.update(|sim_world| AcceptedReplant::new(3, farm.raw()).apply(&store, sim_world));
     store.inspect(|world| {
         let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [group]);
@@ -889,3 +940,6 @@ fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position(
     });
     assert!(store.update(World::take_outputs).is_none());
 }
+
+#[path = "support/session.rs"]
+mod support_session;

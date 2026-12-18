@@ -166,13 +166,13 @@ impl StatusTick {
             Self::Turrets(point) => step.aim_turrets(point).map(StatusPause::Location),
         }
     }
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        while let Some(pause) = owner.update(|world| self.advance(world, unit)) {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        while let Some(pause) = self.advance(sim_world, unit) {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
                     match *out {
                         Output::Map(dot, movement) => dot.apply(movement),
-                        Output::Graphic(graphic) => graphic.show(owner),
+                        Output::Graphic(graphic) => graphic.show(owner, sim_world),
                     }
                     Self::Camouflage(class, next)
                 }
@@ -185,6 +185,7 @@ impl StatusTick {
                         0,
                         &mut target,
                         true,
+                        sim_world,
                     );
                     Self::Turrets(Some([target[0], target[1]]))
                 }
@@ -193,12 +194,17 @@ impl StatusTick {
     }
 }
 
-pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    StatusTick::Camouflage(class, st::Camouflage::Begin).run(owner, unit)
+pub fn ee_units_st_camouflage_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    StatusTick::Camouflage(class, st::Camouflage::Begin).run(owner, unit, sim_world)
 }
 
-pub(super) fn turn_turrets(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    StatusTick::Turrets(None).run(owner, unit)
+pub(super) fn turn_turrets(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    StatusTick::Turrets(None).run(owner, unit, sim_world)
 }
 
 impl UnitStep<'_> {

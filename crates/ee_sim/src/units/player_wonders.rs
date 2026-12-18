@@ -252,18 +252,18 @@ impl Pending {
 }
 
 impl Pause {
-    pub(crate) fn resume(self, owner: &dyn GameWorld) -> Pending {
+    pub(crate) fn resume(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Pending {
         let Self { active, call } = self;
         match call {
             Callback::FinalRelease(release) => {
                 #[cfg(not(test))]
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 #[cfg(test)]
                 panic!("final wonder release for {} needs a game host", release.unit);
             }
             Callback::Health(scan) => {
                 #[cfg(not(test))]
-                scan.apply(owner, active.player, active.add);
+                scan.apply(owner, active.player, active.add, sim_world);
                 #[cfg(test)]
                 {
                     let mut scan = scan;
@@ -275,7 +275,7 @@ impl Pause {
             }
             Callback::Sight(other) => {
                 let mut refs = crate::units::player::refs_of(owner, active.player).expect("wonder owner");
-                refs.request_sharing(owner, other, active.add);
+                refs.request_sharing(owner, other, active.add, sim_world);
             }
         }
         active
@@ -284,15 +284,15 @@ impl Pause {
 
 #[cfg(test)]
 impl<H: PlayerHost + ?Sized> Player<'_, H> {
-    pub fn add_wonder(&mut self, owner: &dyn GameWorld, unit: u64, loading: bool) {
-        self.change_wonder(owner, Change { unit, loading, add: true });
+    pub fn add_wonder(&mut self, owner: &dyn GameWorld, unit: u64, loading: bool, sim_world: &mut crate::World) {
+        self.change_wonder(owner, Change { unit, loading, add: true }, sim_world);
     }
 
-    pub fn remove_wonder(&mut self, owner: &dyn GameWorld, unit: u64) {
-        self.change_wonder(owner, Change { unit, loading: false, add: false });
+    pub fn remove_wonder(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+        self.change_wonder(owner, Change { unit, loading: false, add: false }, sim_world);
     }
 
-    fn change_wonder(&mut self, owner: &dyn GameWorld, change: Change) {
+    fn change_wonder(&mut self, owner: &dyn GameWorld, change: Change, sim_world: &mut crate::World) {
         let Change { unit, loading, add } = change;
         if !loading {
             self.h.changes().wonder(owner, unit, add);
@@ -300,22 +300,22 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         let u = self.unit(unit);
         let kind = u.unit_type as i32;
         if self.wonders(|w| transition(w, &u, add)) {
-            self.fixture_power(owner, Power::of(&u, add));
+            self.fixture_power(owner, Power::of(&u, add), sim_world);
             if !add {
                 self.wonders(|w| w.counts.remove(&kind));
             }
         }
     }
 
-    pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64) {
+    pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let u = self.unit(unit);
-        self.fixture_power(owner, Power::of(&u, true));
+        self.fixture_power(owner, Power::of(&u, true), sim_world);
     }
-    pub(super) fn remove_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64) {
+    pub(super) fn remove_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let u = self.unit(unit);
-        self.fixture_power(owner, Power::of(&u, false));
+        self.fixture_power(owner, Power::of(&u, false), sim_world);
     }
-    fn fixture_power(&mut self, owner: &dyn GameWorld, power: Power) {
+    fn fixture_power(&mut self, owner: &dyn GameWorld, power: Power, sim_world: &mut crate::World) {
         if power.kind == 4 {
             self.h.share_bonus(true);
         }
@@ -341,7 +341,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     if p != me && self.saved_ref(|s| s.mEnemies.get(p as usize).copied()) == Some(1) {
                         let other = self.h.player_at(p);
                         if other != 0 {
-                            self.h.request_sharing(owner, other, power.add);
+                            self.h.request_sharing(owner, other, power.add, sim_world);
                         }
                     }
                     p += 1;
@@ -436,7 +436,8 @@ mod tests {
         world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);
         let first_pause = store.update(|w| walk(true).advance(w)).unwrap();
-        let next = first_pause.resume(&store);
+        let next = (&store as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
             assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers], [player]);
             w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
@@ -446,7 +447,8 @@ mod tests {
         });
         let mut remove = walk(false);
         while let Some(pause) = store.update(|w| remove.advance(w)) {
-            remove = pause.resume(&store);
+            remove = (&store as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| pause.resume(&store, sim_world));
         }
         store.inspect(|w| {
             assert!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers].is_empty());

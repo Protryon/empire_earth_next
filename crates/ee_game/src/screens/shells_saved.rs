@@ -11,11 +11,11 @@ pub(crate) struct SavedGroup {
     pub(crate) icon_id: Option<i32>,
 }
 
-fn face(c: &mut (impl Cpp + ?Sized), unit: usize) -> SavedGroup {
+fn face(c: &mut (impl Cpp + ?Sized), unit: usize, sim_world: &ee_sim::World) -> SavedGroup {
     if unit == 0 {
         return SavedGroup::default();
     }
-    let button = c.unit_stats_button(unit);
+    let button = c.unit_stats_button(unit, sim_world);
     SavedGroup { occupied: true, icon_id: (button != 0).then(|| c.mg_object_id(button) as i32) }
 }
 
@@ -25,22 +25,23 @@ pub(crate) fn refresh(
     control: u32,
     from_selection: bool,
     record: impl FnOnce(u32, SavedGroup),
+    sim_world: &ee_sim::World,
 ) -> bool {
     let Some(group) = control.checked_sub(CTL_CONTROL_GROUP_FIRST) else { return false };
-    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player() == 0 {
+    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world) == 0 {
         return false;
     }
     let unit = if from_selection {
-        c.selected_first_unit()
+        c.selected_first_unit(sim_world)
     } else {
-        let saved = c.player_group(group);
-        if saved != 0 && c.group_count(saved) > 0 {
-            c.group_first_unit(saved)
+        let saved = c.player_group(group, sim_world);
+        if saved != 0 && c.group_count(saved, sim_world) > 0 {
+            c.group_first_unit(saved, sim_world)
         } else {
             0
         }
     };
-    record(group, face(c, unit));
+    record(group, face(c, unit, sim_world));
     true
 }
 
@@ -52,6 +53,7 @@ pub(crate) fn hud_saved_group_click(
     click: ee_iced::ButtonClick,
     occupied: bool,
     record: impl FnOnce(u32, SavedGroup),
+    sim_world: &ee_sim::World,
 ) {
     use super::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
     if click.right_button {
@@ -60,7 +62,7 @@ pub(crate) fn hud_saved_group_click(
             c.send_saved_group_clear(group);
         }
         c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
-    } else if c.current_player() != 0 {
+    } else if c.current_player(sim_world) != 0 {
         if click.double {
             if occupied {
                 c.send_saved_group_select(group, true);
@@ -69,8 +71,8 @@ pub(crate) fn hud_saved_group_click(
             return;
         }
         if !occupied {
-            let unit = c.selected_first_unit();
-            record(group, face(c, unit));
+            let unit = c.selected_first_unit(sim_world);
+            record(group, face(c, unit, sim_world));
         }
         c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
         if click.shift {

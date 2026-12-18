@@ -342,7 +342,7 @@ pub trait EditorSubscreensHost {
         None
     }
     /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
-    fn tech_marks(&mut self, _control: u32) -> Vec<usize> {
+    fn tech_marks(&mut self, _control: u32, _sim_world: &ee_sim::World) -> Vec<usize> {
         Vec::new()
     }
     fn list_scroll(&mut self, _control: u32) -> Option<scroll::ListScroll> {
@@ -579,7 +579,7 @@ fn read_number_edit(host: &mut impl EditorSubscreensHost, control: u32) -> i32 {
 
 impl Snapshot {
     /// Reads the live Scenario Editor sub-dialogs state from `host`. Empty live lists stay empty (no demo/placeholder data).
-    pub fn read(host: &mut impl EditorSubscreensHost) -> Self {
+    pub fn read(host: &mut impl EditorSubscreensHost, sim_world: &ee_sim::World) -> Self {
         let mut active_subscreen = SubscreenKind::from_form_tab_index(host.active_tab_index());
         let live_players_page = host.players_page();
         let players_page = if active_subscreen == SubscreenKind::Players {
@@ -1048,7 +1048,7 @@ impl Snapshot {
             tech_type_labels,
             tech_active_type,
             tech_marks: if active_subscreen == SubscreenKind::Tech {
-                [host.tech_marks(CTL_TECH_ENABLED_LIST), host.tech_marks(CTL_TECH_DISABLED_LIST)]
+                [host.tech_marks(CTL_TECH_ENABLED_LIST, sim_world), host.tech_marks(CTL_TECH_DISABLED_LIST, sim_world)]
             } else {
                 Default::default()
             },

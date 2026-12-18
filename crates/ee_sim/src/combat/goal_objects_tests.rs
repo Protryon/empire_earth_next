@@ -13,7 +13,7 @@ enum Event {
 /// A mock world: a reachable flag, the unit's location, a file of float bits; every operation logged.
 #[derive(Default)]
 struct Mock {
-    session: crate::world::game_hooks::TestOwner,
+    session: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     reach: bool,
     join_on_reach: bool,
     location: [u32; 3],
@@ -23,22 +23,23 @@ struct Mock {
 
 impl GoalHost for Mock {
     fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        &self.session
+        self.session.as_ref()
     }
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn can_reach(&mut self, u: u64, tile: [i32; 2]) -> bool {
+    fn can_reach(&mut self, u: u64, tile: [i32; 2], _sim_world: &mut crate::World) -> bool {
         self.log.push(Event::Reach(u, tile));
         if self.join_on_reach {
-            self.session().update(|world| {
+            {
+                let world = _sim_world;
                 let group = world.groups_mut().alloc(Default::default());
                 world.units_mut().get_by_handle_mut(u).unwrap().complex.mActiveGroup = Some(group);
-            });
+            }
         }
         self.reach
     }
-    fn location(&mut self, u: u64) -> [u32; 3] {
+    fn location(&mut self, u: u64, _sim_world: &crate::World) -> [u32; 3] {
         self.log.push(Event::Location(u));
         self.location
     }
@@ -52,20 +53,21 @@ const UNIT: u64 = 0x600;
 
 #[test]
 fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
+    let sim_world = &mut crate::World::new();
     let mut h =
         Mock { reach: true, location: [1.0f32.to_bits(), 2.0f32.to_bits(), 0.5f32.to_bits()], ..Default::default() };
-    ground_create(&h.session, GOAL, [10.75, -3.25, 1.5]);
-    let (out, capture) = ground_destination(&mut h, GOAL, UNIT);
+    ground_create(h.session.as_ref(), GOAL, [10.75, -3.25, 1.5], sim_world);
+    let (out, capture) = ground_destination(&mut h, GOAL, UNIT, sim_world);
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: false, .. } if point == out));
     assert_eq!(out, h.location);
     // UMFloor of the target's x and y: 10 and -4
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Location(UNIT), Event::Tell(UNIT, h.location)]);
     h = Mock { session: h.session, ..Default::default() };
-    let (out, capture) = ground_destination(&mut h, GOAL, UNIT);
+    let (out, capture) = ground_destination(&mut h, GOAL, UNIT, sim_world);
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: false, .. } if point == out));
     assert_eq!(out, bits([10.75, -3.25, 1.5]));
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Tell(UNIT, out)]);
-    goal_drop(&h.session, GOAL);
+    goal_drop(h.session.as_ref(), GOAL, sim_world);
 }
 
 #[test]
@@ -76,8 +78,10 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
         actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().insert(actor, true).1
     });
-    ground_create(h.session(), GOAL, [4., 5., 0.]);
-    let (out, capture) = ground_destination(&mut h, GOAL, unit);
+    ((h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| ground_create(h.session(), GOAL, [4., 5., 0.], sim_world)));
+    let (out, capture) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| ground_destination(&mut h, GOAL, unit, sim_world));
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: true, .. } if point == out));
 }
 
@@ -85,56 +89,58 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
 fn matching_handles_are_isolated_across_combat_sessions() {
     let first = Mock::default();
     let second = Mock::default();
-    ground_create(first.session(), GOAL, [1., 2., 3.]);
-    ground_create(second.session(), GOAL, [4., 5., 6.]);
-    assert_eq!(ground_of_for(first.session(), GOAL).target, bits([1., 2., 3.]));
-    goal_drop(first.session(), GOAL);
-    assert_eq!(ground_of_for(second.session(), GOAL).target, bits([4., 5., 6.]));
+    ground_create(first.session(), GOAL, [1., 2., 3.], &mut first.session.0.lock().unwrap());
+    ground_create(second.session(), GOAL, [4., 5., 6.], &mut second.session.0.lock().unwrap());
+    assert_eq!(ground_of_for(first.session(), GOAL, &mut first.session.0.lock().unwrap()).target, bits([1., 2., 3.]));
+    goal_drop(first.session(), GOAL, &mut first.session.0.lock().unwrap());
+    assert_eq!(ground_of_for(second.session(), GOAL, &mut second.session.0.lock().unwrap()).target, bits([4., 5., 6.]));
 }
 
 #[test]
 fn the_checksum_sums_the_raw_bits() {
+    let sim_world = &mut crate::World::new();
     let h = Mock::default();
     let goal = GOAL + 1;
-    ground_create(&h.session, goal, [-1.0, 2.0, 3.0]);
+    ground_create(h.session.as_ref(), goal, [-1.0, 2.0, 3.0], sim_world);
     let want = ((-1.0f32).to_bits() as i32).wrapping_add(2.0f32.to_bits() as i32).wrapping_add(3.0f32.to_bits() as i32);
-    assert_eq!(ground_of_for(&h.session, goal).checksum(), want);
-    goal_drop(&h.session, goal);
-    assert_eq!(ground_of_for(&h.session, goal).checksum(), 0, "no record: 0, 0, 0");
+    assert_eq!(ground_of_for(h.session.as_ref(), goal, sim_world).checksum(), want);
+    goal_drop(h.session.as_ref(), goal, sim_world);
+    assert_eq!(ground_of_for(h.session.as_ref(), goal, sim_world).checksum(), 0, "no record: 0, 0, 0");
 }
 
 #[test]
 fn save_and_load_round_trip_and_stop_at_the_first_error() {
+    let sim_world = &mut crate::World::new();
     let goal = GOAL + 2;
     let mut h = Mock::default();
-    ground_create(&h.session, goal, [4.0, 5.0, 6.0]);
-    assert_eq!(ground_save(&mut h, goal), 0);
+    ground_create(h.session.as_ref(), goal, [4.0, 5.0, 6.0], sim_world);
+    assert_eq!(ground_save(&mut h, goal, sim_world), 0);
     assert_eq!(h.file.fields, bits([4.0, 5.0, 6.0]).map(Field::Float));
     let other = GOAL + 3;
-    ground_create(&h.session, other, [0.0, 0.0, 0.0]);
-    assert_eq!(ground_load(&mut h, other), 0);
-    let p = ground_target_point_for(&h.session, other);
+    ground_create(h.session.as_ref(), other, [0.0, 0.0, 0.0], sim_world);
+    assert_eq!(ground_load(&mut h, other, sim_world), 0);
+    let p = ground_target_point_for(h.session.as_ref(), other, sim_world);
     let t = [p.x, p.y, p.z];
     assert_eq!(t, [4.0, 5.0, 6.0]);
     // a failed second write: one coordinate written, the error answered
     h.file = Default::default();
     h.file.fail_at = Some(1);
-    assert_eq!(ground_save(&mut h, goal), 3);
+    assert_eq!(ground_save(&mut h, goal, sim_world), 3);
     assert_eq!(h.file.fields.len(), 1);
     // a failed second read: the first coordinate read is kept, the rest as before
     h.file = Default::default();
     h.file.fields = bits([7.0, 8.0, 9.0]).map(Field::Float).to_vec();
     h.file.fail_at = Some(1);
-    assert_eq!(ground_load(&mut h, other), 3);
-    let p = ground_target_point_for(&h.session, other);
+    assert_eq!(ground_load(&mut h, other, sim_world), 3);
+    let p = ground_target_point_for(h.session.as_ref(), other, sim_world);
     let t = [p.x, p.y, p.z];
     assert_eq!(t, [7.0, 5.0, 6.0]);
     h.file.closed = true;
-    assert_eq!(ground_load(&mut h, other), 4);
-    assert_eq!(ground_save(&mut h, goal), 4);
-    assert_eq!(ground_of_for(&h.session, other).target, bits(t));
-    goal_drop(&h.session, goal);
-    goal_drop(&h.session, other);
+    assert_eq!(ground_load(&mut h, other, sim_world), 4);
+    assert_eq!(ground_save(&mut h, goal, sim_world), 4);
+    assert_eq!(ground_of_for(h.session.as_ref(), other, sim_world).target, bits(t));
+    goal_drop(h.session.as_ref(), goal, sim_world);
+    goal_drop(h.session.as_ref(), other, sim_world);
 }
 
 #[test]
@@ -157,9 +163,13 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     use crate::combat::goal_heal::{heal_of_for, repair, EeCombatHealGoal};
     let goal = 0x71000;
     let saved = GoalKind::Heal(EeCombatHealGoal { target: 91, ..Default::default() });
-    set_goal_kind_for(host.session(), goal, saved.clone());
-    assert_eq!(repair(&mut host, goal), 0);
-    assert_eq!(heal_of_for(host.session(), goal).target, parent);
+    host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved.clone(), sim_world));
+    assert_eq!(
+        ((host.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| repair(&mut host, goal, sim_world))),
+        0
+    );
+    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, parent);
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
     assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), parent);
     assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, part)), [-2, 7]);
@@ -168,9 +178,13 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
     assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), 0);
-    set_goal_kind_for(host.session(), goal, saved);
-    assert_eq!(repair(&mut host, goal), 3);
-    assert_eq!(heal_of_for(host.session(), goal).target, 0);
+    host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved, sim_world));
+    assert_eq!(
+        ((host.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| repair(&mut host, goal, sim_world))),
+        3
+    );
+    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, 0);
 }
 
 #[test]
@@ -223,24 +237,32 @@ fn clearing_a_ground_body_preserves_the_base_goal() {
         w.goals_mut().get_mut(key).unwrap().path_attempts = 4;
         key.to_raw()
     });
-    ground_create(host.session(), goal, [1., 2., 3.]);
+    host.session().update(|sim_world| ground_create(host.session(), goal, [1., 2., 3.], sim_world));
     assert_eq!(host.session().inspect(|world| crate::units::goal_obj::goal_path_attempts_in(world, goal)), 4);
     let actual = host.session().inspect(|w| GroundGoal::read(w, goal));
     assert_eq!(actual.target, bits([1., 2., 3.]));
-    goal_drop(host.session(), goal);
+    host.session().update(|sim_world| goal_drop(host.session(), goal, sim_world));
     assert_eq!(host.session().inspect(|world| crate::units::goal_obj::goal_path_attempts_in(world, goal)), 4);
-    assert_eq!(ground_of_for(host.session(), goal), GroundGoal::default());
+    assert_eq!(
+        host.session().update(|sim_world| ground_of_for(host.session(), goal, sim_world)),
+        GroundGoal::default()
+    );
 }
 
-fn ground_save(h: &mut impl GoalHost, goal: u64) -> i32 {
-    let target = ground_of_for(h.session(), goal).target;
+fn ground_save(h: &mut impl GoalHost, goal: u64, sim_world: &crate::World) -> i32 {
+    let target = ground_of_for(h.session(), goal, sim_world).target;
     save_ground(h, target)
 }
-fn ground_load(h: &mut impl GoalHost, goal: u64) -> i32 {
-    let target = ground_of_for(h.session(), goal).target;
-    load_ground(h, goal, target)
+fn ground_load(h: &mut impl GoalHost, goal: u64, sim_world: &mut crate::World) -> i32 {
+    let target = ground_of_for(h.session(), goal, sim_world).target;
+    load_ground(h, goal, target, sim_world)
 }
-fn ground_destination(h: &mut impl GoalHost, goal: u64, unit: u64) -> ([u32; 3], GoalObservation) {
-    let target = ground_of_for(h.session(), goal).target;
-    reserve_ground(h, goal, unit, target)
+fn ground_destination(
+    h: &mut impl GoalHost,
+    goal: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> ([u32; 3], GoalObservation) {
+    let target = ground_of_for(h.session(), goal, sim_world).target;
+    reserve_ground(h, goal, unit, target, sim_world)
 }

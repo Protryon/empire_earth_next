@@ -72,13 +72,19 @@ impl UnloadPlan {
         Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
     }
 
-    pub(super) fn run(self, h: &mut impl TransportCargo, unit: u64, tile: [i32; 2]) -> Option<UnloadCharge> {
+    pub(super) fn run(
+        self,
+        h: &mut impl TransportCargo,
+        unit: u64,
+        tile: [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> Option<UnloadCharge> {
         match self {
             Self::Unsupported => {}
-            Self::InsufficientPower => h.unload_event(unit, tile),
-            Self::Transport { tower } => h.unload(unit, tile, tower),
+            Self::InsufficientPower => h.unload_event(unit, tile, sim_world),
+            Self::Transport { tower } => h.unload(unit, tile, tower, sim_world),
             Self::Teleport { occupied } => {
-                h.unload(unit, tile, false);
+                h.unload(unit, tile, false, sim_world);
                 return Some(UnloadCharge { unit, occupied });
             }
         }
@@ -105,13 +111,13 @@ impl UnloadCharge {
 }
 
 pub trait TransportCargo: UcRust {
-    fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool;
-    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool);
-    fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
+    fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool;
+    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool, sim_world: &mut crate::World);
+    fn unload_event(&mut self, unit: u64, tile: [i32; 2], sim_world: &mut crate::World);
 }
 pub trait UcxRust: UcHost {
-    fn evacuate(&mut self, unit: u64, passengers: Vec<u64>);
-    fn clear_built(&mut self, unit: u64);
+    fn evacuate(&mut self, unit: u64, passengers: Vec<u64>, sim_world: &mut crate::World);
+    fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World);
 }
 
 /// `TransportFindBoardingLocation(transport, cargo, location, out)`: where cargo leaves the transport (a tile around
@@ -124,9 +130,10 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     cargo: u64,
     location: [f32; 3],
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
     let Boarding::Moving { domains, size, position } = boarding else {
-        return h.pick_adjacent(transport, cargo, out);
+        return h.pick_adjacent(transport, cargo, out, sim_world);
     };
     let allow_water = domains & MOVEMENT_LAND == 0;
     let y = floor_unsigned(location[1]);
@@ -143,15 +150,15 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
         flags: [false, allow_water, false, true],
         target: 0,
     };
-    let found = h.find_placement(&p, &mut t.m);
+    let found = h.find_placement(&p, &mut t.m, sim_world);
     *out = if found { [t.m[0][3], t.m[1][3], t.m[2][3]] } else { location };
     found
 }
 
 /// `TransportUnitCreated(unit)`: a new transport set up as any unit, with its class's resource type and amount.
-pub fn transport_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    base_unit_created(&mut *h, class, unit);
-    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+pub fn transport_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+    base_unit_created(&mut *h, class, unit, sim_world);
+    h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
 }
 
 /// The hit check and passenger list come from the same unit generation.
@@ -177,8 +184,8 @@ impl UnloadPassengers {
     }
 
     /// `LandTransportBadlyHurt`: unload the original list in order, skipping holes.
-    pub(super) fn run(self, h: &mut (impl UcxRust + ?Sized)) {
-        h.evacuate(self.transport, self.passengers);
+    pub(super) fn run(self, h: &mut (impl UcxRust + ?Sized), sim_world: &mut crate::World) {
+        h.evacuate(self.transport, self.passengers, sim_world);
     }
 }
 
@@ -199,29 +206,31 @@ impl Lift {
         unit: u64,
         mut pose: GeTransformation,
         #[cfg(test)] height: impl FnOnce(&mut H) -> f32,
+        sim_world: &mut crate::World,
     ) {
-        base_unit_created(h, class, unit);
+        base_unit_created(h, class, unit, sim_world);
         let transport = matches!(self, Self::HelicopterTransport);
         #[cfg(not(test))]
-        let z = h.action_owner().update(|world| {
+        let z = {
+            let world = &mut *sim_world;
             if transport {
                 UnitEdit::ResourceFrom(class).apply_in(world, unit);
             }
             let p = [pose.m[0][3], pose.m[1][3], pose.m[2][3]];
             super::ucn_noted::height_at_in(world, class, unit, p)
-        });
+        };
         #[cfg(test)]
         let z = {
             if transport {
-                h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+                h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
             }
             height(h)
         };
         pose.m[2][3] = z;
-        h.apply_transform(unit, &pose.m);
-        h.edit_unit(unit, UnitEdit::Height(z));
+        h.apply_transform(unit, &pose.m, sim_world);
+        h.edit_unit(unit, UnitEdit::Height(z), sim_world);
         if matches!(self, Self::SpaceTransport) {
-            h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+            h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
         }
     }
 }
@@ -229,8 +238,14 @@ impl Lift {
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
 /// tile only.
 #[cfg(test)]
-pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _class: u64, unit: u64, add: bool) {
-    let complex = h.complex_handle(unit);
+pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
+    h: &mut H,
+    _class: u64,
+    unit: u64,
+    add: bool,
+    sim_world: &crate::World,
+) {
+    let complex = h.complex_handle(unit, sim_world);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x, y]);
     if tile != 0 {
@@ -247,26 +262,26 @@ pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
 
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
-pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::uc_rest::Helicopter::Transport.approach(h, class, unit);
+    super::uc_rest::Helicopter::Transport.approach(h, class, unit, sim_world);
     #[cfg(test)]
     let (position, target) = {
-        let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
+        let (position, goal) = (h.physical_position(unit, sim_world), h.current_goal(unit, sim_world));
         let mut target = h.destination(unit, goal);
-        super::uc_rest::explore_altitude(h, class, goal, &mut target);
+        super::uc_rest::explore_altitude(h, class, goal, &mut target, sim_world);
         h.landing_point(unit, &mut target);
         (position, target)
     };
     #[cfg(test)]
-    h.path_toward(unit, position, target, false);
+    h.path_toward(unit, position, target, false, sim_world);
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
-pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.clear_built(unit);
-    base_unit_created(&mut *h, class, unit);
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(1000));
+pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+    h.clear_built(unit, sim_world);
+    base_unit_created(&mut *h, class, unit, sim_world);
+    h.edit_unit(unit, UnitEdit::RegenerationTimer(1000), sim_world);
 }
 
 #[cfg(not(test))]
@@ -274,34 +289,35 @@ pub(crate) mod game {
     use super::*;
     use crate::units::{cu_body, cu_cargo, uca_air::UcaRust};
     impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
-        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
-            UcaRust::path_toward(self, unit, from, to, snap)
+        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool, sim_world: &mut crate::World) {
+            UcaRust::path_toward(self, unit, from, to, snap, sim_world)
         }
     }
     impl HelicopterPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
-        fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
-            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out)
+        fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool {
+            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out, sim_world)
         }
-        fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool) {
+        fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool, sim_world: &mut crate::World) {
             cu_cargo::unload_cargo_at_tile(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
                 unit,
                 i64::from(x),
                 i64::from(y),
                 tower,
+                sim_world,
             );
         }
-        fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            cu_cargo::no_power(self.records.owner, unit, [x, y]);
+        fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2], sim_world: &mut crate::World) {
+            cu_cargo::no_power(self.records.owner, unit, [x, y], sim_world);
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn evacuate(&mut self, unit: u64, passengers: Vec<u64>) {
-            cu_cargo::evacuate(self.records.owner, unit, passengers);
+        fn evacuate(&mut self, unit: u64, passengers: Vec<u64>, sim_world: &mut crate::World) {
+            cu_cargo::evacuate(self.records.owner, unit, passengers, sim_world);
         }
-        fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(self.records.owner, unit)
+        fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World) {
+            cu_body::game::clear_built(self.records.owner, unit, sim_world)
         }
     }
 }

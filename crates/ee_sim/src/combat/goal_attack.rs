@@ -41,12 +41,21 @@ pub struct EeCombatAttackGoal {
     pub convert: u8,
 }
 
-pub fn attack_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatAttackGoal {
-    super::goal_objects::read_goal(owner, goal, |r| r.attack())
+pub fn attack_of_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &crate::World,
+) -> EeCombatAttackGoal {
+    super::goal_objects::read_goal(owner, goal, |r| r.attack(), sim_world)
 }
 
-pub(crate) fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, a: EeCombatAttackGoal) {
-    set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a));
+pub(crate) fn put(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    a: EeCombatAttackGoal,
+    sim_world: &mut crate::World,
+) {
+    set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
 }
 
 pub(super) fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
@@ -115,8 +124,15 @@ impl GoalMutation for StartAttack {
 }
 
 /// The destination follows the original target and the holder follows its part.
-pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, convert: bool) {
-    StartAttack::new(goal, attacker, target, convert).commit_for(h.session());
+pub fn create<H: GoalHost>(
+    h: &mut H,
+    goal: u64,
+    attacker: u64,
+    target: u64,
+    convert: bool,
+    sim_world: &mut crate::World,
+) {
+    StartAttack::new(goal, attacker, target, convert).commit_for(h.session(), sim_world);
 }
 
 /// Construction and copying both start a fresh attack in the goal's arena.
@@ -125,8 +141,8 @@ pub(crate) fn create_in(w: &mut crate::World, goal: u64, attacker: u64, target: 
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
-pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
-    put(owner, goal, EeCombatAttackGoal::default());
+pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+    put(owner, goal, EeCombatAttackGoal::default(), sim_world);
 }
 
 /// Stop the attack before releasing the old target. The body remains
@@ -147,8 +163,8 @@ pub(super) fn end_attack(w: &mut crate::World, goal: u64) -> u64 {
 }
 
 /// Leave the goal visible through the last dereference of its target.
-pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    super::goal_objects::GoalPatch::EndAttack(goal).run(h.session());
+pub fn destroy<H: GoalHost>(h: &mut H, goal: u64, sim_world: &mut crate::World) {
+    super::goal_objects::GoalPatch::EndAttack(goal).run(h.session(), sim_world);
 }
 
 #[cfg(not(test))]
@@ -236,18 +252,18 @@ impl TargetChange {
         Some((old, TargetCommit { goal, state, update_tile }))
     }
 
-    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
-        super::goal_objects::GoalPatch::Target { goal, change: self }.run(owner);
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+        super::goal_objects::GoalPatch::Target { goal, change: self }.run(owner, sim_world);
     }
 }
 
-pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    TargetChange::Set(target).apply(h.session(), goal);
+pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64, sim_world: &mut crate::World) {
+    TargetChange::Set(target).apply(h.session(), goal, sim_world);
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
-pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
-    TargetChange::GatePart.apply(h.session(), goal);
+pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64, sim_world: &mut crate::World) {
+    TargetChange::GatePart.apply(h.session(), goal, sim_world);
 }
 
 struct UpdateDestination {
@@ -287,8 +303,8 @@ impl UpdateDestination {
 }
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
-pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    TargetChange::Replace { old, new }.apply(h.session(), goal);
+pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64, sim_world: &mut crate::World) {
+    TargetChange::Replace { old, new }.apply(h.session(), goal, sim_world);
 }
 
 /// Velocity comes from the parent complex unit. Prediction uses the stored
@@ -344,8 +360,10 @@ pub(super) fn destination<H: GoalHost>(
     (goal, kind): (u64, u8),
     unit: u64,
     inout: [u32; 3],
+    sim_world: &mut crate::World,
 ) -> ([u32; 3], GoalObservation) {
-    let result = PlanDestination(UpdateDestination { goal, kind, unit, location: inout }).commit_for(h.session());
+    let result =
+        PlanDestination(UpdateDestination { goal, kind, unit, location: inout }).commit_for(h.session(), sim_world);
     let (out, capture) = match result {
         Destination::Lead(point, observation) => (point, observation),
         Destination::Firing {
@@ -364,17 +382,17 @@ pub(super) fn destination<H: GoalHost>(
                 let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
                 // The reach sample was read before this query existed. Carry its session trace too.
                 host.trace = Some(trace);
-                let source = super::leaves::firing_position(host, attacker, target, reach, &mut point);
+                let source = super::leaves::firing_position(host, attacker, target, reach, &mut point, sim_world);
                 ([point.x, point.y, point.z], source)
             });
             #[cfg(test)]
             let (point, source) = {
                 let mut point = inout.map(f32::from_bits);
-                h.firing_position(attacker, target, &mut point);
+                h.firing_position(attacker, target, &mut point, sim_world);
                 (point, FiringPoint::Ready)
             };
             let out = point.map(f32::to_bits);
-            (UpdateDestination { goal, kind, unit, location: out }, source).commit_for(h.session())
+            (UpdateDestination { goal, kind, unit, location: out }, source).commit_for(h.session(), sim_world)
         }
     };
     #[cfg(test)]
@@ -407,8 +425,8 @@ impl AttackSnapshot {
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 #[cfg(test)]
-pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    read_goal(h.session(), goal, checksum_in)
+pub fn checksum<H: GoalHost>(h: &mut H, goal: u64, sim_world: &crate::World) -> i32 {
+    read_goal(h.session(), goal, checksum_in, sim_world)
 }
 
 pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
@@ -460,6 +478,7 @@ pub(super) fn load_snapshot<H: GoalHost>(
     mut a: EeCombatAttackGoal,
     (major, minor): (u32, u32),
     live: bool,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let result = 'read: {
         let mut file = h.file();
@@ -496,7 +515,7 @@ pub(super) fn load_snapshot<H: GoalHost>(
         }
         r
     };
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a), sim_world);
     result
 }
 
@@ -572,16 +591,16 @@ impl GoalMutation for RepairAttack {
     }
 }
 
-pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
+pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool, sim_world: &mut crate::World) -> i32 {
     let restore = RestoreAttack { goal, live };
     let mut created = None;
     loop {
         let repair = RepairAttack { restore, created };
-        match repair.commit_for(h.session()) {
+        match repair.commit_for(h.session(), sim_world) {
             RepairResult::Done(status) => return status,
             RepairResult::Create(init, attack) => {
                 #[cfg(not(test))]
-                let unit = crate::units::u12a_small::game::create_unit(h.session());
+                let unit = crate::units::u12a_small::game::create_unit(h.session(), sim_world);
                 #[cfg(test)]
                 let unit = 0;
                 created = Some((init, attack, unit));
@@ -590,8 +609,13 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
     }
 }
 
-pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
-    TargetChange::Attacker(attacker).apply(owner, goal);
+pub fn set_attacker(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    attacker: u64,
+    sim_world: &mut crate::World,
+) {
+    TargetChange::Attacker(attacker).apply(owner, goal, sim_world);
 }
 
 /// A completed detour also charges eight attempts to the path goal.

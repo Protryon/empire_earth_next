@@ -297,9 +297,9 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
-    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize>;
-    fn queue_pending(&mut self, player: usize, index: usize);
-    fn place_camera(&mut self, unit: usize, t: &GeTransformation);
+    fn pending_unit(&mut self, player: usize, index: usize, sim_world: &ee_sim::World) -> Option<usize>;
+    fn queue_pending(&mut self, player: usize, index: usize, sim_world: &mut ee_sim::World);
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation, sim_world: &mut ee_sim::World);
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// The elevation files: a new spec (`_SPEC_NEW`) in the elevation maps' directory (`_SPEC_DIRECTORY`), its
@@ -312,68 +312,99 @@ pub trait SeaxHost {
     fn read_file(&mut self, spec: FileHandle, buf: &mut [u8]) -> usize;
     fn close_spec(&mut self, spec: FileHandle);
     fn delete_spec(&mut self, spec: FileHandle);
-    fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize;
+    fn x(&mut self, op: u32, a: &mut SeaxArgs, sim_world: &mut ee_sim::World) -> isize;
 }
 
 /// A statement on p, q and integers -> its result.
-fn c<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, q: usize, ints: &[i32]) -> isize {
-    h.x(op, &mut SeaxArgs::new(p, q, ints, &[]))
+fn c<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    q: usize,
+    ints: &[i32],
+    sim_world: &mut ee_sim::World,
+) -> isize {
+    h.x(op, &mut SeaxArgs::new(p, q, ints, &[]), sim_world)
 }
 
 /// A statement with floats in -> its arguments after (the floats and transformation out).
-fn cf<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, ints: &[i32], floats: &[f32]) -> (isize, SeaxArgs) {
+fn cf<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    ints: &[i32],
+    floats: &[f32],
+    sim_world: &mut ee_sim::World,
+) -> (isize, SeaxArgs) {
     let mut a = SeaxArgs::new(p, 0, ints, floats);
-    let r = h.x(op, &mut a);
+    let r = h.x(op, &mut a, sim_world);
     (r, a)
 }
 
 /// A statement over the transformation `t` (in and out) -> its result.
-fn ct<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, t: &mut GeTransformation, ints: &[i32]) -> isize {
+fn ct<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    t: &mut GeTransformation,
+    ints: &[i32],
+    sim_world: &mut ee_sim::World,
+) -> isize {
     let mut a = SeaxArgs::new(p, 0, ints, &[]);
     a.t = *t;
-    let r = h.x(op, &mut a);
+    let r = h.x(op, &mut a, sim_world);
     *t = a.t;
     r
 }
 
 /// A unit removed as the bulldozer and the deletion remove it (a resource emptied first, killed, taken from its
 /// player); not released.
-fn remove<H: SeaxHost + ?Sized>(h: &mut H, unit: usize) {
-    if c(h, EE_SCREENS_SEAX_UNIT_RESOURCE, unit, 0, &[]) != 0 {
-        c(h, EE_SCREENS_SEAX_UNIT_EMPTY, unit, 0, &[]);
+fn remove<H: SeaxHost + ?Sized>(h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
+    if c(h, EE_SCREENS_SEAX_UNIT_RESOURCE, unit, 0, &[], sim_world) != 0 {
+        c(h, EE_SCREENS_SEAX_UNIT_EMPTY, unit, 0, &[], sim_world);
     }
-    c(h, EE_SCREENS_SEAX_UNIT_KILL, unit, 0, &[]);
-    c(h, EE_SCREENS_SEAX_UNIT_PLAYER_KILL, unit, 0, &[]);
+    c(h, EE_SCREENS_SEAX_UNIT_KILL, unit, 0, &[], sim_world);
+    c(h, EE_SCREENS_SEAX_UNIT_PLAYER_KILL, unit, 0, &[], sim_world);
 }
 
 // ---- the paint actions' host (`ee_screenscpp_sea`)
 
 /// The camera flag is written between the two legacy follow flags.
-pub(crate) fn stop_following(h: &mut (impl SeaxHost + ?Sized), camera: &ee_sim::world::camera_targets::CameraTargets) {
-    c(h, EE_SCREENS_SEAX_FOLLOW_529066, 0, 0, &[]);
+pub(crate) fn stop_following(
+    h: &mut (impl SeaxHost + ?Sized),
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
+) {
+    c(h, EE_SCREENS_SEAX_FOLLOW_529066, 0, 0, &[], sim_world);
     camera.set_following(false);
-    c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[]);
+    c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[], sim_world);
 }
 
 /// The `ee_screenscpp_sea` op answered by its statements, `None` for the C++'s own.
-pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> Option<i32> {
+pub fn sea<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    i: &mut [i32; 6],
+    f: &mut [f32; 5],
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     match op {
         EE_SCREENS_SEA_POINT => {
-            if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &[i[0], i[1]]) == 0 {
+            if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &[i[0], i[1]], sim_world) == 0 {
                 return Some(0);
             }
-            f[0] = cf(h, EE_SCREENS_SEAX_MESH_Z, 0, &[i[0], i[1]], &[]).1.f[0];
+            f[0] = cf(h, EE_SCREENS_SEAX_MESH_Z, 0, &[i[0], i[1]], &[], sim_world).1.f[0];
             Some(1)
         }
         EE_SCREENS_SEA_TERRAIN => {
-            i[1] = c(h, EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY, 0, 0, &[i[0]]) as i32;
-            i[2] = c(h, EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES, 0, 0, &[i[0]]) as i32;
-            Some(c(h, EE_SCREENS_SEAX_TERRAIN_CHANCE, 0, 0, &[i[0]]) as i32)
+            i[1] = c(h, EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY, 0, 0, &[i[0]], sim_world) as i32;
+            i[2] = c(h, EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES, 0, 0, &[i[0]], sim_world) as i32;
+            Some(c(h, EE_SCREENS_SEAX_TERRAIN_CHANCE, 0, 0, &[i[0]], sim_world) as i32)
         }
         EE_SCREENS_SEA_PLANT => {
             let args = [i[0], i[1], i[2]];
-            if c(h, EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, &args) != 0 {
-                c(h, EE_SCREENS_SEAX_PLANT_CREATE, 0, 0, &args);
+            if c(h, EE_SCREENS_SEAX_PLANT_CAN_PLACE, 0, 0, &args, sim_world) != 0 {
+                c(h, EE_SCREENS_SEAX_PLANT_CREATE, 0, 0, &args, sim_world);
             }
             Some(0)
         }
@@ -387,11 +418,11 @@ pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [
         }
         EE_SCREENS_SEA_RAISE => {
             for (k, v) in i.iter().take(4).enumerate() {
-                c(h, EE_SCREENS_SEAX_LONG_SET, 0, 0, &[k as i32, *v]);
+                c(h, EE_SCREENS_SEAX_LONG_SET, 0, 0, &[k as i32, *v], sim_world);
             }
-            cf(h, EE_SCREENS_SEAX_RAISE, 0, &[i[4]], &[f[0], f[1], f[2], f[3]]);
+            cf(h, EE_SCREENS_SEAX_RAISE, 0, &[i[4]], &[f[0], f[1], f[2], f[3]], sim_world);
             for (k, v) in i.iter_mut().take(4).enumerate() {
-                *v = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[k as i32]) as i32;
+                *v = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[k as i32], sim_world) as i32;
             }
             Some(0)
         }
@@ -401,45 +432,57 @@ pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [
 
 /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path point,
 /// in the tile's list order (the original `ee_screenscpp_sea_units`).
-pub fn tile_units<H: SeaxHost + ?Sized>(h: &mut H, x: i32, y: i32) -> Vec<(usize, bool)> {
+pub fn tile_units<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    x: i32,
+    y: i32,
+    sim_world: &mut ee_sim::World,
+) -> Vec<(usize, bool)> {
     let mut out = Vec::new();
     for handle in h.snapshot_units(x, y) {
         let mut unit = handle as usize;
-        if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {
+        if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[], sim_world) != 0 {
             loop {
-                let previous = c(h, EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, unit, 0, &[]) as usize;
+                let previous = c(h, EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, unit, 0, &[], sim_world) as usize;
                 if previous == 0 {
                     break;
                 }
                 unit = previous;
             }
         }
-        c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[]);
-        let path = c(h, EE_SCREENS_SEAX_UNIT_PATH_POINT, unit, 0, &[]) != 0;
+        c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[], sim_world);
+        let path = c(h, EE_SCREENS_SEAX_UNIT_PATH_POINT, unit, 0, &[], sim_world) != 0;
         out.push((unit, path));
     }
     out
 }
 
 /// A unit removed as the bulldozer removes it, its reference released (the original `ee_screenscpp_sea_remove`).
-pub fn remove_unit<H: SeaxHost + ?Sized>(h: &mut H, unit: usize) {
-    remove(h, unit);
-    c(h, EE_SCREENS_SEAX_UNIT_DEREFERENCE, unit, 0, &[]);
+pub fn remove_unit<H: SeaxHost + ?Sized>(h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
+    remove(h, unit, sim_world);
+    c(h, EE_SCREENS_SEAX_UNIT_DEREFERENCE, unit, 0, &[], sim_world);
 }
 
 // ---- the whole actions' host (`ee_screenscpp_sew`)
 
 /// The `ee_screenscpp_sew` op answered by its statements, `None` for the C++'s own (and for the random map:
 /// [`random_map`]).
-pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> Option<i32> {
+pub fn sew<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    i: &mut [i32; 8],
+    f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     match op {
         EE_SCREENS_SEW_OP_POST_SCREEN_EVENT => {
-            let event = c(h, EE_SCREENS_SEAX_SCREEN_EVENT_NEW, 0, 0, &[i[0]]) as usize;
-            c(h, EE_SCREENS_SEAX_EVENT_POST, event, 0, &[]);
-            c(h, EE_SCREENS_SEAX_EVENT_DEREFERENCE, event, 0, &[]);
+            let event = c(h, EE_SCREENS_SEAX_SCREEN_EVENT_NEW, 0, 0, &[i[0]], sim_world) as usize;
+            c(h, EE_SCREENS_SEAX_EVENT_POST, event, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_EVENT_DEREFERENCE, event, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_QUICK_SAVE => {
-            c(h, EE_SCREENS_SEAX_POST_ACTION, p, 0, &[]);
+            c(h, EE_SCREENS_SEAX_POST_ACTION, p, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_TECH_FILL => {
             let list = if i[0] != 0 {
@@ -447,94 +490,94 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             } else {
                 EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST
             };
-            c(h, EE_SCREENS_SEAX_TECH_FILL, 0, 0, &[list, i[1], i[2]]);
+            c(h, EE_SCREENS_SEAX_TECH_FILL, 0, 0, &[list, i[1], i[2]], sim_world);
         }
         EE_SCREENS_SEW_OP_PAINT_AREA => {
-            c(h, EE_SCREENS_SEAX_PAINT_AREA, 0, 0, &[i[0], i[1], i[2], i[3]]);
+            c(h, EE_SCREENS_SEAX_PAINT_AREA, 0, 0, &[i[0], i[1], i[2], i[3]], sim_world);
         }
         EE_SCREENS_SEW_OP_PAUSE => {
-            c(h, EE_SCREENS_SEAX_PAUSE_POST, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_WORLD_WRITE_UNLOCK, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_UI_UNLOCK, 0, 0, &[]);
-            while c(h, EE_SCREENS_SEAX_GRAPHICS_PAUSED, 0, 0, &[]) == 0 {
-                c(h, EE_SCREENS_SEAX_SLEEP, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_PAUSE_POST, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_WORLD_WRITE_UNLOCK, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_UI_UNLOCK, 0, 0, &[], sim_world);
+            while c(h, EE_SCREENS_SEAX_GRAPHICS_PAUSED, 0, 0, &[], sim_world) == 0 {
+                c(h, EE_SCREENS_SEAX_SLEEP, 0, 0, &[], sim_world);
             }
-            c(h, EE_SCREENS_SEAX_UI_LOCK, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_WORLD_WRITE_LOCK, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_UI_LOCK, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_WORLD_WRITE_LOCK, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_RESET => {
-            c(h, EE_SCREENS_SEAX_WORLD_RESET, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_WORLD_RESET, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_NEW_MAP => {
-            let map = c(h, EE_SCREENS_SEAX_MAP_NEW, 0, 0, &[i[0], i[1], i[2], i[3]]) as usize;
-            c(h, EE_SCREENS_SEAX_MAP_VERIFY, map, 0, &[]);
-            c(h, EE_SCREENS_SEAX_MAP_SET, map, 0, &[]);
+            let map = c(h, EE_SCREENS_SEAX_MAP_NEW, 0, 0, &[i[0], i[1], i[2], i[3]], sim_world) as usize;
+            c(h, EE_SCREENS_SEAX_MAP_VERIFY, map, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_MAP_SET, map, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_TILE_WATER => {
-            c(h, EE_SCREENS_SEAX_MESH_SET_WATER, 0, 0, &[i[0], i[1], i[2]]);
-            cf(h, EE_SCREENS_SEAX_TILE_SET_HEIGHT, 0, &[i[0], i[1]], &[f[0]]);
+            c(h, EE_SCREENS_SEAX_MESH_SET_WATER, 0, 0, &[i[0], i[1], i[2]], sim_world);
+            cf(h, EE_SCREENS_SEAX_TILE_SET_HEIGHT, 0, &[i[0], i[1]], &[f[0]], sim_world);
         }
         EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT => {
             let last = i[1].wrapping_sub(1);
-            let paint = c(h, EE_SCREENS_SEAX_PAINT_NEW, 0, 0, &[i[0], 0, last, last, 0]) as usize;
-            c(h, EE_SCREENS_SEAX_POST_ACTION, paint, 0, &[]);
-            c(h, EE_SCREENS_SEAX_DEREFERENCE_ACTION, paint, 0, &[]);
+            let paint = c(h, EE_SCREENS_SEAX_PAINT_NEW, 0, 0, &[i[0], 0, last, last, 0], sim_world) as usize;
+            c(h, EE_SCREENS_SEAX_POST_ACTION, paint, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_DEREFERENCE_ACTION, paint, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_MINIMAP_SET => {
-            c(h, EE_SCREENS_SEAX_MINIMAP_SET_MAP, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_MINIMAP_UPDATE, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_MINIMAP_SET_MAP, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_MINIMAP_UPDATE, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_MINIMAP_REDRAW => {
-            c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_MINIMAP_REFRESH, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_MINIMAP_REFRESH, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_RESUME => {
-            c(h, EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_GRAPHICS_RESUME, 0, 0, &[]);
+            c(h, EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE, 0, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_GRAPHICS_RESUME, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_MAP_DIMENSIONS => {
-            c(h, EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 0, 0, &[i[0]]);
-            i[0] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[0]) as i32;
-            i[1] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[1]) as i32;
+            c(h, EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 0, 0, &[i[0]], sim_world);
+            i[0] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[0], sim_world) as i32;
+            i[1] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[1], sim_world) as i32;
         }
         EE_SCREENS_SEW_OP_PLAYER => {
-            let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]]) as usize;
+            let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]], sim_world) as usize;
             if player == 0 {
                 return Some(0);
             }
-            i[1] = c(h, EE_SCREENS_SEAX_PLAYER_OBSERVER, player, 0, &[]) as i32;
-            i[2] = c(h, EE_SCREENS_SEAX_PLAYER_HUMAN, player, 0, &[]) as i32;
-            i[3] = c(h, EE_SCREENS_SEAX_PLAYER_START_EPOCH, player, 0, &[]) as i32;
+            i[1] = c(h, EE_SCREENS_SEAX_PLAYER_OBSERVER, player, 0, &[], sim_world) as i32;
+            i[2] = c(h, EE_SCREENS_SEAX_PLAYER_HUMAN, player, 0, &[], sim_world) as i32;
+            i[3] = c(h, EE_SCREENS_SEAX_PLAYER_START_EPOCH, player, 0, &[], sim_world) as i32;
             return Some(1);
         }
         EE_SCREENS_SEW_OP_ADD_PENDING => {
-            let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]]) as usize;
+            let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]], sim_world) as usize;
             if player == 0 {
                 return Some(0);
             }
             let mut j: usize = 0;
-            while let Some(unit) = h.pending_unit(player, j) {
-                c(h, EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, unit, 0, &[]);
-                h.queue_pending(player, j);
-                if c(h, EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING, unit, 0, &[]) != 0 {
-                    c(h, EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, player, unit, &[]);
+            while let Some(unit) = h.pending_unit(player, j, sim_world) {
+                c(h, EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, unit, 0, &[], sim_world);
+                h.queue_pending(player, j, sim_world);
+                if c(h, EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING, unit, 0, &[], sim_world) != 0 {
+                    c(h, EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, player, unit, &[], sim_world);
                 }
                 j += 1;
             }
         }
         EE_SCREENS_SEW_OP_PLAN_WALL => {
-            c(h, EE_SCREENS_SEAX_WALLS_CLEAR, 0, 0, &[]);
-            cf(h, EE_SCREENS_SEAX_PLAN_WALL, 0, &[i[0], i[1]], &[f[0], f[1], f[2], f[3]]);
+            c(h, EE_SCREENS_SEAX_WALLS_CLEAR, 0, 0, &[], sim_world);
+            cf(h, EE_SCREENS_SEAX_PLAN_WALL, 0, &[i[0], i[1]], &[f[0], f[1], f[2], f[3]], sim_world);
         }
         EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE => {
             let mut k: usize = 0;
-            while k < c(h, EE_SCREENS_SEAX_GHOST_COUNT, 0, 0, &[]) as usize {
-                let ghost = c(h, EE_SCREENS_SEAX_GHOST, 0, 0, &[k as i32]) as usize;
-                if c(h, EE_SCREENS_SEAX_GHOST_CAN_PLACE, ghost, 0, &[]) == 0 {
+            while k < c(h, EE_SCREENS_SEAX_GHOST_COUNT, 0, 0, &[], sim_world) as usize {
+                let ghost = c(h, EE_SCREENS_SEAX_GHOST, 0, 0, &[k as i32], sim_world) as usize;
+                if c(h, EE_SCREENS_SEAX_GHOST_CAN_PLACE, ghost, 0, &[], sim_world) == 0 {
                     return Some(0);
                 }
                 k += 1;
@@ -542,14 +585,14 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             return Some(1);
         }
         EE_SCREENS_SEW_OP_BUILD_GATE => {
-            c(h, EE_SCREENS_SEAX_BUILD_GATE, 0, 0, &[i[0], i[1], i[2], i[3], i[4]]);
+            c(h, EE_SCREENS_SEAX_BUILD_GATE, 0, 0, &[i[0], i[1], i[2], i[3], i[4]], sim_world);
         }
         EE_SCREENS_SEW_OP_UNIT_PLAYER => {
-            let unit = c(h, EE_SCREENS_SEAX_UNIT_BY_ID, 0, 0, &[i[0]]) as usize;
+            let unit = c(h, EE_SCREENS_SEAX_UNIT_BY_ID, 0, 0, &[i[0]], sim_world) as usize;
             if unit == 0 {
                 return Some(0);
             }
-            i[1] = c(h, EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID, unit, 0, &[]) as i32;
+            i[1] = c(h, EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID, unit, 0, &[], sim_world) as i32;
             return Some(1);
         }
         _ => return None,
@@ -566,16 +609,17 @@ pub fn random_map<H: SeaxHost + ?Sized>(
     style: i32,
     epoch: i32,
     size: i32,
+    sim_world: &mut ee_sim::World,
 ) -> [f32; 3] {
-    c(h, EE_SCREENS_SEAX_PLAYERS_CLEAR, 0, 0, &[]);
+    c(h, EE_SCREENS_SEAX_PLAYERS_CLEAR, 0, 0, &[], sim_world);
     for &player in players {
-        c(h, EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, &[player]);
+        c(h, EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, &[player], sim_world);
     }
-    c(h, EE_SCREENS_SEAX_POINT_ZERO, 0, 0, &[]);
-    c(h, EE_SCREENS_SEAX_RANDOM_MAP, 0, 0, &[local, style, epoch, size]);
-    let x = cf(h, EE_SCREENS_SEAX_POINT_X, 0, &[], &[]).1.f[0];
-    let y = cf(h, EE_SCREENS_SEAX_POINT_Y, 0, &[], &[]).1.f[0];
-    let z = cf(h, EE_SCREENS_SEAX_POINT_Z, 0, &[], &[]).1.f[0];
+    c(h, EE_SCREENS_SEAX_POINT_ZERO, 0, 0, &[], sim_world);
+    c(h, EE_SCREENS_SEAX_RANDOM_MAP, 0, 0, &[local, style, epoch, size], sim_world);
+    let x = cf(h, EE_SCREENS_SEAX_POINT_X, 0, &[], &[], sim_world).1.f[0];
+    let y = cf(h, EE_SCREENS_SEAX_POINT_Y, 0, &[], &[], sim_world).1.f[0];
+    let z = cf(h, EE_SCREENS_SEAX_POINT_Z, 0, &[], &[], sim_world).1.f[0];
     [x, y, z]
 }
 
@@ -681,56 +725,57 @@ pub fn sep<H: SeaxHost + ?Sized>(
     t: &mut GeTransformation,
     i: &mut [i32; 8],
     f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     match op {
-        EE_SCREENS_SEP_GHOST => return Some(ghost(h, t, i, f)),
+        EE_SCREENS_SEP_GHOST => return Some(ghost(h, t, i, f, sim_world)),
         EE_SCREENS_SEP_TILE_HEIGHT => {
-            let (found, tile) = cf(h, EE_SCREENS_SEAX_TILE_HEIGHT, 0, &[i[0], i[1]], &[]);
+            let (found, tile) = cf(h, EE_SCREENS_SEAX_TILE_HEIGHT, 0, &[i[0], i[1]], &[], sim_world);
             if found == 0 {
                 return Some(0);
             }
             f[0] = tile.f[0];
             return Some(1);
         }
-        EE_SCREENS_SEP_BOARD => return Some(board(h, i)),
-        EE_SCREENS_SEP_CREATE => create(h, t, i),
+        EE_SCREENS_SEP_BOARD => return Some(board(h, i, sim_world)),
+        EE_SCREENS_SEP_CREATE => create(h, t, i, sim_world),
         EE_SCREENS_SEP_RELEASE => {
-            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]]) as usize;
+            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]], sim_world) as usize;
             if unit != 0 {
-                c(h, EE_SCREENS_SEAX_UNIT_DEREFERENCE, unit, 0, &[]);
+                c(h, EE_SCREENS_SEAX_UNIT_DEREFERENCE, unit, 0, &[], sim_world);
             }
         }
-        EE_SCREENS_SEP_UNIT => return Some(unit_flags(h, t, i[0])),
+        EE_SCREENS_SEP_UNIT => return Some(unit_flags(h, t, i[0], sim_world)),
         EE_SCREENS_SEP_LOAD_INTO => {
-            let container = c(h, EE_SCREENS_SEAX_SEP_COMPLEX, 0, 0, &[i[1]]) as usize;
-            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]]) as usize;
-            c(h, EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX, container, unit, &[]);
-            select_container(h, container);
+            let container = c(h, EE_SCREENS_SEAX_SEP_COMPLEX, 0, 0, &[i[1]], sim_world) as usize;
+            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]], sim_world) as usize;
+            c(h, EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX, container, unit, &[], sim_world);
+            select_container(h, container, sim_world);
         }
         EE_SCREENS_SEP_MOVE_TO => {
-            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]]) as usize;
-            let complex = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
+            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]], sim_world) as usize;
+            let complex = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[], sim_world) as usize;
             if complex != 0 {
-                c(h, EE_SCREENS_SEAX_COMPLEX_MOVE_TO, complex, 0, &[i[1], i[2]]);
+                c(h, EE_SCREENS_SEAX_COMPLEX_MOVE_TO, complex, 0, &[i[1], i[2]], sim_world);
             } else {
-                c(h, EE_SCREENS_SEAX_UNIT_MOVE_TO, unit, 0, &[i[1], i[2]]);
+                c(h, EE_SCREENS_SEAX_UNIT_MOVE_TO, unit, 0, &[i[1], i[2]], sim_world);
             }
         }
         EE_SCREENS_SEP_AIRPORT => {
-            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]]) as usize;
-            let airport = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
-            let level = c(h, EE_SCREENS_SEAX_FACING_QUARTER, airport, 0, &[]);
-            if c(h, EE_SCREENS_SEAX_FACING, airport, 0, &[]) != level {
-                c(h, EE_SCREENS_SEAX_SET_FACING, airport, 0, &[level as i32]);
+            let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]], sim_world) as usize;
+            let airport = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[], sim_world) as usize;
+            let level = c(h, EE_SCREENS_SEAX_FACING_QUARTER, airport, 0, &[], sim_world);
+            if c(h, EE_SCREENS_SEAX_FACING, airport, 0, &[], sim_world) != level {
+                c(h, EE_SCREENS_SEAX_SET_FACING, airport, 0, &[level as i32], sim_world);
             }
-            let mut other = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, airport, 0, &[]) as usize;
+            let mut other = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, airport, 0, &[], sim_world) as usize;
             while other != 0 {
-                let facing = c(h, EE_SCREENS_SEAX_FACING, airport, 0, &[]);
-                if c(h, EE_SCREENS_SEAX_FACING, other, 0, &[]) != facing {
-                    c(h, EE_SCREENS_SEAX_SET_FACING, other, 0, &[facing as i32]);
+                let facing = c(h, EE_SCREENS_SEAX_FACING, airport, 0, &[], sim_world);
+                if c(h, EE_SCREENS_SEAX_FACING, other, 0, &[], sim_world) != facing {
+                    c(h, EE_SCREENS_SEAX_SET_FACING, other, 0, &[facing as i32], sim_world);
                 }
-                f[0] = cf(h, EE_SCREENS_SEAX_LEVEL_GROUND, other, &[], &[f[0]]).1.f[0];
-                other = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, other, 0, &[]) as usize;
+                f[0] = cf(h, EE_SCREENS_SEAX_LEVEL_GROUND, other, &[], &[f[0]], sim_world).1.f[0];
+                other = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, other, 0, &[], sim_world) as usize;
             }
         }
         _ => return None,
@@ -739,23 +784,29 @@ pub fn sep<H: SeaxHost + ?Sized>(
 }
 
 /// `EE_SCREENS_SEP_GHOST`.
-fn ghost<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
-    let count = c(h, EE_SCREENS_SEAX_GHOST_COUNT, 0, 0, &[]);
+fn ghost<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    t: &mut GeTransformation,
+    i: &mut [i32; 8],
+    f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let count = c(h, EE_SCREENS_SEAX_GHOST_COUNT, 0, 0, &[], sim_world);
     if i[0] < 0 || i[0] as isize >= count {
         return 0;
     }
-    let ghost = c(h, EE_SCREENS_SEAX_GHOST, 0, 0, &[i[0]]) as usize;
-    let unit_type = c(h, EE_SCREENS_SEAX_GHOST_TYPE, ghost, 0, &[]) as i32;
-    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[unit_type]) as usize;
+    let ghost = c(h, EE_SCREENS_SEAX_GHOST, 0, 0, &[i[0]], sim_world) as usize;
+    let unit_type = c(h, EE_SCREENS_SEAX_GHOST_TYPE, ghost, 0, &[], sim_world) as i32;
+    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[unit_type], sim_world) as usize;
     let mut flags = 0;
     if class != 0 {
         flags |= EE_SCREENS_SEP_F_CLASS;
-        if c(h, EE_SCREENS_SEAX_CLASS_SMALL, class, 0, &[]) != 0 {
+        if c(h, EE_SCREENS_SEAX_CLASS_SMALL, class, 0, &[], sim_world) != 0 {
             flags |= EE_SCREENS_SEP_F_SMALL;
         }
-        if c(h, EE_SCREENS_SEAX_CLASS_FLIES, class, 0, &[]) != 0 {
+        if c(h, EE_SCREENS_SEAX_CLASS_FLIES, class, 0, &[], sim_world) != 0 {
             flags |= EE_SCREENS_SEP_F_FLIES;
-            f[0] = cf(h, EE_SCREENS_SEAX_CLASS_CRUISE, class, &[], &[]).1.f[0];
+            f[0] = cf(h, EE_SCREENS_SEAX_CLASS_CRUISE, class, &[], &[], sim_world).1.f[0];
         }
     }
     if unit_type == EE_SCREENS_SEAX_TYPE_AIRPORT {
@@ -765,116 +816,122 @@ fn ghost<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i32
         flags |= EE_SCREENS_SEP_F_GRANARY;
     }
     i[1] = unit_type;
-    i[2] = c(h, EE_SCREENS_SEAX_GHOST_TILE_X, ghost, 0, &[]) as i32;
-    i[3] = c(h, EE_SCREENS_SEAX_GHOST_TILE_Y, ghost, 0, &[]) as i32;
-    i[4] = c(h, EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE, ghost, 0, &[]) as i32;
-    i[5] = c(h, EE_SCREENS_SEAX_GHOST_ANIMATION, ghost, 0, &[]) as i32;
+    i[2] = c(h, EE_SCREENS_SEAX_GHOST_TILE_X, ghost, 0, &[], sim_world) as i32;
+    i[3] = c(h, EE_SCREENS_SEAX_GHOST_TILE_Y, ghost, 0, &[], sim_world) as i32;
+    i[4] = c(h, EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE, ghost, 0, &[], sim_world) as i32;
+    i[5] = c(h, EE_SCREENS_SEAX_GHOST_ANIMATION, ghost, 0, &[], sim_world) as i32;
     i[6] = flags;
-    ct(h, EE_SCREENS_SEAX_GHOST_TRANSFORMATION, ghost, t, &[]);
-    c(h, EE_SCREENS_SEAX_GHOST_CAN_PLACE, ghost, 0, &[]) as i32
+    ct(h, EE_SCREENS_SEAX_GHOST_TRANSFORMATION, ghost, t, &[], sim_world);
+    c(h, EE_SCREENS_SEAX_GHOST_CAN_PLACE, ghost, 0, &[], sim_world) as i32
 }
 
 /// `EE_SCREENS_SEP_BOARD`.
-fn board<H: SeaxHost + ?Sized>(h: &mut H, i: &mut [i32; 8]) -> i32 {
-    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]]) as usize;
+fn board<H: SeaxHost + ?Sized>(h: &mut H, i: &mut [i32; 8], sim_world: &mut ee_sim::World) -> i32 {
+    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[0]], sim_world) as usize;
     if unit == 0 {
         return 0;
     }
-    let container = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
-    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[i[2]]) as usize;
+    let container = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[], sim_world) as usize;
+    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[i[2]], sim_world) as usize;
     let player = if i[1] >= 0 {
-        c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[1]]) as usize
+        c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[1]], sim_world) as usize
     } else {
-        let other = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[3]]) as usize;
-        c(h, EE_SCREENS_SEAX_UNIT_PLAYER, other, 0, &[]) as usize
+        let other = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[i[3]], sim_world) as usize;
+        c(h, EE_SCREENS_SEAX_UNIT_PLAYER, other, 0, &[], sim_world) as usize
     };
     if container == 0
-        || c(h, EE_SCREENS_SEAX_COMPLEX_PLAYER_IS, container, player, &[]) == 0
-        || c(h, EE_SCREENS_SEAX_UNIT_TRANSPORTS, unit, 0, &[]) == 0
-        || c(h, EE_SCREENS_SEAX_COMPLEX_ROOM_FOR, container, class, &[]) == 0
-        || c(h, EE_SCREENS_SEAX_CLASS_CAN_ENTER, class, container, &[]) == 0
+        || c(h, EE_SCREENS_SEAX_COMPLEX_PLAYER_IS, container, player, &[], sim_world) == 0
+        || c(h, EE_SCREENS_SEAX_UNIT_TRANSPORTS, unit, 0, &[], sim_world) == 0
+        || c(h, EE_SCREENS_SEAX_COMPLEX_ROOM_FOR, container, class, &[], sim_world) == 0
+        || c(h, EE_SCREENS_SEAX_CLASS_CAN_ENTER, class, container, &[], sim_world) == 0
     {
         return 0;
     }
-    c(h, EE_SCREENS_SEAX_COMPLEX_REFERENCE, container, 0, &[]);
-    i[4] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, container, 0, &[]) as i32;
+    c(h, EE_SCREENS_SEAX_COMPLEX_REFERENCE, container, 0, &[], sim_world);
+    i[4] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, container, 0, &[], sim_world) as i32;
     1
 }
 
 /// The transport selected (unless it is) after a load, the unit tab's selection updated, the transport released.
-fn select_container<H: SeaxHost + ?Sized>(h: &mut H, container: usize) {
-    if c(h, EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED, container, 0, &[]) == 0 {
-        c(h, EE_SCREENS_SEAX_EDITOR_SELECT_COMPLEX, container, 0, &[]);
+fn select_container<H: SeaxHost + ?Sized>(h: &mut H, container: usize, sim_world: &mut ee_sim::World) {
+    if c(h, EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED, container, 0, &[], sim_world) == 0 {
+        c(h, EE_SCREENS_SEAX_EDITOR_SELECT_COMPLEX, container, 0, &[], sim_world);
     }
-    c(h, EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION, 0, 0, &[]);
-    c(h, EE_SCREENS_SEAX_COMPLEX_DEREFERENCE, container, 0, &[]);
+    c(h, EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION, 0, 0, &[], sim_world);
+    c(h, EE_SCREENS_SEAX_COMPLEX_DEREFERENCE, container, 0, &[], sim_world);
 }
 
 /// `EE_SCREENS_SEP_CREATE`.
-fn create<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i32; 8]) {
-    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[i[1]]) as usize;
-    let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]]) as usize;
+fn create<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i32; 8], sim_world: &mut ee_sim::World) {
+    let class = c(h, EE_SCREENS_SEAX_CLASS, 0, 0, &[i[1]], sim_world) as usize;
+    let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]], sim_world) as usize;
     // (a handle: none once gone)
-    let container = if i[3] != -1 { c(h, EE_SCREENS_SEAX_SEP_COMPLEX, 0, 0, &[i[3]]) as usize } else { 0 };
-    let unit_type = c(h, EE_SCREENS_SEAX_CLASS_TYPE, class, 0, &[]) as i32;
+    let container = if i[3] != -1 { c(h, EE_SCREENS_SEAX_SEP_COMPLEX, 0, 0, &[i[3]], sim_world) as usize } else { 0 };
+    let unit_type = c(h, EE_SCREENS_SEAX_CLASS_TYPE, class, 0, &[], sim_world) as i32;
     let unit;
     if unit_type != EE_SCREENS_SEAX_TYPE_CAMERA_OBJECT {
         if container != 0 {
             t.m[0][3] = -10000.0;
             t.m[1][3] = -10000.0;
         }
-        unit = ct(h, EE_SCREENS_SEAX_CREATE_AT, class, t, &[i[0]]) as usize;
+        unit = ct(h, EE_SCREENS_SEAX_CREATE_AT, class, t, &[i[0]], sim_world) as usize;
     } else {
-        unit = c(h, EE_SCREENS_SEAX_CREATE_AT_WORLD, class, 0, &[i[0]]) as usize;
-        c(h, EE_SCREENS_SEAX_UNIT_CLOAKABLE, unit, 0, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_CLOAKED, unit, 0, &[]);
-        h.place_camera(unit, t);
+        unit = c(h, EE_SCREENS_SEAX_CREATE_AT_WORLD, class, 0, &[i[0]], sim_world) as usize;
+        c(h, EE_SCREENS_SEAX_UNIT_CLOAKABLE, unit, 0, &[], sim_world);
+        c(h, EE_SCREENS_SEAX_UNIT_CLOAKED, unit, 0, &[], sim_world);
+        h.place_camera(unit, t, sim_world);
     }
-    c(h, EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA, player, 0, &[unit_type]);
-    if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {
-        if c(h, EE_SCREENS_SEAX_CLASS_LAND_BUILDING, class, 0, &[]) != 0 {
-            c(h, EE_SCREENS_SEAX_UNIT_SET_BUILT, unit, 0, &[]);
-            c(h, EE_SCREENS_SEAX_UNIT_SET_ANIMATION, unit, 0, &[i[2]]);
+    c(h, EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA, player, 0, &[unit_type], sim_world);
+    if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[], sim_world) != 0 {
+        if c(h, EE_SCREENS_SEAX_CLASS_LAND_BUILDING, class, 0, &[], sim_world) != 0 {
+            c(h, EE_SCREENS_SEAX_UNIT_SET_BUILT, unit, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_UNIT_SET_ANIMATION, unit, 0, &[i[2]], sim_world);
         }
-        if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0
-            && c(h, EE_SCREENS_SEAX_UNIT_POWERED, unit, 0, &[]) != 0
+        if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[], sim_world) != 0
+            && c(h, EE_SCREENS_SEAX_UNIT_POWERED, unit, 0, &[], sim_world) != 0
         {
-            c(h, EE_SCREENS_SEAX_UNIT_SET_POWER, unit, 0, &[]);
+            c(h, EE_SCREENS_SEAX_UNIT_SET_POWER, unit, 0, &[], sim_world);
         }
     }
     if container != 0 {
         // Port: the new unit is inserted first (its id given, as the physics' flush gives it): the transport's
         // cargo holds units by id since R5a.4, and a unit without one resolved to nothing (the next save crashed)
-        c(h, EE_SCREENS_SEAX_PLAYER_ADD_PENDING, player, 0, &[]);
-        c(h, EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT, container, unit, &[]);
-        select_container(h, container);
+        c(h, EE_SCREENS_SEAX_PLAYER_ADD_PENDING, player, 0, &[], sim_world);
+        c(h, EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT, container, unit, &[], sim_world);
+        select_container(h, container, sim_world);
     }
 }
 
 /// `EE_SCREENS_SEP_UNIT`.
-fn unit_flags<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, id: i32) -> i32 {
-    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[id]) as usize;
+fn unit_flags<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    t: &mut GeTransformation,
+    id: i32,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[id], sim_world) as usize;
     if unit == 0 {
         return 0;
     }
     let mut flags = EE_SCREENS_SEP_U_EXISTS;
-    let class = c(h, EE_SCREENS_SEAX_UNIT_CLASS, unit, 0, &[]) as usize;
-    if c(h, EE_SCREENS_SEAX_CLASS_FLIES, class, 0, &[]) != 0 {
+    let class = c(h, EE_SCREENS_SEAX_UNIT_CLASS, unit, 0, &[], sim_world) as usize;
+    if c(h, EE_SCREENS_SEAX_CLASS_FLIES, class, 0, &[], sim_world) != 0 {
         flags |= EE_SCREENS_SEP_U_FLIES;
     }
-    if c(h, EE_SCREENS_SEAX_CLASS_PITCHES, class, 0, &[]) != 0 {
+    if c(h, EE_SCREENS_SEAX_CLASS_PITCHES, class, 0, &[], sim_world) != 0 {
         flags |= EE_SCREENS_SEP_U_PITCHES;
     }
-    let complex = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
+    let complex = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[], sim_world) as usize;
     if complex != 0 {
         flags |= EE_SCREENS_SEP_U_COMPLEX;
-        ct(h, EE_SCREENS_SEAX_COMPLEX_LOCATION, complex, t, &[]);
-        let complex_class = c(h, EE_SCREENS_SEAX_COMPLEX_CLASS, complex, 0, &[]) as usize;
-        if c(h, EE_SCREENS_SEAX_CLASS_TYPE, complex_class, 0, &[]) as i32 == EE_SCREENS_SEAX_TYPE_AIRPORT {
+        ct(h, EE_SCREENS_SEAX_COMPLEX_LOCATION, complex, t, &[], sim_world);
+        let complex_class = c(h, EE_SCREENS_SEAX_COMPLEX_CLASS, complex, 0, &[], sim_world) as usize;
+        if c(h, EE_SCREENS_SEAX_CLASS_TYPE, complex_class, 0, &[], sim_world) as i32 == EE_SCREENS_SEAX_TYPE_AIRPORT {
             flags |= EE_SCREENS_SEP_U_AIRPORT;
         }
-        if c(h, EE_SCREENS_SEAX_CLASS_LAND_BUILDING, complex_class, 0, &[]) != 0
-            && c(h, EE_SCREENS_SEAX_CLASS_TYPE, complex_class, 0, &[]) as i32 != EE_SCREENS_SEAX_TYPE_CAMERA_OBJECT
+        if c(h, EE_SCREENS_SEAX_CLASS_LAND_BUILDING, complex_class, 0, &[], sim_world) != 0
+            && c(h, EE_SCREENS_SEAX_CLASS_TYPE, complex_class, 0, &[], sim_world) as i32
+                != EE_SCREENS_SEAX_TYPE_CAMERA_OBJECT
         {
             flags |= EE_SCREENS_SEP_U_BUILDING;
         }
@@ -883,26 +940,26 @@ fn unit_flags<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, id: i32
 }
 
 /// Reference only the parts whose ids fit in the caller's destination.
-pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, out: &mut [i32]) -> usize {
+pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize {
     if id as u32 == u32::MAX || out.is_empty() {
         return 0;
     }
-    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[id]) as usize;
+    let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[id], sim_world) as usize;
     if unit == 0 {
         return 0;
     }
     let mut count = 0;
-    let mut part = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
+    let mut part = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[], sim_world) as usize;
     if part == 0 {
-        c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[]);
-        out[count] = c(h, EE_SCREENS_SEAX_UNIT_ID, unit, 0, &[]) as i32;
+        c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[], sim_world);
+        out[count] = c(h, EE_SCREENS_SEAX_UNIT_ID, unit, 0, &[], sim_world) as i32;
         count += 1;
     }
     while part != 0 && count < out.len() {
-        c(h, EE_SCREENS_SEAX_COMPLEX_REFERENCE, part, 0, &[]);
-        out[count] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, part, 0, &[]) as i32;
+        c(h, EE_SCREENS_SEAX_COMPLEX_REFERENCE, part, 0, &[], sim_world);
+        out[count] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, part, 0, &[], sim_world) as i32;
         count += 1;
-        part = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, part, 0, &[]) as usize;
+        part = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, part, 0, &[], sim_world) as usize;
     }
     count
 }
@@ -910,25 +967,32 @@ pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, out: &mut [i32]) -> usize
 // ---- the selection's host (`ee_screenscpp_seu`)
 
 /// The `ee_screenscpp_seu` op answered by its statements, `None` for the C++'s own.
-pub fn seu<H: SeaxHost + ?Sized>(h: &mut H, op: u32, unit: usize, a: isize, yaw: f32) -> Option<usize> {
+pub fn seu<H: SeaxHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    unit: usize,
+    a: isize,
+    yaw: f32,
+    sim_world: &mut ee_sim::World,
+) -> Option<usize> {
     match op {
         EE_SCREENS_SEU_ROTATE => {
-            c(h, EE_SCREENS_SEAX_T_FROM_LOCATION, unit, 0, &[]);
-            cf(h, EE_SCREENS_SEAX_T_YPR, 0, &[], &[yaw]);
-            c(h, EE_SCREENS_SEAX_T_APPLY, unit, 0, &[]);
+            c(h, EE_SCREENS_SEAX_T_FROM_LOCATION, unit, 0, &[], sim_world);
+            cf(h, EE_SCREENS_SEAX_T_YPR, 0, &[], &[yaw], sim_world);
+            c(h, EE_SCREENS_SEAX_T_APPLY, unit, 0, &[], sim_world);
         }
-        EE_SCREENS_SEU_REMOVE_SIMPLE => remove(h, unit),
+        EE_SCREENS_SEU_REMOVE_SIMPLE => remove(h, unit, sim_world),
         EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC => {
-            if c(h, EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT, unit, 0, &[]) != 0 {
-                c(h, EE_SCREENS_SEAX_ATC_REMOVE, unit, 0, &[]);
+            if c(h, EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT, unit, 0, &[], sim_world) != 0 {
+                c(h, EE_SCREENS_SEAX_ATC_REMOVE, unit, 0, &[], sim_world);
             }
         }
         EE_SCREENS_SEU_KILL_PART => {
-            c(h, EE_SCREENS_SEAX_COMPLEX_KILL, unit, 0, &[]);
-            c(h, EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX, a as usize, unit, &[]);
+            c(h, EE_SCREENS_SEAX_COMPLEX_KILL, unit, 0, &[], sim_world);
+            c(h, EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX, a as usize, unit, &[], sim_world);
         }
         EE_SCREENS_SEU_UNLOAD => {
-            c(h, EE_SCREENS_SEAX_COMPLEX_UNLOAD, unit, a as usize, &[]);
+            c(h, EE_SCREENS_SEAX_COMPLEX_UNLOAD, unit, a as usize, &[], sim_world);
         }
         _ => return None,
     }

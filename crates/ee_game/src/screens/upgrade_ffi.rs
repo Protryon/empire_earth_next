@@ -5,6 +5,7 @@ use crate::screens::upgrade::{self, UpgradeHost};
 use ee_base::ustring::UWideString;
 
 struct Call<'a> {
+    owner: Option<&'static crate::sim_world::WorldCell>,
     improvement: &'a mut Improvement,
     reason: UWideString,
     text: String,
@@ -16,12 +17,12 @@ impl UpgradeHost for Call<'_> {
         self.help.push_str(text);
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
         use super::upgrade::*;
-        if let Some(r) = super::hud_views::upgrade(op) {
+        if let Some(r) = super::hud_views::upgrade(op, sim_world) {
             return r;
         }
-        let Self { improvement, reason, text, help } = self;
+        let Self { improvement, reason, text, help, owner } = self;
         let attribute = i64::from(improvement.attribute);
         match op {
             EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_EDITOR => 0,
@@ -31,19 +32,28 @@ impl UpgradeHost for Call<'_> {
                 improvement.last_message = b as u32;
                 0
             }
-            EE_SCREENS_UP_OP_ALLOWED => super::uit_world::upx_allowed(0, 0, 0),
+            EE_SCREENS_UP_OP_ALLOWED => super::uit_world::upx_allowed(0, 0, 0, sim_world),
             EE_SCREENS_UP_OP_CAN_BUY => {
                 // The economy call borrows a UWideString for the refusal reason.
-                super::ui14a_direct::can_buy_improvement(a, attribute, reason)
+                super::ui14a_direct::can_buy_improvement(a, attribute, reason, sim_world)
             }
-            EE_SCREENS_UP_OP_MAXED => super::ui14a_direct::improvement_maxed(a, attribute),
-            EE_SCREENS_UP_OP_STEP => super::uit_direct::improvement_step(a as usize, attribute).to_bits() as i64,
+            EE_SCREENS_UP_OP_MAXED => super::ui14a_direct::improvement_maxed(a, attribute, sim_world),
+            EE_SCREENS_UP_OP_STEP => {
+                super::uit_direct::improvement_step(a as usize, attribute, sim_world).to_bits() as i64
+            }
             EE_SCREENS_UP_OP_SOUND => {
                 super::uit_sound::up_sound((a == 1) as u32);
                 0
             }
             EE_SCREENS_UP_OP_UPGRADE => {
-                super::ui15a_direct::begin_improvement(a, improvement.attribute, b != 0, true);
+                super::ui15a_direct::begin_improvement(
+                    owner.expect("improvement click session"),
+                    a,
+                    improvement.attribute,
+                    b != 0,
+                    true,
+                    sim_world,
+                );
                 0
             }
             EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length()),
@@ -55,18 +65,25 @@ impl UpgradeHost for Call<'_> {
             }
             // Hover help is refreshed from the active selection at snapshot time.
             EE_SCREENS_UP_OP_UPDATE_HELP | EE_SCREENS_UP_OP_BASE_HELP => 0,
-            EE_SCREENS_UP_OP_LEVEL => super::ui14a_direct::improvement_level(a, attribute),
-            EE_SCREENS_UP_OP_NODE => super::upgrade_calls::node(&mut super::game_cpp::Ffi, a as usize),
+            EE_SCREENS_UP_OP_LEVEL => super::ui14a_direct::improvement_level(a, attribute, sim_world),
+            EE_SCREENS_UP_OP_NODE => super::upgrade_calls::node(&mut super::game_cpp::Ffi, a as usize, sim_world),
             EE_SCREENS_UP_OP_COST_FACTOR => {
-                super::uit_direct::improvement_cost_factor(a as usize, attribute).to_bits() as i64
+                super::uit_direct::improvement_cost_factor(a as usize, attribute, sim_world).to_bits() as i64
             }
             EE_SCREENS_UP_OP_TEXT_COST => {
-                super::ui14a_direct::improvement_cost(a as usize, b as usize, f32::from_bits(c as u32), reason);
+                super::ui14a_direct::improvement_cost(
+                    a as usize,
+                    b as usize,
+                    f32::from_bits(c as u32),
+                    reason,
+                    sim_world,
+                );
                 *text = String::from_utf8_lossy(reason.bytes()).into_owned();
                 0
             }
             EE_SCREENS_UP_OP_TEXT_NAME => {
-                let name = super::ui15a_direct::improvement_name(a, improvement.attribute).unwrap_or_default();
+                let name =
+                    super::ui15a_direct::improvement_name(a, improvement.attribute, sim_world).unwrap_or_default();
                 *text = String::from_utf8_lossy(&name).trim_end_matches('\0').into();
                 0
             }
@@ -75,6 +92,7 @@ impl UpgradeHost for Call<'_> {
                     crate::gamecpp::records::UnitKey::Handle(a as usize),
                     b as i32,
                     improvement.attribute,
+                    sim_world,
                 );
                 0
             }
@@ -96,18 +114,35 @@ impl UpgradeHost for Call<'_> {
 }
 
 /// HUD clicks use the bound improvement and the live selection without a toolkit button.
-pub(crate) fn dispatch_hud(improvement: &mut Improvement, right_button: bool) {
+pub(crate) fn dispatch_hud(
+    owner: &'static crate::sim_world::WorldCell,
+    improvement: &mut Improvement,
+    right_button: bool,
+    sim_world: &mut ee_sim::World,
+) {
     upgrade::hud_click(
-        &mut Call { improvement, reason: UWideString::new(), text: String::new(), help: String::new() },
+        &mut Call {
+            owner: Some(owner),
+            improvement,
+            reason: UWideString::new(),
+            text: String::new(),
+            help: String::new(),
+        },
         right_button,
+        sim_world,
     );
 }
 
 /// Empty help falls back to the database string on a help-only control.
-pub(crate) fn hud_help(mut improvement: Improvement) -> Option<String> {
-    let mut host =
-        Call { improvement: &mut improvement, reason: UWideString::new(), text: String::new(), help: String::new() };
-    if !upgrade::help(&mut host) {
+pub(crate) fn hud_help(mut improvement: Improvement, sim_world: &mut ee_sim::World) -> Option<String> {
+    let mut host = Call {
+        owner: None,
+        improvement: &mut improvement,
+        reason: UWideString::new(),
+        text: String::new(),
+        help: String::new(),
+    };
+    if !upgrade::help(&mut host, sim_world) {
         return None;
     }
     (!host.help.is_empty()).then(|| core::mem::take(&mut host.help))

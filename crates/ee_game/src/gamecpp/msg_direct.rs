@@ -64,30 +64,30 @@ pub(crate) fn ui_show_load_save_error() {
 }
 
 /// `gUIManager->SwapForm(form)`.
-fn swap_form(form: *mut c_void) {
-    crate::iced_ui::swap_toolkit_form(form);
+fn swap_form(form: *mut c_void, sim_world: &mut ee_sim::World) {
+    crate::iced_ui::swap_toolkit_form(form, sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetMainGameForm())`.
-pub(crate) fn ui_swap_to_main_game() {
-    swap_form(crate::screens::ui_objects::main_game_form());
+pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
+    swap_form(crate::screens::ui_objects::main_game_form(), sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
-pub(crate) fn ui_swap_to_splash() {
+pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
     use crate::screens::hud_views::{ui_message_by_id, ById};
-    ui_message_by_id(ById::Swap(crate::iced_ui::FORM_SPLASH));
+    ui_message_by_id(ById::Swap(crate::iced_ui::FORM_SPLASH), sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
-pub(crate) fn ui_swap_to_scenario_editor() {
-    swap_form(crate::screens::ui_objects::editor_form());
+pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
+    swap_form(crate::screens::ui_objects::editor_form(), sim_world);
 }
 
 /// `gUIManager->GetMainGameForm()->SetUIState(state)`.
-pub(crate) fn main_form_set_ui_state(state: i64) {
+pub(crate) fn main_form_set_ui_state(state: i64, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), state);
+    crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), state, sim_world);
     #[cfg(test)]
     let _ = state;
 }
@@ -98,9 +98,9 @@ pub(crate) fn main_group_reset(group: P) {
 }
 
 /// Show commands for the group's currently selected unit.
-pub(crate) fn game_ui_show_commands(group: P) {
+pub(crate) fn game_ui_show_commands(group: P, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::screens::main_group_ffi::show_selected_commands(group);
+    crate::screens::main_group_ffi::show_selected_commands(group, sim_world);
     #[cfg(test)]
     let _ = group;
 }
@@ -140,22 +140,22 @@ pub(crate) fn system_mouse_refresh() {
 // ---- the lobby's options (`gWorld.mLobbyOptions`) and the communications' locks
 
 /// `&gWorld.mLobbyOptions.mPlayers[i]`.
-pub(crate) fn lobby_slot(i: i64) -> P {
-    super::global_objects::opt_slot(records::lobby_options_ptr(), i as u32)
+pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
+    super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
 }
 
-fn lobby_lock() -> P {
-    super::global_objects::options_lock(records::lobby_options_ptr())
+fn lobby_lock(sim_world: &ee_sim::World) -> P {
+    super::global_objects::options_lock(records::lobby_options_ptr(&sim_world.shared))
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadLock()`.
-pub(crate) fn lobby_read_lock() {
-    super::ts_lock(lobby_lock()).read_lock();
+pub(crate) fn lobby_read_lock(sim_world: &ee_sim::World) {
+    super::ts_lock(lobby_lock(sim_world)).read_lock();
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadUnlock()`.
-pub(crate) fn lobby_read_unlock() {
-    super::ts_lock(lobby_lock()).read_unlock();
+pub(crate) fn lobby_read_unlock(sim_world: &ee_sim::World) {
+    super::ts_lock(lobby_lock(sim_world)).read_unlock();
 }
 
 /// The communications' `mFastSelectionLock` (the server's or the client's) entered or left.
@@ -173,7 +173,11 @@ pub(crate) fn physics_post(message: u32) {
 }
 
 /// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
-pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::SharedWorld, slow: bool) {
+pub(crate) fn physics_set_slow_playback(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    slow: bool,
+    sim_world: &mut ee_sim::World,
+) {
     let physics = get!(gPhysics) as usize;
     if physics == 0 {
         return;
@@ -183,7 +187,7 @@ pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::Sha
     });
     if let Some((owner, interval)) = admitted {
         #[cfg(not(test))]
-        crate::physics::set_frame_rate(physics, owner, session, interval);
+        crate::physics::set_frame_rate(physics, owner, session, interval, sim_world);
         #[cfg(test)]
         let _ = (owner, interval);
     }
@@ -221,28 +225,30 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 }
 
 /// Update the scenario with the received chat text.
-pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
+pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
-            crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+            crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
         ) {
-            owner.update(|world| {
+            {
+                let world = &mut *sim_world;
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
                     mgr.data.mLastChatText.assign_bytes(text);
                 }
-            });
+            };
         }
     }
     #[cfg(test)]
-    let _ = (owner, text);
+    let _ = (sim_world, text);
 }
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
 
 /// `gWorld.mGameOptions` allows buying civilizations.
-pub(crate) fn can_buy_civilization() -> bool {
-    let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
+pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
+    let options =
+        records::world_handle(&sim_world.shared) + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
     super::options::can_buy_civilization(options)
 }
 

@@ -77,8 +77,9 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     stats: u64,
     from: [f32; 3],
     to: [f32; 3],
+    sim_world: &crate::World,
 ) -> (bool, f32) {
-    let (i, recording) = h.read_line(|w| (ballistic_input(w, unit, stats, from, to), h.active_capture(w)));
+    let (i, recording) = h.read_line(|w| (ballistic_input(w, unit, stats, from, to), h.active_capture(w)), sim_world);
     resolve_ballistic(h, i, recording)
 }
 
@@ -145,8 +146,14 @@ pub(super) fn resolve_ballistic<H: LfHost + ?Sized>(
 
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
-pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: impl UnitAddress, target: impl UnitAddress) -> bool {
-    let (result, record) = h.read_line(|w| can_heal_in(w, unit.handle(w), target.handle(w), h.active_capture(w)));
+pub fn can_heal_target<H: LfHost + ?Sized>(
+    h: &mut H,
+    unit: impl UnitAddress,
+    target: impl UnitAddress,
+    sim_world: &crate::World,
+) -> bool {
+    let (result, record) =
+        h.read_line(|w| can_heal_in(w, unit.handle(w), target.handle(w), h.active_capture(w)), sim_world);
     if let Some(r) = record {
         h.commit(&r);
     }
@@ -196,8 +203,8 @@ pub(crate) fn can_heal_in(
 /// `EEApproachAttachPoint(unit, &point)`: the world position of the unit's current tag point (its model part's
 /// chain, the unit's frame), scaled by its size; false (and the point half a tile up) when the part has none.
 /// CBAP records it.
-pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool, [f32; 3]) {
-    let pose = h.read_line(|w| AttachPose::read(h, w, unit));
+pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> (bool, [f32; 3]) {
+    let pose = h.read_line(|w| AttachPose::read(h, w, unit), sim_world);
     pose.resolve(h)
 }
 
@@ -261,8 +268,9 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: impl UnitAddress,
         target: impl UnitAddress,
+        sim_world: &crate::World,
     ) -> u8 {
-        u8::from(can_heal_target(&mut Game::for_owner(owner), unit, target))
+        u8::from(can_heal_target(&mut Game::for_owner(owner), unit, target, sim_world))
     }
 }
 

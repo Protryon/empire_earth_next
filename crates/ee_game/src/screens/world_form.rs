@@ -160,14 +160,14 @@ impl WorldForm {
     /// The HUD and editor use separate records and update routines. The caller
     /// retains the state through any stack changes made by the callback.
     #[cfg(not(test))]
-    pub(crate) fn dispatch(&self, slot: Slot) -> isize {
+    pub(crate) fn dispatch(&self, slot: Slot, sim_world: &mut ee_sim::World) -> isize {
         match self.id {
-            crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::lifecycle(self, slot),
+            crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::lifecycle(self, slot, sim_world),
             crate::iced_ui::FORM_SCENARIO_EDITOR => {
                 match slot {
                     Slot::Activate => self.activate(),
                     Slot::Deactivate => {}
-                    _ => return super::editor_form_ffi::editor_slot(self, slot).unwrap_or_default(),
+                    _ => return super::editor_form_ffi::editor_slot(self, slot, sim_world).unwrap_or_default(),
                 }
                 0
             }

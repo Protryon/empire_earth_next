@@ -40,7 +40,12 @@ pub struct Placement {
 
 #[cfg(not(test))]
 impl Placement {
-    pub(super) fn find(&self, owner: &dyn crate::world::game_hooks::GameWorld, matrix: &mut [[f32; 4]; 4]) -> bool {
+    pub(super) fn find(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        matrix: &mut [[f32; 4]; 4],
+        sim_world: &crate::World,
+    ) -> bool {
         let request = crate::units::uc_produce::FindPlacement {
             point: [0.; 3],
             unit: self.unit,
@@ -52,14 +57,14 @@ impl Placement {
             flags: [self.corners, self.include_center, self.face_point, self.linked],
             target: 0,
         };
-        crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix)
+        crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix, sim_world)
     }
 }
 
 /// The production and cargo bodies' host: the statements, and the placement search.
 pub trait CuCargoHost: CuHost {
     /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
-    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool;
+    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4], sim_world: &crate::World) -> bool;
 }
 
 /// A `long` member's value as the C++ holds it.
@@ -196,19 +201,19 @@ impl HeroSlot {
     }
 
     #[cfg(test)]
-    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
-        let index = long(h.node_unit_class(unit, node));
+    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, sim_world: &mut crate::World) {
+        let index = long(h.node_unit_class(unit, node, sim_world));
         if index <= 0 {
             return;
         }
-        if !h.read_record(unit, HeroClass(index)) {
+        if !h.read_record(unit, HeroClass(index), sim_world) {
             return;
         }
-        if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction)) <= 0 {
+        if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction, sim_world)) <= 0 {
             return;
         }
-        if let Some(next) = self.next(long(h.read_record(unit, Query::HeroesInProduction))) {
-            h.write_record(unit, Change::HeroesInProduction(next));
+        if let Some(next) = self.next(long(h.read_record(unit, Query::HeroesInProduction, sim_world))) {
+            h.write_record(unit, Change::HeroesInProduction(next), sim_world);
         }
     }
     fn apply_in(self, step: &mut UnitStep<'_>, class: HeroClass) {
@@ -249,17 +254,17 @@ impl Refund {
     }
 
     #[cfg(test)]
-    fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> bool {
+    fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, sim_world: &mut crate::World) -> bool {
         if self == Self::Cancel {
-            h.set_node_allowed(unit, node, true);
-            HeroSlot::Release.apply(h, unit, node);
+            h.set_node_allowed(unit, node, true, sim_world);
+            HeroSlot::Release.apply(h, unit, node, sim_world);
             return false;
         }
-        if long(h.node_unit_class(unit, node)) <= 0 {
-            h.set_node_allowed(unit, node, true);
+        if long(h.node_unit_class(unit, node, sim_world)) <= 0 {
+            h.set_node_allowed(unit, node, true, sim_world);
             return true;
         }
-        HeroSlot::Release.apply(h, unit, node);
+        HeroSlot::Release.apply(h, unit, node, sim_world);
         false
     }
 }
@@ -339,27 +344,27 @@ impl Jit {
 
 /// `UpdateJITManufacturing()`: the current research and the whole build queue released and refunded (the queue
 /// from the back).
-pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    ProductionQueue::Jit(Jit::default()).run(h, unit);
+    ProductionQueue::Jit(Jit::default()).run(h, unit, sim_world);
     #[cfg(test)]
     let notice = {
         let mut changed = false;
-        let node = h.current_node(unit);
-        if node != 0 && Refund::Jit.release(h, unit, node) {
+        let node = h.current_node(unit, sim_world);
+        if node != 0 && Refund::Jit.release(h, unit, node, sim_world) {
             changed = true;
         }
         loop {
-            let technology = match h.read_record(unit, QueueTail { changed }) {
+            let technology = match h.read_record(unit, QueueTail { changed }, sim_world) {
                 Tail::Technology(id) => id,
                 Tail::Empty(notice) => break notice,
             };
-            let node = h.research_node(unit, technology);
-            if node != 0 && Refund::Jit.release(h, unit, node) {
+            let node = h.research_node(unit, technology, sim_world);
+            if node != 0 && Refund::Jit.release(h, unit, node, sim_world) {
                 changed = true;
             }
-            h.refund_technology(unit, node, 1.0);
-            h.write_record(unit, Change::Field(Field::PopQueue));
+            h.refund_technology(unit, node, 1.0, sim_world);
+            h.write_record(unit, Change::Field(Field::PopQueue), sim_world);
         }
     };
     #[cfg(test)]
@@ -369,8 +374,8 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 #[cfg(test)]
-pub(super) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) {
-    HeroSlot::Release.apply(h, unit, node);
+pub(super) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64, sim_world: &mut crate::World) {
+    HeroSlot::Release.apply(h, unit, node, sim_world);
 }
 
 impl UnitStep<'_> {
@@ -499,26 +504,31 @@ impl CancellationQueue for UnitStep<'_> {
 #[cfg(test)]
 impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, u64) {
     fn cancel_front(&mut self) -> Option<u64> {
+        let sim_world = &mut crate::World::new();
         let (h, unit) = self;
-        if h.read_record(*unit, Query::QueueSize) == 0 {
+        if h.read_record(*unit, Query::QueueSize, sim_world) == 0 {
             return None;
         }
-        let tech = h.read_record(*unit, Query::Technology(0));
-        h.write_record(*unit, Change::Field(Field::RemoveProduction(0)));
-        let node = h.research_node(*unit, tech);
-        Refund::Cancel.release(*h, *unit, node);
-        Some(h.research_node(*unit, tech))
+        let tech = h.read_record(*unit, Query::Technology(0), sim_world);
+        h.write_record(*unit, Change::Field(Field::RemoveProduction(0)), sim_world);
+        let node = h.research_node(*unit, tech, sim_world);
+        Refund::Cancel.release(*h, *unit, node, sim_world);
+        Some(h.research_node(*unit, tech, sim_world))
     }
 
     fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64> {
+        let sim_world = &mut crate::World::new();
         let (h, unit) = self;
-        while h.read_record(*unit, Query::QueueSize) != 0 {
-            let entry = (h.read_record(*unit, Query::Technology(0)), h.read_record(*unit, Query::FrontFlag));
-            h.write_record(*unit, Change::Field(Field::RemoveProduction(0)));
+        while h.read_record(*unit, Query::QueueSize, sim_world) != 0 {
+            let entry = (
+                h.read_record(*unit, Query::Technology(0), sim_world),
+                h.read_record(*unit, Query::FrontFlag, sim_world),
+            );
+            h.write_record(*unit, Change::Field(Field::RemoveProduction(0)), sim_world);
             if search && super::uu_reads::is_same_research(entry.0 as i32, technology) {
-                let node = h.research_node(*unit, entry.0);
-                Refund::Cancel.release(*h, *unit, node);
-                return Some(h.research_node(*unit, entry.0));
+                let node = h.research_node(*unit, entry.0, sim_world);
+                Refund::Cancel.release(*h, *unit, node, sim_world);
+                return Some(h.research_node(*unit, entry.0, sim_world));
             }
             kept.push(entry);
         }
@@ -526,27 +536,30 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, u64) {
     }
 
     fn restore(&mut self, kept: Vec<(i64, i64)>) {
-        self.0.write_record(self.1, Change::Field(Field::ClearQueue));
+        let sim_world = &mut crate::World::new();
+        self.0.write_record(self.1, Change::Field(Field::ClearQueue), sim_world);
         for (technology, flag) in kept {
             self.0.write_record(
                 self.1,
                 Change::Field(Field::AppendProduction(super::cu_records::production_entry(technology, flag))),
+                sim_world,
             );
         }
     }
 
     fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64> {
+        let sim_world = &mut crate::World::new();
         let (h, unit) = self;
-        if matching.is_some() && !h.is_land_building(*unit) {
+        if matching.is_some() && !h.is_land_building(*unit, sim_world) {
             return None;
         }
-        let current = h.read_record(*unit, Query::Research);
+        let current = h.read_record(*unit, Query::Research, sim_world);
         if current == TECH_NONE || matching.is_some_and(|tech| !super::uu_reads::is_same_research(current as i32, tech))
         {
             return None;
         }
-        let node = h.current_node(*unit);
-        Refund::Cancel.release(*h, *unit, node);
+        let node = h.current_node(*unit, sim_world);
+        Refund::Cancel.release(*h, *unit, node, sim_world);
         Some(node)
     }
 }
@@ -574,20 +587,20 @@ impl Cancellation {
     }
 
     #[cfg(not(test))]
-    fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
-        ProductionQueue::Cancel(self).run(h, unit);
+    fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+        ProductionQueue::Cancel(self).run(h, unit, sim_world);
     }
     #[cfg(test)]
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
         loop {
             let refund = self.advance((&mut *h, unit));
             match refund {
                 None => break,
-                Some(RefundTarget::Queued(node)) => h.refund_technology(unit, node, 1.0),
+                Some(RefundTarget::Queued(node)) => h.refund_technology(unit, node, 1.0, sim_world),
                 Some(RefundTarget::Current(node)) => {
-                    h.refund_technology(unit, node, 1.0);
-                    h.play_effect(unit, TECH_NONE);
-                    h.write_record(unit, Change::Field(Field::ProductionTime(0)));
+                    h.refund_technology(unit, node, 1.0, sim_world);
+                    h.play_effect(unit, TECH_NONE, sim_world);
+                    h.write_record(unit, Change::Field(Field::ProductionTime(0)), sim_world);
                     break;
                 }
             }
@@ -699,47 +712,61 @@ impl ProductionQueue {
         (outcome, trace)
     }
 
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), source: impl Into<super::step::StepUnit>) {
+    fn run(
+        mut self,
+        h: &mut (impl CuHost + ?Sized),
+        source: impl Into<super::step::StepUnit>,
+        sim_world: &mut crate::World,
+    ) {
         let owner = h.world_owner();
-        let (outcome, trace) = owner.update(|world| self.settle(UnitStep::resolve(world, source)));
+        let (outcome, trace) = self.settle(UnitStep::resolve(sim_world, source));
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice),
             Outcome::Done(None) => {}
             Outcome::StopResearch(unit) => {
-                super::tech_cases::ResearchChange::Cancel.run(owner, unit);
+                super::tech_cases::ResearchChange::Cancel.run(owner, unit, sim_world);
             }
         }
         if let Some(QueueTrace { mut record, unit, size }) = trace {
             // A group refresh can reenter queue editing. Read the tail
             // from the original producer handle after that callback.
-            record.u32(size.unwrap_or_else(|| h.read_record(unit, Query::QueueSize) as u32));
+            record.u32(size.unwrap_or_else(|| h.read_record(unit, Query::QueueSize, sim_world) as u32));
             record.commit();
         }
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn queue_order(h: &mut impl CuHost, unit: u32, technology: i32, front: bool) {
-    ProductionQueue::Enqueue { technology: i64::from(technology), front, capture: true }
-        .run(h, super::step::StepUnit::Live(unit));
+pub(super) fn queue_order(h: &mut impl CuHost, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World) {
+    ProductionQueue::Enqueue { technology: i64::from(technology), front, capture: true }.run(
+        h,
+        super::step::StepUnit::Live(unit),
+        sim_world,
+    );
 }
 
-pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    Cancellation::Queued.run(h, unit);
+pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    Cancellation::Queued.run(h, unit, sim_world);
 }
 
-pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    Cancellation::Current.run(h, unit);
+pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    Cancellation::Current.run(h, unit, sim_world);
 }
 
-pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, remove_all: i64) {
+pub fn remove_research<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i64,
+    remove_all: i64,
+    sim_world: &mut crate::World,
+) {
     Cancellation::Matching {
         technology: technology as i32,
         all: remove_all as u8 != 0,
         refunded: false,
         kept: Vec::new(),
     }
-    .run(h, unit);
+    .run(h, unit, sim_world);
 }
 
 impl UnitStep<'_> {
@@ -758,36 +785,42 @@ impl UnitStep<'_> {
 
 /// `ReplaceResearch(technology, new)`: the current research's effect switched (a hero counted), the queued
 /// entries of `technology` renamed (or, for no new technology, dropped), from the back.
-pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, new: i64) {
+pub fn replace_research<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i64,
+    new: i64,
+    sim_world: &mut crate::World,
+) {
     let (technology, new) = (long(technology), long(new));
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit);
+    super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit, sim_world);
     #[cfg(test)]
     {
-        let replace_current = long(h.read_record(unit, Query::Research)) == technology;
+        let replace_current = long(h.read_record(unit, Query::Research, sim_world)) == technology;
         if replace_current {
-            h.play_effect(unit, i64::from(new));
+            h.play_effect(unit, i64::from(new), sim_world);
             if i64::from(new) == TECH_NONE {
-                h.write_record(unit, Change::Field(Field::ProductionTime(0)));
+                h.write_record(unit, Change::Field(Field::ProductionTime(0)), sim_world);
             }
             if i64::from(new) != TECH_NONE {
-                let node = h.research_node(unit, i64::from(new));
+                let node = h.research_node(unit, i64::from(new), sim_world);
                 if node != 0 {
-                    HeroSlot::Reserve.apply(h, unit, node);
+                    HeroSlot::Reserve.apply(h, unit, node, sim_world);
                 }
             }
         }
-        let size = h.read_record(unit, Query::QueueSize);
+        let size = h.read_record(unit, Query::QueueSize, sim_world);
         if size as u64 == 0 {
             return;
         }
         let mut i = size - 1;
         while i >= 0 {
-            if long(h.read_record(unit, Query::Technology(i as usize))) == technology {
+            if long(h.read_record(unit, Query::Technology(i as usize), sim_world)) == technology {
                 if i64::from(new) != TECH_NONE {
-                    h.write_record(unit, Change::Field(Field::QueueTechnology(i as usize, new)));
+                    h.write_record(unit, Change::Field(Field::QueueTechnology(i as usize, new)), sim_world);
                 } else {
-                    h.write_record(unit, Change::Field(Field::RemoveProduction(i as usize)));
+                    h.write_record(unit, Change::Field(Field::RemoveProduction(i as usize)), sim_world);
                 }
             }
             i -= 1;
@@ -797,36 +830,44 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 
 /// `QueueResearchUncaptured(technology, front)`: an affordable, allowed entry (a hero within the limit) queued and
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
-pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
+pub fn queue_research<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i64,
+    front: bool,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
-    ProductionQueue::Enqueue { technology, front, capture: false }.run(h, unit);
+    ProductionQueue::Enqueue { technology, front, capture: false }.run(h, unit, sim_world);
     #[cfg(test)]
     {
         let (node, notice) = {
-            let node = h.read_record(unit, super::tech_cases::ResearchOffer(technology)).node;
-            if !h.can_afford(unit, node) {
+            let node = h.read_record(unit, super::tech_cases::ResearchOffer(technology), sim_world).node;
+            if !h.can_afford(unit, node, sim_world) {
                 return;
             }
-            match h.read_record(unit, ResearchAdmission(node)) {
+            match h.read_record(unit, ResearchAdmission(node), sim_world) {
                 Eligibility::Disallowed => return,
-                Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
+                Eligibility::CheckHeroes(limit) if h.hero_count(unit, sim_world) >= limit => return,
                 _ => {}
             }
-            let flag = h.read_record(unit, Query::JitManufacturing) != 0;
+            let flag = h.read_record(unit, Query::JitManufacturing, sim_world) != 0;
             let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
             let notice = h.production_edit(
                 unit,
                 if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) },
+                sim_world,
             );
-            HeroSlot::Reserve.apply(h, unit, node);
-            h.pay(unit, node);
+            HeroSlot::Reserve.apply(h, unit, node, sim_world);
+            h.pay(unit, node, sim_world);
             (node, notice)
         };
         let changed = {
-            let index = long(h.node_unit_class(unit, node));
-            let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index)) == 0;
-            if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4]) != 3 {
-                h.set_node_allowed(unit, node, false);
+            let index = long(h.node_unit_class(unit, node, sim_world));
+            let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index), sim_world) == 0;
+            if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4], sim_world) != 3
+            {
+                h.set_node_allowed(unit, node, false, sim_world);
                 true
             } else {
                 false
@@ -870,24 +911,24 @@ impl Stow {
             super::uck_dispatch::adjust_population(world, unit, cargo, false);
         }
     }
-    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        super::cu_misc::board_passenger(h, unit, cargo, self);
+        super::cu_misc::board_passenger(h, unit, cargo, self, sim_world);
         #[cfg(test)]
         {
             use super::cu_records::Trace;
-            let info = h.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.; 4]) as u64;
+            let info = h.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.; 4], sim_world) as u64;
             if info == 0 {
                 return;
             }
             let reason = self.reason(|| {
                 (
-                    h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4]) != 0,
-                    h.read_record(unit, Query::Class(ClassField::UnitType)),
+                    h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4], sim_world) != 0,
+                    h.read_record(unit, Query::Class(ClassField::UnitType), sim_world),
                 )
             });
             if let Some(reason) = reason {
-                h.record(Trace::SetOffMapReason, 0, info, i64::from(reason), 0, &mut [0.; 4]);
+                h.record(Trace::SetOffMapReason, 0, info, i64::from(reason), 0, &mut [0.; 4], sim_world);
             }
         }
     }
@@ -895,11 +936,18 @@ impl Stow {
 
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
-pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
-    if !(Admission::Load { cargo, ignore_room }).apply(h, unit) {
+pub fn load_cargo<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    cargo: u64,
+    ignore_room: bool,
+    arg3: bool,
+    sim_world: &mut crate::World,
+) -> i64 {
+    if !(Admission::Load { cargo, ignore_room }).apply(h, unit, sim_world) {
         return 7;
     }
-    finish_load(h, unit, cargo, arg3);
+    finish_load(h, unit, cargo, arg3, sim_world);
     0
 }
 
@@ -944,50 +992,59 @@ fn retain_passenger(step: &mut UnitStep<'_>, cargo: u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64) {
-    if let Some(cargo) =
-        TransferStep::Admit(AdmissionRequest::Fighter(created)).run(h.world_owner(), unit, TransferEnd::Plain)
-    {
-        finish_load(h, unit, cargo, false);
+pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64, sim_world: &mut crate::World) {
+    if let Some(cargo) = TransferStep::Admit(AdmissionRequest::Fighter(created)).run(
+        h.world_owner(),
+        unit,
+        TransferEnd::Plain,
+        sim_world,
+    ) {
+        finish_load(h, unit, cargo, false, sim_world);
     }
 }
 
-fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool) {
+fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool, sim_world: &mut crate::World) {
     #[cfg(test)]
     {
-        h.reference_other(unit, cargo);
-        if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
-            h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
-            h.reference_unit(unit);
+        h.reference_other(unit, cargo, sim_world);
+        if h.read_peer(unit, cargo, Query::Container, sim_world) as u64 != unit {
+            h.write_peer(unit, cargo, Change::Link(Link::Container, unit), sim_world);
+            h.reference_unit(unit, sim_world);
         }
     }
     #[cfg(test)]
-    h.take_off_map(unit, cargo);
-    Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo);
+    h.take_off_map(unit, cargo, sim_world);
+    Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo, sim_world);
     #[cfg(test)]
     {
-        h.cargo_added(unit, cargo, arg3);
-        h.notice_if_selected(unit, cargo);
+        h.cargo_added(unit, cargo, arg3, sim_world);
+        h.notice_if_selected(unit, cargo, sim_world);
     }
 }
 
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
 /// (reason 7), dies and counts as a dead unit.
-pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    if !Admission::Garrison(cargo).apply(h, unit) {
+pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) -> bool {
+    if !Admission::Garrison(cargo).apply(h, unit, sim_world) {
         return false;
     }
     #[cfg(test)]
-    h.take_off_map(unit, cargo);
-    Stow::Garrison.finish(h, unit, cargo);
-    h.kill_unit(cargo);
-    CargoLoss::Garrison(cargo).finish(h, unit);
+    h.take_off_map(unit, cargo, sim_world);
+    Stow::Garrison.finish(h, unit, cargo, sim_world);
+    h.kill_unit(cargo, sim_world);
+    CargoLoss::Garrison(cargo).finish(h, unit, sim_world);
     true
 }
 
 /// `AddGarrison(amount, population)`: the weight added (never below 0) and the population set, if it fits.
-pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, population: i64) -> bool {
-    Admission::Adjust { amount: long(amount), population: long(population) }.apply(h, unit)
+pub fn add_garrison<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    amount: i64,
+    population: i64,
+    sim_world: &mut crate::World,
+) -> bool {
+    Admission::Adjust { amount: long(amount), population: long(population) }.apply(h, unit, sim_world)
 }
 
 /// A replacement starts with its class garrison. Admit only the excess
@@ -1014,10 +1071,12 @@ enum Admission {
 }
 
 impl Admission {
-    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
+    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         {
-            TransferStep::Admit(AdmissionRequest::Ready(self)).run(_h.world_owner(), unit, TransferEnd::Plain).is_some()
+            TransferStep::Admit(AdmissionRequest::Ready(self))
+                .run(_h.world_owner(), unit, TransferEnd::Plain, sim_world)
+                .is_some()
         }
         #[cfg(test)]
         {
@@ -1092,17 +1151,20 @@ impl AdmissionRecords for super::step::UnitStep<'_> {
 #[cfg(test)]
 impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
     fn read(&mut self, query: Query) -> i32 {
-        long(self.0.read_record(self.1, query))
+        let sim_world = &mut crate::World::new();
+        long(self.0.read_record(self.1, query, sim_world))
     }
     fn cargo(&mut self, unit: u64, query: Query) -> i32 {
-        long(self.0.read_peer(self.1, unit, query))
+        let sim_world = &mut crate::World::new();
+        long(self.0.read_peer(self.1, unit, query, sim_world))
     }
     fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
         let weight = Query::Class(ClassField::Weight);
         (self.cargo(cargo, weight), self.cargo(cargo, weight))
     }
     fn store(&mut self, change: Change) {
-        self.0.write_record(self.1, change);
+        let sim_world = &mut crate::World::new();
+        self.0.write_record(self.1, change, sim_world);
     }
 }
 
@@ -1140,33 +1202,33 @@ impl CargoLoss {
     }
 
     #[cfg(not(test))]
-    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
-        super::cu_world::UnitRelease::Cargo { loss: self, dying: false }.run_release(h, unit.into());
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+        super::cu_world::UnitRelease::Cargo { loss: self, dying: false }.run_release(h, unit.into(), sim_world);
     }
 
     #[cfg(test)]
-    fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+    fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
         loop {
             let next = {
-                if let Some(count) = self.count(|swap| h.read_record(unit, swap)) {
-                    h.record_death(unit, count);
+                if let Some(count) = self.count(|swap| h.read_record(unit, swap, sim_world)) {
+                    h.record_death(unit, count, sim_world);
                 }
-                if matches!(self, Self::Garrison(_)) || h.read_record(unit, Query::CargoCount) == 0 {
+                if matches!(self, Self::Garrison(_)) || h.read_record(unit, Query::CargoCount, sim_world) == 0 {
                     return;
                 }
-                let last = h.read_record(unit, Query::CargoCount) - 1;
-                Some(h.read_record(unit, Query::Cargo(last as u32 as usize)) as u64)
+                let last = h.read_record(unit, Query::CargoCount, sim_world) - 1;
+                Some(h.read_record(unit, Query::Cargo(last as u32 as usize), sim_world) as u64)
             };
             let Some(cargo) = next else { return };
-            h.kill_unit(cargo);
+            h.kill_unit(cargo, sim_world);
             self = Self::Passengers { killed: Some(cargo) };
         }
     }
 }
 
 /// `KillCargo()`: every cargo unit killed (from the back) and counted in its player's statistics.
-pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    CargoLoss::Passengers { killed: None }.finish(h, unit);
+pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    CargoLoss::Passengers { killed: None }.finish(h, unit, sim_world);
 }
 
 /// Replacement searches from the front. Release and immediate unloading
@@ -1242,18 +1304,24 @@ impl Removal {
     }
 
     #[cfg(test)]
-    fn finish(self, h: &mut (impl CuHost + ?Sized), transport: Option<u64>, cargo: u64) -> Option<(u64, bool)> {
+    fn finish(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        transport: Option<u64>,
+        cargo: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<(u64, bool)> {
         let unit = transport?;
         let index = match self {
             Self::Release => {
-                let index = h.read_record(unit, CargoIndex::Last(cargo))?;
-                h.cargo_removed(unit, cargo);
+                let index = h.read_record(unit, CargoIndex::Last(cargo), sim_world)?;
+                h.cargo_removed(unit, cargo, sim_world);
                 index
             }
             Self::Unload(index) => index,
         };
-        let retained = h.write_record(unit, Change::UnloadCargo { cargo, index });
-        h.notice_if_selected(unit, 0);
+        let retained = h.write_record(unit, Change::UnloadCargo { cargo, index }, sim_world);
+        h.notice_if_selected(unit, 0, sim_world);
         Some((unit, retained))
     }
 }
@@ -1384,12 +1452,17 @@ struct Swap {
 
 impl CargoTransfer {
     #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    pub(super) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> bool {
         let end = match self {
             Self::Relink { old, .. } => TransferEnd::CheckPart(old),
             _ => TransferEnd::Plain,
         };
-        TransferStep::Begin(self).run(owner, unit, end).is_some()
+        TransferStep::Begin(self).run(owner, unit, end, sim_world).is_some()
     }
 
     fn prepare(self, step: &mut UnitStep<'_>) -> TransferStep {
@@ -1421,8 +1494,14 @@ impl CargoTransfer {
 
 impl TransferStep {
     #[cfg(not(test))]
-    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, end: TransferEnd<'_>) -> Option<u64> {
-        Transfer::Single(self).run(owner, unit, end)
+    fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        end: TransferEnd<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<u64> {
+        Transfer::Single(self).run(owner, unit, end, sim_world)
     }
 
     fn advance(
@@ -1589,49 +1668,56 @@ impl TransferStep {
 }
 
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
-pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    release_passenger(h, Some(unit), cargo);
+pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+    release_passenger(h, Some(unit), cargo, sim_world);
 }
 
-pub(super) fn release_passenger<H: CuHost + ?Sized>(h: &mut H, transport: Option<u64>, cargo: u64) {
+pub(super) fn release_passenger<H: CuHost + ?Sized>(
+    h: &mut H,
+    transport: Option<u64>,
+    cargo: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     TransferStep::Remove { transport, cargo, kind: Removal::Release }.run(
         h.world_owner(),
         transport.unwrap_or(cargo),
         TransferEnd::Plain,
+        sim_world,
     );
     #[cfg(test)]
     {
-        let Some((unit, _)) = Removal::Release.finish(h, transport, cargo) else { return };
-        h.dereference(unit, cargo);
-        h.unit_container_dereference(cargo);
-        h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
+        let Some((unit, _)) = Removal::Release.finish(h, transport, cargo, sim_world) else { return };
+        h.dereference(unit, cargo, sim_world);
+        h.unit_container_dereference(cargo, sim_world);
+        h.write_peer(unit, cargo, Change::Link(Link::Container, 0), sim_world);
     }
 }
 
 /// `ReplaceCargo(old, new)`: `new` takes `old`'s place aboard (the room adjusted, never below 0).
 #[cfg(test)]
-pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
-    let index = h.read_record(unit, CargoIndex::First(old));
-    let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight)));
+pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64, sim_world: &mut crate::World) {
+    let index = h.read_record(unit, CargoIndex::First(old), sim_world);
+    let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight), sim_world));
     let Some(index) = index else { return };
-    let room = long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(h.read_peer(
+    let room = long(h.read_record(unit, Query::CargoRoom, sim_world)).wrapping_add(long(h.read_peer(
         unit,
         old,
         Query::Class(ClassField::Weight),
+        sim_world,
     )));
-    h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    h.dereference(unit, old);
-    h.unit_container_dereference(old);
-    h.write_peer(unit, old, Change::Link(Link::Container, 0));
-    h.write_record(unit, Change::Link(Link::CargoAt(index), new));
+    h.write_record(unit, Change::Field(Field::CargoRoom(room)), sim_world);
+    h.dereference(unit, old, sim_world);
+    h.unit_container_dereference(old, sim_world);
+    h.write_peer(unit, old, Change::Link(Link::Container, 0), sim_world);
+    h.write_record(unit, Change::Link(Link::CargoAt(index), new), sim_world);
     let room = room.wrapping_sub(cost);
-    h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    h.write_record(unit, Change::Field(Field::CargoRoom(if room > 0 { room } else { 0 })));
-    h.reference_other(unit, new);
-    if h.read_peer(unit, new, Query::Container) as u64 != unit {
-        h.write_peer(unit, new, Change::Link(Link::Container, unit));
-        h.reference_unit(unit);
+    h.write_record(unit, Change::Field(Field::CargoRoom(room)), sim_world);
+    h.write_record(unit, Change::Field(Field::CargoRoom(if room > 0 { room } else { 0 })), sim_world);
+    h.reference_other(unit, new, sim_world);
+    if h.read_peer(unit, new, Query::Container, sim_world) as u64 != unit {
+        h.write_peer(unit, new, Change::Link(Link::Container, unit), sim_world);
+        h.reference_unit(unit, sim_world);
     }
 }
 
@@ -1641,11 +1727,11 @@ fn citizen(category: i64) -> bool {
 
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`
 #[cfg(test)]
-fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    if h.read_peer(unit, cargo, Query::Container) != 0 {
-        h.unit_container_dereference(cargo);
+fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+    if h.read_peer(unit, cargo, Query::Container, sim_world) != 0 {
+        h.unit_container_dereference(cargo, sim_world);
     }
-    h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
+    h.write_peer(unit, cargo, Change::Link(Link::Container, 0), sim_world);
 }
 
 #[cfg(not(test))]
@@ -1654,8 +1740,11 @@ pub(super) fn unload_by_id(
     unit: u64,
     id: i64,
     location: &[[f32; 4]; 4],
+    sim_world: &mut crate::World,
 ) -> u64 {
-    TransferStep::Passenger { id, location: *location }.run(owner, unit, TransferEnd::Plain).unwrap_or_default()
+    TransferStep::Passenger { id, location: *location }
+        .run(owner, unit, TransferEnd::Plain, sim_world)
+        .unwrap_or_default()
 }
 
 #[cfg(not(test))]
@@ -1665,62 +1754,71 @@ pub(super) fn release_from_building(
     id: u32,
     location: &[[f32; 4]; 4],
     yaw: f32,
+    sim_world: &mut crate::World,
 ) -> (u64, super::ucb_release::ReleaseOrders) {
     let mut orders = super::ucb_release::ReleaseOrders::Return;
     let end = TransferEnd::Land { yaw, orders: &mut orders };
-    let cargo = TransferStep::Passenger { id: i64::from(id), location: *location }.run(owner, unit, end);
+    let cargo = TransferStep::Passenger { id: i64::from(id), location: *location }.run(owner, unit, end, sim_world);
     (cargo.unwrap_or_default(), orders)
 }
 
 /// `UnloadCargoAt(index, location)`: the living cargo placed (an aircraft at cruise altitude unless at an air base),
 /// activated, idle; it leaves the list and its container; the answer is the cargo when something else still
 /// references it, else 0.
-pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
+pub fn unload_cargo_at<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    index: i64,
+    location: &[[f32; 4]; 4],
+    sim_world: &mut crate::World,
+) -> u64 {
     #[cfg(not(test))]
     {
         TransferStep::StartUnload { index: index as u32 as usize, location: *location }
-            .run(h.world_owner(), unit, TransferEnd::Plain)
+            .run(h.world_owner(), unit, TransferEnd::Plain, sim_world)
             .unwrap_or_default()
     }
     #[cfg(test)]
     {
         let (cargo, alive) = {
-            let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-            (cargo, long(h.read_peer(unit, cargo, Query::HitPoints)) > 0)
+            let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize), sim_world) as u64;
+            (cargo, long(h.read_peer(unit, cargo, Query::HitPoints, sim_world)) > 0)
         };
         if alive {
-            h.cargo_unloaded(unit, cargo);
-            h.set_unit_transformation(unit, cargo, location);
-            if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-                h.set_land_planet(cargo);
-                if !h.is_air_base(unit) {
+            h.cargo_unloaded(unit, cargo, sim_world);
+            h.set_unit_transformation(unit, cargo, location, sim_world);
+            if h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR != 0 {
+                h.set_land_planet(cargo, sim_world);
+                if !h.is_air_base(unit, sim_world) {
                     // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                     let mut t = *location;
-                    t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude);
-                    h.set_unit_transformation(unit, cargo, &t);
+                    t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude, sim_world);
+                    h.set_unit_transformation(unit, cargo, &t, sim_world);
                 }
             }
-            h.unloaded_activity(unit, cargo);
+            h.unloaded_activity(unit, cargo, sim_world);
         }
-        let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
-        if h.read_peer(unit, cargo, Query::IsHuman) == 0 && citizen(category) {
-            drop_container(h, unit, cargo);
+        let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category), sim_world);
+        if h.read_peer(unit, cargo, Query::IsHuman, sim_world) == 0 && citizen(category) {
+            drop_container(h, unit, cargo, sim_world);
         }
-        if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0
-            && (h.read_peer(unit, cargo, Query::IsHuman) != 0
-                || (h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR == 0
-                    && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
+        if long(h.read_peer(unit, cargo, Query::HitPoints, sim_world)) > 0
+            && (h.read_peer(unit, cargo, Query::IsHuman, sim_world) != 0
+                || (h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR == 0
+                    && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
+                        != UNIT_TYPE_SP15_SPACE_FIGHTER))
         {
-            h.unit_start_action(cargo, ACTION_IDLE);
-            h.unit_action_changed(unit, cargo);
+            h.unit_start_action(cargo, ACTION_IDLE, sim_world);
+            h.unit_action_changed(unit, cargo, sim_world);
         }
-        let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
-        if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
-            drop_container(h, unit, cargo);
+        let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category), sim_world);
+        if h.read_peer(unit, cargo, Query::IsHuman, sim_world) != 0 || !citizen(category) {
+            drop_container(h, unit, cargo, sim_world);
         }
-        let retained =
-            Removal::Unload(index as usize).finish(h, Some(unit), cargo).is_some_and(|(_, retained)| retained);
-        h.dereference(unit, cargo);
+        let retained = Removal::Unload(index as usize)
+            .finish(h, Some(unit), cargo, sim_world)
+            .is_some_and(|(_, retained)| retained);
+        h.dereference(unit, cargo, sim_world);
         if retained {
             cargo
         } else {
@@ -1770,8 +1868,14 @@ impl Passenger {
     }
 
     #[cfg(test)]
-    fn can_unload(self, h: &mut (impl CuHost + ?Sized), unit: u64, transport: bool) -> bool {
-        self.check.is_none_or(|check| transport && h.transport_has_room(unit, check))
+    fn can_unload(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        unit: u64,
+        transport: bool,
+        sim_world: &mut crate::World,
+    ) -> bool {
+        self.check.is_none_or(|check| transport && h.transport_has_room(unit, check, sim_world))
     }
 }
 
@@ -2061,8 +2165,13 @@ impl Manifest {
     }
 
     #[cfg(not(test))]
-    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
-        Transfer::Manifest(self).run(owner, unit, TransferEnd::Plain)
+    fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<u64> {
+        Transfer::Manifest(self).run(owner, unit, TransferEnd::Plain, sim_world)
     }
 }
 
@@ -2154,7 +2263,13 @@ impl CargoPass {
 
 #[cfg(not(test))]
 impl Transfer {
-    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut end: TransferEnd<'_>) -> Option<u64> {
+    fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut end: TransferEnd<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<u64> {
         use std::ops::ControlFlow::{Break, Continue};
         let (manifest, phase) = match self {
             Self::Single(step) => (None, Some(step)),
@@ -2163,26 +2278,29 @@ impl Transfer {
         let mut pass = CargoPass { manifest, phase, events: None };
         let mut matrix = identity();
         loop {
-            let call = owner.update(|world| pass.advance(world, unit, &mut end));
+            let call = pass.advance(sim_world, unit, &mut end);
             let callback = match call {
                 Break(result) => return result,
                 Continue(callback) => callback,
             };
             match callback {
-                Callback::Transfer(transfer) => transfer.deliver(owner),
+                Callback::Transfer(transfer) => transfer.deliver(owner, sim_world),
                 Callback::Search { placement, cargo, index } => {
                     // Only the tile walk reuses the previous placement.
                     if !matches!(pass.manifest, Some(Manifest::Tile { .. })) {
                         matrix = identity();
                     }
-                    if placement.find(owner, &mut matrix) {
+                    if placement.find(owner, &mut matrix, sim_world) {
                         pass.phase = Some(pass.manifest.as_mut().expect("passenger scan").placed(cargo, index, matrix));
                     }
                 }
-                Callback::Arrival(target) => {
-                    target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false)
-                }
-                Callback::Event(event) => event.deliver(owner),
+                Callback::Arrival(target) => target.emit(
+                    owner,
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
+                    false,
+                    sim_world,
+                ),
+                Callback::Event(event) => event.deliver(owner, sim_world),
                 Callback::Publish => {}
             }
         }
@@ -2191,62 +2309,90 @@ impl Transfer {
 
 #[cfg(not(test))]
 impl TransferCallback {
-    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         match self {
             Self::Place { cargo, mut location, lift } => {
                 if let Some(height) = lift {
                     location[2][3] += height;
                 }
-                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true);
+                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
             }
-            Self::Release(last) => last.finish(owner),
+            Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(),
             Self::Idle(cargo) => {
-                super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner);
-                super::uck_kinds::game::current_action(owner, cargo, false);
+                super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
+                super::uck_kinds::game::current_action(owner, cargo, false, sim_world);
             }
         }
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn unload_stored(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    Manifest::Stored { first: None }.run(owner, unit).unwrap_or(0)
+pub(super) fn unload_stored(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    Manifest::Stored { first: None }.run(owner, unit, sim_world).unwrap_or(0)
 }
 
 #[cfg(not(test))]
-pub(super) fn evacuate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, passengers: Vec<u64>) {
+pub(super) fn evacuate(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    passengers: Vec<u64>,
+    sim_world: &mut crate::World,
+) {
     if !passengers.is_empty() {
-        Manifest::Evacuate(passengers.into_iter()).run(owner, unit);
+        Manifest::Evacuate(passengers.into_iter()).run(owner, unit, sim_world);
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn no_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
-    Manifest::NoPower(tile).run(owner, unit);
+pub(super) fn no_power(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    tile: [i32; 2],
+    sim_world: &mut crate::World,
+) {
+    Manifest::NoPower(tile).run(owner, unit, sim_world);
 }
 
 /// Scan the current passengers from the tail, preserving the starting
 /// transport eligibility even if a placement changes the carrier class.
 #[cfg(not(test))]
-pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
+pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: i64,
+    y: i64,
+    corners: bool,
+    sim_world: &mut crate::World,
+) {
     let walk = UnloadWalk { index: None, arrival: None };
-    Manifest::Tile { walk, transport: None, at: (x, y, corners) }.run(h.world_owner(), unit);
+    Manifest::Tile { walk, transport: None, at: (x, y, corners) }.run(h.world_owner(), unit, sim_world);
 }
 
 #[cfg(test)]
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
-pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
+pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: i64,
+    y: i64,
+    corners: bool,
+    sim_world: &mut crate::World,
+) {
     let mut m = identity();
-    let transport = h.read_record(unit, UnloadStart);
+    let transport = h.read_record(unit, UnloadStart, sim_world);
     let mut walk = UnloadWalk { index: None, arrival: None };
     loop {
-        let action = h.read_record(unit, walk);
+        let action = h.read_record(unit, walk, sim_world);
         walk.arrival = None;
         let passenger = match action {
             UnloadAction::Arrival(target) => {
-                h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4]);
+                h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4], sim_world);
                 continue;
             }
             UnloadAction::Done => break,
@@ -2255,20 +2401,20 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
         let cargo = passenger.cargo;
         let i = passenger.index;
         walk.index = Some(i - 1);
-        if !passenger.can_unload(h, unit, transport) {
+        if !passenger.can_unload(h, unit, transport, sim_world) {
             continue;
         }
         let search = UnloadSearch { cargo, transport, at: Some((x, y, corners)) };
-        if let Some(p) = h.read_record(unit, search) {
-            if h.find_placement(&p, &mut m) {
-                h.unload_cargo_at(unit, i, &m);
+        if let Some(p) = h.read_record(unit, search, sim_world) {
+            if h.find_placement(&p, &mut m, sim_world) {
+                h.unload_cargo_at(unit, i, &m, sim_world);
                 walk.arrival = Some(cargo);
             }
         } else {
-            h.release_cargo(unit, cargo);
+            h.release_cargo(unit, cargo, sim_world);
         }
     }
-    h.report_unload_failure(unit, transport);
+    h.report_unload_failure(unit, transport, sim_world);
 }
 
 /// A live passenger needs a placement search. Dead passengers still
@@ -2306,34 +2452,40 @@ impl ImmediateUnload {
         Some(Self { cargo, index, placement })
     }
 
-    pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64) -> bool {
-        self.place(h, unit, &mut identity())
+    pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> bool {
+        self.place(h, unit, &mut identity(), sim_world)
     }
 
-    fn place(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64, matrix: &mut [[f32; 4]; 4]) -> bool {
+    fn place(
+        self,
+        h: &mut (impl CuCargoHost + ?Sized),
+        unit: u64,
+        matrix: &mut [[f32; 4]; 4],
+        sim_world: &mut crate::World,
+    ) -> bool {
         let Some(placement) = self.placement else {
-            h.release_cargo(unit, self.cargo);
+            h.release_cargo(unit, self.cargo, sim_world);
             return true;
         };
-        if !h.find_placement(&placement, matrix) {
+        if !h.find_placement(&placement, matrix, sim_world) {
             return false;
         }
-        h.unload_cargo_at(unit, self.index, matrix);
+        h.unload_cargo_at(unit, self.index, matrix, sim_world);
         true
     }
 }
 
 /// `UnloadCargoNow(cargo)`: unload next to the transport or release a dead passenger.
 #[cfg(test)]
-fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let transport = h.read_record(unit, UnloadStart);
-    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
+fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) -> bool {
+    let transport = h.read_record(unit, UnloadStart, sim_world);
+    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo), sim_world) else { return false };
     let index = passenger.index;
-    if !passenger.can_unload(h, unit, transport) {
+    if !passenger.can_unload(h, unit, transport, sim_world) {
         return false;
     }
-    let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None });
-    ImmediateUnload { cargo, index, placement }.run(h, unit)
+    let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None }, sim_world);
+    ImmediateUnload { cargo, index, placement }.run(h, unit, sim_world)
 }
 
 #[derive(Clone, Copy)]
@@ -2410,13 +2562,16 @@ impl BuildQueue for UnitStep<'_> {
 #[cfg(test)]
 impl<H: CuHost + ?Sized> BuildQueue for (&mut H, u64) {
     fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
-        self.0.read_record(self.1, query)
+        let sim_world = &mut crate::World::new();
+        self.0.read_record(self.1, query, sim_world)
     }
     fn hold(&mut self, target: u64) {
-        self.0.reference_other(self.1, target);
+        let sim_world = &mut crate::World::new();
+        self.0.reference_other(self.1, target, sim_world);
     }
     fn edit(&mut self, change: Change) {
-        self.0.write_record(self.1, change);
+        let sim_world = &mut crate::World::new();
+        self.0.write_record(self.1, change, sim_world);
     }
 }
 
@@ -2501,19 +2656,18 @@ impl BuildOrder {
     }
 
     #[cfg(not(test))]
-    pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.run(&mut super::cu_body::game::Game::for_owner(owner), BuildAction::Append);
+    pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        self.run(&mut super::cu_body::game::Game::for_owner(owner), BuildAction::Append, sim_world);
     }
 
     #[cfg(not(test))]
-    pub(super) fn repair(self, h: &mut (impl CuHost + ?Sized)) {
-        self.run(h, BuildAction::Repair);
+    pub(super) fn repair(self, h: &mut (impl CuHost + ?Sized), sim_world: &mut crate::World) {
+        self.run(h, BuildAction::Repair, sim_world);
     }
 
     #[cfg(not(test))]
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), mut action: BuildAction) {
-        while let Some(Repair { worker, target, finished }) = h.world_owner().update(|world| self.issue(world, action))
-        {
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), mut action: BuildAction, sim_world: &mut crate::World) {
+        while let Some(Repair { worker, target, finished }) = self.issue(sim_world, action) {
             // Callbacks can replace either saved ID. Keep the resolved
             // handles, but re-read queue contents after each interruption.
             self = Self::Direct { unit: worker, target };
@@ -2521,8 +2675,8 @@ impl BuildOrder {
                 action = BuildAction::AfterDelivery;
                 continue;
             };
-            pass.resume(h.world_owner(), worker, callback);
-            interrupt_worker(h, worker);
+            pass.resume(h.world_owner(), worker, callback, sim_world);
+            interrupt_worker(h, worker, sim_world);
             action = BuildAction::Prioritize;
         }
     }
@@ -2530,29 +2684,29 @@ impl BuildOrder {
 
 /// `OrderRepair(target)`: save the current target before interrupting its goal.
 /// The callbacks may change the queue, so resolve the target's index afterwards.
-pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
+pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
     #[cfg(test)]
     {
         (&mut *h, unit).save_current();
-        h.drop_finished_goals(unit);
-        interrupt_worker(h, unit);
+        h.drop_finished_goals(unit, sim_world);
+        interrupt_worker(h, unit, sim_world);
         (h, unit).prioritize(target);
     }
     #[cfg(not(test))]
-    BuildOrder::Direct { unit, target }.repair(h);
+    BuildOrder::Direct { unit, target }.repair(h, sim_world);
 }
-fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.clear_goals(unit);
-    h.start_action(unit, ACTION_IDLE);
-    h.action_changed(unit);
+fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    h.clear_goals(unit, sim_world);
+    h.start_action(unit, ACTION_IDLE, sim_world);
+    h.action_changed(unit, sim_world);
 }
 
 /// `AddBuildTarget(target)`: append unless already queued.
-pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
+pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
     #[cfg(test)]
     (h, unit).append(target);
     #[cfg(not(test))]
-    BuildOrder::Direct { unit, target }.run(h, BuildAction::Append);
+    BuildOrder::Direct { unit, target }.run(h, BuildAction::Append, sim_world);
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
@@ -2564,10 +2718,10 @@ pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
 }
 
 #[cfg(test)]
-pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    if h.read_record(unit, Query::ContactMissing(other)) != 0 {
-        h.reference_other(unit, other);
-        h.write_record(unit, Change::Field(Field::AddContact(other)));
+pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
+    if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
+        h.reference_other(unit, other, sim_world);
+        h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);
     }
 }
 

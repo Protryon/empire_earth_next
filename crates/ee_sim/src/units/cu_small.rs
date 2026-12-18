@@ -22,19 +22,24 @@ use crate::units::unit_calls::{NodeEdit, NodeRelease};
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 #[cfg(test)]
-fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.reset_complex(unit);
-    h.reset_unit(unit);
-    h.reset_rts(unit);
-    h.write_record(unit, Change::Field(Field::Invalidate));
+fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    h.reset_complex(unit, sim_world);
+    h.reset_unit(unit, sim_world);
+    h.reset_rts(unit, sim_world);
+    h.write_record(unit, Change::Field(Field::Invalidate), sim_world);
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
 #[cfg(test)]
-fn last_dereference(h: &mut (impl CuHost + ?Sized), unit: u64, pending: super::cu_life::PendingModelRelease) {
-    h.free_node(unit);
-    h.clear_references(unit);
-    Destruction::parts(pending.key).run(h, unit, &mut UnitLifecycle);
+fn last_dereference(
+    h: &mut (impl CuHost + ?Sized),
+    unit: u64,
+    pending: super::cu_life::PendingModelRelease,
+    sim_world: &mut crate::World,
+) {
+    h.free_node(unit, sim_world);
+    h.clear_references(unit, sim_world);
+    Destruction::parts(pending.key).run(h, unit, &mut UnitLifecycle, sim_world);
 }
 
 /// Changing the placed model can destroy a collision entry. Do this outside
@@ -192,7 +197,13 @@ impl Destruction {
         }
     }
 
-    fn run(self, #[cfg(test)] h: &mut (impl CuHost + ?Sized), #[cfg(test)] unit: u64, lifecycle: &mut UnitLifecycle) {
+    fn run(
+        self,
+        #[cfg(test)] h: &mut (impl CuHost + ?Sized),
+        #[cfg(test)] unit: u64,
+        lifecycle: &mut UnitLifecycle,
+        sim_world: &mut crate::World,
+    ) {
         type NoProjection = fn(&crate::world::unit::Units, &crate::world::unit::Unit);
         let _ = ReleaseStep::<NoProjection>::Destroy(self).drive(
             #[cfg(test)]
@@ -200,6 +211,7 @@ impl Destruction {
             #[cfg(test)]
             unit,
             lifecycle,
+            sim_world,
         );
     }
 }
@@ -247,6 +259,7 @@ impl<F> ReleaseStep<F> {
         #[cfg(test)] h: &mut (impl CuHost + ?Sized),
         #[cfg(test)] unit: u64,
         lifecycle: &mut UnitLifecycle,
+        sim_world: &mut crate::World,
     ) -> Option<R>
     where
         F: FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
@@ -254,7 +267,7 @@ impl<F> ReleaseStep<F> {
         use std::ops::ControlFlow::{Break, Continue};
         let mut order = matches!(self, Self::Destroy(Destruction::Pool)).then(ReleaseOrder::default);
         loop {
-            let work = match lifecycle.records(|world| self.advance(world, &mut order)) {
+            let work = match lifecycle.records(|world| self.advance(world, &mut order), sim_world) {
                 Break(snapshot) => return snapshot,
                 Continue(work) => work,
             };
@@ -272,7 +285,7 @@ impl<F> ReleaseStep<F> {
                 }
                 Boundary::Parts(id, effects, Detached::Effects(items)) => {
                     #[cfg(not(test))]
-                    items.release(lifecycle.owner);
+                    items.release(lifecycle.owner, sim_world);
                     #[cfg(test)]
                     assert!(items.items.is_empty(), "a fixture with live effects needs an effect manager");
                     Destruction::Parts { id, effects, placement: None }
@@ -283,7 +296,7 @@ impl<F> ReleaseStep<F> {
                     #[cfg(test)]
                     let empty = {
                         let _ = (model, models);
-                        h.clear_model(unit);
+                        h.clear_model(unit, sim_world);
                         ModelPlacement::cleared()
                     };
                     Destruction::Parts { id, effects, placement: Some(empty) }
@@ -293,7 +306,7 @@ impl<F> ReleaseStep<F> {
                     // registered until all queues have completed.
                     #[cfg(not(test))]
                     for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::ScopedGoals(lifecycle.owner));
+                        queue.clear_owned(&mut crate::units::goals::ScopedGoals(lifecycle.owner), sim_world);
                     }
                     #[cfg(test)]
                     assert!(queues.into_iter().all(|q| q.is_empty()), "live goal destruction requires a world owner");
@@ -357,59 +370,63 @@ fn detach(
 
 /// `ReleaseSound()`: the playing sound released.
 #[cfg(test)]
-pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if h.read_record(unit, Query::HasSound) != 0 {
-        h.dereference_sound(unit);
+pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    if h.read_record(unit, Query::HasSound, sim_world) != 0 {
+        h.dereference_sound(unit, sim_world);
     }
-    h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(0))));
+    h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(0))), sim_world);
 }
 
 /// `SetSound(sound)`: the old sound released, the new one kept (referenced).
 #[cfg(test)]
-pub fn set_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sound: u64) {
-    release_sound(h, unit);
-    h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(sound))));
+pub fn set_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sound: u64, sim_world: &mut crate::World) {
+    release_sound(h, unit, sim_world);
+    h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(sound))), sim_world);
     if sound != 0 {
-        h.reference_sound(unit);
+        h.reference_sound(unit, sim_world);
     }
 }
 
 /// `ReleaseHealEffect()`: the heal effect destroyed and its handle cleared.
-pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    super::cu_world::AttachedEffect::Heal.release(h, unit);
+pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    super::cu_world::AttachedEffect::Heal.release(h, unit, sim_world);
 }
 
 /// `HoldUnit(other)`: the other unit referenced, held by this one and kept in the growth order.
-pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
     #[cfg(test)]
     {
-        h.reference_other(unit, other);
-        h.hold_peer(unit, other);
-        h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
+        h.reference_other(unit, other, sim_world);
+        h.hold_peer(unit, other, sim_world);
+        h.write_record(unit, Change::Link(Link::HoldByGrowth, other), sim_world);
     }
     #[cfg(not(test))]
-    PendingLink::run(h.world_owner(), other, |step| PendingLink::hold(step, unit));
+    PendingLink::run(h.world_owner(), other, |step| PendingLink::hold(step, unit), sim_world);
 }
 
 /// `ClearAllGoalQueues()`.
-pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    clear_actor_queues(h, super::goals::QueueActor::Handle(unit));
+    clear_actor_queues(h, super::goals::QueueActor::Handle(unit), sim_world);
     #[cfg(test)]
     {
         let mut i = 0;
-        while i < h.goal_queue_count(unit) {
-            h.clear_goal_queue(unit, i);
+        while i < h.goal_queue_count(unit, sim_world) {
+            h.clear_goal_queue(unit, i, sim_world);
             i += 1;
         }
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
+pub(crate) fn clear_actor_queues<H: CuHost + ?Sized>(
+    h: &mut H,
+    mut actor: super::goals::QueueActor,
+    sim_world: &mut crate::World,
+) {
     let mut index = 0;
-    while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index) {
-        super::cu_misc::finish_queue_clear(h, unit, index as u32);
+    while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index, sim_world) {
+        super::cu_misc::finish_queue_clear(h, unit, index as u32, sim_world);
         if matches!(actor, super::goals::QueueActor::Live(_)) {
             actor = super::goals::QueueActor::Handle(unit);
         }
@@ -418,44 +435,55 @@ pub(crate) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super
 }
 
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
-pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.sight_on_here(unit);
-    show_finished_part(h, unit);
+pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    h.sight_on_here(unit, sim_world);
+    show_finished_part(h, unit, sim_world);
 }
 
-pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
     {
         use super::cu_records::RecordQuery;
         use crate::app::minimap::live::{Movement, UnitDot};
-        let dot = super::rec::with_world_unit_in(h.world_owner(), unit, |world, _, record| {
-            let local = super::cu_view::LocalOwnership.resolve(world, unit);
-            if local.viewer.is_none_or(|viewer| viewer == local.owner) {
-                return None;
-            }
-            UnitDot::read(world, record)
-        })
+        let dot = super::rec::with_world_unit_in(
+            h.world_owner(),
+            unit,
+            |world, _, record| {
+                let local = super::cu_view::LocalOwnership.resolve(world, unit);
+                if local.viewer.is_none_or(|viewer| viewer == local.owner) {
+                    return None;
+                }
+                UnitDot::read(world, record)
+            },
+            sim_world,
+        )
         .flatten();
         if let Some(dot) = dot {
             dot.apply(Movement::Show);
         }
     }
     #[cfg(test)]
-    if h.not_current_player(unit) {
-        h.show_on_minimap(unit);
+    if h.not_current_player(unit, sim_world) {
+        h.show_on_minimap(unit, sim_world);
     }
 }
 
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
-pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    h.write_record(unit, super::cu_records::Change::IgnoreTarget(target));
+pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
+    h.write_record(unit, super::cu_records::Change::IgnoreTarget(target), sim_world);
     #[cfg(test)]
-    h.record(super::cu_records::Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.; 4]);
+    h.record(super::cu_records::Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.; 4], sim_world);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
-pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, check_location: bool) -> bool {
-    let ignored = h.write_record(unit, super::cu_records::Change::CheckIgnored { target, check_location });
+pub fn is_target_ignored<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    check_location: bool,
+    sim_world: &mut crate::World,
+) -> bool {
+    let ignored = h.write_record(unit, super::cu_records::Change::CheckIgnored { target, check_location }, sim_world);
     #[cfg(test)]
     h.record(
         super::cu_records::Trace::CaptureIgnored,
@@ -464,21 +492,22 @@ pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, 
         i64::from(ignored),
         i64::from(check_location),
         &mut [0.; 4],
+        sim_world,
     );
     ignored
 }
 
 /// Record the reachability decision after the path and link queries.
 #[cfg(test)]
-pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let result = h.world_can_reach(unit, target);
-    h.capture_can_reach(unit, target, result);
+pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
+    let result = h.world_can_reach(unit, target, sim_world);
+    h.capture_can_reach(unit, target, result, sim_world);
     result
 }
 
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.
-pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64) {
-    h.set_animation_model(unit, frame as u32);
+pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64, sim_world: &mut crate::World) {
+    h.set_animation_model(unit, frame as u32, sim_world);
 }
 
 /// Snapshot slot order once. A destructor may retire other units and even
@@ -523,19 +552,25 @@ pub mod game {
         unit: u64,
         generation: Option<UnitId>,
         inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+        sim_world: &mut crate::World,
     ) -> Option<R> {
-        ReleaseStep::Holder { unit, generation, inspect }.drive(&mut super::super::eu_more::Game::for_owner(owner))
+        ReleaseStep::Holder { unit, generation, inspect }
+            .drive(&mut super::super::eu_more::Game::for_owner(owner), sim_world)
     }
-    pub fn release_pool(owner: &dyn GameWorld) {
-        Destruction::Pool.run(&mut super::super::eu_more::Game::for_owner(owner));
+    pub fn release_pool(owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        Destruction::Pool.run(&mut super::super::eu_more::Game::for_owner(owner), sim_world);
     }
-    pub(in crate::units) fn release_simple(owner: &dyn GameWorld, unit: u64) {
+    pub(in crate::units) fn release_simple(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         Destruction::Node(NodeTarget::Simple(unit), NodeEdit::Begin)
-            .run(&mut super::super::eu_more::Game::for_owner(owner));
+            .run(&mut super::super::eu_more::Game::for_owner(owner), sim_world);
     }
-    pub(in crate::units) fn release_complex(owner: &dyn GameWorld, model: crate::units::cu_life::PendingModelRelease) {
+    pub(in crate::units) fn release_complex(
+        owner: &dyn GameWorld,
+        model: crate::units::cu_life::PendingModelRelease,
+        sim_world: &mut crate::World,
+    ) {
         Destruction::Node(NodeTarget::Complex(model.key), NodeEdit::clear(model))
-            .run(&mut super::super::eu_more::Game::for_owner(owner));
+            .run(&mut super::super::eu_more::Game::for_owner(owner), sim_world);
     }
 }
 
@@ -663,7 +698,16 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
+        fn record(
+            &mut self,
+            op: Trace,
+            unit: u64,
+            a: u64,
+            b: i64,
+            c: i64,
+            _f: &mut [f32; 4],
+            _sim_world: &crate::World,
+        ) -> i64 {
             assert_eq!(unit, self.live.unwrap_or(1));
             if self.live.is_some() {
                 rec::with_unit(unit, |u| {
@@ -824,10 +868,11 @@ mod tests {
 
     #[test]
     fn clear_and_last_dereference_in_order() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        clear(&mut r, 1);
+        clear(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::ResetComplex, Trace::ResetUnit, Trace::ResetRts, Trace::SetInvalidate]);
-        let unit = crate::units::eu_more::allocate_unit(true);
+        let unit = crate::units::eu_more::allocate_unit(true, sim_world);
         let id = rec::with_units_mut(|units| {
             let id = units.id_of_handle(unit).unwrap();
             let u = units.get_mut(id).unwrap();
@@ -837,7 +882,7 @@ mod tests {
         });
         let mut r = Rec { live: Some(unit), ..Rec::default() };
         let pending = super::super::step::UnitStep::live(unit, super::super::cu_life::PendingModelRelease::free_parts);
-        last_dereference(&mut r, unit, pending);
+        last_dereference(&mut r, unit, pending, sim_world);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
         assert!(rec::with_unit(unit, |_| ()).is_none());
         assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
@@ -919,8 +964,9 @@ mod tests {
 
     #[test]
     fn sounds_are_released_before_the_new_one_is_kept() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec { answers: vec![(Trace::Read(Query::HasSound), 1)], ..Default::default() };
-        set_sound(&mut r, 1, 0x50);
+        set_sound(&mut r, 1, 0x50, sim_world);
         assert_eq!(
             r.log,
             [
@@ -932,17 +978,18 @@ mod tests {
             ]
         );
         let mut r = Rec::default();
-        set_sound(&mut r, 1, 0);
+        set_sound(&mut r, 1, 0, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::HasSound), Trace::SetSound, Trace::SetSound]);
     }
 
     #[test]
     fn the_heal_effect_is_destroyed_only_when_there_is_one() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        release_heal_effect(&mut r, 1);
+        release_heal_effect(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::NoHealEffect), Trace::DestroyHealEffect, Trace::SetClearHeal]);
         let mut r = Rec { answers: vec![(Trace::Read(Query::NoHealEffect), 1)], ..Default::default() };
-        release_heal_effect(&mut r, 1);
+        release_heal_effect(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::NoHealEffect)]);
     }
 
@@ -968,43 +1015,47 @@ mod tests {
 
     #[test]
     fn holding_queues_and_parts() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        hold_unit(&mut r, 1, 7);
+        hold_unit(&mut r, 1, 7, sim_world);
         assert_eq!(ops(&r), [Trace::ReferenceOther, Trace::HoldPeer, Trace::Link(Link::HoldByGrowth)]);
         assert!(r.log[..3].iter().all(|e| e.1 == 7));
         let mut r = Rec { queues: 2, ..Default::default() };
-        clear_all_goal_queues(&mut r, 1);
+        clear_all_goal_queues(&mut r, 1, sim_world);
         let cleared: Vec<i64> = r.log.iter().filter(|e| e.0 == Trace::ClearGoalQueue).map(|e| e.2).collect();
         assert_eq!(cleared, [0, 1]);
         let mut r = Rec { answers: vec![(Trace::NotCurrentPlayer, 1)], ..Default::default() };
-        part_finished(&mut r, 1);
+        part_finished(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::SightOnHere, Trace::NotCurrentPlayer, Trace::ShowOnMinimap]);
     }
 
     #[test]
     fn the_combat_world_wrappers_record_each_answer_after_it() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec { answers: vec![(Trace::TargetIgnored, 1)], ..Default::default() };
-        assert!(is_target_ignored(&mut r, 1, 9, true));
+        assert!(is_target_ignored(&mut r, 1, 9, true, sim_world));
         assert_eq!(r.log, [(Trace::TargetIgnored, 9, 1, 0), (Trace::CaptureIgnored, 9, 1, 1)]);
         let mut r = Rec::default();
-        assert!(!reach(&mut r, 1, 9));
+        assert!(!reach(&mut r, 1, 9, sim_world));
         assert_eq!(r.log, [(Trace::WorldCanReach, 9, 0, 0), (Trace::SCaptureCanReach, 9, 0, 0)]);
         let mut r = Rec::default();
-        ignore_target(&mut r, 1, 9);
+        ignore_target(&mut r, 1, 9, sim_world);
         assert_eq!(ops(&r), [Trace::IgnoreTarget, Trace::CaptureIgnore]);
     }
 
     #[test]
     fn the_animation_frame() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        set_animation_frame(&mut r, 1, 7);
+        set_animation_frame(&mut r, 1, 7, sim_world);
         assert_eq!(r.log, [(Trace::SetAnimationModel, 0, 0, 0), (Trace::SetModelFrame, 0, 7, 0)]);
     }
 
     #[test]
     fn the_insurance_line_is_built_in_the_originals_order() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        r.insurance_notice(1, 0x60, 3, 100);
+        r.insurance_notice(1, 0x60, 3, 100, sim_world);
         assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
     }

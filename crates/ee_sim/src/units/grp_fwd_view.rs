@@ -40,44 +40,54 @@ impl Target<'_> {
 }
 
 impl crate::units::uh_body::game::UhGame<'_> {
-    pub(super) fn can_deliver(&mut self, unit: u32, site: u32, check_load: bool) -> bool {
-        UnitQueries::order(unit).inspect_target_for(self.0, |order| {
-            crate::units::uh_body::accepts_delivery(
-                order.world,
-                order.handle,
-                order.target(site),
-                check_load.then_some(unit),
-            )
-        })
+    pub(super) fn can_deliver(&mut self, unit: u32, site: u32, check_load: bool, sim_world: &crate::World) -> bool {
+        UnitQueries::order(unit).inspect_target_for(
+            self.0,
+            |order| {
+                crate::units::uh_body::accepts_delivery(
+                    order.world,
+                    order.handle,
+                    order.target(site),
+                    check_load.then_some(unit),
+                )
+            },
+            sim_world,
+        )
     }
 }
 impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'_> {
-    fn start_unit_action(&mut self, id: u32, action: OrderAction) {
-        super::cu_body::CommandChange::Order { id, request: action }.run(self.0);
+    fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World) {
+        super::cu_body::CommandChange::Order { id, request: action }.run(self.0, sim_world);
     }
-    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
+    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64 {
         let Ok(slot) = u16::try_from(kind) else { return 0 };
-        crate::units::uck_dispatch::game::create_from_slot(self.0, crate::ids::ClassId::new(slot), tile, player)
-            .unwrap_or(0) as u64
+        crate::units::uck_dispatch::game::create_from_slot(
+            self.0,
+            crate::ids::ClassId::new(slot),
+            tile,
+            player,
+            sim_world,
+        )
+        .unwrap_or(0) as u64
     }
-    fn add_build_target(&mut self, id: u32, target: u32) {
-        super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0);
+    fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
+        super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);
     }
-    fn order_repair(&mut self, id: u32, target: u32) {
+    fn order_repair(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
         super::cu_cargo::BuildOrder::Linked { part: id, target }
-            .repair(&mut super::cu_body::game::Game::for_owner(self.0));
+            .repair(&mut super::cu_body::game::Game::for_owner(self.0), sim_world);
     }
-    fn set_goal(&mut self, id: u32, goal: u64) {
-        crate::units::goals::set_order_goal(self.0, id, goal);
+    fn set_goal(&mut self, id: u32, goal: u64, sim_world: &mut crate::World) {
+        crate::units::goals::set_order_goal(self.0, id, goal, sim_world);
     }
-    fn load_valid(&mut self, goal: u64) -> bool {
-        crate::units::load::is_valid(self.0, goal)
+    fn load_valid(&mut self, goal: u64, sim_world: &crate::World) -> bool {
+        crate::units::load::is_valid(self.0, goal, sim_world)
     }
-    fn delete_goal(&mut self, goal: u64) {
-        crate::units::goal_obj::delete_goal_in(self.0, goal);
+    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
+        crate::units::goal_obj::delete_goal_in(self.0, goal, sim_world);
     }
-    fn goal_clone(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_goal_in(self.0, goal)
+    fn goal_clone(&mut self, goal: u64, sim_world: &mut crate::World) -> u64 {
+        crate::units::goal_obj::clone_goal_in(self.0, goal, sim_world)
     }
 }
 

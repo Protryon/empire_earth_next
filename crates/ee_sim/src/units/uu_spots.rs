@@ -46,8 +46,8 @@ fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// `EEGetAttackPart` (0x246f93): of the target's linked pieces (from the first), the nearest the unit may attack: the
 /// first piece when it is not left out, then any later piece not left out that is nearer (the first later one always
 /// takes it).
-pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64 {
-    h.read_placement(|reader| attack_piece(reader, unit, target))
+pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &crate::World) -> u64 {
+    h.read_placement(|reader| attack_piece(reader, unit, target), sim_world)
 }
 
 pub(crate) fn attack_part_in(world: &crate::World, unit: u64, target: u64) -> u64 {
@@ -96,7 +96,13 @@ fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, t
 /// four corners), nearest the unit first (MSVC's `std::sort`: an insertion sort of eight), the first the unit can stand
 /// on clear of the trees on its tile and of the living blockers near the target; the target's own point when none is.
 /// `out` gets the spot's x and y (the target's point, all three).
-pub fn find_open_spot<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
+pub fn find_open_spot<H: SearchHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    out: &mut [f32; 3],
+    _sim_world: &crate::World,
+) -> bool {
     h.search_terrain(|h| {
         let me = h.record(unit);
         let other = h.record(target);
@@ -173,13 +179,14 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
     target: u64,
     other: UuView,
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
     if other.0.stats_max_velocity > 0.0 {
-        return find_open_spot(h, unit, target, out);
+        return find_open_spot(h, unit, target, out, sim_world);
     }
-    let me = UuView(h.unit(unit));
+    let me = UuView(h.unit(unit, sim_world));
     let size = other.class().tile_size();
-    let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true);
+    let mut tiles = tiles_around(h, unit, target, other.tile_x(), other.tile_y(), size, 1, 0, true, sim_world);
     h.search_terrain(|reader| {
         let mut keyed: Vec<(bool, Tile)> = {
             let area = reader.path_area([me.tile_x(), me.tile_y()]);
@@ -215,7 +222,7 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
     if tiles.is_empty() {
         return false;
     }
-    pick_tile_near(h, &tiles, unit, target, false, out)
+    pick_tile_near(h, &tiles, unit, target, false, out, sim_world)
 }
 
 /// `EEFindNextFreeTile` (0x24899b): a free tile around the target (the nearest piece of a linked target, its own ring
@@ -243,21 +250,31 @@ pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
     unit: u64,
     target: FreeTileTarget,
     out: &mut [f32; 3],
+    sim_world: &crate::World,
 ) -> bool {
     let FreeTileTarget { piece, outer, record: p } = target;
-    let tiles = tiles_around(h, unit, piece, p.tile_x(), p.tile_y(), p.class().tile_size(), 1, 0, outer);
-    pick_tile_near(h, &tiles, unit, piece, false, out)
+    let tiles = tiles_around(h, unit, piece, p.tile_x(), p.tile_y(), p.class().tile_size(), 1, 0, outer, sim_world);
+    pick_tile_near(h, &tiles, unit, piece, false, out, sim_world)
 }
 
 /// `EEGetWallSideTiles` (0x248a15): the tiles on the unit's side of the target's wall (or gate) line: the plane
 /// through the line's ends and a point 10 above the last (a wall's line from its tile, extended, when longer than
 /// three tiles).
-pub fn wall_side_tiles<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, tiles: &mut Vec<Tile>) {
-    let (t, endpoints) = h.read_placement(|view| {
-        let t = view.record(target);
-        let gate = t.class().category() == crate::units::uu::k::UU_CATEGORY_GATE;
-        (t, gate.then(|| view.gate_points(target)))
-    });
+pub fn wall_side_tiles<H: SearchHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    tiles: &mut Vec<Tile>,
+    sim_world: &crate::World,
+) {
+    let (t, endpoints) = h.read_placement(
+        |view| {
+            let t = view.record(target);
+            let gate = t.class().category() == crate::units::uu::k::UU_CATEGORY_GATE;
+            (t, gate.then(|| view.gate_points(target)))
+        },
+        sim_world,
+    );
     let cls = t.class();
     if endpoints.is_none() && !cls.is_wall() {
         return;
@@ -266,7 +283,14 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64
         (ends[0], ends[1])
     } else {
         let mut line = Vec::new();
-        crate::units::uu::extend_wall_line(h, &[[t.tile_x(), t.tile_y()]], t.0.player, cls.unit_type(), &mut line);
+        crate::units::uu::extend_wall_line(
+            h,
+            &[[t.tile_x(), t.tile_y()]],
+            t.0.player,
+            cls.unit_type(),
+            &mut line,
+            sim_world,
+        );
         if line.len() <= 3 {
             return;
         }
@@ -282,12 +306,20 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64
 
 /// `EEGetWallSpot` (0x248c7e): a still target's tiles on the unit's side of its wall, the first free one; a moving
 /// target's open spot.
-pub fn wall_spot<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, t: UuView, out: &mut [f32; 3]) -> bool {
+pub fn wall_spot<H: SearchHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    t: UuView,
+    out: &mut [f32; 3],
+    sim_world: &crate::World,
+) -> bool {
     if t.0.stats_max_velocity <= 0.0 {
-        let mut tiles = tiles_around(h, unit, target, t.tile_x(), t.tile_y(), t.class().tile_size(), 1, 0, false);
-        wall_side_tiles(h, unit, t.0.complex, &mut tiles);
-        pick_tile_near(h, &tiles, unit, target, false, out)
+        let mut tiles =
+            tiles_around(h, unit, target, t.tile_x(), t.tile_y(), t.class().tile_size(), 1, 0, false, sim_world);
+        wall_side_tiles(h, unit, t.0.complex, &mut tiles, sim_world);
+        pick_tile_near(h, &tiles, unit, target, false, out, sim_world)
     } else {
-        find_open_spot(h, unit, target, out)
+        find_open_spot(h, unit, target, out, sim_world)
     }
 }

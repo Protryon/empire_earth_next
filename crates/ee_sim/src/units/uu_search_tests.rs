@@ -108,42 +108,42 @@ impl SearchData for Mock {
 
 impl SrHost for Mock {
     type Data<'w> = Self;
-    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R, _sim_world: &crate::World) -> R {
         self.reads += 1;
         f(self)
     }
 
-    fn list_stats(&mut self, _unit: u64) -> EeCombatSearchIn {
+    fn list_stats(&mut self, _unit: u64, _sim_world: &crate::World) -> EeCombatSearchIn {
         self.stats
     }
-    fn region_part_allowed(&mut self, _: u64, _: (u64, u64)) -> bool {
+    fn region_part_allowed(&mut self, _: u64, _: (u64, u64), _sim_world: &mut crate::World) -> bool {
         true
     }
-    fn can_convert(&mut self, _uni_t: u64, _t: u64) -> bool {
+    fn can_convert(&mut self, _uni_t: u64, _t: u64, _sim_world: &mut crate::World) -> bool {
         false
     }
-    fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool {
+    fn ignored(&mut self, unit: u64, t: u64, check_location: bool, _sim_world: &mut crate::World) -> bool {
         self.log.push(Event::Ignored(unit, t, check_location));
         false
     }
-    fn ignore(&mut self, unit: u64, t: u64) {
+    fn ignore(&mut self, unit: u64, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Ignore(unit, t))
     }
-    fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
+    fn retarget(&mut self, unit: u64, goal: u64, t: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Retarget(unit, goal, t))
     }
-    fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32 {
+    fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, _sim_world: &mut crate::World) -> f32 {
         assert_eq!((unit, t, x, y), (UNIT, 5, 1., 2.));
         2.5
     }
-    fn attack_factor(&mut self, _uni_t: u64, _t: u64) -> f32 {
+    fn attack_factor(&mut self, _uni_t: u64, _t: u64, _sim_world: &crate::World) -> f32 {
         0.
     }
 
-    fn line_blocked(&mut self, _unit: u64, _target: u64, _line: &mut EeUnitsSrLine) -> bool {
+    fn line_blocked(&mut self, _unit: u64, _target: u64, _line: &mut EeUnitsSrLine, _sim_world: &crate::World) -> bool {
         false
     }
-    fn reachable(&mut self, _unit: u64, target: u64, tile: &mut [i32; 2]) -> bool {
+    fn reachable(&mut self, _unit: u64, target: u64, tile: &mut [i32; 2], _sim_world: &mut crate::World) -> bool {
         self.reach.push((target, *tile));
         *tile = [10, 21];
         true
@@ -153,6 +153,7 @@ impl SrHost for Mock {
         _screen: TargetScreen,
         candidate: u64,
         area: &EeCombatFindTargetIn,
+        _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         assert_eq!((area.left, area.top, area.right, area.bottom), (7, 17, 13, 23));
         self.log.push(Event::Screen(candidate));
@@ -184,11 +185,12 @@ fn tags_are_first_letter_low() {
 
 #[test]
 fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
+    let sim_world = &mut crate::World::new();
     for (enemy, hp, disabled, expected) in
         [(true, 10, true, false), (false, 10, false, false), (true, 0, false, false), (true, 10, false, true)]
     {
         let mut m = Mock { candidate: Candidate { enemy, hp, disabled, ..Default::default() }, ..Default::default() };
-        assert_eq!(search(&mut m, Kind::Regions, UNIT).region_target(5, None).is_some(), expected);
+        assert_eq!(search(&mut m, Kind::Regions, UNIT).region_target(5, None, sim_world).is_some(), expected);
     }
 }
 
@@ -223,79 +225,84 @@ fn protected_disabled_units_and_sight_without_stats() {
 
 #[test]
 fn region_and_list_priests_read_different_classes() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, UNIT);
-    s.priest(5);
+    s.priest(5, sim_world);
     assert_eq!(m.log[0], Event::Class(5));
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    s.priest(5);
+    s.priest(5, sim_world);
     assert_eq!(m.log[0], Event::Class(UNIT));
 }
 
 #[test]
 fn list_tests_guard_a_missing_complex_unit() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.visible_target(5, true));
-    assert!(!s.attacks_unit(5));
+    assert!(!s.visible_target(5, true, sim_world));
+    assert!(!s.attacks_unit(5, sim_world));
     assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
     // the ignored list's size first
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.ignored(5));
+    assert!(!s.ignored(5, sim_world));
     assert_eq!(m.log, [Event::CheckIgnored]);
 }
 
 #[test]
 fn list_class_resolution_and_attack_share_the_same_read_even_for_missing_links() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.can_attack_class(5));
-    assert!(!s.can_attack_class(6));
+    assert!(!s.can_attack_class(5, sim_world));
+    assert!(!s.can_attack_class(6, sim_world));
     assert_eq!(m.reads, 2);
     assert_eq!(m.log, [Event::Complex(5), Event::Class(55), Event::Complex(6), Event::Class(0)]);
 }
 
 #[test]
 fn list_tech_kind_and_pursues() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
     s.h.candidate.enemy = true;
     s.h.complex.insert(6, 66);
-    assert!(!s.visible_target(5, true));
-    assert!(s.visible_target(6, true));
+    assert!(!s.visible_target(5, true, sim_world));
+    assert!(s.visible_target(6, true, sim_world));
     assert_eq!(s.h.reads, 2);
-    assert!(!s.attacks_unit(5));
+    assert!(!s.attacks_unit(5, sim_world));
     m.complex.insert(7, 55);
-    assert_eq!(pursuer_of(&mut m, UNIT), 55);
+    assert_eq!(pursuer_of(&mut m, UNIT, sim_world), 55);
     let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UNIT };
     t.h.candidate.enemy = true;
     t.h.attackable = true;
-    assert!(t.eligible(5, false));
+    assert!(t.eligible(5, false, sim_world));
     t.h.kind_six = Some((UNIT, 5));
-    assert!(!t.eligible(5, false));
-    assert!(t.eligible(5, true));
+    assert!(!t.eligible(5, false, sim_world));
+    assert!(t.eligible(5, true, sim_world));
 }
 
 #[test]
 fn callbacks_marshal_their_outputs() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert_eq!(s.hit_distance_squared(5, 1.0, 2.0), 2.5);
-    s.reachable(5);
-    s.reachable(5);
-    s.ignore(5);
+    assert_eq!(s.hit_distance_squared(5, 1.0, 2.0, sim_world), 2.5);
+    s.reachable(5, sim_world);
+    s.reachable(5, sim_world);
+    s.ignore(5, sim_world);
     // the list search's reach tile is one, kept across calls; the ignore takes the complex unit
     assert_eq!(m.reach, [(55, [0, 0]), (55, [10, 21])]);
     assert_eq!(*m.log.last().unwrap(), Event::Ignore(UNIT, 55));
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, UNIT);
-    s.ignore(5);
-    assert_eq!(s.list_links(5), [7, 8]);
+    s.ignore(5, sim_world);
+    assert_eq!(s.list_links(5, sim_world), [7, 8]);
     assert_eq!(m.log, [Event::Ignore(UNIT, 5), Event::Neighbors(5)]);
 }
 
@@ -364,6 +371,7 @@ fn detached_search_preserves_live_walk_order_for_asymmetric_and_clipped_rectangl
 
 #[test]
 fn search_target_records_cbst() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.range = 4.0;
     m.stats.melee = 1;
@@ -371,12 +379,22 @@ fn search_target_records_cbst() {
     m.stats.table = [7; 30];
     let stats = m.stats;
     let regions = crate::combat::regions::EeCombatUnitRegions::new(1, 16);
-    let best = search_target(&mut m, UNIT, [1, 2, 3, 4], [5, 6], Some(&regions), stats, 0.5, &mut |i, r, calls| {
-        assert!(std::ptr::eq(r.unwrap(), &regions));
-        assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
-        calls.trace(7, EE_COMBAT_SEARCH_TRACE_BEST, 33);
-        EeCombatSearchOut { best: 7, score: 33, done: 1 }
-    });
+    let best = search_target(
+        &mut m,
+        UNIT,
+        [1, 2, 3, 4],
+        [5, 6],
+        Some(&regions),
+        stats,
+        0.5,
+        &mut |i, r, calls, sim_world| {
+            assert!(std::ptr::eq(r.unwrap(), &regions));
+            assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
+            calls.trace(7, EE_COMBAT_SEARCH_TRACE_BEST, 33, sim_world);
+            EeCombatSearchOut { best: 7, score: 33, done: 1 }
+        },
+        sim_world,
+    );
     assert_eq!(best, 7);
     let r = &m.records[0];
     assert_eq!(r.tag, TAG_CBST);
@@ -391,20 +409,38 @@ fn search_target_records_cbst() {
 
 #[test]
 fn no_record_and_no_trace_without_the_capture() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    search_along_list(&mut m, UNIT, 1, 2, 1.0, &mut |_i, _r, calls| {
-        calls.trace(7, 0, 0);
-        EeCombatSearchOut::default()
-    });
+    search_along_list(
+        &mut m,
+        UNIT,
+        1,
+        2,
+        1.0,
+        &mut |_i, _r, calls, sim_world| {
+            calls.trace(7, 0, 0, sim_world);
+            EeCombatSearchOut::default()
+        },
+        sim_world,
+    );
     assert!(m.records.is_empty());
     assert!(!m.log.contains(&Event::Id));
 }
 
 #[test]
 fn along_list_records_the_scaled_range() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.range = 4.0;
-    search_along_list(&mut m, UNIT, 1, 2, 0.5, &mut |_i, _r, _calls| EeCombatSearchOut::default());
+    search_along_list(
+        &mut m,
+        UNIT,
+        1,
+        2,
+        0.5,
+        &mut |_i, _r, _calls, _sim_world| EeCombatSearchOut::default(),
+        sim_world,
+    );
     let w = words(&m.records[0]);
     assert_eq!(f32::from_bits(w[3] as u32), 2.0);
     assert_eq!(&w[4..], &[0, -1, 0]);
@@ -412,12 +448,13 @@ fn along_list_records_the_scaled_range() {
 
 #[test]
 fn pursuer_returns_its_complex_unit() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.unit_x = 3;
     m.complex.insert(8, 88);
     m.stats.unit_y = 2;
     m.gather = Some((88, UNIT));
-    assert_eq!(pursuer_of(&mut m, UNIT), 88);
+    assert_eq!(pursuer_of(&mut m, UNIT, sim_world), 88);
     assert_eq!(m.reads, 1); // both directions, complex links and capture IDs
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 3, 2, 1, 880, 4, 880]);
@@ -449,6 +486,7 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
 
 #[test]
 fn find_new_target_retargets_the_choice() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.candidate.enemy = true;
     m.attackable = true;
@@ -457,24 +495,25 @@ fn find_new_target_retargets_the_choice() {
     for candidate in [2, 1, 5] {
         grid.add(1, 2, candidate);
     }
-    assert!(find_new_target(&mut m, MELEE, (41, UNIT), (10, 20), 3, false, Some(&grid)));
+    assert!(find_new_target(&mut m, MELEE, (41, UNIT), (10, 20), 3, false, Some(&grid), sim_world));
     assert_eq!(m.reads, 3); // two eligibility checks, then all CBFT IDs
     assert_eq!(m.log[..3], [Event::Screen(5), Event::Screen(1), Event::Screen(2)]);
     assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
-    assert!(!find_new_target(&mut m, NEAR_OLD, (41, UNIT), (0, 0), 1, true, None));
+    assert!(!find_new_target(&mut m, NEAR_OLD, (41, UNIT), (0, 0), 1, true, None, sim_world));
     assert!(!m.log.iter().any(|e| matches!(e, Event::Retarget(..))));
 }
 
 #[test]
 fn new_target_checks_the_ignored_list_in_the_eligibility_read() {
+    let sim_world = &mut crate::World::new();
     for (screen, check_location) in [(MELEE, true), (NEAR_OLD, false)] {
         let mut m = Mock { has_ignored: true, attackable: true, ..Default::default() };
         m.candidate.enemy = true;
         let mut t = NewTarget { h: &mut m, screen, unit: UNIT };
-        assert!(t.eligible(9, false));
+        assert!(t.eligible(9, false, sim_world));
         assert_eq!(m.reads, 1);
         assert_eq!(m.log, [Event::Class(9), Event::CheckIgnored, Event::Ignored(UNIT, 9, check_location)]);
     }
@@ -482,11 +521,12 @@ fn new_target_checks_the_ignored_list_in_the_eligibility_read() {
 
 #[test]
 fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
+    let sim_world = &mut crate::World::new();
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
         let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
         let mut t = NewTarget { h: &mut m, screen: NEAR_OLD, unit: UNIT };
         t.h.attackable = true;
-        assert_eq!(t.eligible(5, false), expected);
+        assert_eq!(t.eligible(5, false, sim_world), expected);
         assert_eq!(m.reads, 1);
         assert_eq!(m.candidate_reads, 1);
     }
@@ -494,22 +534,31 @@ fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
 
 #[test]
 fn nested_search_keeps_each_trace_with_its_source() {
+    let sim_world = &mut crate::World::new();
     use crate::app::capture::tests::recorded_as;
     use crate::combat::capture::records;
     let bytes = recorded_as("search-list", |owner| {
         let mut outer = Mock { capture: Some(owner.clone()), ..Default::default() };
-        search_along_list(&mut outer, UNIT, 1, 2, 1., &mut |_, _, calls| {
-            calls.trace(7, 1, 2);
-            let nested = recorded_as("search-pursuer", |other| {
-                let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
-                pursuer_of(&mut inner, UNIT);
-                inner.records[0].commit();
-            });
-            let rows = records(&nested).unwrap();
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].tag, TAG_CBPU);
-            EeCombatSearchOut::default()
-        });
+        search_along_list(
+            &mut outer,
+            UNIT,
+            1,
+            2,
+            1.,
+            &mut |_, _, calls, sim_world| {
+                calls.trace(7, 1, 2, sim_world);
+                let nested = recorded_as("search-pursuer", |other| {
+                    let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
+                    pursuer_of(&mut inner, UNIT, sim_world);
+                    inner.records[0].commit();
+                });
+                let rows = records(&nested).unwrap();
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].tag, TAG_CBPU);
+                EeCombatSearchOut::default()
+            },
+            sim_world,
+        );
         outer.records[0].commit();
     });
     let rows = records(&bytes).unwrap();
@@ -520,19 +569,20 @@ fn nested_search_keeps_each_trace_with_its_source() {
 
 #[test]
 fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock { candidate: Candidate { enemy: true, hp: 10, ..Default::default() }, ..Default::default() };
     let mut s = search(&mut m, Kind::Regions, UNIT);
     let mut area = EeCombatSearchIn { left: 2, right: 2, top: 3, bottom: 3, ..Default::default() };
-    assert_eq!(s.region_position(5, &area), Some((2.25, 3.5)));
+    assert_eq!(s.region_position(5, &area, sim_world), Some((2.25, 3.5)));
     assert_eq!(s.h.reads, 1);
     area.left = 3;
-    assert!(s.region_target(5, Some(&area)).is_none());
+    assert!(s.region_target(5, Some(&area), sim_world).is_none());
     assert_eq!(s.h.candidate_reads, 1);
-    assert_eq!(s.region_target(5, None).unwrap().unit_type, 5);
+    assert_eq!(s.region_target(5, None, sim_world).unwrap().unit_type, 5);
     s.h.candidate.hp = 0;
-    assert!(s.region_target(5, None).is_none());
+    assert!(s.region_target(5, None, sim_world).is_none());
     assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));
     s.h.candidate.nature = true;
-    assert!(!s.visible_target(5, false));
+    assert!(!s.visible_target(5, false, sim_world));
     assert_eq!(s.h.reads, 5);
 }

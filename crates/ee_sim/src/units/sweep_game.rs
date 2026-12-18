@@ -7,18 +7,19 @@ use crate::units::unit_sweep::{Order, Producer};
 pub struct UnitSweepHost<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 impl UnitSweepHost<'_> {
-    pub fn produce(&mut self, producer: Producer, class: u64) -> bool {
+    pub fn produce(&mut self, producer: Producer, class: u64, sim_world: &mut crate::World) -> bool {
         crate::units::uc_produce::produce_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.0),
             producer.class,
             producer.unit,
             class,
             false,
+            sim_world,
         )
     }
-    pub fn order(&mut self, unit: u64, order: Order) {
+    pub fn order(&mut self, unit: u64, order: Order, sim_world: &mut crate::World) {
         let goal = match order {
-            Order::Attack(target) => goals::attack_in(self.0, true, unit, target, false),
+            Order::Attack(target) => goals::attack_in(self.0, true, unit, target, false, sim_world),
             Order::Move([x, y, z]) => goals::goal_new_location_in(
                 self.0,
                 false,
@@ -27,8 +28,15 @@ impl UnitSweepHost<'_> {
                     forced_move: true,
                     ..Default::default()
                 },
+                sim_world,
             ),
         };
-        crate::units::goals::unit_set_goal_in(self.0, unit, crate::units::goals::QueueEntry { index: 0, goal }, false);
+        crate::units::goals::unit_set_goal_in(
+            self.0,
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+            false,
+            sim_world,
+        );
     }
 }

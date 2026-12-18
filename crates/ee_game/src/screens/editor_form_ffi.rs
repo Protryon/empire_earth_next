@@ -9,17 +9,21 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
-    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange) {
+    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange, sim_world: &mut ee_sim::World) {
         if unit == 0 {
             return;
         }
-        crate::gamecpp::records::with_unit_mut_in(form.owner, unit, |u| {
-            u.rts.mIsEditorSelected = change == SelectionChange::Select;
-        });
+        crate::gamecpp::records::with_unit_mut_in(
+            unit,
+            |u| {
+                u.rts.mIsEditorSelected = change == SelectionChange::Select;
+            },
+            sim_world,
+        );
         match change {
-            SelectionChange::Select => crate::gamecpp::unit_reference(form.owner, unit),
+            SelectionChange::Select => crate::gamecpp::unit_reference(form.owner, unit, sim_world),
             SelectionChange::Unmark => {}
-            SelectionChange::Release => crate::gamecpp::unit_dereference(form.owner, unit),
+            SelectionChange::Release => crate::gamecpp::unit_dereference(form.owner, unit, sim_world),
         }
     }
 
@@ -28,29 +32,32 @@ impl EditorFormHost for Host {
         camera: &ee_sim::world::camera_targets::CameraTargets,
         players: usize,
         scroll: usize,
+        sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
-        super::editor_sefmx::open_world(&mut super::editor_sefmx::cpp, camera, players, scroll)
+        super::editor_sefmx::open_world(&mut super::editor_sefmx::cpp, camera, players, scroll, sim_world)
     }
-    fn new_scroll(&mut self) -> usize {
-        super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
+    fn new_scroll(&mut self, sim_world: &mut ee_sim::World) -> usize {
+        super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp, sim_world)
     }
 
     fn preview_placement(
         &mut self,
         owner: &'static crate::sim_world::WorldCell,
         session: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position());
+        crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
     }
     fn load_thread(
         &mut self,
         owner: &'static crate::sim_world::WorldCell,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
+        _sim_world: &mut ee_sim::World,
     ) -> usize {
         super::editor_selt_direct::new(owner, preview)
     }
-    fn handle(&mut self, request: EditorHandle<'_>) -> usize {
-        super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)
+    fn handle(&mut self, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize {
+        super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request, sim_world)
     }
 
     fn scenario_text(
@@ -59,8 +66,9 @@ impl EditorFormHost for Host {
         list: i32,
         index: usize,
         description: bool,
+        sim_world: &mut ee_sim::World,
     ) -> Vec<u8> {
-        super::editor_sefmx::scenario_text(owner, &mut super::editor_sefmx::cpp, list, index, description)
+        super::editor_sefmx::scenario_text(owner, &mut super::editor_sefmx::cpp, list, index, description, sim_world)
             .unwrap_or_default()
     }
 
@@ -88,8 +96,8 @@ impl EditorFormHost for Host {
         );
     }
 
-    fn quick_file(&mut self, save: bool) {
-        quick_file(save);
+    fn quick_file(&mut self, save: bool, sim_world: &mut ee_sim::World) {
+        quick_file(save, sim_world);
     }
 }
 
@@ -97,19 +105,22 @@ impl SeplHost for Host {
     fn technology_lists(
         &mut self,
         request: crate::screens::editor_players::tech::Request,
+        sim_world: &mut ee_sim::World,
     ) -> crate::screens::editor_players::tech::Lists {
-        request.run()
+        request.run(sim_world)
     }
 
-    fn player_changed(&mut self) {
-        player_changed();
+    fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
+        player_changed(sim_world);
     }
 
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
         if op >= 800 {
-            return super::editor_sefmx::compose(&mut super::editor_sefmx::cpp, op, p, i, f);
+            return super::editor_sefmx::compose(&mut super::editor_sefmx::cpp, op, p, i, f, sim_world);
         }
-        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(None, op, p, i, f))
+        crate::screens::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+            crate::screens::editor_direct::sepl(None, op, p, i, f, sim_world)
+        })
     }
 }
 
@@ -120,13 +131,19 @@ pub(crate) fn construct_editor(
     form: *mut c_void,
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    sim_world: &mut ee_sim::World,
 ) {
     let shell = form as usize;
-    construct(&mut super::editor_sefmx::cpp, shell, || {
-        let editor = EDITORS.register(shell, owner, session);
-        super::camera_ffi::ee_screens_camera_grab_reset(1);
-        editor.build(&mut Host);
-    });
+    construct(
+        &mut super::editor_sefmx::cpp,
+        shell,
+        |sim_world| {
+            let editor = EDITORS.register(shell, owner, session);
+            super::camera_ffi::ee_screens_camera_grab_reset(1);
+            editor.build(&mut Host, sim_world);
+        },
+        sim_world,
+    );
 }
 
 /// The reader must not call the host or reenter the registry.
@@ -191,12 +208,12 @@ pub(crate) fn update_effect_slider(
     });
 }
 
-pub(crate) fn edit_clause(edit: crate::screens::editor_trigger::ClauseEdit) {
+pub(crate) fn edit_clause(edit: crate::screens::editor_trigger::ClauseEdit, sim_world: &mut ee_sim::World) {
     let form = crate::screens::ui_objects::editor_form() as usize;
     let mut action = None;
     update_model(form, |model| action = model.trigger_rows.edit(edit));
     if let Some(action) = action {
-        crate::screens::editor_tabsx::statement_action(form, action);
+        crate::screens::editor_tabsx::statement_action(form, action, sim_world);
     }
 }
 
@@ -216,19 +233,20 @@ pub(crate) fn player_selector(shell: usize) -> crate::screens::editor_players::P
 }
 
 /// Release the editor registry and model before the event refreshes Units and Tech.
-pub(crate) fn choose_player(line: usize) {
+pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
     let shell = crate::screens::ui_objects::editor_form() as usize;
     if read_editor(shell, |form| form.model.lock().player_selector.select(line)) == Some(true) {
-        player_changed();
+        player_changed(sim_world);
     }
 }
 
-pub(crate) fn player_changed() {
+pub(crate) fn player_changed(sim_world: &mut ee_sim::World) {
     let shell = crate::screens::ui_objects::editor_form();
     if !shell.is_null() {
         crate::screens::scenario_editor_ffi::dispatch(
             shell as usize,
             crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
+            sim_world,
         );
     }
 }
@@ -330,15 +348,19 @@ pub(crate) fn display_epochs(shell: usize) -> bool {
     read_editor(shell, |form| form.model.lock().display_epochs).unwrap_or_default()
 }
 
-pub(crate) fn set_display_epochs(shell: usize, shown: bool) {
+pub(crate) fn set_display_epochs(shell: usize, shown: bool, sim_world: &mut ee_sim::World) {
     if let Some(group) = update_tech_lists(shell, |model| model.display_epochs = shown) {
-        crate::screens::editor_calls::with_players(group, |tab, h| tab.rebuild_tech_lists(h));
+        crate::screens::editor_calls::with_players(group, |tab, h| tab.rebuild_tech_lists(h, sim_world));
     }
 }
 
-pub(crate) fn select_tech_filter(shell: usize, filter: crate::screens::editor_players::TechFilter) {
+pub(crate) fn select_tech_filter(
+    shell: usize,
+    filter: crate::screens::editor_players::TechFilter,
+    sim_world: &mut ee_sim::World,
+) {
     if let Some(group) = update_tech_lists(shell, |model| model.tech_filter = filter) {
-        crate::screens::editor_calls::with_players(group, |tab, h| tab.fill_tech_lists(h));
+        crate::screens::editor_calls::with_players(group, |tab, h| tab.fill_tech_lists(h, sim_world));
     }
 }
 
@@ -370,7 +392,7 @@ pub(crate) fn unit_classes(shell: usize) -> crate::screens::editor_unit::classes
     read_editor(shell, |form| form.model.lock().unit_classes.clone()).unwrap_or_default()
 }
 
-pub(crate) fn select_unit_class(shell: usize, line: usize) {
+pub(crate) fn select_unit_class(shell: usize, line: usize, sim_world: &mut ee_sim::World) {
     use crate::screens::editor_calls::{segr_tab, seun_call};
     let group = read_editor(shell, |form| {
         if !form.model.lock().unit_classes.select(line) {
@@ -379,7 +401,7 @@ pub(crate) fn select_unit_class(shell: usize, line: usize) {
         form.get(EE_SCREENS_SEFM_GROUP + 3)
     });
     if let Some(group) = group.filter(|&g| g != 0) {
-        seun_call(segr_tab(group), crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT, 0, 0);
+        seun_call(segr_tab(group), crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT, 0, 0, sim_world);
     }
 }
 
@@ -387,15 +409,23 @@ pub(crate) fn unit_filters(shell: usize) -> crate::screens::editor_unit::UnitFil
     read_editor(shell, |form| form.model.lock().unit_filters).unwrap_or_default()
 }
 
-pub(crate) fn select_unit_filter(shell: usize, filter: crate::screens::editor_unit::UnitFilter) {
-    change_unit_list(shell, |model| filter.select(&mut model.unit_filters));
+pub(crate) fn select_unit_filter(
+    shell: usize,
+    filter: crate::screens::editor_unit::UnitFilter,
+    sim_world: &mut ee_sim::World,
+) {
+    change_unit_list(shell, |model| filter.select(&mut model.unit_filters), sim_world);
 }
 
-pub(crate) fn select_unit_palette(shell: usize, palette: crate::screens::editor_unit::UnitPalette) {
-    change_unit_list(shell, |model| model.unit_palette = palette);
+pub(crate) fn select_unit_palette(
+    shell: usize,
+    palette: crate::screens::editor_unit::UnitPalette,
+    sim_world: &mut ee_sim::World,
+) {
+    change_unit_list(shell, |model| model.unit_palette = palette, sim_world);
 }
 
-fn change_unit_list(shell: usize, change: impl FnOnce(&mut EditorModel)) {
+fn change_unit_list(shell: usize, change: impl FnOnce(&mut EditorModel), sim_world: &mut ee_sim::World) {
     use crate::screens::editor_calls::{segr_tab, seun_call, EE_SCREENS_SEUN_REFRESH};
     let group = read_editor(shell, |form| {
         change(&mut form.model.lock());
@@ -403,7 +433,7 @@ fn change_unit_list(shell: usize, change: impl FnOnce(&mut EditorModel)) {
     });
     // Refresh can trigger selection and placement callbacks. Release both locks first.
     if let Some(group) = group.filter(|&g| g != 0) {
-        seun_call(segr_tab(group), EE_SCREENS_SEUN_REFRESH, 0, 0);
+        seun_call(segr_tab(group), EE_SCREENS_SEUN_REFRESH, 0, 0, sim_world);
     }
 }
 
@@ -441,28 +471,28 @@ pub(crate) fn editor_handle(slot: u32) -> usize {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.get(slot)).unwrap_or_default()
 }
 
-pub(crate) fn select_tab(index: u32) {
+pub(crate) fn select_tab(index: u32, sim_world: &mut ee_sim::World) {
     if let Some(tab) = EDITOR_TABS.get(index as usize) {
-        select_group(tab.flag, index as usize);
+        select_group(tab.flag, index as usize, sim_world);
     }
 }
 
 /// The UI message supplies the group flag separately from the page index.
 /// Selection can reenter the editor through the outgoing tab's save callbacks.
-pub(crate) fn select_group(flag: u32, index: usize) {
+pub(crate) fn select_group(flag: u32, index: usize, sim_world: &mut ee_sim::World) {
     if let Some(form) = EDITORS.current() {
-        form.select_tab(&mut Host, flag, index);
+        form.select_tab(&mut Host, flag, index, sim_world);
     }
 }
 
 /// The UI bridge and the scripted editor issue the same commands without looking up a button.
-pub(crate) fn quick_file(save: bool) {
+pub(crate) fn quick_file(save: bool, sim_world: &mut ee_sim::World) {
     let shell = crate::screens::ui_objects::editor_form() as usize;
     let Some(owner) = read_editor(shell, |form| form.quick_action.load(core::sync::atomic::Ordering::Relaxed)) else {
         return;
     };
     if owner != 0 {
-        crate::screens::editor_whole_ffi::quick_file(owner, save);
+        crate::screens::editor_whole_ffi::quick_file(owner, save, sim_world);
     }
 }
 
@@ -475,12 +505,12 @@ pub(crate) fn set_load_text(bytes: &[u8]) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| model.status.set(bytes));
 }
 
-pub(crate) fn show_panels(show: bool) {
+pub(crate) fn show_panels(show: bool, sim_world: &mut ee_sim::World) {
     let shell = crate::screens::ui_objects::editor_form() as usize;
     let mut next = None;
     update_model(shell, |model| next = model.viewport.request(!show));
     if let Some(rect) = next {
-        crate::screens::editor_whole_ffi::post_viewport(rect, show);
+        crate::screens::editor_whole_ffi::post_viewport(rect, show, sim_world);
     }
 }
 
@@ -494,49 +524,57 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-pub(crate) fn update_input(world: &super::world_form::WorldForm, pass: super::ui_helpers::WorldInput) {
+pub(crate) fn update_input(
+    world: &super::world_form::WorldForm,
+    pass: super::ui_helpers::WorldInput,
+    sim_world: &mut ee_sim::World,
+) {
     use super::ui_helpers::WorldInput;
     EDITORS.dispatch(world.address(), |editor| match pass {
         WorldInput::Keyboard => {
-            if editor.update_keyboard(&mut Host) {
-                super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
+            if editor.update_keyboard(&mut Host, sim_world) {
+                super::hud_shortcuts::live::Owner::Editor(editor).dispatch(sim_world);
             }
         }
         WorldInput::Mouse => {
-            if editor.update_mouse(&mut Host) {
-                super::camera_ffi::pointer(super::camera::View::Editor);
+            if editor.update_mouse(&mut Host, sim_world) {
+                super::camera_ffi::pointer(super::camera::View::Editor, sim_world);
             }
         }
     });
 }
 
 /// The shared world form handles activation and deactivation.
-pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::world_form::Slot) -> Option<isize> {
+pub(crate) fn editor_slot(
+    world: &super::world_form::WorldForm,
+    slot: super::world_form::Slot,
+    sim_world: &mut ee_sim::World,
+) -> Option<isize> {
     use super::world_form::Slot;
     match slot {
         Slot::Activate | Slot::Deactivate => None,
         Slot::Destroy => {
-            EDITORS.destroy(world.address(), destroy_editor)?;
+            EDITORS.destroy(world.address(), |editor| destroy_editor(editor, sim_world))?;
             Some(0)
         }
         Slot::Open => EDITORS.dispatch(world.address(), |editor| {
-            editor.open(&mut Host);
+            editor.open(&mut Host, sim_world);
             0
         }),
         Slot::Close => EDITORS.dispatch(world.address(), |editor| {
-            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, &editor.session.camera);
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, &editor.session.camera, sim_world);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
-            editor.copy_data(&mut Host);
+            editor.copy_data(&mut Host, sim_world);
             0
         }),
     }
 }
 
 /// Keep the editor available to action callbacks until all owned resources are released.
-fn destroy_editor(form_state: &EditorForm) {
-    form_state.destroy(&mut Host);
+fn destroy_editor(form_state: &EditorForm, sim_world: &mut ee_sim::World) {
+    form_state.destroy(&mut Host, sim_world);
     super::camera_ffi::ee_screens_camera_grab_reset(1);
     let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
     super::hud_shortcuts::live::destroy(shortcuts);
@@ -567,10 +605,13 @@ pub(crate) fn selected_unit_id(index: u32) -> u32 {
 
 /// The selected ID and its registry belong to the same editor, even if
 /// another form becomes active before the caller acts on the selection.
-pub(super) fn selected_unit(index: u32) -> usize {
+pub(super) fn selected_unit(index: u32, sim_world: &ee_sim::World) -> usize {
     let Some(editor) = EDITORS.current() else { return 0 };
     let id = editor.selected_id(index as usize);
-    editor.owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
+    {
+        let w = &*sim_world;
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
+    }
 }
 
 pub(crate) fn editor_owner(shell: usize) -> Option<&'static crate::sim_world::WorldCell> {
@@ -583,21 +624,21 @@ pub(crate) fn editor_owner(shell: usize) -> Option<&'static crate::sim_world::Wo
 }
 
 /// Hold the active editor through callbacks that can synchronously change tabs.
-pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) -> i32 {
+pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>, sim_world: &mut ee_sim::World) -> i32 {
     let Some(f) = EDITORS.current() else { return 0 };
     let h = &mut Host;
     match what {
-        EE_SCREENS_SEFM_EXIT_EDITOR => f.exit_editor(h, a != 0),
-        EE_SCREENS_SEFM_STORE_GROUP => f.store_group(h),
-        EE_SCREENS_SEFM_RESUME_GROUP => f.resume_group(h),
-        EE_SCREENS_SEFM_POST_LOAD_EVENT => f.post_suspended(h, EE_SCREENS_SEFM_POST_40B, p),
-        EE_SCREENS_SEFM_POST_SHOW_LOADED => f.post_suspended(h, EE_SCREENS_SEFM_POST_40C, p),
-        EE_SCREENS_SEFM_SELECT_UNIT => f.select_unit(h, p),
-        EE_SCREENS_SEFM_DESELECT_UNIT => f.deselect_unit(h, p),
-        EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
-        EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
-        EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect.copied().unwrap_or_default(), a != 0),
-        EE_SCREENS_SEFM_SAVE_TRIGGERS => return EditorForm::save_triggers(f.owner, h),
+        EE_SCREENS_SEFM_EXIT_EDITOR => f.exit_editor(h, a != 0, sim_world),
+        EE_SCREENS_SEFM_STORE_GROUP => f.store_group(h, sim_world),
+        EE_SCREENS_SEFM_RESUME_GROUP => f.resume_group(h, sim_world),
+        EE_SCREENS_SEFM_POST_LOAD_EVENT => f.post_suspended(h, EE_SCREENS_SEFM_POST_40B, p, sim_world),
+        EE_SCREENS_SEFM_POST_SHOW_LOADED => f.post_suspended(h, EE_SCREENS_SEFM_POST_40C, p, sim_world),
+        EE_SCREENS_SEFM_SELECT_UNIT => f.select_unit(h, p, sim_world),
+        EE_SCREENS_SEFM_DESELECT_UNIT => f.deselect_unit(h, p, sim_world),
+        EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h, sim_world),
+        EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h, sim_world),
+        EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect.copied().unwrap_or_default(), a != 0, sim_world),
+        EE_SCREENS_SEFM_SAVE_TRIGGERS => return EditorForm::save_triggers(f.owner, h, sim_world),
         _ => {}
     }
     0
@@ -605,6 +646,6 @@ pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) ->
 
 /// The trigger-only save (Ctrl+S): the scenario saved to ScenarioTriggers.scn, the report written; the open's
 /// result.
-pub(crate) fn save_triggers() -> i32 {
-    sefm_call(EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
+pub(crate) fn save_triggers(sim_world: &mut ee_sim::World) -> i32 {
+    sefm_call(EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None, sim_world)
 }

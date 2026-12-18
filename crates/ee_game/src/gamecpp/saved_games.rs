@@ -48,21 +48,25 @@ fn puts(log: &mut FileSpec, text: &[u8]) {
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
 /// first error.
 fn convert(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     directory: &[u8],
     file: &[u8],
     new_file: &[u8],
+    sim_world: &mut ee_sim::World,
 ) -> i64 {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    let result = super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false) as i64;
+    let result =
+        super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false, sim_world, owner)
+            as i64;
     if result != 0 {
         return result;
     }
-    super::camera_io::CameraIoHost::new(owner, &session.camera).set_changed();
-    super::camera_host::update(owner, session, 1.);
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera).set_changed();
+    super::camera_host::update(owner, session, 1., sim_world);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, current_time() as u32, false, directory) as i64
+    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, current_time() as u32, false, directory, sim_world)
+        as i64
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.
@@ -83,11 +87,12 @@ fn matching_names(search: &mut FileSpec, pattern: &CStr) -> Vec<Vec<u8>> {
 /// One folder's pass: the files matching `pattern` not made by an earlier pass, each converted and its original
 /// deleted when that succeeded.
 fn folder(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     log: &mut FileSpec,
     directory: &[u8],
     pattern: &CStr,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut search = TempSpec::startup();
     search.0.directory.append_bytes(directory);
@@ -98,7 +103,7 @@ fn folder(
         puts(log, &line);
         let mut updated = b"UPDATED ".to_vec();
         updated.extend_from_slice(&name);
-        let status = convert(owner, session, directory, &name, &updated);
+        let status = convert(owner, session, directory, &name, &updated, sim_world);
         puts(log, saved_games_verdict(status).as_bytes());
         if status == 0 {
             let mut original = TempSpec::startup();
@@ -111,13 +116,14 @@ fn folder(
 
 /// EEUpdateSavedGames: under the world's write lock, with the plane models made and a local server started.
 pub fn ee_gamecpp_update_saved_games(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     super::world_write_lock(true);
     super::startup::create_plane_models(&owner.graphics());
     super::comm_delete(false);
-    super::entry_new_server();
+    super::entry_new_server(owner);
     if let Some(s) = super::net::global().server {
         s.start_threads().ok();
     }
@@ -128,8 +134,8 @@ pub fn ee_gamecpp_update_saved_games(
     let _ = log.0.create();
     if log.0.fopen(c"w") == Ok(()) {
         puts(&mut log.0, saved_games_log_start(&time).as_bytes());
-        folder(owner, session, &mut log.0, b"Data\\Saved Games\\", c"*.ees");
-        folder(owner, session, &mut log.0, b"Data\\Scenarios\\", c"*.scn");
+        folder(owner, session, &mut log.0, b"Data\\Saved Games\\", c"*.ees", sim_world);
+        folder(owner, session, &mut log.0, b"Data\\Scenarios\\", c"*.scn", sim_world);
         puts(&mut log.0, b"Conversion completed!\n");
         let _ = log.0.close();
     }

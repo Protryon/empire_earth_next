@@ -62,6 +62,7 @@ impl Act {
         self,
         owner: &'static crate::sim_world::WorldCell,
         session: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
         match self {
             Self::Step { words, reply, waiting } => {
@@ -69,7 +70,7 @@ impl Act {
                     return;
                 }
                 pin(CLOCK.load(Ordering::SeqCst));
-                let result = super::sed_steps::execute(&words, owner, session);
+                let result = super::sed_steps::execute(&words, owner, session, sim_world);
                 post(Self::Marker { left: 3, rounds: 1, reply, result });
             }
             Self::Marker { mut left, rounds, reply, result } => {
@@ -100,7 +101,7 @@ struct StepDone {
 }
 
 impl crate::screens::game_event::Event for StepDone {
-    fn process(&self, _: usize, _: usize) -> i32 {
+    fn process(&self, _: usize, _: usize, _sim_world: &mut ee_sim::World) -> i32 {
         let outcome = self.outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some((reply, result)) = outcome else { return 0 };
         match done_step(self.rounds) {
@@ -132,14 +133,16 @@ mod tests {
 
     #[test]
     fn a_timed_out_step_is_skipped_if_the_ui_has_not_started_it() {
+        let sim_world = &mut ee_sim::World::new();
         let mut pending = None;
         assert_eq!(run_with(&[], Duration::ZERO, |a| pending = Some(a)), Step::Unfinished);
         // Executing the empty command would index a missing first word.
-        pending.unwrap().run(crate::sim_world::cell(), &Default::default());
+        pending.unwrap().run(crate::sim_world::cell(), &Default::default(), sim_world);
     }
 
     #[test]
     fn a_late_completion_cannot_finish_the_next_request() {
+        let sim_world = &mut ee_sim::World::new();
         use crate::screens::game_event::Event;
         let mut old = None;
         assert_eq!(run_with(&["first".into()], Duration::ZERO, |a| old = Some(a)), Step::Unfinished);
@@ -148,8 +151,8 @@ mod tests {
             assert!(late.send(Step::Unknown).is_err());
             let Act::Step { reply, words, .. } = action else { unreachable!() };
             let done = StepDone { rounds: 0, outcome: Mutex::new(Some((reply, Step::Done(words)))) };
-            done.process(0, 0);
-            done.process(0, 0);
+            done.process(0, 0, sim_world);
+            done.process(0, 0, sim_world);
         });
         assert_eq!(result, Step::Done(vec!["second".into()]));
     }

@@ -61,10 +61,10 @@ pub fn map_tab(g: usize) -> Option<Arc<MapTab>> {
 }
 
 /// Elevation actions re-anchor the current stroke after the map height changes.
-pub(crate) fn store_mouse_tile() {
+pub(crate) fn store_mouse_tile(sim_world: &ee_sim::World) {
     let Some(group) = get_group(TAB_ELEVATION as usize + 1) else { return };
     if let Some(TabObj::Elevation(t)) = group.obj.get() {
-        t.canvas.store_mouse_tile();
+        t.canvas.store_mouse_tile(sim_world);
     }
 }
 
@@ -107,7 +107,13 @@ pub(crate) fn trigger_tab(g: usize) -> Option<Arc<TriggerPages>> {
 }
 
 /// Register a tab, then construct its model without retaining the registry lock.
-pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mut u32) -> usize {
+pub(crate) fn create(
+    tab: u32,
+    form: *mut c_void,
+    parts: *mut c_void,
+    index: &mut u32,
+    sim_world: &mut ee_sim::World,
+) -> usize {
     let idx = tab as usize;
     if idx >= TAB_COUNT {
         return 0;
@@ -126,12 +132,12 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
     drop(previous);
 
     let obj = match tab {
-        TAB_MAP => TabObj::Map(ee_screens_semp_new(form, index)),
+        TAB_MAP => TabObj::Map(ee_screens_semp_new(form, index, sim_world)),
         TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, index)),
-        TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, index)),
-        TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index)),
-        TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index))),
-        TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, index)),
+        TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, index, sim_world)),
+        TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index, sim_world)),
+        TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index, sim_world))),
+        TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, index, sim_world)),
         TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, index)),
         _ => unreachable!("validated scenario editor tab index"),
     };
@@ -149,7 +155,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
 }
 
 /// Unregister before callbacks. The last GroupState owner releases the tools.
-pub(crate) fn remove(g: usize) {
+pub(crate) fn remove(g: usize, sim_world: &mut ee_sim::World) {
     let Some(idx) = group_slot(g) else { return };
     let group = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].take();
     let Some(group) = group else { return };
@@ -158,7 +164,7 @@ pub(crate) fn remove(g: usize) {
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
             t.session.editor.hover.unregister(&t.under_mouse);
-            ee_screens_seun_free(t)
+            ee_screens_seun_free(t, sim_world)
         }
         _ => {}
     }
@@ -179,7 +185,7 @@ pub(crate) fn unit_parts(g: usize) -> usize {
     get_group(g).and_then(|group| group.parts.as_ref().map(UnitPartsOwner::id)).unwrap_or_default()
 }
 
-pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
+pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(group) = get_group(g) else { return };
     if !overrides(group.tab, slot) {
         return;
@@ -191,7 +197,7 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
         TabObj::Elevation(t) => {
             let what =
                 if slot == EE_SCREENS_SEFM_GROUP_UPDATE { EE_SCREENS_SEEL_UPDATE } else { EE_SCREENS_SEEL_MOUSE_MOVE };
-            ee_screens_seel_call(t, what, x, y);
+            ee_screens_seel_call(t, what, x, y, sim_world);
         }
         TabObj::Terrain(t) => {
             let what = match slot {
@@ -200,7 +206,7 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETN_ENTER,
                 _ => EE_SCREENS_SETN_MOUSE_MOVE,
             };
-            ee_screens_setn_call(t, what, x, y);
+            ee_screens_setn_call(t, what, x, y, sim_world);
         }
         TabObj::Units(t) => {
             let event = match slot {
@@ -210,7 +216,7 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
                 EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => UnitEvent::MouseMove([x, y]),
                 _ => UnitEvent::UpdateKeys,
             };
-            dispatch_unit(t, event);
+            dispatch_unit(t, event, sim_world);
         }
         TabObj::Triggers(tab) => {
             let what = match slot {
@@ -224,19 +230,19 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
                 EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SETS_MOUSE_MOVE,
                 _ => EE_SCREENS_SETS_UPDATE_KEYS,
             };
-            tab.call(what, 0, x, y);
+            tab.call(what, 0, x, y, sim_world);
         }
         TabObj::Players(tab) => {
             let mut host = tab.host;
             let h = &mut host;
             let tab = &tab.players;
             match slot {
-                EE_SCREENS_SEFM_GROUP_LEAVE => tab.leave(h),
-                EE_SCREENS_SEFM_GROUP_LOAD => tab.load(h),
-                EE_SCREENS_SEFM_GROUP_ENTER => tab.enter(h),
-                _ => tab.store(h),
+                EE_SCREENS_SEFM_GROUP_LEAVE => tab.leave(h, sim_world),
+                EE_SCREENS_SEFM_GROUP_LOAD => tab.load(h, sim_world),
+                EE_SCREENS_SEFM_GROUP_ENTER => tab.enter(h, sim_world),
+                _ => tab.store(h, sim_world),
             }
         }
-        TabObj::Instructions((model, owner)) => editor_instructions_ffi::call(owner, model, slot),
+        TabObj::Instructions((model, owner)) => editor_instructions_ffi::call(owner, model, slot, sim_world),
     }
 }

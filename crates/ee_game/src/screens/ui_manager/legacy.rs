@@ -21,20 +21,20 @@ pub const EE_SCREENS_UM_KEY_F9: i64 = 3;
 /// `EEUIManager::UpdateKeyboard` (0x6750a9): F9 just pressed outside text entry (and not while a saved game loads)
 /// posts the screenshot and ends the update (0); otherwise the base manager's keyboard update. (The original first
 /// stopped a playing movie on Escape, Return or Space; no movie plays.)
-pub fn update_keyboard(h: &mut impl UiHost) -> i64 {
-    if h.op(EE_SCREENS_UM_OP_KEYS_FREE, 0, 0, 0) != 0
-        && h.op(EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0, 0) != 0
+pub fn update_keyboard(h: &mut impl UiHost, sim_world: &mut ee_sim::World) -> i64 {
+    if h.op(EE_SCREENS_UM_OP_KEYS_FREE, 0, 0, 0, sim_world) != 0
+        && h.op(EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0, 0, sim_world) != 0
     {
-        h.op(EE_SCREENS_UM_OP_POST_F9, 0, 0, 0);
+        h.op(EE_SCREENS_UM_OP_POST_F9, 0, 0, 0, sim_world);
         return 0;
     }
-    h.op(EE_SCREENS_UM_OP_BASE_KEYBOARD, 0, 0, 0)
+    h.op(EE_SCREENS_UM_OP_BASE_KEYBOARD, 0, 0, 0, sim_world)
 }
 
 /// `EEUIManager::UpdateMouse` (0x6751ab): the base manager's mouse update. (The original first stopped a playing
 /// movie on a left or right press; no movie plays.)
-pub fn update_mouse(h: &mut impl UiHost) -> i64 {
-    h.op(EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0, 0)
+pub fn update_mouse(h: &mut impl UiHost, sim_world: &mut ee_sim::World) -> i64 {
+    h.op(EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0, 0, sim_world)
 }
 
 /// `UIControlsTable::AddControlLike(this, ...)` of the [`EeScreensManagerControl`] at c.
@@ -104,7 +104,7 @@ fn move_h(h: &mut impl RecordHost, first: i32, last: i32, left_delta: f32, right
     );
 }
 
-pub(super) fn add_port_controls(h: &mut impl RecordHost) {
+pub(super) fn add_port_controls(h: &mut impl RecordHost, sim_world: &mut ee_sim::World) {
     // the settings' texture resolution combo box, in the video tab's right column below the weather effects check
     // box: a copy of the video card combo box (151) with the strings 33100..33102
     add_like(
@@ -154,7 +154,7 @@ pub(super) fn add_port_controls(h: &mut impl RecordHost) {
     // combo box like the citizens combo (2629) and a label like the citizens label (2645)
     let left = 0.4282 - LOBBY_PLAYER_SHRINK;
     let right = 0.5200 - LOBBY_PLAYER_SHRINK;
-    let lines = (h.op(EE_SCREENS_UM_OP_ENGINE_COUNT, 0, 0, 0) as u32).min(ENGINE_LIST_LINES_MAX);
+    let lines = (h.op(EE_SCREENS_UM_OP_ENGINE_COUNT, 0, 0, 0, sim_world) as u32).min(ENGINE_LIST_LINES_MAX);
     add_like(
         h,
         EeScreensManagerControl {

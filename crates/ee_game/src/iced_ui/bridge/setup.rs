@@ -8,9 +8,9 @@ use super::super::{civ_builder, civ_choice};
 use crate::screens::civ_builder_model::CivBuilderForms;
 
 #[cfg(not(test))]
-pub(crate) fn read_random_map_snapshot() -> random_map::Snapshot {
+pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
     let host = &mut crate::screens::lobby_form_ffi::LobbyFormHost::new(0);
-    crate::screens::lobby_form::read_options(host, random_map::Snapshot::read)
+    crate::screens::lobby_form::read_options(host, random_map::Snapshot::read, sim_world)
 }
 
 // Each snapshot borrows the model once. Reading a row must not reenter the mailbox via the builder host.
@@ -73,24 +73,24 @@ pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_b
 }
 
 #[cfg(not(test))]
-fn dispatch_civ_builder_action(action: civ_builder::Action) {
+fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_sim::World) {
     use crate::screens::civ_builder::{
         EE_SCREENS_CB_POTENTIAL_SELECTED, EE_SCREENS_CB_PURCHASE, EE_SCREENS_CB_PURCHASED_SELECTED,
         EE_SCREENS_CB_RETURNED,
     };
     match action {
         civ_builder::Action::Event(event) => {
-            crate::screens::civ_builder_ffi::dispatch(event);
+            crate::screens::civ_builder_ffi::dispatch(event, sim_world);
         }
         civ_builder::Action::BuyUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.available.select(line, false));
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED, sim_world);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE, sim_world);
         }
         civ_builder::Action::ReturnUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.bought.select(line, false));
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED, sim_world);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED, sim_world);
         }
         civ_builder::Action::SetEditText { form: form_id, control, text } => {
             crate::iced_ui::with_civ_builder(|m| {
@@ -104,7 +104,7 @@ fn dispatch_civ_builder_action(action: civ_builder::Action) {
                 }
             });
             if let Some(ev) = event {
-                crate::screens::civ_builder_ffi::dispatch(ev);
+                crate::screens::civ_builder_ffi::dispatch(ev, sim_world);
             }
         }
         civ_builder::Action::Scroll { form: form_id, control, offset } => {
@@ -157,26 +157,26 @@ pub(crate) fn read_civ_choice_snapshot() -> civ_choice::Snapshot {
 
 /// One setup action (the UI's lock held).
 #[cfg(not(test))]
-pub(super) fn run_setup_action(action: SetupAction) {
+pub(super) fn run_setup_action(action: SetupAction, sim_world: &mut ee_sim::World) {
     match action {
         // the lobby's form is model-backed (screens::lobby_model): its controls are the model's, the event's control
         // its index
         SetupAction::LobbyEvent { control, event } => {
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control, sim_world);
         }
         SetupAction::LobbyCombo { control, selection, event } => {
             crate::screens::lobby_form_ffi::set_line(control, selection);
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control, sim_world);
         }
         SetupAction::LobbyCheckbox { control, checked, event } => {
             crate::screens::lobby_form_ffi::set_checked(control, checked);
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control, sim_world);
         }
-        SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
-        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act),
+        SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act, sim_world),
+        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act, sim_world),
         SetupAction::CivChoice(act) => match act {
-            civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),
-            civ_choice::Action::Event(event) => crate::screens::civ_choice_ffi::event(event),
+            civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line, sim_world),
+            civ_choice::Action::Event(event) => crate::screens::civ_choice_ffi::event(event, sim_world),
         },
     }
 }

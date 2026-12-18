@@ -23,10 +23,10 @@ struct Rec {
     valid_id: Option<u32>,
 }
 impl Rec {
-    fn repair(&mut self, d: u64) -> i64 {
+    fn repair(&mut self, d: u64, sim_world: &mut crate::World) -> i64 {
         let image = self.image(d);
         let (linked, image, media) = self.restore_links(d, image.unit as u32, image.player as i32);
-        repair_pointers(self, d, RestoredImage { linked, complex: image.complex, media })
+        repair_pointers(self, d, RestoredImage { linked, complex: image.complex, media }, sim_world)
     }
 }
 impl SaveView for Rec {
@@ -92,7 +92,7 @@ impl DmHost for Rec {
     fn read<R>(&self, f: impl FnOnce(&Self) -> R) -> R {
         f(self)
     }
-    fn dispose(&mut self, d: u64) {
+    fn dispose(&mut self, d: u64, _sim_world: &mut crate::World) {
         self.log.push(Dispose(d))
     }
 }
@@ -113,7 +113,7 @@ impl Rec {
     }
 }
 impl ImageRecord for Rec {
-    fn media(&mut self, media: ImageMedia, load: bool) {
+    fn media(&mut self, media: ImageMedia, load: bool, _sim_world: &mut crate::World) {
         self.log.push(Media(media.unit, load))
     }
 }
@@ -168,9 +168,10 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
 }
 #[test]
 fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
+    let sim_world = &mut crate::World::new();
     let mut r = Rec { unit: 0x200, player: 0x300, ..Default::default() };
     r.image.tile = 0x400;
-    assert_eq!(r.repair(D), 0);
+    assert_eq!(r.repair(D, sim_world), 0);
     assert_eq!(
         r.log,
         [
@@ -184,19 +185,21 @@ fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
 }
 #[test]
 fn repair_pointers_frees_a_simple_one_whose_unit_is_gone_and_fails_a_complex_one() {
+    let sim_world = &mut crate::World::new();
     let mut r = Rec { player: 0x300, ..Default::default() };
-    assert_eq!(r.repair(D), 0);
+    assert_eq!(r.repair(D, sim_world), 0);
     assert!(r.log.ends_with(&[Dispose(D)]));
     assert!(!r.log.iter().any(|e| matches!(e, Media(..))));
     let mut r = Rec { unit: 0x200, ..Default::default() };
     r.image.complex = true;
-    assert_eq!(r.repair(D), 9);
+    assert_eq!(r.repair(D, sim_world), 9);
     assert!(!r.log.contains(&Dispose(D)));
 }
 #[test]
 fn missing_viewer_loads_media_before_disposal() {
+    let sim_world = &mut crate::World::new();
     let mut r = Rec { unit: 0x200, ..Default::default() };
-    assert_eq!(r.repair(D), 0);
+    assert_eq!(r.repair(D, sim_world), 0);
     assert_eq!(r.log[1], Reference(0x200));
     assert!(r.log.ends_with(&[Media(0x200, true), Dispose(D)]));
 }

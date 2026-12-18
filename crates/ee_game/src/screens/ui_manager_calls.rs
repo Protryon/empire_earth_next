@@ -45,22 +45,23 @@ pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
 /// One synchronous manager operation owns both localized editor player names.
 pub(crate) struct ManagerCall {
     manager: usize,
+    owner: &'static crate::sim_world::WorldCell,
     names: [Vec<u8>; 2],
 }
 
 impl ManagerCall {
-    pub(crate) fn new(manager: usize) -> Self {
-        Self { manager, names: Default::default() }
+    pub(crate) fn new(manager: usize, owner: &'static crate::sim_world::WorldCell) -> Self {
+        Self { manager, owner, names: Default::default() }
     }
 
-    pub(crate) fn dispatch(&mut self, c: &mut impl Cpp, op: u32, a: i64) -> Option<i64> {
+    pub(crate) fn dispatch(&mut self, c: &mut impl Cpp, op: u32, a: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
         match op {
-            EE_SCREENS_UM_OP_LOAD_DATABASE => c.um_load_database(self.manager),
+            EE_SCREENS_UM_OP_LOAD_DATABASE => c.um_load_database(self.manager, sim_world),
             EE_SCREENS_UM_OP_LOBBY_LOCK => {
                 if a != 0 {
-                    c.lobby_options_write_lock()
+                    c.lobby_options_write_lock(sim_world)
                 } else {
-                    c.lobby_options_write_unlock()
+                    c.lobby_options_write_unlock(sim_world)
                 }
             }
             EE_SCREENS_UM_OP_EDITOR_ON => {
@@ -71,15 +72,15 @@ impl ManagerCall {
                 if c.comms_present() {
                     c.comms_delete();
                 }
-                c.um_new_server();
+                c.um_new_server(self.owner);
                 c.server_start_threads();
                 c.server_clear_load_responses();
             }
             EE_SCREENS_UM_OP_LOBBY_DEFAULTS => {
-                c.lobby_set_map_size(1);
-                c.lobby_set_load_type(3);
-                c.lobby_set_epoch_prehistoric();
-                c.lobby_set_variant(0);
+                c.lobby_set_map_size(1, sim_world);
+                c.lobby_set_load_type(3, sim_world);
+                c.lobby_set_epoch_prehistoric(sim_world);
+                c.lobby_set_variant(0, sim_world);
             }
             EE_SCREENS_UM_OP_NAME => {
                 let index = usize::from(a != 0);
@@ -98,28 +99,28 @@ impl ManagerCall {
         Some(0)
     }
 
-    pub(crate) fn install_player(&self, c: &mut impl Cpp, p: EditorPlayer) {
-        c.lobby_player_reset(p.slot);
-        c.lobby_player_set_type(p.slot, p.kind);
-        c.lobby_player_set_name(p.slot, EeScreensShimText::of(&self.names[p.name]));
-        c.lobby_player_set_slot(p.slot, p.slot);
-        c.lobby_player_set_color(p.slot, p.color);
-        c.lobby_player_set_citizens(p.slot, p.starting_citizens);
-        c.lobby_player_set_local(p.slot, p.is_local);
-        c.lobby_player_set_ready(p.slot, p.is_ready);
+    pub(crate) fn install_player(&self, c: &mut impl Cpp, p: EditorPlayer, sim_world: &ee_sim::World) {
+        c.lobby_player_reset(p.slot, sim_world);
+        c.lobby_player_set_type(p.slot, p.kind, sim_world);
+        c.lobby_player_set_name(p.slot, EeScreensShimText::of(&self.names[p.name]), sim_world);
+        c.lobby_player_set_slot(p.slot, p.slot, sim_world);
+        c.lobby_player_set_color(p.slot, p.color, sim_world);
+        c.lobby_player_set_citizens(p.slot, p.starting_citizens, sim_world);
+        c.lobby_player_set_local(p.slot, p.is_local, sim_world);
+        c.lobby_player_set_ready(p.slot, p.is_ready, sim_world);
     }
 }
 
 /// `EEUIManager::CreateScenarioEditor`: the editor form on first use.
-pub(crate) fn create_editor(c: &mut impl Cpp, m: usize) {
+pub(crate) fn create_editor(c: &mut impl Cpp, m: usize, sim_world: &mut ee_sim::World) {
     if c.um_editor_form(m) == 0 {
-        c.um_new_editor(m);
+        c.um_new_editor(m, sim_world);
     }
 }
 
 /// `EEUIManager::DeleteScenarioEditor`.
-pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
-    c.um_delete_editor(m);
+pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize, sim_world: &mut ee_sim::World) {
+    c.um_delete_editor(m, sim_world);
     c.um_clear_editor(m);
 }
 
@@ -128,12 +129,12 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIManager::CreateScenarioEditor` (`manager` the `EEUIManager*`).
-    pub fn ee_screens_um_create_editor(manager: usize) {
-        super::create_editor(&mut Ffi, manager)
+    pub fn ee_screens_um_create_editor(manager: usize, sim_world: &mut ee_sim::World) {
+        super::create_editor(&mut Ffi, manager, sim_world)
     }
     /// `EEUIManager::DeleteScenarioEditor`.
-    pub fn ee_screens_um_delete_editor(manager: usize) {
-        super::delete_editor(&mut Ffi, manager)
+    pub fn ee_screens_um_delete_editor(manager: usize, sim_world: &mut ee_sim::World) {
+        super::delete_editor(&mut Ffi, manager, sim_world)
     }
 }
 

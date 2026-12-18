@@ -29,16 +29,21 @@ fn refresh(model: &SharedEditorModel) {
     }
 }
 
-pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorModel, slot: i32) {
+pub(super) fn call(
+    _owner: &crate::sim_world::WorldCell,
+    model: &SharedEditorModel,
+    slot: i32,
+    sim_world: &mut ee_sim::World,
+) {
     if slot == EE_SCREENS_SEFM_GROUP_ENTER {
         refresh(model);
         return;
     }
-    let Some(mid) = crate::screens::editor_world::current_manager() else {
+    let Some(mid) = crate::screens::editor_world::current_manager(sim_world) else {
         return;
     };
     if slot == EE_SCREENS_SEFM_GROUP_LOAD {
-        let Some((names, texts, file)) = owner.inspect(std::panic::Location::caller(), |world| {
+        let Some((names, texts, file)) = (|world: &ee_sim::World| {
             let mgr = world.scenario().manager(mid)?;
             let m = &mgr.media_strings;
             Some((
@@ -46,7 +51,7 @@ pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorMode
                 [m.mInstructions.bytes_vec(), m.mAftermath.bytes_vec(), m.mHints.bytes_vec(), m.mHistory.bytes_vec()],
                 mgr.data.mExportFileName.bytes_vec(),
             ))
-        }) else {
+        })(sim_world) else {
             return;
         };
         let mut path = directory(SOURCES[0].0);
@@ -62,7 +67,7 @@ pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorMode
     } else {
         // Leaving the tab also stores the current edits.
         let draft = model.lock().instructions.clone();
-        owner.update(std::panic::Location::caller(), |world| {
+        (|world: &mut ee_sim::World| {
             let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
             let m = &mut mgr.media_strings;
             for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files)
@@ -74,7 +79,7 @@ pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorMode
             {
                 value.assign_bytes(text);
             }
-        });
+        })(sim_world);
     }
 }
 

@@ -127,8 +127,8 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
-    fn escape(&mut self, unit: u64, _enemy: u64) -> Option<Escape> {
-        let spread = self.unit(unit).player_id != 0;
+    fn escape(&mut self, unit: u64, _enemy: u64, sim_world: &mut crate::World) -> Option<Escape> {
+        let spread = self.unit(unit, sim_world).player_id != 0;
         let distance = if spread {
             lrintf(3. * MV_FLEE_DISTANCE_SCALE)
         } else {
@@ -138,7 +138,7 @@ impl MoveHost for Mock {
         self.say(format!("turn_away 6 {spread}"));
         Some(Escape { direction: 2, distance, recording: Default::default() })
     }
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
+    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         if obj == 0 {
             return EeUnitsUuUnit::default();
         }
@@ -157,7 +157,7 @@ impl MoveHost for Mock {
             ..Default::default()
         }
     }
-    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R) -> R {
+    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R, _sim_world: &crate::World) -> R {
         let domains = self.classes[(class - CLASS) as usize].mDomains;
         let unit_domains = self.unit_class_fields(unit).mDomains;
         let u = self.u(unit);
@@ -179,11 +179,11 @@ impl MoveHost for Mock {
             None
         }
     }
-    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R) -> Option<R> {
+    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R, sim_world: &crate::World) -> Option<R> {
         if obj == 0 {
             return None;
         }
-        let tile = self.unit_tile(obj);
+        let tile = self.unit_tile(obj, sim_world);
         let cx = &mut self.u(obj).cx;
         let before = cx.mVelocity;
         let result = f(Motion { tile, record: &EeUnitsUnitFields::default(), cx });
@@ -193,20 +193,20 @@ impl MoveHost for Mock {
         }
         Some(result)
     }
-    fn path_input(&mut self, unit: u64) -> PathInput {
+    fn path_input(&mut self, unit: u64, _sim_world: &crate::World) -> PathInput {
         let radius = self.unit_class_fields(unit).mInnerCollisionSphere;
         let u = self.u(unit);
         let [x, y, z] = u.location;
         PathInput { goal: u.goal, attack: u.active_goal, position: Ge3DPoint { x, y, z }, radius }
     }
-    fn unit_tile(&mut self, obj: u64) -> Tile {
+    fn unit_tile(&mut self, obj: u64, _sim_world: &crate::World) -> Tile {
         if obj == 0 {
             return [0, 0];
         }
         let r = &self.u(obj).rts;
         [r.mTileX as i32, r.mTileY as i32]
     }
-    fn location(&mut self, unit: u64) -> GeTransformation {
+    fn location(&mut self, unit: u64, _sim_world: &crate::World) -> GeTransformation {
         let l = self.u(unit).location;
         let mut t = GeTransformation::default();
         for i in 0..4 {
@@ -217,16 +217,16 @@ impl MoveHost for Mock {
         t.m[2][3] = l[2];
         t
     }
-    fn occupants(&mut self, [x, y]: Tile) -> Option<Vec<u64>> {
+    fn occupants(&mut self, [x, y]: Tile, _sim_world: &crate::World) -> Option<Vec<u64>> {
         self.tiles.contains_key(&(x, y)).then(|| self.on_tile.get(&(x, y)).cloned().unwrap_or_default())
     }
-    fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
+    fn passable_by(&mut self, obj: u64, _by: u64, _sim_world: &crate::World) -> bool {
         self.u(obj).passable
     }
-    fn can_stand_on(&mut self, tile: Tile, _unit: u64) -> bool {
+    fn can_stand_on(&mut self, tile: Tile, _unit: u64, _sim_world: &crate::World) -> bool {
         self.tiles.contains_key(&(tile[0], tile[1])) && !self.walls.contains(&tile)
     }
-    fn tile_top_above(&mut self, _x: i32, _y: i32) -> bool {
+    fn tile_top_above(&mut self, _x: i32, _y: i32, _sim_world: &crate::World) -> bool {
         false
     }
     fn unit_tiles(&mut self, unit: u64, _margin: f32) -> Vec<Tile> {
@@ -253,49 +253,61 @@ impl MoveHost for Mock {
     ) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn pursuer_of(&mut self, _unit: u64) -> u64 {
+    fn pursuer_of(&mut self, _unit: u64, _sim_world: &crate::World) -> u64 {
         self.pursuer
     }
-    fn goal(&mut self, unit: u64) -> u64 {
+    fn goal(&mut self, unit: u64, _sim_world: &crate::World) -> u64 {
         self.u(unit).goal
     }
     fn detour(
         &mut self,
         (class, unit): (u64, u64),
         count: i32,
+        sim_world: &crate::World,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture) {
-        let index = self.route(class, unit, |r| r.bounded_index(count));
+        let index = self.route(class, unit, |r| r.bounded_index(count), sim_world);
         let b = self.u(unit).blocking;
         let obstacle = (b != 0).then(|| {
             if self.unit_class_fields(b).mInnerCollisionSphere >= 2. {
                 Obstacle::Footprint(b)
             } else {
-                Obstacle::One(self.unit_tile(b))
+                Obstacle::One(self.unit_tile(b, sim_world))
             }
         });
         (index, obstacle, Default::default())
     }
-    fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64) {
+    fn goal_and_attacker(&mut self, unit: u64, _sim_world: &crate::World) -> (u64, u64) {
         let u = self.u(unit);
         (u.goal, u.last_attacker)
     }
-    fn clear_last_attacker(&mut self, unit: u64) {
+    fn clear_last_attacker(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.u(unit).last_attacker = 0;
         self.say("clear_last_attacker".into());
     }
-    fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
+    fn begin_route(
+        &mut self,
+        (class, unit): (u64, u64),
+        attack: u64,
+        sim_world: &mut crate::World,
+    ) -> (i32, Option<Ge3DPoint>) {
         if attack != 0 && self.g(attack).kind == MV_GOAL_ATTACK_UNIT {
-            self.sidestep(attack, Sidestep::Reset);
+            self.sidestep(attack, Sidestep::Reset, sim_world);
         }
-        self.route(class, unit, |route| route.start())
+        self.route(class, unit, |route| route.start(), sim_world)
     }
-    fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
+    fn goal_location(&mut self, goal: u64, _sim_world: &mut crate::World) -> Ge3DPoint {
         self.g(goal).location
     }
-    fn goal_destination(&mut self, goal: u64, _unit: u64, _from: Ge3DPoint) -> Ge3DPoint {
+    fn goal_destination(
+        &mut self,
+        goal: u64,
+        _unit: u64,
+        _from: Ge3DPoint,
+        _sim_world: &mut crate::World,
+    ) -> Ge3DPoint {
         self.g(goal).location
     }
-    fn sidestep(&mut self, attack: u64, change: Sidestep) {
+    fn sidestep(&mut self, attack: u64, change: Sidestep, _sim_world: &mut crate::World) {
         match change {
             Sidestep::Reset => self.g(attack).sidestep = 0,
             Sidestep::Blocked => self.g(attack).sidestep = 1,
@@ -311,20 +323,20 @@ impl MoveHost for Mock {
         let target = self.g(attack).target;
         (self.unit_class_fields(target).mIsWall || !self.g(goal).b1c).then_some(target)
     }
-    fn failed_detour(&mut self, unit: u64, _goal: u64) {
-        if self.motion(unit, |m| m.repeated_collision()).unwrap_or(false) {
-            self.set_blocking_unit(unit, 0);
-            self.motion(unit, |m| m.stop_for_collision());
-            collision_action(self, unit, MV_ACTION_IDLE);
+    fn failed_detour(&mut self, unit: u64, _goal: u64, sim_world: &mut crate::World) {
+        if self.motion(unit, |m| m.repeated_collision(), sim_world).unwrap_or(false) {
+            self.set_blocking_unit(unit, 0, sim_world);
+            self.motion(unit, |m| m.stop_for_collision(), sim_world);
+            collision_action(self, unit, MV_ACTION_IDLE, sim_world);
         }
     }
-    fn ignore_target(&mut self, _unit: u64, target: u64) {
+    fn ignore_target(&mut self, _unit: u64, target: u64, _sim_world: &mut crate::World) {
         self.say(format!("ignore {target}"));
     }
-    fn melee_retarget(&mut self, _unit: u64, _target: u64, _attack: u64) -> bool {
+    fn melee_retarget(&mut self, _unit: u64, _target: u64, _attack: u64, _sim_world: &mut crate::World) -> bool {
         self.retarget
     }
-    fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {
+    fn set_blocking_unit(&mut self, unit: u64, blocker: u64, _sim_world: &mut crate::World) {
         self.u(unit).blocking = blocker;
         self.say(format!("blocking {blocker}"));
     }
@@ -332,7 +344,7 @@ impl MoveHost for Mock {
         self.u(unit).waypoints.clear();
         self.say("drop_path".into());
     }
-    fn install_route(&mut self, unit: u64, route: RouteEdit) {
+    fn install_route(&mut self, unit: u64, route: RouteEdit, sim_world: &mut crate::World) {
         let append = |this: &mut Self, p: Ge3DPoint, snap: bool| {
             this.u(unit).waypoints.push(p);
             this.say(format!("waypoint {} {} {} {snap}", p.x, p.y, p.z));
@@ -341,7 +353,7 @@ impl MoveHost for Mock {
             RouteEdit::Detour { path, trim } => {
                 self.say("merge".into());
                 let previous: Vec<_> = self.u(unit).waypoints.iter().map(|p| [p.x, p.y, p.z]).collect();
-                let points = detour_points(path, &previous, trim, self.unit_tile(unit));
+                let points = detour_points(path, &previous, trim, self.unit_tile(unit, sim_world));
                 self.drop_path(unit);
                 for [x, y, z] in points {
                     append(self, Ge3DPoint { x, y, z }, false);
@@ -354,7 +366,7 @@ impl MoveHost for Mock {
                 for p in points {
                     append(self, p, false);
                 }
-                self.sidestep(attack, Sidestep::Completed { path: goal });
+                self.sidestep(attack, Sidestep::Completed { path: goal }, sim_world);
             }
             RouteEdit::Advance { blocked } => {
                 let u = self.u(unit);
@@ -384,23 +396,23 @@ impl MoveHost for Mock {
             }
         }
     }
-    fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint> {
+    fn find_bounded_path(&mut self, unit: u64, to: Tile, _sim_world: &mut crate::World) -> Vec<Ge3DPoint> {
         let kind = bounded_kind(self.unit_class_fields(unit).mDomains);
         self.say(format!("find {kind} {} {}", to[0], to[1]));
         self.path.clone()
     }
-    fn start_action(&mut self, _unit: u64, action: i32) {
+    fn start_action(&mut self, _unit: u64, action: i32, _sim_world: &mut crate::World) {
         self.say(format!("action {action}"));
     }
-    fn action_changed(&mut self, class: u64, _unit: u64) {
+    fn action_changed(&mut self, class: u64, _unit: u64, _sim_world: &mut crate::World) {
         self.say(format!("changed {class:#x}"));
     }
-    fn route_to_goal(&mut self, (class, unit): (u64, u64), goal: u64, point: Ge3DPoint) {
-        if self.route(class, unit, |r| r.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0) {
+    fn route_to_goal(&mut self, (class, unit): (u64, u64), goal: u64, point: Ge3DPoint, sim_world: &mut crate::World) {
+        if self.route(class, unit, |r| r.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0, sim_world) {
             self.say("water".into());
         }
-        if self.unit(unit).stats_max_velocity > 0. {
-            let location = self.location(unit);
+        if self.unit(unit, sim_world).stats_max_velocity > 0. {
+            let location = self.location(unit, sim_world);
             if let Some(to) = destination_tile(&location, point) {
                 self.request_path(unit, goal, to, &location);
             } else {
@@ -411,7 +423,7 @@ impl MoveHost for Mock {
             self.u(unit).cx.mCurrentPhysicsAction = 4;
         }
     }
-    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], previous: u64) {
+    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], previous: u64, _sim_world: &mut crate::World) {
         let keep = previous != 0 && self.g(previous).kind == MV_GOAL_EXPLORE;
         self.say(format!("flee {} {} {keep}", to[0], to[1]));
     }
@@ -436,6 +448,7 @@ fn has(m: &Mock, s: &str) -> bool {
 
 #[test]
 fn motion_keeps_nonarrival_state_and_waits_for_the_blocker_callback_on_retry() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|c| c.mIsMelee = true);
     let u = m.add(2.5, 3.5, c);
@@ -443,10 +456,10 @@ fn motion_keeps_nonarrival_state_and_waits_for_the_blocker_callback_on_retry() {
     m.u(u).cx.mVelocity = f32::NAN;
     let attack = m.goal(MockGoal { kind: MV_GOAL_ATTACK_UNIT, ..Default::default() });
     assert_eq!(m.melee_approach(u, attack), None);
-    assert_eq!(m.motion(u, |motion| motion.arrive([3, 2])), Some(false));
+    assert_eq!(m.motion(u, |motion| motion.arrive([3, 2]), sim_world), Some(false));
     assert!(!m.u(u).cx.mHasArrived);
-    assert_eq!(m.motion(u, |motion| motion.repeated_collision()), Some(false));
-    assert_eq!(m.motion(u, |motion| motion.repeated_collision()), Some(true));
+    assert_eq!(m.motion(u, |motion| motion.repeated_collision(), sim_world), Some(false));
+    assert_eq!(m.motion(u, |motion| motion.repeated_collision(), sim_world), Some(true));
     assert_eq!(m.u(u).cx.mCollisionResolutionCount, 4.0);
     assert!(m.u(u).cx.mVelocity.is_nan());
 }
@@ -467,6 +480,7 @@ fn blocking_motion_appends_the_single_tile_before_the_footprint_and_resets_retri
 
 #[test]
 fn find_path_on_the_goal_tile_arrives() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
@@ -477,7 +491,7 @@ fn find_path_on_the_goal_tile_arrives() {
     });
     m.u(u).goal = g;
     m.u(u).cx.mCollisionResolutionCount = 3.0;
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     assert!(m.u(u).cx.mHasArrived);
     assert_eq!(m.u(u).cx.mCollisionState, 8);
     assert_eq!(m.u(u).cx.mCollisionResolutionCount, 0.0);
@@ -486,6 +500,7 @@ fn find_path_on_the_goal_tile_arrives() {
 
 #[test]
 fn find_path_takes_a_bounded_path_ending_at_the_tile() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
@@ -505,7 +520,7 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
         Ge3DPoint { x: 4.5, y: 2.5, z: 0.0 },
         Ge3DPoint { x: 5.2, y: 2.4, z: 0.0 },
     ];
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     // the goal tile is the destination (no waypoints): index -1 takes the unit's position, tile (2, 2)
     assert!(has(&m, "find 1 2 2"));
     // The stale entry is discarded. Blocker footprint precedes line tiles
@@ -517,6 +532,7 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
 
 #[test]
 fn find_path_with_waypoints_replaces_them_with_the_path() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
@@ -526,7 +542,7 @@ fn find_path_with_waypoints_replaces_them_with_the_path() {
         Ge3DPoint { x: 3.5, y: 2.5, z: 0.0 },
         Ge3DPoint { x: 5.1, y: 2.9, z: 0.0 },
     ];
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     // the last point is replaced by the waypoint; the first (the unit's tile) and the last are skipped
     let i = m.log.iter().position(|l| l == "merge").expect("merged");
     assert_eq!(m.log[i + 1], "drop_path");
@@ -538,16 +554,17 @@ fn find_path_with_waypoints_replaces_them_with_the_path() {
 
 #[test]
 fn find_path_without_a_path_waits_then_idles() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
     m.u(u).waypoints = vec![Ge3DPoint { x: 6.5, y: 2.5, z: 0.0 }];
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     assert_eq!(m.u(u).cx.mCollisionState, 2);
     m.log.clear();
     m.u(u).cx.mVelocity = 1.0;
     m.u(u).cx.mCollisionResolutionCount = 2.0;
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     assert_eq!(m.u(u).cx.mVelocity, 0.0);
     assert_eq!(m.u(u).cx.mCollisionResolutionCount, 0.0);
     assert_eq!(m.u(u).cx.mCollisionState, 0);
@@ -558,6 +575,7 @@ fn find_path_without_a_path_waits_then_idles() {
 
 #[test]
 fn find_path_air_index_skips_near_waypoints() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|c| c.mDomains = MV_MOVEMENT_AIR);
     let u = m.add(2.5, 2.5, c);
@@ -566,13 +584,14 @@ fn find_path_air_index_skips_near_waypoints() {
         Ge3DPoint { x: 4.5, y: 2.5, z: 0.0 },
         Ge3DPoint { x: 12.5, y: 2.5, z: 0.0 },
     ];
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     // the first waypoint 6 or more away (squared 36) is the third: tile (12, 2)
     assert!(has(&m, "find 1 12 2"));
 }
 
 #[test]
 fn melee_sidestep_takes_the_freer_side() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|c| {
         c.mIsMelee = true;
@@ -593,7 +612,7 @@ fn melee_sidestep_takes_the_freer_side() {
     m.u(u).cx.mVelocity = 1.0;
     // the side: (-(0), 2, 0) normalized * 2 = (0, 2): left is y + 2, right y - 2; a unit on the left
     m.on_tile.insert((5, 7), vec![target]);
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     assert!(has(&m, "waypoint 5.5 3.5 0 false"));
     assert!(has(&m, "waypoint 7.5 3.5 0 false"));
     assert_eq!(m.g(g).path_attempts, 8);
@@ -602,6 +621,7 @@ fn melee_sidestep_takes_the_freer_side() {
 
 #[test]
 fn melee_sidestep_retargets_first() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|c| c.mIsMelee = true);
     let other = m.class(|_| {});
@@ -617,7 +637,7 @@ fn melee_sidestep_retargets_first() {
     m.u(u).active_goal = a;
     m.u(u).cx.mVelocity = 1.0;
     m.retarget = true;
-    find_path(&mut m, c, u);
+    find_path(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path".to_string(), format!("ignore {target}")]);
     assert_eq!(m.g(a).sidestep, 0);
 }
@@ -652,6 +672,7 @@ fn detour_and_advance_record_collision_state_on_the_same_unit() {
 
 #[test]
 fn next_waypoint_notes_a_blocked_tile() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
@@ -659,13 +680,14 @@ fn next_waypoint_notes_a_blocked_tile() {
     m.u(b).passable = false;
     m.on_tile.insert((4, 2), vec![b]);
     m.u(u).waypoints = vec![Ge3DPoint { x: 3.5, y: 2.5, z: 0.0 }, Ge3DPoint { x: 4.5, y: 2.5, z: 0.0 }];
-    next_waypoint(&mut m, c, u);
+    next_waypoint(&mut m, c, u, sim_world);
     assert_eq!(m.log, [format!("blocking {b}"), "next_waypoint".to_string()]);
     assert_eq!(m.u(u).cx.mCollisionState, 2);
 }
 
 #[test]
 fn next_waypoint_cut_corners() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
@@ -674,13 +696,13 @@ fn next_waypoint_cut_corners() {
     m.on_tile.insert((2, 3), vec![b]);
     m.u(u).waypoints = vec![Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }, Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }];
     // one corner only: not blocked
-    next_waypoint(&mut m, c, u);
+    next_waypoint(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["next_waypoint"]);
     // the second corner off the map: blocked by the first corner's unit
     m.tiles.remove(&(3, 2));
     m.u(u).waypoints.push(Ge3DPoint { x: 3.5, y: 3.5, z: 0. });
     m.log.clear();
-    next_waypoint(&mut m, c, u);
+    next_waypoint(&mut m, c, u, sim_world);
     assert_eq!(m.log, [format!("blocking {b}"), "next_waypoint".to_string()]);
 }
 
@@ -710,25 +732,27 @@ fn has_arrived_cases() {
 
 #[test]
 fn add_waypoint_at_heights() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(4, 4);
     let c = m.class(|_| {});
     let u = m.add(1.5, 1.5, c);
     m.tiles.insert((1, 1), -1.0);
-    add_waypoint_at(&mut m, u, 2.5, 2.5, 1.0, false);
-    add_waypoint_at(&mut m, u, 1.5, 1.5, 1.0, false);
-    add_waypoint_at(&mut m, u, 9.5, 1.5, 1.0, false);
-    add_waypoint_at(&mut m, u, 9.5, 1.5, 1.0, true);
+    add_waypoint_at(&mut m, u, 2.5, 2.5, 1.0, false, sim_world);
+    add_waypoint_at(&mut m, u, 1.5, 1.5, 1.0, false, sim_world);
+    add_waypoint_at(&mut m, u, 9.5, 1.5, 1.0, false, sim_world);
+    add_waypoint_at(&mut m, u, 9.5, 1.5, 1.0, true, sim_world);
     assert_eq!(m.log, ["waypoint 2.5 2.5 1.5 false", "waypoint 1.5 1.5 1 false", "waypoint 9.5 1.5 3 true"]);
 }
 
 #[test]
 fn path_toward_steps_at_cruise_altitude() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|c| c.mCruiseAltitude = 2.0);
     let u = m.add(1.5, 1.5, c);
     let from = Ge3DPoint { x: 1.0, y: 1.0, z: 0.0 };
     let to = Ge3DPoint { x: 7.0, y: 1.0, z: 0.0 };
-    path_toward(&mut m, u, from, to, false);
+    path_toward(&mut m, u, from, to, false, sim_world);
     // step 2 (velocity 1 * 2 / angular 1): the line's points but the first, 0.5 + 2 above the ground
     let mut points = Vec::new();
     from.interpolate_to(to, 2.0, |p| points.push(p));
@@ -736,7 +760,7 @@ fn path_toward_steps_at_cruise_altitude() {
     let want: Vec<String> = points.iter().skip(1).map(|p| format!("waypoint {} {} 2.5 false", p.x, p.y)).collect();
     assert_eq!(m.log, want);
     m.log.clear();
-    path_toward(&mut m, u, from, Ge3DPoint { x: 1.001, y: 1.0, z: 0.25 }, true);
+    path_toward(&mut m, u, from, Ge3DPoint { x: 1.001, y: 1.0, z: 0.25 }, true, sim_world);
     assert_eq!(m.log, ["waypoint 1.001 1 0.75 true"]);
 }
 
@@ -841,6 +865,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
 
 #[test]
 fn path_to_goal_requests_or_cancels() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|_| {});
     let u = m.add(1.5, 1.5, c);
@@ -851,28 +876,28 @@ fn path_to_goal_requests_or_cancels() {
         ..Default::default()
     });
     m.u(u).goal = g;
-    path_to_goal(&mut m, c, u);
+    path_to_goal(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path", "cancel"]);
     assert_eq!(m.u(u).cx.mCurrentPhysicsAction, 4);
     m.g(g).location = Ge3DPoint { x: 8.5, y: 3.5, z: 0.0 };
     m.u(u).cx.mInitialContactHeading = MV_HEADING_UNSET;
     m.log.clear();
-    path_to_goal(&mut m, c, u);
+    path_to_goal(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path", "contact 1.5 1.5", "request 8 3 15 true false"]);
     assert_eq!(m.u(u).cx.mInitialContactHeading, 0.0);
     assert_eq!(m.g(g).group_path_state, 2);
     m.log.clear();
     m.g(g).auto_waypoint = true;
-    path_to_goal(&mut m, c, u);
+    path_to_goal(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
     m.log.clear();
     m.g(g).auto_waypoint = false;
     m.g(g).b1d = true;
-    path_to_goal(&mut m, c, u);
+    path_to_goal(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
     m.log.clear();
     m.g(g).kind = MV_GOAL_EXPLORE;
-    path_to_goal(&mut m, c, u);
+    path_to_goal(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false false"]);
 }
 
@@ -891,14 +916,16 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     world.restore_gameplay_seed(42);
     let random = world.shared.random.clone();
     let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-    let observer = session.clone();
-    random.set_trace(Some(Arc::new(move |stream, _| {
+
+    random.set_trace_in(move |stream, _, world: &mut crate::World| {
         stream.set_trace(None);
-        let mut world = observer.0.try_lock().expect("distance observer after release");
+
         world.units_mut().get_mut(pursuer).unwrap().rts.mTileX = 4;
         world.restore_gameplay_seed(8000);
-    })));
-    let escape = Escape::plan(session.as_ref(), unit, enemy).unwrap();
+    });
+    let escape = (session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|world| Escape::plan(session.as_ref(), unit, enemy, world))
+        .unwrap();
     let expected = ee_base::random::RandomStream::default();
     expected.set_seed(42);
     assert_eq!(escape.distance, expected.generate_int(1, 2));
@@ -912,15 +939,16 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
 
 #[test]
 fn flee_runs_or_idles() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|_| {});
     let u = m.add(5.5, 5.5, c);
-    flee(&mut m, c, u);
+    flee(&mut m, c, u, sim_world);
     assert_eq!(m.log, ["action 5000".to_string(), format!("changed {c:#x}")]);
     let e = m.add(6.5, 5.5, c);
     m.pursuer = e;
     m.log.clear();
-    flee(&mut m, c, u);
+    flee(&mut m, c, u, sim_world);
     // distance lrintf(3 * 1.5) = 4 (half to even), direction 6 turned to 2: x 5.5 + 8 = 13.5
     assert_eq!(
         m.log,
@@ -934,12 +962,13 @@ fn flee_runs_or_idles() {
     // a computer animal (player 0) draws its distance first
     m.u(u).player_id = 0;
     m.log.clear();
-    flee(&mut m, c, u);
+    flee(&mut m, c, u, sim_world);
     assert_eq!(m.log[0], "random");
 }
 
 #[test]
 fn flee_attacker_releases_the_attacker() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::map(20, 20);
     let c = m.class(|_| {});
     let u = m.add(5.5, 5.5, c);
@@ -949,7 +978,7 @@ fn flee_attacker_releases_the_attacker() {
     for x in 0..20 {
         m.walls.push([x, 5]);
     }
-    flee_attacker(&mut m, c, u);
+    flee_attacker(&mut m, c, u, sim_world);
     assert_eq!(m.log.last().map(String::as_str), Some("clear_last_attacker"));
     assert!(has(&m, "action 5000"));
     assert_eq!(m.u(u).last_attacker, 0);

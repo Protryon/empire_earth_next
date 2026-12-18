@@ -126,12 +126,13 @@ enum VoicePhase<'a> {
 }
 
 impl VoiceChange<'_> {
-    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut phase = Some(VoicePhase::Start(self));
         while let Some(current) = phase {
             // Only the observer can supply the next voice. Never retain a
             // unit record while the device handles a stop, play or release.
-            phase = owner.update(|world| current.advance(UnitStep::for_tick(world, unit)));
+            phase = current.advance(UnitStep::for_tick(sim_world, unit));
+            _owner.flush_outputs_in(sim_world);
         }
     }
 }
@@ -263,9 +264,9 @@ impl Sounds {
         Some(Audio::Play { handle, params, looping, voice: None })
     }
 
-    pub fn play(&self, owner: &dyn GameWorld, handle: usize, playback: Playback) {
+    pub fn play(&self, owner: &dyn GameWorld, handle: usize, playback: Playback, sim_world: &mut crate::World) {
         if let Some(request) = self.playback(handle, playback) {
-            MediaRequest::audio(request).submit(owner);
+            MediaRequest::audio(request).submit(owner, sim_world);
         }
     }
 
@@ -300,23 +301,29 @@ impl Playback {
 }
 
 impl Sounds {
-    pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
-        self.try_load_media(owner, handle, load);
+    pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool, sim_world: &mut crate::World) {
+        self.try_load_media(owner, handle, load, sim_world);
     }
 
     /// A generic media link can also name a graphic effect. Resolve sound
     /// membership once before queuing the request in its owner.
-    pub(super) fn try_load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> bool {
+    pub(super) fn try_load_media(
+        &self,
+        owner: &dyn GameWorld,
+        handle: usize,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) -> bool {
         if self.record(handle).is_none() {
             return false;
         }
-        MediaRequest::sound(handle, load).submit(owner);
+        MediaRequest::sound(handle, load).submit(owner, sim_world);
         true
     }
 
-    pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) {
+    pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3], sim_world: &mut crate::World) {
         if self.record(handle).is_some() {
-            MediaRequest::audio(Audio::OneShot { handle, params }).submit(owner);
+            MediaRequest::audio(Audio::OneShot { handle, params }).submit(owner, sim_world);
         }
     }
     pub fn volume(&self, handle: u64) -> f32 {
@@ -344,8 +351,8 @@ impl Cue {
         }
     }
 
-    pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback) {
-        self.catalog.play(owner, self.handle as usize, playback);
+    pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback, sim_world: &mut crate::World) {
+        self.catalog.play(owner, self.handle as usize, playback, sim_world);
     }
     #[cfg(not(test))]
     pub(super) fn queue_once(&self, world: &mut crate::World, params: [f32; 3]) {
@@ -354,8 +361,8 @@ impl Cue {
             world.request_audio(Audio::OneShot { handle, params });
         }
     }
-    pub(crate) fn one_shot(&self, owner: &dyn GameWorld, params: [f32; 3]) {
-        self.catalog.one_shot(owner, self.handle as usize, params);
+    pub(crate) fn one_shot(&self, owner: &dyn GameWorld, params: [f32; 3], sim_world: &mut crate::World) {
+        self.catalog.one_shot(owner, self.handle as usize, params, sim_world);
     }
     #[cfg(test)]
     pub(crate) fn mock(handle: u64) -> Self {
@@ -583,7 +590,7 @@ mod tests {
         let snapshot = || first.inspect(|world| UnitAudio::read(world, a));
         assert_eq!(snapshot().sample(), Some(0));
         assert!(second.inspect(|world| UnitAudio::read(world, b).sample()).is_none());
-        snapshot().animation(true, 7, params).apply(&first, a);
+        first.update(|sim_world| UnitAudio::read(sim_world, a).animation(true, 7, params).apply(&first, a, sim_world));
         drop(row);
         let _next = install(&sounds);
         assert_ne!(snapshot().sample(), sounds.sample_id(7));
@@ -617,7 +624,10 @@ mod tests {
         }
         impl OutputSink for Host {
             fn deliver(&self, batch: OutputBatch<'_>) {
-                let current = self.world.inspect(|w| UnitAudio::read(w, self.unit).current);
+                self.world.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut crate::World) {
+                let current = UnitAudio::read(world, self.unit).current;
                 for record in batch.into_records() {
                     let Output::Audio(request) = record else { panic!() };
                     self.seen.lock().unwrap().push((request, current));
@@ -632,22 +642,24 @@ mod tests {
         let params = [0.25, 0., 1.];
         // Without a published viewer the first frame must play silently.
         let frame_params = [0., 0., 1.];
-        VoiceChange::Frame(7).apply(&host, unit);
+        host.world.update(|sim_world| VoiceChange::Frame(7).apply(&host, unit, sim_world));
         let copy =
             host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
-        VoiceChange::Copy(unit).apply(&host, copy);
+        host.world.update(|sim_world| VoiceChange::Copy(unit).apply(&host, copy, sim_world));
         let old = host.world.inspect(|world| {
             let old = UnitAudio::read(world, unit).current.unwrap();
             assert_eq!(UnitAudio::read(world, copy).current, Some(old));
             assert_eq!(world.voices.active[&old].holders, 2);
             old
         });
-        VoiceChange::Clear.apply(&host, copy);
+        host.world.update(|sim_world| VoiceChange::Clear.apply(&host, copy, sim_world));
         host.world.inspect(|world| {
             assert!(UnitAudio::read(world, copy).current.is_none());
             assert_eq!(world.voices.active[&old].holders, 1);
         });
-        VoiceChange::Animation { catalog: &sounds, handle: 7, params }.apply(&host, unit);
+        host.world.update(|sim_world| {
+            VoiceChange::Animation { catalog: &sounds, handle: 7, params }.apply(&host, unit, sim_world)
+        });
         let new = host.world.inspect(|world| {
             let id = UnitAudio::read(world, unit).current.unwrap();
             assert_eq!(world.voices.active[&id].holders, 1);
@@ -663,7 +675,9 @@ mod tests {
                 (Audio::Voice { id: old, action: VoiceAction::Release }, Some(old)),
             ]
         );
-        VoiceChange::Animation { catalog: &sounds, handle: 0, params }.apply(&host, unit);
+        host.world.update(|sim_world| {
+            VoiceChange::Animation { catalog: &sounds, handle: 0, params }.apply(&host, unit, sim_world)
+        });
         assert!(host
             .world
             .inspect(|world| UnitAudio::read(world, unit).current.is_none() && world.voices.active.is_empty()));

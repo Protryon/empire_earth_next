@@ -46,16 +46,16 @@ impl Replay {
     pub fn advance(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
     ) -> ControlFlow<bool, super::CivilizationFiles> {
         loop {
-            let previous = self.pending.take().map(|upgrade| upgrade.apply_effects(owner).0);
+            let previous = self.pending.take().map(|upgrade| upgrade.apply_effects(owner, sim_world).0);
             if self.kind == ReplayKind::Level21
                 && self.remaining.as_ref().is_some_and(|items| items.as_slice().is_empty())
             {
                 return ControlFlow::Break(true);
             }
-            let ready =
-                owner.update(|world| self.prepare(CivilizationEdit::new(world, self.player.into()), previous))?;
+            let ready = self.prepare(CivilizationEdit::new(sim_world, self.player.into()), previous)?;
             let capture = ready.capture().cloned();
             self.pending = Some(ready);
             if let Some(files) = capture {

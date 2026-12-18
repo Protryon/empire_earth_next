@@ -80,7 +80,13 @@ fn list<C: Cpp + ?Sized>(c: &mut C, count: u32, item: impl Fn(&mut C, u32, Out))
 }
 
 /// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
-pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32) -> Option<Option<Vec<u8>>> {
+pub(crate) fn text<C: Cpp + ?Sized>(
+    c: &mut C,
+    _form: usize,
+    which: u32,
+    arg: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<Option<Vec<u8>>> {
     Some(Some(match which {
         // the loading screen's (splash.rs): the decrypted lines
         EE_SCREENS_TEXT_SS_TITLE => decrypted(TT_TITLE),
@@ -142,7 +148,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
         EE_SCREENS_TEXT_CS_COMPLETED => {
             c.tt_list_clear();
             c.tt_cs_progress_new();
-            if c.tt_cs_progress_load() == 0 {
+            if c.tt_cs_progress_load(sim_world) == 0 {
                 c.tt_cs_progress_completed();
             }
             c.tt_cs_progress_delete();
@@ -171,7 +177,14 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
 }
 
 /// The text `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
-pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
+pub(crate) fn put<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    which: u32,
+    arg: u32,
+    text: &[u8],
+    sim_world: &mut ee_sim::World,
+) -> Option<u32> {
     let t = Text::of(text);
     Some(match which {
         EE_SCREENS_TEXT_PLAYER => {
@@ -187,7 +200,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             0
         }
         // (its number: the checksum the built-in campaign must have)
-        EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => c.tp_campaign_built_in(t),
+        EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => c.tp_campaign_built_in(t, sim_world),
         EE_SCREENS_TEXT_MESSAGE_NONE_FOUND => {
             c.tp_message_none_found(t);
             0
@@ -253,7 +266,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
         }
         // the lobby's (lobby_form.rs)
         EE_SCREENS_TEXT_LE_MAP_TYPE => {
-            c.tp_le_map_type(t);
+            c.tp_le_map_type(t, sim_world);
             0
         }
         EE_SCREENS_TEXT_LE_SEND_MAP_TYPE => {
@@ -274,7 +287,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
             c.tp_pgs_file_name(t);
             c.tp_pgs_error_clear();
-            c.tp_pgs_campaign_load()
+            c.tp_pgs_campaign_load(sim_world)
         }
         EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME => {
             c.tp_pgs_campaign_name(t);
@@ -300,8 +313,9 @@ mod tests {
 
     #[test]
     fn the_loading_screens_lines_decrypt() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        let title = text(&mut f, 0, EE_SCREENS_TEXT_SS_TITLE, 0).unwrap().unwrap();
+        let title = text(&mut f, 0, EE_SCREENS_TEXT_SS_TITLE, 0, sim_world).unwrap().unwrap();
         assert!(!title.is_empty() && !title.contains(&0));
         assert!(f.log.is_empty());
         assert!(!decrypted(TT_REPORT_FILE).is_empty());
@@ -321,14 +335,15 @@ mod tests {
 
     #[test]
     fn the_stats_server_is_missing_without_its_file_or_a_session() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("tt_spec_fopen_read", &[1]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0), Some(None));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world), Some(None));
         assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
         f.text("tt_server_host", b"h").text("tt_server_port", b"80");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0), Some(Some(b"h\x0080".to_vec())));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world), Some(Some(b"h\x0080".to_vec())));
         assert!(f
             .calls()
             .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
@@ -336,48 +351,57 @@ mod tests {
 
     #[test]
     fn the_lists_end_each_item_with_a_zero() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("tt_adapters_has_protocol", &[1]).answer("tt_list_count", &[2]);
         f.text("tt_list_item", b"a").text("tt_list_item", b"bc");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_ADAPTERS, 0), Some(Some(b"a\0bc\0".to_vec())));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_ADAPTERS, 0, sim_world), Some(Some(b"a\0bc\0".to_vec())));
         assert!(f.calls().contains("tt_adapters_protocol()\ntt_adapters_has_protocol()\ntt_adapters_enumerate()"));
         let mut f = Fake::default();
         f.answer("tt_output_devices", &[20]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_OUTPUT_DEVICES, 0).unwrap().unwrap().len(), 16);
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_OUTPUT_DEVICES, 0, sim_world).unwrap().unwrap().len(), 16);
         let mut f = Fake::default();
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CAMPAIGN_FILES, 0), Some(Some(b"x.eec\0".to_vec())));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, sim_world), Some(Some(b"x.eec\0".to_vec())));
         let mut f = Fake::default();
         f.answer("tt_cs_progress_load", &[1]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CS_COMPLETED, 0), Some(Some(vec![])));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world), Some(Some(vec![])));
         assert!(!f.calls().contains("tt_cs_progress_completed"));
         let mut f = Fake::default();
-        text(&mut f, 0, EE_SCREENS_TEXT_CS_SCENARIOS, 0);
-        text(&mut f, 0, EE_SCREENS_TEXT_CS_PROGRESS, 0x0002_0005);
+        text(&mut f, 0, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world);
+        text(&mut f, 0, EE_SCREENS_TEXT_CS_PROGRESS, 0x0002_0005, sim_world);
         assert!(f.calls().contains("tt_cs_progress_print(2, 5)\ntt_text_out(out)"));
     }
 
     #[test]
     fn an_engine_is_its_ai_name_or_the_classic_and_random_strings() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 0), Some(Some(string(TT_ENGINE_CLASSIC_STRING))));
+        assert_eq!(
+            text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 0, sim_world),
+            Some(Some(string(TT_ENGINE_CLASSIC_STRING)))
+        );
         assert!(f.log.is_empty());
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 1), Some(Some(string(TT_ENGINE_CLASSIC_STRING + 1))));
+        assert_eq!(
+            text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 1, sim_world),
+            Some(Some(string(TT_ENGINE_CLASSIC_STRING + 1)))
+        );
         f.answer("tt_engine_ai", &[0x20]).text("tt_engine_ai_name", b"Bob");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 3), Some(Some(b"Bob".to_vec())));
+        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 3, sim_world), Some(Some(b"Bob".to_vec())));
         for which in [EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME] {
-            assert!(text(&mut f, 0, which, 0).is_some());
+            assert!(text(&mut f, 0, which, 0, sim_world).is_some());
         }
-        assert_eq!(text(&mut f, 0, 0xffff_fff0, 0), None);
+        assert_eq!(text(&mut f, 0, 0xffff_fff0, 0, sim_world), None);
     }
 
     #[test]
     fn questions_keep_the_answer_and_callback_data_without_a_manager() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        put(&mut f, 0x10, EE_SCREENS_TEXT_GO_QUESTION, EE_SCREENS_GO_RESTART_YES, b"q");
-        put(&mut f, 0, EE_SCREENS_TEXT_GO_QUESTION, 99, b"q");
-        put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q");
-        put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m");
+        put(&mut f, 0x10, EE_SCREENS_TEXT_GO_QUESTION, EE_SCREENS_GO_RESTART_YES, b"q", sim_world);
+        put(&mut f, 0, EE_SCREENS_TEXT_GO_QUESTION, 99, b"q", sim_world);
+        put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q", sim_world);
+        put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m", sim_world);
         assert_eq!(
             f.calls(),
             "tp_go_question(1, \"q\")\ntp_go_question(3, \"q\")\ntp_ce_question(16, 2, \"q\")\ntp_ce_question(0, 2, \"m\")"
@@ -386,13 +410,14 @@ mod tests {
 
     #[test]
     fn the_puts_split_their_parts_and_lines() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_ACTION, 0, b"a\0b");
-        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_QUESTION, 5, b"s");
+        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_ACTION, 0, b"a\0b", sim_world);
+        put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_QUESTION, 5, b"s", sim_world);
         assert_eq!(f.calls(), "tp_save_action(\"a\", \"b\")\ntp_save_question(1, \"s\")");
         let mut f = Fake::default();
         f.answer("tp_pgs_campaign_load", &[1]);
-        assert_eq!(put(&mut f, 0, EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, b"c"), Some(1));
+        assert_eq!(put(&mut f, 0, EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, b"c", sim_world), Some(1));
         for which in [
             EE_SCREENS_TEXT_PLAYER,
             EE_SCREENS_TEXT_RASTERIZER_SETTING,
@@ -417,9 +442,9 @@ mod tests {
             EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();
-            assert!(put(&mut f, 0, which, 0, b"t").is_some(), "{which}");
+            assert!(put(&mut f, 0, which, 0, b"t", sim_world).is_some(), "{which}");
             assert_eq!(f.log.len(), 1, "{which}");
         }
-        assert_eq!(put(&mut Fake::default(), 0, 0xffff_fff0, 0, b""), None);
+        assert_eq!(put(&mut Fake::default(), 0, 0xffff_fff0, 0, b"", sim_world), None);
     }
 }

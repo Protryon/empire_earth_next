@@ -126,8 +126,8 @@ impl Snapshot {
     }
 
     /// Read game state and localized labels outside the navigation lock.
-    pub fn read(host: &mut impl ScenarioHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
+    pub fn read(host: &mut impl ScenarioHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let title = string(IDS_TITLE_FALLBACK);
         let select_label = string(IDS_SELECT_SCENARIO);
         let intro_label = string(IDS_SCENARIO_INTRO);
@@ -139,24 +139,26 @@ impl Snapshot {
         drop(string);
 
         let description =
-            String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_DESCRIPTION, 0)).into_owned();
-        let raw_diff = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0) as usize;
+            String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_DESCRIPTION, 0, sim_world))
+                .into_owned();
+        let raw_diff = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0, sim_world) as usize;
         let difficulty = raw_diff.min(difficulties.len().saturating_sub(1));
 
-        let all_open = host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0) != 0;
+        let all_open =
+            host.call(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0;
         let progress_label = if all_open {
             String::new()
         } else {
             let count_nul = |bytes: &[u8]| bytes.split(|&b| b == 0).filter(|s| !s.is_empty()).count();
-            let total = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_SCENARIOS, 0));
-            let done = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_COMPLETED, 0));
+            let total = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world));
+            let done = count_nul(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world));
             if done == 0 || total == 0 {
                 String::new()
             } else if done >= total {
-                String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED)).into_owned()
+                String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED, sim_world)).into_owned()
             } else {
                 let arg = (done as u32) << 16 | (total as u32);
-                String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_PROGRESS, arg))
+                String::from_utf8_lossy(&host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_PROGRESS, arg, sim_world))
                     .into_owned()
             }
         };

@@ -131,41 +131,47 @@ const IDS_COMPUTER: u32 = 30241;
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {
     /// The form's manager pushes form `form`.
-    fn push(&mut self, form: u32);
-    fn pop(&mut self);
+    fn push(&mut self, form: u32, sim_world: &mut ee_sim::World);
+    fn pop(&mut self, sim_world: &mut ee_sim::World);
     /// `gUserInterface->SwitchToForm(form)`.
-    fn switch_to(&mut self, form: u32);
+    fn switch_to(&mut self, form: u32, sim_world: &mut ee_sim::World);
     /// Form `form`'s open event becomes `event` (a screen event's code or an `EE_SCREENS_CPP_*`).
-    fn set_open_event(&mut self, form: u32, event: u32);
+    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
     /// An edit box's first line, and setting its text.
     fn edit_text(&mut self, control: u32) -> Vec<u8>;
     fn set_edit_text(&mut self, control: u32, text: &[u8]);
     /// Form `form`'s close event becomes `event`.
-    fn set_close_event(&mut self, form: u32, event: u32);
+    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
     /// `gUserInterface->OpenForm(form)`.
-    fn open_form(&mut self, form: u32);
+    fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World);
     /// A resource string (whatever `GetString` left when it fails), and one that may be missing.
-    fn string(&mut self, id: u32) -> Vec<u8>;
-    fn string_checked(&mut self, id: u32) -> Option<Vec<u8>>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
+    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
     /// The message box (`DisplayMessage(text, true, NULL, 0, last)`).
-    fn message(&mut self, text: &[u8], last: bool);
+    fn message(&mut self, text: &[u8], last: bool, sim_world: &mut ee_sim::World);
     /// `EE_SCREENS_TEXT_*` (`arg`: the campaign).
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// The campaign form manager's name, description or first scenario (`EE_SCREENS_TEXT_CAMPAIGN_*`).
-    fn set_campaign(&mut self, which: u32, text: &[u8]);
+    fn set_campaign(&mut self, which: u32, text: &[u8], sim_world: &mut ee_sim::World);
     /// The campaign `name`'s file: its description and first scenario when it loads.
-    fn campaign_info(&mut self, name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>;
-    fn set_player_name(&mut self, name: &[u8]);
+    fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)>;
+    fn set_player_name(&mut self, name: &[u8], sim_world: &mut ee_sim::World);
     /// `EE_SCREENS_GAME_*`.
-    fn call(&mut self, op: u32) {
-        self.call_with(op, 0)
+    fn call(&mut self, op: u32, sim_world: &mut ee_sim::World) {
+        self.call_with(op, 0, sim_world)
     }
-    fn call_with(&mut self, op: u32, arg: u32);
+    fn call_with(&mut self, op: u32, arg: u32, sim_world: &mut ee_sim::World);
     /// The random map's lobby options (inside `LOBBY_BEGIN`): not multiplayer, the slots from the table with the
     /// human's and the computer's names; then the write unlock.
-    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], human: &[u8], computer: &[u8]);
+    fn lobby_fill(
+        &mut self,
+        slots: &[EeScreensSinglePlayerSlot; 16],
+        human: &[u8],
+        computer: &[u8],
+        sim_world: &ee_sim::World,
+    );
     /// A new local server (the old communications deleted), its threads, and the human's connection request.
-    fn start_local_server(&mut self, human: &[u8]);
+    fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World);
 }
 
 /// The menus' event for a control event id (`dbuicontrolevents`), 0 for another form's: the original's factories
@@ -219,44 +225,45 @@ fn first_bytes(text: &[u8]) -> Vec<u8> {
 }
 
 /// The single player screen's typed name into the player name, unless the box is empty (`SPESavePlayerName`).
-fn save_player_name<H: MenuHost>(host: &mut H) {
+fn save_player_name<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
     let name = host.edit_text(SP_NAME_BOX);
     if !name.is_empty() {
-        host.set_player_name(&name);
+        host.set_player_name(&name, sim_world);
     }
 }
 
 /// Opening a form from the menus outside the scenario editor, single or multiplayer.
-fn leave_editor<H: MenuHost>(host: &mut H, multi: bool) {
-    host.call(EE_SCREENS_GAME_EDITOR_MODE_OFF);
-    host.call(if multi { EE_SCREENS_GAME_MULTI } else { EE_SCREENS_GAME_SINGLE });
+fn leave_editor<H: MenuHost>(host: &mut H, multi: bool, sim_world: &mut ee_sim::World) {
+    host.call(EE_SCREENS_GAME_EDITOR_MODE_OFF, sim_world);
+    host.call(if multi { EE_SCREENS_GAME_MULTI } else { EE_SCREENS_GAME_SINGLE }, sim_world);
 }
 
 /// The random map: you against one computer in the lobby on a new local server; an empty name is the default
 /// human's, an invalid one shows a message and changes nothing but the lobby's options (the last game's) and the
 /// player name.
-fn random_map<H: MenuHost>(host: &mut H) {
+fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
     let guard = crate::screens::game_calls::LobbyOptionsGuard::acquire(
         host,
-        |h| h.call(EE_SCREENS_GAME_LOBBY_BEGIN),
-        |h| h.call(EE_SCREENS_GAME_LOBBY_END),
+        |h, sim_world| h.call(EE_SCREENS_GAME_LOBBY_BEGIN, sim_world),
+        |h, sim_world| h.call(EE_SCREENS_GAME_LOBBY_END, sim_world),
+        sim_world,
     );
     let typed = guard.host.edit_text(SP_NAME_BOX);
     let name = if typed.is_empty() {
-        guard.host.string(IDS_SE_HUMAN)
+        guard.host.string(IDS_SE_HUMAN, guard.world)
     } else {
-        guard.host.set_player_name(&typed);
+        guard.host.set_player_name(&typed, guard.world);
         typed
     };
     if single_player::valid_name(&first_bytes(&name)) {
-        let computer = guard.host.string(IDS_COMPUTER);
-        guard.host.lobby_fill(&single_player::random_map_slots(), &name, &computer);
+        let computer = guard.host.string(IDS_COMPUTER, guard.world);
+        guard.host.lobby_fill(&single_player::random_map_slots(), &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
-        host.set_open_event(FORM_LOBBY, crate::screens::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE);
-        host.start_local_server(&name);
+        host.set_open_event(FORM_LOBBY, crate::screens::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE, sim_world);
+        host.start_local_server(&name, sim_world);
     } else {
-        let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID);
-        guard.host.message(&text, true);
+        let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID, guard.world);
+        guard.host.message(&text, true, guard.world);
     }
 }
 
@@ -276,16 +283,16 @@ fn lock(state: &Mutex<Menus>) -> std::sync::MutexGuard<'_, Menus> {
 
 /// A campaign's description and first scenario from its file (`LoadCampaignInfo`); a campaign that does not load
 /// gets the no-description text and keeps its first scenario.
-fn load_campaign_info<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, campaign: usize) {
-    let name = host.text(EE_SCREENS_TEXT_CAMPAIGN, campaign as u32);
-    match host.campaign_info(&name) {
+fn load_campaign_info<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, campaign: usize, sim_world: &mut ee_sim::World) {
+    let name = host.text(EE_SCREENS_TEXT_CAMPAIGN, campaign as u32, sim_world);
+    match host.campaign_info(&name, sim_world) {
         Some((description, first)) => {
             let mut s = lock(state);
             s.descriptions[campaign] = description;
             s.first_scenarios[campaign] = first;
         }
         None => {
-            let text = host.string(IDS_NO_DESCRIPTION_PROVIDED);
+            let text = host.string(IDS_NO_DESCRIPTION_PROVIDED, sim_world);
             lock(state).descriptions[campaign] = text;
         }
     }
@@ -293,107 +300,117 @@ fn load_campaign_info<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, campaign:
 
 /// Opens a campaign's scenario choice form with its name, description and first scenario (every scenario open for
 /// the learning campaign), with Please wait while it opens (`StartCampaign`).
-fn start_campaign<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, campaign: usize, learning: bool) {
-    let name = host.text(EE_SCREENS_TEXT_CAMPAIGN, campaign as u32);
+fn start_campaign<H: MenuHost>(
+    host: &mut H,
+    state: &Mutex<Menus>,
+    campaign: usize,
+    learning: bool,
+    sim_world: &mut ee_sim::World,
+) {
+    let name = host.text(EE_SCREENS_TEXT_CAMPAIGN, campaign as u32, sim_world);
     let (description, first) = {
         let s = lock(state);
         (s.descriptions[campaign].clone(), s.first_scenarios[campaign].clone())
     };
-    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_NAME, &name);
-    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, &description);
-    host.call_with(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, learning as u32);
-    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_FIRST, &first);
-    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::screens::scenario_screens::EE_SCREENS_CS_OPEN);
-    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE);
-    match host.string_checked(IDS_PLEASE_WAIT) {
+    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_NAME, &name, sim_world);
+    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, &description, sim_world);
+    host.call_with(EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN, learning as u32, sim_world);
+    host.set_campaign(EE_SCREENS_TEXT_CAMPAIGN_FIRST, &first, sim_world);
+    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::screens::scenario_screens::EE_SCREENS_CS_OPEN, sim_world);
+    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE, sim_world);
+    match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
-            host.message(&text, false);
-            host.open_form(FORM_CAMPAIGN_SELECT);
+            host.message(&text, false, sim_world);
+            host.open_form(FORM_CAMPAIGN_SELECT, sim_world);
         }
-        None => host.switch_to(FORM_CAMPAIGN_SELECT),
+        None => host.switch_to(FORM_CAMPAIGN_SELECT, sim_world),
     }
 }
 
 /// One of the menus' events over their state; false for another code (nothing called).
-pub fn dispatch<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, event: u32) -> bool {
+pub fn dispatch<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
     match event {
         EE_SCREENS_MAIN_OPEN => {
             // (the copyright label shown, the build label's version and the media dump's two hot keys are the main
             // menu's screen model's: iced_ui::main_menu)
-            host.call(EE_SCREENS_GAME_DELETE_EDITOR);
-            host.call(EE_SCREENS_GAME_DELETE_WON);
+            host.call(EE_SCREENS_GAME_DELETE_EDITOR, sim_world);
+            host.call(EE_SCREENS_GAME_DELETE_WON, sim_world);
         }
         EE_SCREENS_MAIN_GAME_SETTINGS => {
-            host.set_open_event(FORM_GAME_SETTINGS, crate::screens::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN);
-            host.push(FORM_GAME_SETTINGS);
+            host.set_open_event(
+                FORM_GAME_SETTINGS,
+                crate::screens::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
+                sim_world,
+            );
+            host.push(FORM_GAME_SETTINGS, sim_world);
         }
-        EE_SCREENS_MAIN_EXIT => host.call(EE_SCREENS_GAME_QUIT),
+        EE_SCREENS_MAIN_EXIT => host.call(EE_SCREENS_GAME_QUIT, sim_world),
         EE_SCREENS_MAIN_SINGLE_PLAYER => {
-            leave_editor(host, false);
-            host.set_open_event(FORM_SINGLE_PLAYER, EE_SCREENS_SP_OPEN);
-            host.push(FORM_SINGLE_PLAYER);
+            leave_editor(host, false, sim_world);
+            host.set_open_event(FORM_SINGLE_PLAYER, EE_SCREENS_SP_OPEN, sim_world);
+            host.push(FORM_SINGLE_PLAYER, sim_world);
         }
         EE_SCREENS_MAIN_MULTI_PLAYER => {
             // the original's multiplayer form branch could never run (EEIsMultiplayerGame(false) is always true)
-            leave_editor(host, true);
-            host.call(EE_SCREENS_GAME_EXTERNAL_LOBBY);
+            leave_editor(host, true, sim_world);
+            host.call(EE_SCREENS_GAME_EXTERNAL_LOBBY, sim_world);
         }
         EE_SCREENS_MAIN_TEST | EE_SCREENS_SP_LEARNING => {}
         EE_SCREENS_EDITORS_OPEN => {
-            leave_editor(host, false);
-            host.push(FORM_GAME_TOOLS);
+            leave_editor(host, false, sim_world);
+            host.push(FORM_GAME_TOOLS, sim_world);
         }
         EE_SCREENS_EDITORS_CAMPAIGN_EDITOR => {
-            leave_editor(host, false);
-            host.push(FORM_CAMPAIGN_EDITOR);
+            leave_editor(host, false, sim_world);
+            host.push(FORM_CAMPAIGN_EDITOR, sim_world);
         }
-        EE_SCREENS_EDITORS_MAIN_MENU => host.pop(),
+        EE_SCREENS_EDITORS_MAIN_MENU => host.pop(sim_world),
         EE_SCREENS_EDITORS_SCENARIO_EDITOR => {
-            host.call(EE_SCREENS_GAME_CREATE_EDITOR);
-            host.call(EE_SCREENS_GAME_START_EDITOR);
+            host.call(EE_SCREENS_GAME_CREATE_EDITOR, sim_world);
+            host.call(EE_SCREENS_GAME_START_EDITOR, sim_world);
         }
-        EE_SCREENS_EDITORS_CIV_BUILDER => host.call(EE_SCREENS_GAME_CIV_BUILDER),
+        EE_SCREENS_EDITORS_CIV_BUILDER => host.call(EE_SCREENS_GAME_CIV_BUILDER, sim_world),
         EE_SCREENS_SP_OPEN => {
-            let name = host.text(EE_SCREENS_TEXT_PLAYER, 0);
+            let name = host.text(EE_SCREENS_TEXT_PLAYER, 0, sim_world);
             host.set_edit_text(SP_NAME_BOX, &name);
         }
         EE_SCREENS_SP_CAMPAIGN => {
-            save_player_name(host);
-            host.set_open_event(FORM_PLAY_CAMPAIGN, EE_SCREENS_PC_OPEN);
-            host.switch_to(FORM_PLAY_CAMPAIGN);
+            save_player_name(host, sim_world);
+            host.set_open_event(FORM_PLAY_CAMPAIGN, EE_SCREENS_PC_OPEN, sim_world);
+            host.switch_to(FORM_PLAY_CAMPAIGN, sim_world);
         }
         EE_SCREENS_SP_CIV_CAMPAIGN => {
-            host.call(EE_SCREENS_GAME_FORGET_MAIN_FORM);
-            save_player_name(host);
-            host.push(FORM_SCENARIO_LOAD);
+            host.call(EE_SCREENS_GAME_FORGET_MAIN_FORM, sim_world);
+            save_player_name(host, sim_world);
+            host.push(FORM_SCENARIO_LOAD, sim_world);
         }
-        EE_SCREENS_SP_LOAD_GAME => host.push(FORM_SINGLE_PLAYER_LOAD),
+        EE_SCREENS_SP_LOAD_GAME => host.push(FORM_SINGLE_PLAYER_LOAD, sim_world),
         EE_SCREENS_SP_MAIN_MENU => {
-            save_player_name(host);
-            host.pop();
+            save_player_name(host, sim_world);
+            host.pop(sim_world);
         }
-        EE_SCREENS_SP_RANDOM_MAP => random_map(host),
+        EE_SCREENS_SP_RANDOM_MAP => random_map(host, sim_world),
         EE_SCREENS_PC_BACK => {
-            host.pop();
-            host.call(EE_SCREENS_GAME_SHOW_SINGLE_PLAYER);
+            host.pop(sim_world);
+            host.call(EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, sim_world);
         }
         EE_SCREENS_PC_CAMPAIGN_1 | EE_SCREENS_PC_CAMPAIGN_2 | EE_SCREENS_PC_CAMPAIGN_3 => {
-            start_campaign(host, state, (event - EE_SCREENS_PC_CAMPAIGN_1) as usize, false)
+            start_campaign(host, state, (event - EE_SCREENS_PC_CAMPAIGN_1) as usize, false, sim_world)
         }
         EE_SCREENS_PC_OPEN => {
             // (the campaign buttons' mouse-over descriptions are the screen's: campaign_description)
             for campaign in 0..3 {
-                load_campaign_info(host, state, campaign);
+                load_campaign_info(host, state, campaign, sim_world);
             }
         }
         EE_SCREENS_PC_CUSTOM => {
-            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::screens::custom_campaign::EE_SCREENS_CC_OPEN);
-            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::screens::custom_campaign::EE_SCREENS_CC_CLOSE);
-            host.switch_to(FORM_CUSTOM_CAMPAIGN);
+            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::screens::custom_campaign::EE_SCREENS_CC_OPEN, sim_world);
+            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::screens::custom_campaign::EE_SCREENS_CC_CLOSE, sim_world);
+            host.switch_to(FORM_CUSTOM_CAMPAIGN, sim_world);
         }
         EE_SCREENS_PC_LEARNING => {
-            load_campaign_info(host, state, 3);
-            start_campaign(host, state, 3, true);
+            load_campaign_info(host, state, 3, sim_world);
+            start_campaign(host, state, 3, true, sim_world);
         }
         _ => return false,
     }
@@ -413,16 +430,16 @@ pub(crate) mod fake {
         pub(crate) missing: bool,
     }
     impl MenuHost for Rec {
-        fn push(&mut self, form: u32) {
+        fn push(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("push {form}"));
         }
-        fn pop(&mut self) {
+        fn pop(&mut self, _sim_world: &mut ee_sim::World) {
             self.calls.push("pop".into());
         }
-        fn switch_to(&mut self, form: u32) {
+        fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("switch {form}"));
         }
-        fn set_open_event(&mut self, form: u32, event: u32) {
+        fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("open {form} {event:#x}"));
         }
         fn edit_text(&mut self, _: u32) -> Vec<u8> {
@@ -431,42 +448,48 @@ pub(crate) mod fake {
         fn set_edit_text(&mut self, control: u32, text: &[u8]) {
             self.calls.push(format!("edit {control} {}", String::from_utf8_lossy(text)));
         }
-        fn set_close_event(&mut self, form: u32, event: u32) {
+        fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("close {form} {event:#x}"));
         }
-        fn open_form(&mut self, form: u32) {
+        fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("openform {form}"));
         }
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             format!("S{id}").into_bytes()
         }
-        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
-            (!self.missing).then(|| self.string(id))
+        fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+            (!self.missing).then(|| self.string(id, sim_world))
         }
-        fn message(&mut self, text: &[u8], last: bool) {
+        fn message(&mut self, text: &[u8], last: bool, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("message {} {}", String::from_utf8_lossy(text), last as u8));
         }
-        fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+        fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             format!("T{which}.{arg}").into_bytes()
         }
-        fn set_campaign(&mut self, which: u32, text: &[u8]) {
+        fn set_campaign(&mut self, which: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("campaign {which} {}", String::from_utf8_lossy(text)));
         }
-        fn campaign_info(&mut self, name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+        fn campaign_info(&mut self, name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
             let n = String::from_utf8_lossy(name).into_owned();
             (!n.ends_with(".1")).then(|| (format!("D{n}").into_bytes(), format!("F{n}").into_bytes()))
         }
-        fn set_player_name(&mut self, name: &[u8]) {
+        fn set_player_name(&mut self, name: &[u8], _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("player {}", String::from_utf8_lossy(name)));
         }
-        fn call_with(&mut self, op: u32, arg: u32) {
+        fn call_with(&mut self, op: u32, arg: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(if arg == 0 { format!("call {op}") } else { format!("call {op} {arg}") });
         }
-        fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], human: &[u8], computer: &[u8]) {
+        fn lobby_fill(
+            &mut self,
+            slots: &[EeScreensSinglePlayerSlot; 16],
+            human: &[u8],
+            computer: &[u8],
+            _sim_world: &ee_sim::World,
+        ) {
             assert_eq!(slots, &single_player::random_map_slots());
             self.calls.push(format!("fill {} {}", String::from_utf8_lossy(human), String::from_utf8_lossy(computer)));
         }
-        fn start_local_server(&mut self, human: &[u8]) {
+        fn start_local_server(&mut self, human: &[u8], _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("server {}", String::from_utf8_lossy(human)));
         }
     }
@@ -480,9 +503,9 @@ mod tests {
 
     use super::fake::Rec;
 
-    fn run(event: u32, typed: &str) -> Vec<String> {
+    fn run(event: u32, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
         let mut h = Rec { box_text: typed.as_bytes().to_vec(), ..Default::default() };
-        assert!(dispatch(&mut h, &Mutex::default(), event));
+        assert!(dispatch(&mut h, &Mutex::default(), event, sim_world));
         h.calls
     }
 
@@ -509,45 +532,57 @@ mod tests {
 
     #[test]
     fn events_outside_the_menus_do_nothing() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
-        assert!(!dispatch(&mut h, &Mutex::default(), 0x0500));
-        assert!(!dispatch(&mut h, &Mutex::default(), crate::screens::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN));
+        assert!(!dispatch(&mut h, &Mutex::default(), 0x0500, sim_world));
+        assert!(!dispatch(
+            &mut h,
+            &Mutex::default(),
+            crate::screens::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
+            sim_world
+        ));
         assert!(h.calls.is_empty());
-        assert!(run(EE_SCREENS_MAIN_TEST, "").is_empty());
-        assert!(run(EE_SCREENS_SP_LEARNING, "").is_empty());
+        assert!(run(EE_SCREENS_MAIN_TEST, "", sim_world).is_empty());
+        assert!(run(EE_SCREENS_SP_LEARNING, "", sim_world).is_empty());
     }
 
     #[test]
     fn the_main_menu() {
-        assert_eq!(run(EE_SCREENS_MAIN_OPEN, ""), ["call 6", "call 7"]);
-        assert_eq!(run(EE_SCREENS_MAIN_SINGLE_PLAYER, ""), ["call 3", "call 4", "open 6 0x601", "push 6"]);
-        assert_eq!(run(EE_SCREENS_MAIN_MULTI_PLAYER, ""), ["call 3", "call 5", "call 2"]);
-        assert_eq!(run(EE_SCREENS_MAIN_GAME_SETTINGS, ""), ["open 5 0x501", "push 5"]);
+        let sim_world = &mut ee_sim::World::new();
+        assert_eq!(run(EE_SCREENS_MAIN_OPEN, "", sim_world), ["call 6", "call 7"]);
+        assert_eq!(run(EE_SCREENS_MAIN_SINGLE_PLAYER, "", sim_world), ["call 3", "call 4", "open 6 0x601", "push 6"]);
+        assert_eq!(run(EE_SCREENS_MAIN_MULTI_PLAYER, "", sim_world), ["call 3", "call 5", "call 2"]);
+        assert_eq!(run(EE_SCREENS_MAIN_GAME_SETTINGS, "", sim_world), ["open 5 0x501", "push 5"]);
     }
 
     #[test]
     fn the_single_player_screen() {
-        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, ""), ["pop"]);
-        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, "Max"), ["player Max", "pop"]);
+        let sim_world = &mut ee_sim::World::new();
+        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, "", sim_world), ["pop"]);
+        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, "Max", sim_world), ["player Max", "pop"]);
         assert_eq!(
-            run(EE_SCREENS_SP_RANDOM_MAP, ""),
+            run(EE_SCREENS_SP_RANDOM_MAP, "", sim_world),
             ["call 12", "fill S20552 S30241", "open 26 0x1a25", "server S20552"]
         );
-        assert_eq!(run(EE_SCREENS_SP_RANDOM_MAP, " x"), ["call 12", "player  x", "message S10004 1", "call 13"]);
+        assert_eq!(
+            run(EE_SCREENS_SP_RANDOM_MAP, " x", sim_world),
+            ["call 12", "player  x", "message S10004 1", "call 13"]
+        );
         // a name's characters are checked by their first bytes: a lone lead byte is a character of its own
-        assert_eq!(run(EE_SCREENS_SP_RANDOM_MAP, "Zo\u{eb}")[2], "fill Zo\u{eb} S30241");
+        assert_eq!(run(EE_SCREENS_SP_RANDOM_MAP, "Zo\u{eb}", sim_world)[2], "fill Zo\u{eb} S30241");
     }
 
     #[test]
     fn the_play_campaign_screen() {
+        let sim_world = &mut ee_sim::World::new();
         let state = Mutex::default();
         let mut h = Rec::default();
         // the descriptions are loaded on open (the Pacific campaign's file does not load), then shown and used
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_OPEN));
+        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_OPEN, sim_world));
         assert_eq!(campaign_description(&state.lock().unwrap(), 1), b"S7124");
         assert_eq!(campaign_description(&state.lock().unwrap(), 0), b"DT8.0");
         assert_eq!(campaign_description(&state.lock().unwrap(), 3), b"");
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CAMPAIGN_1));
+        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CAMPAIGN_1, sim_world));
         assert_eq!(
             h.calls,
             [
@@ -563,10 +598,10 @@ mod tests {
         );
         h.calls.clear();
         h.missing = true;
-        assert!(!dispatch(&mut h, &state, 0x0805), "the mouse over is the screen's");
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_LEARNING));
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CUSTOM));
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_BACK));
+        assert!(!dispatch(&mut h, &state, 0x0805, sim_world), "the mouse over is the screen's");
+        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_LEARNING, sim_world));
+        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CUSTOM, sim_world));
+        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_BACK, sim_world));
         assert_eq!(
             h.calls,
             [

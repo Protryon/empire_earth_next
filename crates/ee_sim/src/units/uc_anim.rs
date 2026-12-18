@@ -228,13 +228,21 @@ impl<'w> UnitGraphic<'w> {
 }
 
 #[cfg(not(test))]
-fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(EeUnitsAnimateIn, u32)> {
+fn attack_model(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> Option<(EeUnitsAnimateIn, u32)> {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    let (graphics, model, state, frame) = query.inspect_target_for(owner, |target| {
-        let graphic = UnitGraphic::read(target.world, target.unit()?);
-        let (state, frame) = graphic.attack_progress()?;
-        Some((target.world.shared.graphics.clone(), graphic.model(), state, frame))
-    })?;
+    let (graphics, model, state, frame) = query.inspect_target_for(
+        owner,
+        |target| {
+            let graphic = UnitGraphic::read(target.world, target.unit()?);
+            let (state, frame) = graphic.attack_progress()?;
+            Some((target.world.shared.graphics.clone(), graphic.model(), state, frame))
+        },
+        sim_world,
+    )?;
     let mut input = EeUnitsAnimateIn { state, ..Default::default() };
     if let Some(graphic) = graphics.fields(model) {
         apply_animation_model(&mut input, &graphic);
@@ -243,75 +251,83 @@ fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> O
 }
 
 #[cfg(test)]
-fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
+fn animation_fields<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sim_world: &crate::World,
+) -> EeUnitsAnimateIn {
     let (state, paused, _) = h.animation_progress(unit);
     let mut i = EeUnitsAnimateIn { state, paused, ..Default::default() };
     h.animation_model(unit, &mut i);
-    i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
-    i.foundation = !i.paused && !i.loops && h.foundation(unit);
-    h.animation_clock(class, unit, &mut i);
+    i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit, sim_world);
+    i.foundation = !i.paused && !i.loops && h.foundation(unit, sim_world);
+    h.animation_clock(class, unit, &mut i, sim_world);
     i
 }
 
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
+pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) -> u32 {
     #[cfg(not(test))]
     let (i, idle) = {
         let mut idle = None;
         let i = AnimationSnapshot::for_tick(|| {
-            h.map_records(|world| {
-                let sample = AnimationSnapshot::sample(world, class, unit);
-                // Only a paused idle loop can require a draw. The model
-                // lookup may retry with a different animation.
-                if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
-                    idle = Some(world.defer_gameplay_draw());
-                }
-                sample
-            })
+            h.map_records(
+                |world| {
+                    let sample = AnimationSnapshot::sample(world, class, unit);
+                    // Only a paused idle loop can require a draw. The model
+                    // lookup may retry with a different animation.
+                    if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
+                        idle = Some(world.defer_gameplay_draw());
+                    }
+                    sample
+                },
+                sim_world,
+            )
         });
         (i, idle)
     };
     #[cfg(test)]
-    let i = animation_fields(h, class, unit);
+    let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
     if o.set_paused {
-        h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
+        h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused), sim_world);
     }
     if o.set_frame {
-        h.set_model_frame(unit, o.frame);
+        h.set_model_frame(unit, o.frame, sim_world);
     }
     if o.set_time {
-        h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
+        h.edit_unit(unit, UnitEdit::AnimationTime(o.time), sim_world);
     }
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
         #[cfg(test)]
         assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
     }
     if o.idle_pick {
         #[cfg(not(test))]
-        let Some(random) = idle.expect("paused idle loop").finish(h.action_owner()) else {
+        let Some(random) = idle.expect("paused idle loop").finish(h.action_owner(), sim_world) else {
             return o.steps;
         };
         #[cfg(test)]
         let random = h.idle_draw();
-        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
-            h.play_animation(unit, 7);
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit, sim_world) {
+            h.play_animation(unit, 7, sim_world);
         } else {
-            h.play_animation(unit, 8);
+            h.play_animation(unit, 8, sim_world);
         }
-        h.update_horse_breath((class, unit), i.state);
+        h.update_horse_breath((class, unit), i.state, sim_world);
     }
     let steps = o.steps;
-    let Some((sound, audio)) = h.finish_animation(unit, &i, &o) else { return steps };
+    let Some((sound, audio)) = h.finish_animation(unit, &i, &o, sim_world) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = h.sound_parameters(UnitSound { class, unit, sound });
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit);
+    let params = h.sound_parameters(UnitSound { class, unit, sound }, sim_world);
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
 
@@ -323,9 +339,10 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
     unit: u64,
     steps: u32,
     frame: u32,
+    sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    let Some((frames, old)) = attack_model(h.action_owner(), unit) else {
+    let Some((frames, old)) = attack_model(h.action_owner(), unit, sim_world) else {
         return;
     };
     #[cfg(test)]
@@ -346,7 +363,7 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
         || (last > frame && (old >= last || old <= frame))
         || (frame > last && (old <= frame && old >= last))
     {
-        h.fire_shot(class, unit);
+        h.fire_shot(class, unit, sim_world);
     }
 }
 
@@ -451,20 +468,20 @@ impl TurretAim {
     }
 
     #[cfg(test)]
-    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64) {
+    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
         let input = self.input().unwrap_or_else(|goal| {
             let mut target = [0.; 3];
-            h.read_goal_location(goal, &mut target);
+            h.read_goal_location(goal, &mut target, sim_world);
             Self::Point([target[0], target[1]]).input().unwrap()
         });
-        h.turn_mounts(unit, input);
+        h.turn_mounts(unit, input, sim_world);
     }
 }
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
-pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(reset) = h.trail_reset(class, unit) {
-        h.edit_unit(unit, reset);
+pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+    if let Some(reset) = h.trail_reset(class, unit, sim_world) {
+        h.edit_unit(unit, reset, sim_world);
     }
 }
 
@@ -492,31 +509,36 @@ impl RippleStep {
         class: u64,
         unit: u64,
         projectile: bool,
+        sim_world: &crate::World,
     ) -> Option<Self> {
         use crate::units::uc_view::ClassEffect;
         let queries = crate::units::unit_queries::UnitQueries { class, unit };
-        let (timer, rate, tick, effect, model, pose, scale) = queries.inspect_target_for(owner, |target| {
-            let world = target.world;
-            let unit = target.unit()?;
-            let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
-            if !Self::water(terrain) {
-                return None;
-            }
-            let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
-            let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
-            let effect =
-                target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
-            let model = super::host_fwd::UnitModel::linked(world, Some(unit));
-            Some((
-                unit.complex.mWakeTimer,
-                rate,
-                tick,
-                effect,
-                model,
-                unit.physical_model.location,
-                unit.physical_model.scale,
-            ))
-        })?;
+        let (timer, rate, tick, effect, model, pose, scale) = queries.inspect_target_for(
+            owner,
+            |target| {
+                let world = target.world;
+                let unit = target.unit()?;
+                let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
+                if !Self::water(terrain) {
+                    return None;
+                }
+                let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
+                let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
+                let effect =
+                    target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
+                let model = super::host_fwd::UnitModel::linked(world, Some(unit));
+                Some((
+                    unit.complex.mWakeTimer,
+                    rate,
+                    tick,
+                    effect,
+                    model,
+                    unit.physical_model.location,
+                    unit.physical_model.scale,
+                ))
+            },
+            sim_world,
+        )?;
         // Lock the effect catalog only after releasing the world.
         if projectile && !effect.as_ref().is_some_and(|r| r.linked() && r.detailed()) {
             return None;
@@ -528,7 +550,12 @@ impl RippleStep {
         Some(Self { timer, rate, tick, interval, model, pose, scale })
     }
 
-    fn source(self, h: &mut (impl UnitActionHost + ?Sized), unit: u64) -> Option<RippleSource> {
+    fn source(
+        self,
+        h: &mut (impl UnitActionHost + ?Sized),
+        unit: u64,
+        sim_world: &crate::World,
+    ) -> Option<RippleSource> {
         #[cfg(not(test))]
         {
             let Self { model, mut pose, scale, .. } = self;
@@ -537,37 +564,43 @@ impl RippleStep {
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),
             );
-            if part.points.is_empty() || !h.seen_by_current(unit) {
+            if part.points.is_empty() || !h.seen_by_current(unit, sim_world) {
                 return None;
             }
             crate::geom::graphic::scale(&mut pose, scale);
             Some(RippleSource { model: pose, tags: part.points })
         }
         #[cfg(test)]
-        h.ripple_source(unit)
+        h.ripple_source(unit, sim_world)
     }
 }
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
-pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(step) = h.ripple_step(class, unit, false) {
-        step.advance(h, class, unit);
+pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+    if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
+        step.advance(h, class, unit, sim_world);
     }
 }
 
 impl RippleStep {
-    pub(super) fn advance(self, h: &mut (impl UnitActionHost + ?Sized), class: u64, unit: u64) {
+    pub(super) fn advance(
+        self,
+        h: &mut (impl UnitActionHost + ?Sized),
+        class: u64,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
         let RippleStep { timer, rate, interval: [min, max], tick, .. } = self;
         if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
             if tick != 0 {
-                h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+                h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)), sim_world);
             }
         } else {
-            if let Some(source) = self.source(h, unit) {
-                create_ripples(h, class, unit, source);
+            if let Some(source) = self.source(h, unit, sim_world) {
+                create_ripples(h, class, unit, source, sim_world);
             }
             // The edit compares the live timer after all emission callbacks.
-            h.edit_unit(unit, UnitEdit::WakeTimer(0));
+            h.edit_unit(unit, UnitEdit::WakeTimer(0), sim_world);
         }
     }
 }
@@ -581,10 +614,11 @@ pub struct RippleSource {
 
 /// Only visible units leave ripples, at model tags below the water surface.
 fn create_ripples<H: UnitActionHost + ?Sized>(
-    h: &mut H,
+    _h: &mut H,
     class: u64,
     unit: u64,
     RippleSource { model, tags }: RippleSource,
+    sim_world: &mut crate::World,
 ) {
     let ripple = |location: ee_base::math::types::Ge3DPoint, ground: f32| {
         if !(ground < 0. && location.z < 0.) {
@@ -599,9 +633,9 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
     };
     #[cfg(test)]
     for tag in tags {
-        let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
+        let Some((location, ground, graphic)) = _h.ripple_sample(class, unit, &model, tag) else { continue };
         if let Some(at) = ripple(location, ground) {
-            h.emit_ripple(graphic, &at);
+            _h.emit_ripple(graphic, &at);
         }
     }
     #[cfg(not(test))]
@@ -612,7 +646,8 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
         // Only an emitted effect can change the live frame. Batch dry tags
         // and queue one effect per borrow, then let its consumer run.
         while !remaining.as_slice().is_empty() {
-            h.action_owner().update(|world| {
+            {
+                let world = &mut *sim_world;
                 let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
                 for tag in remaining.by_ref() {
                     let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
@@ -626,7 +661,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
                     });
                     break;
                 }
-            });
+            };
         }
     }
 }
@@ -815,12 +850,12 @@ impl HealingPass {
 }
 
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
-pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    h.heal(unit, Healing::Garrison);
+    h.heal(unit, Healing::Garrison, sim_world);
     #[cfg(test)]
     {
-        let Some((state, trace)) = h.regeneration_input(unit, true) else { return };
+        let Some((state, trace)) = h.regeneration_input(unit, true, sim_world) else { return };
         let timer = trace.timer(&crate::combat::EeCombatTimerIn {
             timer: state.timer,
             tick_ms: state.tick_ms,
@@ -830,30 +865,30 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         if timer.due != 0 && state.hit_points > 0 {
             let mut scan = GarrisonScan::new(unit);
             while !scan.finished() {
-                let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
+                let Some((cargo, input)) = h.healing_input(&mut scan, sim_world) else { break };
                 let change = trace.heal(&input);
                 if change.set != 0 {
-                    h.set_unit_hit_points(cargo, change.hit_points);
+                    h.set_unit_hit_points(cargo, change.hit_points, sim_world);
                     healed = true;
                 }
             }
         }
-        h.finish_regeneration(unit, timer.timer, healed);
+        h.finish_regeneration(unit, timer.timer, healed, sim_world);
     }
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
-pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    h.heal(unit, Healing::Body);
+    h.heal(unit, Healing::Body, sim_world);
     #[cfg(test)]
     {
-        let Some((state, trace)) = h.regeneration_input(unit, false) else { return };
+        let Some((state, trace)) = h.regeneration_input(unit, false, sim_world) else { return };
         let change = trace.regenerate(&state);
         if change.set != 0 {
-            h.set_unit_hit_points(unit, change.hit_points);
+            h.set_unit_hit_points(unit, change.hit_points, sim_world);
         }
-        h.finish_regeneration(unit, change.timer, change.set != 0);
+        h.finish_regeneration(unit, change.timer, change.set != 0, sim_world);
     }
 }
 

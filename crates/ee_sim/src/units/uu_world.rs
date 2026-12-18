@@ -40,7 +40,7 @@ pub struct SearchWindow {
 /// each piece immediately, before activating energy walls and marking it paid.
 pub enum WallPlacement<'a> {
     Foundation,
-    Complete(&'a mut dyn FnMut(u64)),
+    Complete(&'a mut dyn FnMut(u64, &mut crate::World)),
 }
 
 /// The values the bodies test (the C++ enums').
@@ -104,14 +104,14 @@ pub trait WorldSearch: super::uu::SearchTerrain {
 
 /// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
 pub trait UuWorld: UnitEdits {
-    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R) -> R;
+    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R, sim_world: &crate::World) -> R;
     /// `unit->AddBuildTarget(piece)`; a builder starting over (`ClearGoals(0)`, `StartAction(kActionIdle)`,
     /// `mUnitClass->ActionChanged(unit)`)
-    fn add_build_target(&mut self, unit: u64, piece: u64);
-    fn restart_idle(&mut self, unit: u64);
+    fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World);
+    fn restart_idle(&mut self, unit: u64, sim_world: &mut crate::World);
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
-    fn wall_rise(&mut self, wall: u64) -> f32;
+    fn wall_rise(&mut self, wall: u64, sim_world: &crate::World) -> f32;
     /// `gWorld.GetMap()->mSize`; `gPathManager.FindPath(unit, map, from, to, bounds, path, 0xb, limit, walls ?
     /// new EEAIBPGModifierWallsDoNotBlock : NULL, NULL)`: the path's first tile (None: an empty path)
     fn find_path(
@@ -122,6 +122,7 @@ pub trait UuWorld: UnitEdits {
         window: SearchWindow,
         limit: u32,
         walls: bool,
+        sim_world: &mut crate::World,
     ) -> Option<Tile>;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
@@ -133,6 +134,7 @@ pub trait UuWorld: UnitEdits {
         y: i32,
         corner: i32,
         placement: &mut WallPlacement<'_>,
+        sim_world: &mut crate::World,
     ) -> u64;
 
     #[cfg(test)]
@@ -181,10 +183,10 @@ impl Dive {
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.
-pub fn seabed_under(h: &mut dyn WorldSearch, unit: u64, map: u64, x: f32, y: f32) -> f32 {
+pub fn seabed_under(h: &mut dyn WorldSearch, unit: u64, map: u64, x: f32, y: f32, sim_world: &crate::World) -> f32 {
     let mut z = h.ground_at(x, y);
     let mut tiles = Vec::new();
-    unit_tiles(h, unit, &mut tiles, 1.0);
+    unit_tiles(h, unit, &mut tiles, 1.0, sim_world);
     let higher = |h: &mut dyn WorldSearch, z: f32, tx: i32, ty: i32| {
         let height = h.mesh_elevation(map, [tx, ty]);
         if z > height {
@@ -212,8 +214,8 @@ pub fn seabed_under(h: &mut dyn WorldSearch, unit: u64, map: u64, x: f32, y: f32
 }
 
 /// `EEGetSeabedDepth` (0x23f27e): the cruise depth, or the surface (-0.4) when the seabed is as high as the point.
-pub fn seabed_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, map, at[0], at[1]);
+pub fn seabed_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3], sim_world: &crate::World) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1], sim_world);
     let depth = h.record(unit).class().cruise_altitude();
     if ground >= at[2] {
         -0.4
@@ -223,8 +225,8 @@ pub fn seabed_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3]) 
 }
 
 /// `EEAdjustDiveDepth` (0x23f2c0): one step of 0.005 up (to the surface at most) or down (to the cruise depth).
-pub fn adjust_dive_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, map, at[0], at[1]);
+pub fn adjust_dive_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32; 3], sim_world: &crate::World) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1], sim_world);
     let depth = -h.record(unit).class().cruise_altitude();
     if ground >= at[2] {
         let z = at[2] + 0.005;
@@ -245,12 +247,19 @@ pub fn adjust_dive_depth(h: &mut dyn WorldSearch, unit: u64, map: u64, at: [f32;
 
 /// `EEGetUnitTiles` (0x248fe4): the tiles a unit covers widened by `margin`: a building's footprint, a ship's line
 /// along its heading (`EEGetTileLine` with both ends), else the disc around its position (appended).
-pub fn unit_tiles(h: &mut dyn WorldSearch, unit: u64, out: &mut Vec<Tile>, margin: f32) {
+pub fn unit_tiles(h: &mut dyn WorldSearch, unit: u64, out: &mut Vec<Tile>, margin: f32, sim_world: &crate::World) {
     let u = h.record(unit);
-    unit_tiles_from(h, unit, u, out, margin);
+    unit_tiles_from(h, unit, u, out, margin, sim_world);
 }
 
-pub(super) fn unit_tiles_from(h: &mut dyn WorldSearch, unit: u64, u: UuView, out: &mut Vec<Tile>, margin: f32) {
+pub(super) fn unit_tiles_from(
+    h: &mut dyn WorldSearch,
+    unit: u64,
+    u: UuView,
+    out: &mut Vec<Tile>,
+    margin: f32,
+    _sim_world: &crate::World,
+) {
     if u.tile_x() == -10000 || u.tile_y() == -10000 {
         return;
     }
@@ -287,7 +296,13 @@ pub(super) fn unit_tiles_from(h: &mut dyn WorldSearch, unit: u64, u: UuView, out
 /// `EEGetSelectionBounds` (0x241743): the rectangle (left, top, right, bottom) around the units' tiles: the first
 /// unit's always, the others' through the terrain filter (1: units that cannot move on terrain 1, 2: those that
 /// can, 3: those that can move on terrain 12). An empty list leaves the rectangle.
-pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &mut [f32; 4], filter: i32) {
+pub fn selection_bounds<H: UuHost + ?Sized>(
+    h: &mut H,
+    units: &[u64],
+    bounds: &mut [f32; 4],
+    filter: i32,
+    sim_world: &crate::World,
+) {
     let Some(&first) = units.first() else { return };
     let mut include_tile = |v: UuView, start: bool| {
         let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
@@ -300,22 +315,25 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
         bounds[1] = if bounds[1] < y { bounds[1] } else { y };
         bounds[3] = if bounds[3] > y { bounds[3] } else { y };
     };
-    h.read_placement(|reader| {
-        include_tile(reader.record(first), true);
-        for &unit in &units[1..] {
-            let v = reader.record(unit);
-            let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
-            let include = match filter {
-                1 => !reader.moves_on(actor, 1),
-                2 => reader.moves_on(actor, 1),
-                3 => reader.moves_on(actor, 0xc),
-                _ => true,
-            };
-            if include {
-                include_tile(v, false);
+    h.read_placement(
+        |reader| {
+            include_tile(reader.record(first), true);
+            for &unit in &units[1..] {
+                let v = reader.record(unit);
+                let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
+                let include = match filter {
+                    1 => !reader.moves_on(actor, 1),
+                    2 => reader.moves_on(actor, 1),
+                    3 => reader.moves_on(actor, 0xc),
+                    _ => true,
+                };
+                if include {
+                    include_tile(v, false);
+                }
             }
-        }
-    })
+        },
+        sim_world,
+    )
 }
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
@@ -378,6 +396,7 @@ pub(super) fn gather_distance_squared(
     unit: u64,
     target: u64,
     at: Option<[f32; 3]>,
+    _sim_world: &crate::World,
 ) -> f32 {
     let unit_position = at.is_none().then(|| reader.unit_point(unit));
     let t = reader.record(target);
@@ -424,7 +443,7 @@ pub fn footprint_visible(h: &mut dyn PlacementReader, unit: UuView, map: u64, pl
 
 /// `EEGetEnemiesAround` (0x247125): the living units of the unit's enemies within its line of sight (`EEGetUnitsNear`
 /// from its location).
-pub fn enemies_around<H: WorldSearch + ?Sized>(h: &mut H, unit: u64) -> Vec<u64> {
+pub fn enemies_around<H: WorldSearch + ?Sized>(h: &mut H, unit: u64, _sim_world: &crate::World) -> Vec<u64> {
     let u = h.record(unit).0;
     let sight = h.line_of_sight(u.complex);
     let near = h.units_near(u.location, sight);
@@ -439,7 +458,7 @@ pub fn enemies_around<H: WorldSearch + ?Sized>(h: &mut H, unit: u64) -> Vec<u64>
 }
 
 /// `EEGetUnitAngle` (0x242489): the heading from one unit's tile to the other's, kept in [-pi, pi] by a half turn.
-pub fn unit_angle<H: WorldSearch + ?Sized>(h: &mut H, from: u64, to: u64) -> f32 {
+pub fn unit_angle<H: WorldSearch + ?Sized>(h: &mut H, from: u64, to: u64, _sim_world: &crate::World) -> f32 {
     let f = h.record(from);
     let t = h.record(to);
     let dy = t.tile_y() as f32 - f.tile_y() as f32;
@@ -457,14 +476,20 @@ pub fn unit_angle<H: WorldSearch + ?Sized>(h: &mut H, from: u64, to: u64) -> f32
 /// `EEGetEscapePoint` (0x246254): where a computer player's unit flees its attackers: the middle of the widest gap
 /// between them (sorted by angle, MSVC's sort), pushed out to its reach; else (one attacker, or the gap's point off
 /// the map) a step of half its sight away from the first attacker. `out` is left alone without attackers.
-pub fn escape_point<H: WorldSearch + ?Sized>(h: &mut H, unit: u64, complex: u64, out: &mut [f32; 2]) -> bool {
+pub fn escape_point<H: WorldSearch + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    complex: u64,
+    out: &mut [f32; 2],
+    sim_world: &crate::World,
+) -> bool {
     let reach = lrintf(h.line_of_sight(complex));
-    let mut attackers: Vec<(u64, f32)> = enemies_around(h, unit).into_iter().map(|a| (a, 0.0)).collect();
+    let mut attackers: Vec<(u64, f32)> = enemies_around(h, unit, sim_world).into_iter().map(|a| (a, 0.0)).collect();
     if attackers.is_empty() {
         return false;
     }
     for a in attackers.iter_mut() {
-        a.1 = unit_angle(h, unit, a.0);
+        a.1 = unit_angle(h, unit, a.0, sim_world);
     }
     let n = attackers.len();
     let mut best = 0usize;
@@ -620,7 +645,6 @@ pub(super) struct BuildingClearance {
 
 impl BuildingClearance {
     pub(super) fn register(world: &mut crate::World, u: UuView, add: bool) -> bool {
-        use super::uu_cases::Updates;
         u.on_map() && world.change_footprint([u.tile_x(), u.tile_y()], u.class().tile_size(), u.0.complex, add)
     }
 
@@ -813,6 +837,7 @@ impl WallCrew {
         index: i32,
         piece: u64,
         restart: &mut BTreeMap<u32, u64>,
+        _sim_world: &crate::World,
     ) -> u64 {
         let unit = reader.group_unit(self.group, index);
         let kind = reader.goal(unit);
@@ -829,14 +854,18 @@ impl WallCrew {
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
 /// Use the builder count sampled with the piece IDs for capture. Membership itself stays live.
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
+pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], sim_world: &mut crate::World) {
     let n = pieces.len() as i32;
     let mut restart = BTreeMap::new();
-    let (crew, mut first) = h.read_search(|reader| {
-        let crew = reader.wall_crew(group, pieces);
-        let first = (crew.count > 0 && n > 0).then(|| crew.select_builder(reader, 0, pieces[0], &mut restart));
-        (crew, first)
-    });
+    let (crew, mut first) = h.read_search(
+        |reader| {
+            let crew = reader.wall_crew(group, pieces);
+            let first =
+                (crew.count > 0 && n > 0).then(|| crew.select_builder(reader, 0, pieces[0], &mut restart, sim_world));
+            (crew, first)
+        },
+        sim_world,
+    );
     let units = crew.count;
     if units <= 0 || n == 0 {
         return;
@@ -850,10 +879,10 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
         let piece = piece.rem_euclid(n);
         targets[i as usize] = piece;
         let target = pieces[piece as usize];
-        let u = first
-            .take()
-            .unwrap_or_else(|| h.read_search(|reader| crew.select_builder(reader, i, target, &mut restart)));
-        h.add_build_target(u, target);
+        let u = first.take().unwrap_or_else(|| {
+            h.read_search(|reader| crew.select_builder(reader, i, target, &mut restart, sim_world), sim_world)
+        });
+        h.add_build_target(u, target, sim_world);
         steps[i as usize] += 1;
         counts[piece as usize] += 1;
     };
@@ -895,7 +924,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
         }
     }
     for (_, u) in restart {
-        h.restart_idle(u);
+        h.restart_idle(u, sim_world);
     }
 }
 
@@ -905,13 +934,14 @@ pub fn shape_wall<H: UnitEdits + ?Sized>(
     complex: u64,
     corner: i32,
     mut m: GeTransformation,
+    sim_world: &mut crate::World,
 ) -> [[f32; 4]; 4] {
     let piece = wall_piece(corner);
     if piece.turns != 0 {
         m.set_orientation(RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
     }
-    h.set_animation(complex, piece.frame_set);
-    h.set_transformation(complex, &m)
+    h.set_animation(complex, piece.frame_set, sim_world);
+    h.set_transformation(complex, &m, sim_world)
 }
 
 pub(super) struct WallClass {
@@ -968,15 +998,19 @@ impl WallPlan {
         wall: WallClass,
         player: u64,
         foundation: bool,
+        sim_world: &crate::World,
     ) -> Self {
         let WallClass { handle: class, unit_type, capture } = wall;
         let line = wall_line(h, &capture, start.map(trunc_long), end.map(trunc_long));
         let mut tiles = Vec::new();
-        extend_wall_line(h, &line, player, unit_type, &mut tiles);
-        let (map, corners) = h.read_placement(|reader| {
-            let map = reader.map_handle();
-            (map, wall_pieces_in(reader, map, &tiles))
-        });
+        extend_wall_line(h, &line, player, unit_type, &mut tiles, sim_world);
+        let (map, corners) = h.read_placement(
+            |reader| {
+                let map = reader.map_handle();
+                (map, wall_pieces_in(reader, map, &tiles))
+            },
+            sim_world,
+        );
         Self {
             class,
             unit_type,
@@ -996,7 +1030,12 @@ impl WallPlan {
         self.approved = Some(approved);
     }
 
-    pub(super) fn next(&mut self, reader: &mut impl WorldSearch, skip_player_checks: bool) -> Option<WallAction> {
+    pub(super) fn next(
+        &mut self,
+        reader: &mut impl WorldSearch,
+        skip_player_checks: bool,
+        sim_world: &crate::World,
+    ) -> Option<WallAction> {
         if let Some(complex) = self.reshaped.take() {
             if reader.record(complex).animation() != 0xb {
                 self.existing.push_back(complex);
@@ -1013,7 +1052,7 @@ impl WallPlan {
             let corner = self.corners.next().expect("one corner per wall tile");
             if allowed {
                 let site = PlacementSite::read(reader, self.unit_type as i32, at);
-                if check_site(reader, self.player, 0, site, skip_player_checks, false, &mut None) {
+                if check_site(reader, self.player, 0, site, skip_player_checks, false, &mut None, sim_world) {
                     self.placed.push(at);
                     return Some(WallAction::Place(at, corner));
                 }
@@ -1050,15 +1089,16 @@ impl WallPlan {
         action: WallAction,
         placement: &mut WallPlacement<'_>,
         out: &mut Vec<u64>,
+        sim_world: &mut crate::World,
     ) {
         match action {
             WallAction::Place([x, y], corner) => {
-                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement));
+                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement, sim_world));
             }
             WallAction::Shape(complex, corner, transform) => {
-                shape_wall(h, complex, corner, transform);
+                shape_wall(h, complex, corner, transform, sim_world);
             }
-            WallAction::Junction(unit) => install_junction(h, unit),
+            WallAction::Junction(unit) => install_junction(h, unit, sim_world),
             WallAction::CheckCost(_) => unreachable!("cost checks run in the player edit"),
         }
     }
@@ -1070,7 +1110,13 @@ impl WallPlan {
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub(super) fn editor_can_place<R: WorldSearch>(reader: &mut R, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
+pub(super) fn editor_can_place<R: WorldSearch>(
+    reader: &mut R,
+    player: u64,
+    at: [f32; 3],
+    site: PlacementSite,
+    sim_world: &crate::World,
+) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     if unit_type != 0x167 {
         if tile == 0 {
@@ -1089,7 +1135,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(reader: &mut R, player: u64, at: 
             if class.tile_size() <= 1
                 && c.land_building == 0
                 && (class.unit_type() == super::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1)
-                && !editor_spacing_clear(reader, class, at, x, y)
+                && !editor_spacing_clear(reader, class, at, x, y, sim_world)
             {
                 return false;
             }
@@ -1119,7 +1165,14 @@ pub(super) fn spacing_candidates(
 /// `EEIsEditorSpacingClear` (0x24f6f7): whether no unit in the nine unit regions around the tile stands closer to
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
-pub fn editor_spacing_clear(reader: &mut impl WorldSearch, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
+pub fn editor_spacing_clear(
+    reader: &mut impl WorldSearch,
+    class: UuClassView,
+    at: [f32; 3],
+    x: i32,
+    y: i32,
+    _sim_world: &crate::World,
+) -> bool {
     for u in reader.spacing_candidates(x, y) {
         if u == 0 {
             continue;
@@ -1140,9 +1193,16 @@ pub fn editor_spacing_clear(reader: &mut impl WorldSearch, class: UuClassView, a
 /// `EEIsTileTopAbove` (0x24dbd2): whether the tile's first wall piece (passable pieces skipped) rises above
 /// `height`: its rise (`wall_rise`; one tile without the model when `bare` or unplaced) on the tile's height. With
 /// `bare`, a tile without a wall is never above. The wall found (0: none) goes back with the answer.
-pub fn tile_top_above<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let top = h.read_placement(|reader| TileTop::read(reader, [x, y]));
-    top.above(h, height, bare)
+pub fn tile_top_above<H: UuWorld + ?Sized>(
+    h: &mut H,
+    x: i32,
+    y: i32,
+    height: f32,
+    bare: bool,
+    sim_world: &crate::World,
+) -> (bool, u64) {
+    let top = h.read_placement(|reader| TileTop::read(reader, [x, y]), sim_world);
+    top.above(h, height, bare, sim_world)
 }
 
 /// Resolve occupants and passability before touching graphics. A model
@@ -1176,13 +1236,19 @@ impl TileTop {
     fn bare_above(&self, height: f32) -> bool {
         self.wall != 0 && self.ground.is_some_and(|ground| ground + 1.0 > height)
     }
-    pub(super) fn above(self, h: &mut (impl UuWorld + ?Sized), height: f32, bare: bool) -> (bool, u64) {
+    pub(super) fn above(
+        self,
+        h: &mut (impl UuWorld + ?Sized),
+        height: f32,
+        bare: bool,
+        sim_world: &crate::World,
+    ) -> (bool, u64) {
         if bare {
             return (self.bare_above(height), self.wall);
         }
         let Some(mut top) = self.ground else { return (false, 0) };
         if self.wall != 0 {
-            top += if self.placed { h.wall_rise(self.wall) } else { 1.0 };
+            top += if self.placed { h.wall_rise(self.wall, sim_world) } else { 1.0 };
         }
         (top > height, self.wall)
     }
@@ -1197,11 +1263,15 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     y1: i32,
     x2: i32,
     y2: i32,
+    sim_world: &crate::World,
 ) -> (bool, Option<u64>, i32, i32) {
-    h.read_placement(|reader| {
-        let endpoints = LineEndpoints::read(reader, [x1, y1], [x2, y2]);
-        check_line(reader, endpoints)
-    })
+    h.read_placement(
+        |reader| {
+            let endpoints = LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+            check_line(reader, endpoints)
+        },
+        sim_world,
+    )
 }
 
 pub(super) struct LineEndpoints {
@@ -1291,6 +1361,7 @@ pub fn path_length_to<H: UuWorld + ?Sized>(
     tile: &mut Tile,
     limit: u32,
     walls: bool,
+    sim_world: &mut crate::World,
 ) -> f32 {
     let to = *tile;
     let mut left = from[0];
@@ -1320,7 +1391,7 @@ pub fn path_length_to<H: UuWorld + ?Sized>(
     right = if r < edge { r } else { edge };
     let limit = if limit > 0x32 { 0x32 } else { limit };
     let window = SearchWindow { map: map.handle, bounds: [left, top, right, bottom] };
-    match h.find_path(unit, from, to, window, limit, walls) {
+    match h.find_path(unit, from, to, window, limit, walls, sim_world) {
         Some(first) if first == to => {
             *tile = first;
             let dy = first[1].wrapping_sub(from[1]);
@@ -1438,7 +1509,7 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 
 pub trait DepositReader: PlacementReader {
     type Target;
-    fn deposit_site(&mut self, container: u64) -> DepositSite;
+    fn deposit_site(&mut self, container: u64, sim_world: &crate::World) -> DepositSite;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target);
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
 }
@@ -1500,11 +1571,12 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     unit: u64,
     container: u64,
     load: UuView,
+    sim_world: &crate::World,
 ) -> Deposit<H::Target> {
     let kind = load.resource_type();
     // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
-    let DepositSite { factor, unit: c, stream } = h.deposit_site(container);
+    let DepositSite { factor, unit: c, stream } = h.deposit_site(container, sim_world);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;

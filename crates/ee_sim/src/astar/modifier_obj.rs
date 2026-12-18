@@ -468,20 +468,24 @@ impl AttackModifier {
         Self { units, plan: TilePlan(Kind::Attackable { unit, range_squared: range * range }) }
     }
 
-    /// Release through the same owner on success or unwind, outside the decision borrow.
-    pub(crate) fn search<R>(self, owner: &dyn GameWorld, search: impl FnOnce(TilePlan) -> R) -> R {
-        use crate::units::group_host::{GameGroups, OwnedGroups};
+    /// Keep both generations alive until the search returns or unwinds.
+    pub(crate) fn search<R>(
+        self,
+        owner: &dyn GameWorld,
+        world: &mut crate::World,
+        search: impl FnOnce(TilePlan, &mut crate::World) -> R,
+    ) -> R {
+        use crate::units::group_host::GameGroups;
         use crate::units::group_obj::GroupHost;
-        struct HeldUnits<'a>(OwnedGroups<'a>, [u64; 2]);
-        impl Drop for HeldUnits<'_> {
-            fn drop(&mut self) {
-                for unit in self.1 {
-                    self.0.dereference_unit(unit);
-                }
-            }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| search(self.plan, world)));
+        let mut groups = GameGroups::for_owner(owner);
+        for unit in self.units {
+            groups.dereference_unit(unit, world);
         }
-        let _held = HeldUnits(GameGroups::for_owner(owner), self.units);
-        search(self.plan)
+        match result {
+            Ok(value) => value,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
 }
 

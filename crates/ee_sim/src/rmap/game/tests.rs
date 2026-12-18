@@ -215,7 +215,7 @@ impl HeightMesh for Fake {
 }
 
 impl Tiles for Fake {
-    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+    fn tile(&self, x: u32, y: u32, _sim_world: &crate::World) -> Option<EeRmapGameTile> {
         (x < self.size && y < self.size && !self.missing.contains(&(x, y)))
             .then(|| EeRmapGameTile { terrain_type: self.terrain[self.at(x, y)], height: self.height[self.at(x, y)] })
     }
@@ -237,8 +237,8 @@ impl TileGrid for Fake {
 }
 
 impl GameHost for Fake {
-    fn interior_tile(&mut self, x: i32, y: i32) -> Option<EeRmapGameTile> {
-        self.tile(x as u32, y as u32).filter(|_| !self.edges.contains(&(x, y)))
+    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+        self.tile(x as u32, y as u32, sim_world).filter(|_| !self.edges.contains(&(x, y)))
     }
     fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
         self.painted.push((x, y, texture));
@@ -254,8 +254,8 @@ impl GameHost for Fake {
     fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> i32 {
         index as i32 + 1
     }
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan) -> Option<([u32; 2], i32)> {
-        scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)])
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
+        scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)], sim_world)
     }
     fn unit_class_count(&mut self) -> u32 {
         self.classes.len() as u32
@@ -266,17 +266,33 @@ impl GameHost for Fake {
     fn class_allows_terrain(&mut self, _class: u32, terrain_type: i32) -> bool {
         terrain_type == 0
     }
-    fn max_starting_citizens(&mut self, _player: u32) -> i32 {
+    fn max_starting_citizens(&mut self, _player: u32, _sim_world: &crate::World) -> i32 {
         self.citizens
     }
-    fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
+    fn create_unit_at_point(
+        &mut self,
+        owner: u32,
+        class: u32,
+        x: f32,
+        y: f32,
+        heading: f32,
+        _sim_world: &mut crate::World,
+    ) -> i32 {
         self.at_point.push((owner, class, x, y, heading));
         self.resource_of.iter().find(|r| r.0 == class).map_or(-1, |r| r.1)
     }
-    fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
+    fn create_unit_at_tile(
+        &mut self,
+        owner: u32,
+        class: u32,
+        x: i32,
+        y: i32,
+        heading: f32,
+        _sim_world: &mut crate::World,
+    ) {
         self.at_tile.push((owner, class, x, y, heading));
     }
-    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
+    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, _sim_world: &mut crate::World) {
         self.walls.push((class, start, end, player));
     }
 }
@@ -310,13 +326,14 @@ fn rows_refuse_a_cell_off_the_grid() {
 
 #[test]
 fn water_points_are_the_empty_valid_cells_with_a_tile() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(4);
     let mut h = Fake::new(4);
     h.missing.push((0, 1));
     f.tiles.set(2, 2, (0x401) as u32);
     f.tiles.set(3, 3, (0x8000) as u32); // a cliff without land bits: still water
     f.valid.set(1, 1, 0);
-    f.run(&mut h, |g, h| g.water_points(h));
+    f.run(&mut h, |g, h| g.water_points(h, sim_world));
     let mut want = Vec::new();
     for x in 0..4 {
         for y in 0..4 {
@@ -330,13 +347,14 @@ fn water_points_are_the_empty_valid_cells_with_a_tile() {
 
 #[test]
 fn a_space_map_fills_cells_with_five_land_neighbours() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(4);
     let mut h = Fake::new(4);
     f.state.is_space_map = 1;
     for (x, y) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)] {
         f.tiles.set(x, y, (0x10 + x * 4 + y) as u32);
     }
-    f.run(&mut h, |g, h| g.water_points(h));
+    f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // (1, 1) sees five land cells around it and takes the last one counted, (2, 0)
     assert_eq!((f.tiles.get(1, 1) as u32), 0x10 + 8);
     // (0, 0)'s neighbours are not looked at: the loop from x - 1 wraps and does not run
@@ -345,12 +363,13 @@ fn a_space_map_fills_cells_with_five_land_neighbours() {
 
 #[test]
 fn an_earth_map_fills_a_disc_around_the_centre() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     f.state.is_space_map = 1;
     f.state.map_characteristics = 8;
     f.state.water_border = 0;
-    f.run(&mut h, |g, h| g.water_points(h));
+    f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // radius (4 - 0) * 0.75 = 3 around (4, 4)
     assert_eq!((f.tiles.get(4, 4) as u32), TILE_LAND);
     assert_eq!((f.tiles.get(4, 1) as u32), TILE_LAND);
@@ -361,12 +380,13 @@ fn an_earth_map_fills_a_disc_around_the_centre() {
 
 #[test]
 fn smoothing_takes_the_neighbours_mean_when_the_step_is_large() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(9);
     // the neighbours swept before it see a step of 1 (a mean of 0.55): under the threshold
     f.state.height_map_smoothness = 1.5;
     f.heights.set(4, 4, 0.9);
-    f.run(&mut h, |g, h| g.smooth_heights(h));
+    f.run(&mut h, |g, h| g.smooth_heights(h, sim_world));
     // (0.9 * 20 - 10) - (0.5 * 20 - 10) = 8 >= 1.5: the mean of the eight 0.5s
     assert_eq!(f.heights.get(4, 4), 0.5);
     assert_eq!(f.heights.get(3, 3), 0.5);
@@ -374,18 +394,19 @@ fn smoothing_takes_the_neighbours_mean_when_the_step_is_large() {
     let mut f = Fixture::new(8);
     f.state.height_map_smoothness = 1.5;
     f.heights.set(4, 4, 0.51);
-    f.run(&mut h, |g, h| g.smooth_heights(h));
+    f.run(&mut h, |g, h| g.smooth_heights(h, sim_world));
     assert_eq!(f.heights.get(4, 4), 0.51);
     // a cell on the grid's last row sees five neighbours: (4 x 0.5 + 0.9) / 5 = 0.58, a step of 1.6
     let mut f = Fixture::new(4);
     f.state.height_map_smoothness = 1.5;
     f.heights.set(2, 2, 0.9);
-    f.run(&mut h, |g, h| g.smooth_heights(h));
+    f.run(&mut h, |g, h| g.smooth_heights(h, sim_world));
     assert_eq!(f.heights.get(1, 3), 0.58000004);
 }
 
 #[test]
 fn smoothing_keeps_edge_cells_and_straddling_corners_at_sea_level() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(4);
     let mut h = Fake::new(5);
     f.state.height_map_smoothness = 100.0;
@@ -395,7 +416,7 @@ fn smoothing_keeps_edge_cells_and_straddling_corners_at_sea_level() {
         }
     }
     f.heights.set(2, 2, 0.6);
-    f.run(&mut h, |g, h| g.smooth_heights(h));
+    f.run(&mut h, |g, h| g.smooth_heights(h, sim_world));
     // sea level -(-10 / 20) = 0.5: the edge row (no tile at x - 1) rises to it
     assert_eq!(f.heights.get(0, 2), 0.5);
     // inner cells under the sea stay, except the corners of tiles touching the high cell
@@ -484,10 +505,11 @@ fn aoi_options_read_layout_and_the_other_keys() {
 
 #[test]
 fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
     let tex: Vec<Vec<i32>> = (10..19).map(|t| vec![t, t + 100]).collect();
-    f.run(&mut h, |g, h| g.aoi_biomes(h, &tex, [0, -1, 1, 1, 1]));
+    f.run(&mut h, |g, h| g.aoi_biomes(h, &tex, [0, -1, 1, 1, 1], sim_world));
     assert!(!h.painted.is_empty(), "no terrain painted");
     assert!(
         h.painted.iter().all(|&(_, _, t)| (10..19).contains(&t) || (110..119).contains(&t)),
@@ -500,25 +522,27 @@ fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
 
 #[test]
 fn players_must_stand_on_dry_land_and_apart() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
     let p = |x: f32, y: f32| EeRmapGamePlayer { position: Point::new(x, y), index: 1, is_neutral: 0 };
     f.players = vec![p(3.0, 3.0), p(12.0, 12.0)];
-    assert!(f.run(&mut h, |g, h| g.players_connected(h)));
+    assert!(f.run(&mut h, |g, h| g.players_connected(h, sim_world)));
     f.players = vec![p(3.0, 3.0), p(7.0, 6.0)];
-    assert!(!f.run(&mut h, |g, h| g.players_connected(h)), "5 apart");
+    assert!(!f.run(&mut h, |g, h| g.players_connected(h, sim_world)), "5 apart");
     f.players = vec![p(3.0, 3.0), EeRmapGamePlayer { is_neutral: 1, ..p(4.0, 4.0) }];
-    assert!(f.run(&mut h, |g, h| g.players_connected(h)), "a neutral is not a player");
+    assert!(f.run(&mut h, |g, h| g.players_connected(h, sim_world)), "a neutral is not a player");
     let i = h.at(4, 4);
     h.height[i] = -0.5;
     f.players = vec![p(3.0, 3.0)];
-    assert!(!f.run(&mut h, |g, h| g.players_connected(h)), "a wet flat area");
+    assert!(!f.run(&mut h, |g, h| g.players_connected(h, sim_world)), "a wet flat area");
     f.players.clear();
-    assert!(f.run(&mut h, |g, h| g.players_connected(h)));
+    assert!(f.run(&mut h, |g, h| g.players_connected(h, sim_world)));
 }
 
 #[test]
 fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
     f.players = vec![EeRmapGamePlayer { position: Point::new(5.0, 5.0), index: 1, is_neutral: 0 }];
@@ -527,7 +551,7 @@ fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
     f.walls = vec![EeRmapGameWall { start_x: -3, start_y: 2, end_x: -1, end_y: 2, unit_type: 0 }];
     let i = h.at(10, 11);
     h.terrain[i] = TERRAIN_CLIFF;
-    f.run(&mut h, |g, h| g.mark_features(h));
+    f.run(&mut h, |g, h| g.mark_features(h, sim_world));
     for (x, y) in [(6, 3), (7, 3), (6, 4), (7, 4)] {
         assert_eq!(f.claimed.get(x, y), 1, "({x}, {y})");
     }
@@ -559,17 +583,19 @@ fn one_terrain(f: &mut Fixture) {
 
 #[test]
 fn paint_resumes_with_the_tile_and_corners_changed_by_the_previous_paint() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(2);
     one_terrain(&mut f);
     let mut h = Fake::new(2);
     h.flood_after_paint = Some((0, 1));
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     // The second cell became water, so it follows all three land cells.
     assert_eq!(h.painted, [(0, 0, 111), (1, 0, 111), (1, 1, 111), (0, 1, 108)]);
 }
 
 #[test]
 fn painting_uses_the_texture_of_each_tiles_elevation() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(4);
     let mut h = Fake::new(4);
     one_terrain(&mut f);
@@ -578,7 +604,7 @@ fn painting_uses_the_texture_of_each_tiles_elevation() {
     let j = h.at(3, 3);
     h.terrain[j] = TERRAIN_SPACE;
     let (seed, integers) = (f.state.random_seed, f.state.random_integers_seed);
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     // land first (height 1: elevation 11), then the water tile: its highest corner 0 counts as one unit deep (9)
     assert_eq!(h.painted.len(), 15);
     assert!(h.painted[..14].iter().all(|&(_, _, t)| t == 111));
@@ -590,27 +616,29 @@ fn painting_uses_the_texture_of_each_tiles_elevation() {
 
 #[test]
 fn a_region_past_the_terrains_paints_nothing_and_no_region_holding_the_value_takes_the_first() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(2);
     let mut h = Fake::new(2);
     one_terrain(&mut f);
     f.regions = vec![EeRmapGameRegion { from: 200, to: 300, terrain: 0 }];
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     assert_eq!(h.painted.len(), 4);
     f.regions = vec![EeRmapGameRegion { from: 0, to: 99, terrain: 5 }];
     h.painted.clear();
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     assert!(h.painted.is_empty());
 }
 
 #[test]
 fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     one_terrain(&mut f);
     h.ambient = Some(EeRmapGameTerrainInfo { unit_count: 2, ambient_chance: 100 });
     h.classes = vec![None, class(1), class(1)];
     f.claimed.set(3, 3, 1);
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     // chance 100 x 0.01: every draw passes; the edge test needs (x - 1 .. x + 2) on the grid of 9
     let cells: Vec<(i32, i32)> = h.at_tile.iter().map(|u| (u.2, u.3)).collect();
     assert!(!cells.contains(&(3, 3)));
@@ -634,13 +662,14 @@ fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
 
 #[test]
 fn age_of_ai_maps_skip_ambient_units_and_space_map_walls() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     one_terrain(&mut f);
     h.ambient = Some(EeRmapGameTerrainInfo { unit_count: 2, ambient_chance: 100 });
     h.classes = vec![None, class(1), class(1)];
     f.state.aoi = 1;
-    f.run(&mut h, |g, h| g.paint_tiles(h));
+    f.run(&mut h, |g, h| g.paint_tiles(h, sim_world));
     // the terrain is still painted, but no Gaia ambient unit (a building in some data sets) is created
     assert_eq!(h.painted.len(), 64);
     assert!(h.at_tile.is_empty());
@@ -650,16 +679,17 @@ fn age_of_ai_maps_skip_ambient_units_and_space_map_walls() {
     f.unit_names = vec![EeRmapGameUnitName { unit_class: 2, size: 1 }];
     f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 0 }];
     h.classes[2] = Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 });
-    f.run(&mut h, |g, h| g.place_features(h));
+    f.run(&mut h, |g, h| g.place_features(h, sim_world));
     assert_eq!(h.walls.len(), 1, "a normal map places the script's wall");
     h.walls.clear();
     f.state.is_space_map = 1;
-    f.run(&mut h, |g, h| g.place_features(h));
+    f.run(&mut h, |g, h| g.place_features(h, sim_world));
     assert!(h.walls.is_empty(), "a space map skips a possible space wall");
 }
 
 #[test]
 fn objects_become_natures_units_on_their_tiles() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     h.classes = vec![None; 0x140];
@@ -677,7 +707,7 @@ fn objects_become_natures_units_on_their_tiles() {
     ];
     let i = h.at(4, 4);
     h.terrain[i] = TERRAIN_CLIFF;
-    f.run(&mut h, |g, h| g.place_objects(h));
+    f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     assert_eq!(h.at_tile.len(), 2);
     assert_eq!(h.at_tile[0], (0, 0x26, 2, 3, 3.1415927));
     assert_eq!(h.painted, vec![(2, 3, 10)]);
@@ -691,6 +721,7 @@ fn objects_become_natures_units_on_their_tiles() {
 
 #[test]
 fn trees_take_a_random_type_of_their_forest_and_its_texture() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     h.classes = vec![class(1); 10];
@@ -698,7 +729,7 @@ fn trees_take_a_random_type_of_their_forest_and_its_texture() {
     f.forest_tree_types = vec![1, 0, 1];
     f.forests = vec![EeRmapGameForest { tree_types_start: 1, tree_types_len: 2, terrain_texture: 42 }];
     f.objects = vec![Object { location: Point::new(3.0, 3.0), kind: 2, object_type: 0 }];
-    f.run(&mut h, |g, h| g.place_objects(h));
+    f.run(&mut h, |g, h| g.place_objects(h, sim_world));
     let mut n = URandom { seed: 13 };
     let pick = n.generate_int(0, 1) as usize;
     assert_eq!(h.at_tile[0].1, [7, 8][pick]);
@@ -707,6 +738,7 @@ fn trees_take_a_random_type_of_their_forest_and_its_texture() {
 
 #[test]
 fn start_units_respect_the_citizen_limit_and_paint_resources() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
     h.classes = vec![None, Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 1, is_wall: 0 }), class(1), None];
@@ -728,7 +760,7 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
         Feature { is_herd: 1, ..feature(1, 3.5, 4.5) },
     ];
     f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 2 }];
-    f.run(&mut h, |g, h| g.place_features(h));
+    f.run(&mut h, |g, h| g.place_features(h, sim_world));
     assert_eq!(
         h.at_point,
         vec![(2, 1, 9.0, 8.0, 0.25), (0, 2, 7.0, 7.0, 0.25), (0, 2, 3.5, 4.5, 0.25)],
@@ -740,13 +772,14 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
 
 #[test]
 fn ring_units_land_on_a_free_tile_and_claim_it() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
     h.classes = vec![None, class(1)];
     f.unit_names = vec![EeRmapGameUnitName { unit_class: 1, size: 1 }];
     f.players = vec![EeRmapGamePlayer { position: Point::new(16.0, 16.0), index: 1, is_neutral: 0 }];
     f.features = vec![Feature { position: Point::new(3.0, 6.0), unit_type: 0, in_ring: 1, ..Default::default() }];
-    f.run(&mut h, |g, h| g.place_features(h));
+    f.run(&mut h, |g, h| g.place_features(h, sim_world));
     let mut r = URandom { seed: 11 };
     let angle = r.generate() * 6.2831855 - 3.1415927;
     let radius = r.generate() * 3.0 + 3.0;
@@ -759,6 +792,7 @@ fn ring_units_land_on_a_free_tile_and_claim_it() {
 
 #[test]
 fn a_ring_unit_with_no_free_tile_is_dropped() {
+    let sim_world = &mut crate::World::new();
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
     h.classes = vec![None, class(1)];
@@ -771,7 +805,7 @@ fn a_ring_unit_with_no_free_tile_is_dropped() {
     f.unit_names = vec![EeRmapGameUnitName { unit_class: 1, size: 1 }];
     f.players = vec![EeRmapGamePlayer { position: Point::new(16.0, 16.0), index: 1, is_neutral: 0 }];
     f.features = vec![Feature { position: Point::new(3.0, 6.0), unit_type: 0, in_ring: 1, ..Default::default() }];
-    f.run(&mut h, |g, h| g.place_features(h));
+    f.run(&mut h, |g, h| g.place_features(h, sim_world));
     assert!(h.at_point.is_empty());
     let mut r = URandom { seed: 11 };
     for _ in 0..6 {

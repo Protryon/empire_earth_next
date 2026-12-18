@@ -47,49 +47,50 @@ fn bits(v: f32) -> i64 {
 
 /// `GetConditionTarget()`: the last attacker while it still attacks this unit (in reach with a clear line, or a
 /// ground attack covering it); otherwise it is forgotten. The attacker or 0.
-pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> u64 {
     use super::cu_records::{LastAttack, ShootsOverWalls, Threat};
-    match h.read_record(unit, LastAttack) {
+    match h.read_record(unit, LastAttack, sim_world) {
         Threat::None => return 0,
         Threat::Ground(last) => return last,
         Threat::Direct(last)
-            if h.in_reach_of(unit, last)
-                && (h.read_record(unit, ShootsOverWalls) || !h.line_from_blocked([unit, last])) =>
+            if h.in_reach_of(unit, last, sim_world)
+                && (h.read_record(unit, ShootsOverWalls, sim_world)
+                    || !h.line_from_blocked([unit, last], sim_world)) =>
         {
             return last
         }
         Threat::Direct(_) | Threat::Forget => {}
     }
-    release_links(h, unit, &[LinkSlot::LastAttacker]);
-    h.read_record(unit, Query::LastAttacker) as u64
+    release_links(h, unit, &[LinkSlot::LastAttacker], sim_world);
+    h.read_record(unit, Query::LastAttacker, sim_world) as u64
 }
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this
 /// unit), and this unit relinked to the new one if the old one was its previous part.
 #[cfg(test)]
-pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
+pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64, sim_world: &mut crate::World) {
     let s = &mut S { h, unit };
-    let mut i = s.h.read_record(s.unit, Query::CargoCount) - 1;
+    let mut i = s.h.read_record(s.unit, Query::CargoCount, sim_world) - 1;
     while i >= 0 {
-        if s.h.read_record(s.unit, Query::Cargo(i as u32 as usize)) as u64 != old {
+        if s.h.read_record(s.unit, Query::Cargo(i as u32 as usize), sim_world) as u64 != old {
             i -= 1;
             continue;
         }
-        s.h.cargo_dereference_at(s.unit, i);
-        s.h.write_record(s.unit, Change::Link(Link::CargoAt(i as usize), new));
-        s.h.reference_other(s.unit, new);
-        let container = s.h.read_peer(s.unit, new, Query::Container) as u64;
+        s.h.cargo_dereference_at(s.unit, i, sim_world);
+        s.h.write_record(s.unit, Change::Link(Link::CargoAt(i as usize), new), sim_world);
+        s.h.reference_other(s.unit, new, sim_world);
+        let container = s.h.read_peer(s.unit, new, Query::Container, sim_world) as u64;
         if container != unit {
             if container != 0 {
-                s.h.dereference(s.unit, container);
+                s.h.dereference(s.unit, container, sim_world);
             }
-            s.h.write_peer(s.unit, new, Change::Link(Link::Container, s.unit));
-            s.h.reference_unit(s.unit);
+            s.h.write_peer(s.unit, new, Change::Link(Link::Container, s.unit), sim_world);
+            s.h.reference_unit(s.unit, sim_world);
         }
         break;
     }
-    if s.h.read_record(s.unit, Query::PreviousPart) as u64 == old {
-        s.h.relink_inactive_part(s.unit, new);
+    if s.h.read_record(s.unit, Query::PreviousPart, sim_world) as u64 == old {
+        s.h.relink_inactive_part(s.unit, new, sim_world);
     }
 }
 
@@ -123,15 +124,16 @@ impl ReplacementQueues for Option<&crate::world::Unit> {
 }
 
 #[cfg(test)]
-impl<H: CuHost + ?Sized> ReplacementQueues for (&mut H, u64) {
+impl<H: CuHost + ?Sized> ReplacementQueues for (&mut H, u64, &mut crate::World) {
     fn count(&mut self) -> usize {
-        self.0.goal_queue_count(self.1)
+        self.0.goal_queue_count(self.1, self.2)
     }
     fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
-        (index < self.0.queue_goal_count(self.1, queue)).then(|| self.0.queue_goal_at(self.1, (queue, index)))
+        (index < self.0.queue_goal_count(self.1, queue, self.2))
+            .then(|| self.0.queue_goal_at(self.1, (queue, index), self.2))
     }
     fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool {
-        self.0.goal_changed(self.1, goal, slot)
+        self.0.goal_changed(self.1, goal, slot, self.2)
     }
 }
 
@@ -167,6 +169,7 @@ pub(super) fn replace_player_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     pairs: &[(u64, u64)],
+    sim_world: &mut crate::World,
 ) -> u64 {
     use super::group_obj::GroupRecords;
     use std::ops::ControlFlow::{Break, Continue};
@@ -175,7 +178,7 @@ pub(super) fn replace_player_units(
     let mut current = None;
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
-    while let Some(next) = owner.inspect(|world| {
+    while let Some(next) = (|world: &crate::World| {
         selection.get_or_insert_with(|| world.selection_pair(player).active);
         if pairs.is_empty() {
             return None;
@@ -192,11 +195,12 @@ pub(super) fn replace_player_units(
         let record = super::goal_obj::GoalRecord::in_world(world, goal);
         let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
         Some(Continue((unit, call, pair)))
-    }) {
+    })(sim_world)
+    {
         match next {
-            Continue((unit, call, pair)) => call.replace_for(owner, unit, pair),
+            Continue((unit, call, pair)) => call.replace_for(owner, unit, pair, sim_world),
             Break((unit, cargo)) => {
-                finish_replacement(&mut host, unit, pairs, cargo);
+                finish_replacement(&mut host, unit, pairs, cargo, sim_world);
                 previous = unit;
                 current = None;
                 walk = ReplacementWalk::default();
@@ -209,35 +213,41 @@ pub(super) fn replace_player_units(
 #[cfg(test)]
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
 /// queue. Each build target uses the first matching pair.
-pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
+pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)], sim_world: &mut crate::World) {
     if pairs.is_empty() {
         return;
     }
     let mut walk = ReplacementWalk::default();
     let cargo = {
-        while let Some((goal, pair)) = walk.next((&mut *h, unit), pairs) {
-            h.goal_replace(unit, goal, pair);
+        while let Some((goal, pair)) = walk.next((&mut *h, unit, &mut *sim_world), pairs) {
+            h.goal_replace(unit, goal, pair, sim_world);
         }
-        h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0
+        h.read_record(unit, Query::CargoCount, sim_world) > 0 || h.read_record(unit, Query::Container, sim_world) != 0
     };
 
-    finish_replacement(h, unit, pairs, cargo);
+    finish_replacement(h, unit, pairs, cargo, sim_world);
 }
 
-fn finish_replacement<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)], cargo: bool) {
+fn finish_replacement<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    pairs: &[(u64, u64)],
+    cargo: bool,
+    sim_world: &mut crate::World,
+) {
     if cargo {
         for &(old, new) in pairs {
             #[cfg(not(test))]
-            if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
-                h.relink_inactive_part(unit, new);
+            if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit, sim_world) {
+                h.relink_inactive_part(unit, new, sim_world);
             }
             #[cfg(test)]
-            replace_unit(h, unit, old, new);
+            replace_unit(h, unit, old, new, sim_world);
         }
     }
     let mut targets = Vec::new();
     loop {
-        let target = pop_build_target(h, unit);
+        let target = pop_build_target(h, unit, sim_world);
         if target == 0 {
             break;
         }
@@ -250,7 +260,7 @@ fn finish_replacement<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u
                 break;
             }
         }
-        h.add_build_target_unit(unit, target);
+        h.add_build_target_unit(unit, target, sim_world);
     }
 }
 
@@ -400,36 +410,52 @@ pub enum PlanetDestination {
 
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
 #[cfg(test)]
-pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
+pub fn is_on_other_continent<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: i64,
+    y: i64,
+    sim_world: &mut crate::World,
+) -> bool {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-        return !s.h.can_get_to(s.unit, (x, y));
+    if s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR != 0 {
+        return !s.h.can_get_to(s.unit, (x, y), sim_world);
     }
-    s.h.is_space_map(s.unit)
-        && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
-        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
-        && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]))
+    s.h.is_space_map(s.unit, sim_world)
+        && s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_SPACE == 0
+        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != UNIT_TYPE_SPACE_TURRET
+        && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]), sim_world)
 }
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
 /// planet).
 #[cfg(not(test))]
-pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    ReachDestination::Unit(other).evaluate(h.world_owner(), unit).1
+pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    other: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    ReachDestination::Unit(other).evaluate(h.world_owner(), unit, sim_world).1
 }
 
 #[cfg(test)]
-pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    let x = h.read_peer(unit, other, Query::TileX);
-    let y = h.read_peer(unit, other, Query::TileY);
-    if !is_on_other_continent(h, unit, x, y) {
+pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    other: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    let x = h.read_peer(unit, other, Query::TileX, sim_world);
+    let y = h.read_peer(unit, other, Query::TileY, sim_world);
+    if !is_on_other_continent(h, unit, x, y, sim_world) {
         return false;
     }
     let s = &mut S { h, unit };
-    let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
+    let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType), sim_world);
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
-        let planet = s.h.read_peer(s.unit, other, Query::Planet);
-        return s.h.other_planet(s.unit, PlanetDestination::Planet(planet));
+        let planet = s.h.read_peer(s.unit, other, Query::Planet, sim_world);
+        return s.h.other_planet(s.unit, PlanetDestination::Planet(planet), sim_world);
     }
     true
 }
@@ -485,19 +511,19 @@ impl TileReach {
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
-    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
+    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2], sim_world: &mut crate::World) -> Self {
         use super::cu_records::Trace;
-        if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
-            return Self::Melee(is_next_to_tile(h, unit, x, y));
+        if h.read_record(unit, Query::Class(ClassField::IsMelee), sim_world) != 0 {
+            return Self::Melee(is_next_to_tile(h, unit, x, y, sim_world));
         }
-        if ballistic(|q| h.read_record(unit, q)) {
+        if ballistic(|q| h.read_record(unit, q, sim_world)) {
             let mut to = [0.; 4];
-            h.record(Trace::TileDestination, 0, 0, x, y, &mut to);
+            h.record(Trace::TileDestination, 0, 0, x, y, &mut to, sim_world);
             return Self::Ballistic([to[0], to[1], to[2]]);
         }
-        let range = h.read_record(unit, FloatField::Range);
+        let range = h.read_record(unit, FloatField::Range, sim_world);
         let distance_squared =
-            f32::from_bits(h.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.; 4]) as u32);
+            f32::from_bits(h.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.; 4], sim_world) as u32);
         Self::Ranged { range, distance_squared }
     }
 }
@@ -512,9 +538,14 @@ enum ReachDestination {
 impl ReachDestination {
     /// Classify under a read and promote only flight to a write. Continent
     /// queries can assign a planet, so compare the destination afterward.
-    fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (Option<TileReach>, bool) {
+    fn evaluate(
+        self,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> (Option<TileReach>, bool) {
         use std::ops::ControlFlow::{Break, Continue};
-        owner.prepare_update(|world| {
+        sim_world.prepare_update(|world| {
             let (reach, continent) = match self {
                 Self::Unit(other) => (None, Continent::target(world, unit, other)),
                 Self::Tile(tile) => {
@@ -541,19 +572,19 @@ impl ReachDestination {
 }
 
 /// Keep the source position live until the attachment callback has finished.
-pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
+pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, sim_world: &mut crate::World) -> bool {
     #[cfg(not(test))]
     let (reach, different) = {
-        let (reach, different) = ReachDestination::Tile([x, y]).evaluate(h.world_owner(), unit);
+        let (reach, different) = ReachDestination::Tile([x, y]).evaluate(h.world_owner(), unit, sim_world);
         (reach.expect("tile reach was sampled"), different)
     };
     #[cfg(test)]
     let (reach, different) = {
-        let (reach, continent) =
-            TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
+        let (reach, continent) = TileReach::recorded(h, unit, [x, y], sim_world)
+            .plan(|| Continent::Different(is_on_other_continent(h, unit, x, y, sim_world)));
         let different = match continent {
             Continent::Different(result) => result,
-            Continent::Flight(tile) => !h.can_get_to(unit, tile),
+            Continent::Flight(tile) => !h.can_get_to(unit, tile, sim_world),
         };
         (reach, different)
     };
@@ -564,9 +595,10 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
         TileReach::Melee(adjacent) => adjacent,
         TileReach::Ranged { .. } => true,
         TileReach::Ballistic(to) => {
-            h.approach_attach(unit);
-            h.ballistic_pitch(unit, to)
-                && (h.read_record(unit, Query::FiresOverWalls) != 0 || !h.line_blocked(unit, x, y))
+            h.approach_attach(unit, sim_world);
+            h.ballistic_pitch(unit, to, sim_world)
+                && (h.read_record(unit, Query::FiresOverWalls, sim_world) != 0
+                    || !h.line_blocked(unit, x, y, sim_world))
         }
     }
 }
@@ -574,33 +606,40 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
 /// wanted kind the first tile around it on one. (x, y).
 #[cfg(test)]
-pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
+pub fn find_area_tile<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    land: bool,
+    range: i64,
+    sim_world: &mut crate::World,
+) -> (i64, i64) {
     let s = &mut S { h, unit };
-    let mut u = s.h.read_record(s.unit, Query::Container) as u64;
+    let mut u = s.h.read_record(s.unit, Query::Container, sim_world) as u64;
     if u == 0 {
         u = unit;
     }
-    let continent = s.h.continent_at(s.unit, u);
-    let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize));
-    let mut result = (s.h.read_peer(s.unit, u, Query::TileX), s.h.read_peer(s.unit, u, Query::TileY));
+    let continent = s.h.continent_at(s.unit, u, sim_world);
+    let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize), sim_world);
+    let mut result =
+        (s.h.read_peer(s.unit, u, Query::TileX, sim_world), s.h.read_peer(s.unit, u, Query::TileY, sim_world));
     let flag = u8::from(land);
-    if size > 1 && (continent == 0 || s.h.continent_category(s.unit, continent) != flag) {
-        let end_x = s.h.read_record(s.unit, Query::TileX) + size + range;
-        let end_y = s.h.read_record(s.unit, Query::TileY) + size + range;
-        let mut x = s.h.read_record(s.unit, Query::TileX) - range;
+    if size > 1 && (continent == 0 || s.h.continent_category(s.unit, continent, sim_world) != flag) {
+        let end_x = s.h.read_record(s.unit, Query::TileX, sim_world) + size + range;
+        let end_y = s.h.read_record(s.unit, Query::TileY, sim_world) + size + range;
+        let mut x = s.h.read_record(s.unit, Query::TileX, sim_world) - range;
         while x < end_x {
-            let mut y = s.h.read_record(s.unit, Query::TileY) - range;
+            let mut y = s.h.read_record(s.unit, Query::TileY, sim_world) - range;
             while y < end_y {
                 // `(unsigned long)x < gMapWidth`
-                if (x as u32 as u64) >= s.h.map_size(s.unit, 0) as u64
-                    || (y as u32 as u64) >= s.h.map_size(s.unit, 1) as u64
+                if (x as u32 as u64) >= s.h.map_size(s.unit, 0, sim_world) as u64
+                    || (y as u32 as u64) >= s.h.map_size(s.unit, 1, sim_world) as u64
                 {
                     y += 1;
                     continue;
                 }
-                let id = s.h.continent_id(x, y);
-                let other = if id != 0 { s.h.continent_by_id(s.unit, id) } else { 0 };
-                if other == 0 || s.h.continent_category(s.unit, other) != flag {
+                let id = s.h.continent_id(x, y, sim_world);
+                let other = if id != 0 { s.h.continent_by_id(s.unit, id, sim_world) } else { 0 };
+                if other == 0 || s.h.continent_category(s.unit, other, sim_world) != flag {
                     y += 1;
                     continue;
                 }
@@ -615,16 +654,17 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
 }
 
 /// `FindNearestTown()`: the player's town containing the unit's tile, else the town whose outline is nearest.
-pub fn find_nearest_town<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    find_nearest_town_with_capture(h, unit, crate::astar::area_ops::GeometryCapture::TopLevel)
+pub fn find_nearest_town<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> u64 {
+    find_nearest_town_with_capture(h, unit, crate::astar::area_ops::GeometryCapture::TopLevel, sim_world)
 }
 
 pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
     capture: crate::astar::area_ops::GeometryCapture,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    h.read_record(unit, NearestTown(capture))
+    h.read_record(unit, NearestTown(capture), sim_world)
 }
 
 #[derive(Clone, Copy)]
@@ -739,34 +779,42 @@ impl ContactMove {
 
 /// Contact release can replace the route. Resolve the live waypoint, flight
 /// height and animation together once all contact callbacks have returned.
-pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
+pub fn move_to_location<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: f32,
+    y: f32,
+    update: bool,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
-    let old_tile = h.unit_tile(unit);
-    let tx = h.floor_coordinate(unit, x);
-    let ty = h.floor_coordinate(unit, y);
+    let old_tile = h.unit_tile(unit, sim_world);
+    let tx = h.floor_coordinate(unit, x, sim_world);
+    let ty = h.floor_coordinate(unit, y, sim_world);
     let to = (i64::from(tx), i64::from(ty));
     #[cfg(test)]
     let movement = {
-        let moved = h.read_record(unit, Query::Collidable) != 0
-            && (to.0 != h.read_record(unit, Query::TileX) || to.1 != h.read_record(unit, Query::TileY));
-        h.move_to_update(unit, update, (tx, ty));
+        let moved = h.read_record(unit, Query::Collidable, sim_world) != 0
+            && (to.0 != h.read_record(unit, Query::TileX, sim_world)
+                || to.1 != h.read_record(unit, Query::TileY, sim_world));
+        h.move_to_update(unit, update, (tx, ty), sim_world);
         ContactMove { old_tile, moved }
     };
     #[cfg(test)]
     if movement.moved {
-        clear_contacts(h, unit);
-        super::cu_body::find_contacts(h, unit);
+        clear_contacts(h, unit, sim_world);
+        super::cu_body::find_contacts(h, unit, sim_world);
     }
     #[cfg(not(test))]
-    let animation = ContactChange::Move { to, update }.run(h.world_owner(), unit, None);
+    let animation = ContactChange::Move { to, update }.run(h.world_owner(), unit, None, sim_world);
     #[cfg(test)]
     let animation = {
-        h.follow_waypoint(unit, movement.old_tile);
-        h.swim_animation(unit)
+        h.follow_waypoint(unit, movement.old_tile, sim_world);
+        h.swim_animation(unit, sim_world)
     };
     match animation {
-        Some((false, ANIMATION_WALK)) => h.set_animation_state(unit, ANIMATION_SWIM),
-        Some((true, ANIMATION_SWIM)) => h.set_animation_state(unit, ANIMATION_WALK),
+        Some((false, ANIMATION_WALK)) => h.set_animation_state(unit, ANIMATION_SWIM, sim_world),
+        Some((true, ANIMATION_SWIM)) => h.set_animation_state(unit, ANIMATION_WALK, sim_world),
         _ => {}
     }
 }
@@ -797,25 +845,26 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(test)]
-pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
+pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32, sim_world: &mut crate::World) {
     let s = &mut S { h, unit };
-    if scale == 1.0 && s.h.read_record(s.unit, FloatField::Growth) == 1.0 {
+    if scale == 1.0 && s.h.read_record(s.unit, FloatField::Growth, sim_world) == 1.0 {
         return;
     }
-    s.h.write_record(s.unit, Change::Field(Field::Growth(scale)));
+    s.h.write_record(s.unit, Change::Field(Field::Growth(scale)), sim_world);
     if scale >= 1.0 {
-        let model_scale = s.h.read_record(s.unit, FloatField::Scale);
-        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
-        let sphere = s.h.read_record(s.unit, FloatField::InnerSphere);
-        s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(sphere)));
+        let model_scale = s.h.read_record(s.unit, FloatField::Scale, sim_world);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale), sim_world);
+        let sphere = s.h.read_record(s.unit, FloatField::InnerSphere, sim_world);
+        s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(sphere)), sim_world);
     } else {
-        let model_scale = s.h.read_record(s.unit, FloatField::Scale) * scale;
-        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
-        if s.h.read_record(s.unit, FloatField::InnerSphere) > 0.0 {
-            let radius = s.h.read_record(s.unit, FloatField::InnerSphere) * s.h.read_record(s.unit, FloatField::Growth);
-            s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(radius)));
-            if s.h.read_record(s.unit, FloatField::Radius) < 0.05 {
-                s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(0.05)));
+        let model_scale = s.h.read_record(s.unit, FloatField::Scale, sim_world) * scale;
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale), sim_world);
+        if s.h.read_record(s.unit, FloatField::InnerSphere, sim_world) > 0.0 {
+            let radius = s.h.read_record(s.unit, FloatField::InnerSphere, sim_world)
+                * s.h.read_record(s.unit, FloatField::Growth, sim_world);
+            s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(radius)), sim_world);
+            if s.h.read_record(s.unit, FloatField::Radius, sim_world) < 0.05 {
+                s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(0.05)), sim_world);
             }
         }
     }
@@ -885,11 +934,11 @@ pub(super) enum EffectWork {
 }
 
 impl EffectWork {
-    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         match self {
-            Self::Release(links) => links.release(owner),
+            Self::Release(links) => links.release(owner, sim_world),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, unit, template.variant);
+                template.records.install_generated(owner, unit, template.variant, sim_world);
             }
         }
     }
@@ -952,17 +1001,17 @@ impl UnitEffects {
 }
 
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
-pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    UnitEffects::rebuild(unit).run(h.world_owner());
+    UnitEffects::rebuild(unit).run(h.world_owner(), sim_world);
     #[cfg(test)]
     {
-        h.clear_effects(unit, UnitEffectList::Generated);
+        h.clear_effects(unit, UnitEffectList::Generated, sim_world);
         let mut slots = 0..4;
         loop {
-            h.write_record(unit, count_effect(slots.start == 0));
-            let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
-            h.install_area_effect(unit, template);
+            h.write_record(unit, count_effect(slots.start == 0), sim_world);
+            let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot, sim_world)) else { break };
+            h.install_area_effect(unit, template, sim_world);
         }
     }
 }
@@ -988,29 +1037,41 @@ impl super::cu_records::RecordQuery for SquadronQueues {
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
-pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
+pub fn queue_squadron_goals<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    goal: u64,
+    clone: bool,
+    sim_world: &mut crate::World,
+) {
     let s = &mut S { h, unit };
-    for i in s.h.read_record(s.unit, SquadronQueues) {
-        let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
-        if s.h.queued_goal(s.unit, i) != 0 {
-            s.h.queue_goal(s.unit, (g, i));
+    for i in s.h.read_record(s.unit, SquadronQueues, sim_world) {
+        let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal, sim_world) };
+        if s.h.queued_goal(s.unit, i, sim_world) != 0 {
+            s.h.queue_goal(s.unit, (g, i), sim_world);
         } else {
-            s.h.set_goal(s.unit, g, (false, i));
+            s.h.set_goal(s.unit, g, (false, i), sim_world);
         }
     }
 }
 
 /// `SetSquadronGoals(goal, clone)`: the squadron queues' goals replaced by the goal or clones of it.
-pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
-    for i in h.read_record(unit, SquadronQueues) {
-        clear_goals(h, unit, i);
+pub fn set_squadron_goals<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    goal: u64,
+    clone: bool,
+    sim_world: &mut crate::World,
+) {
+    for i in h.read_record(unit, SquadronQueues, sim_world) {
+        clear_goals(h, unit, i, sim_world);
         let s = &mut S { h: &mut *h, unit };
-        s.h.clear_goal_queue(s.unit, i as usize);
+        s.h.clear_goal_queue(s.unit, i as usize, sim_world);
         if !clone && i <= 1 {
-            s.h.set_goal(s.unit, goal, (false, i));
+            s.h.set_goal(s.unit, goal, (false, i), sim_world);
         } else {
-            let g = s.h.goal_clone(s.unit, goal);
-            s.h.set_goal(s.unit, g, (false, i));
+            let g = s.h.goal_clone(s.unit, goal, sim_world);
+            s.h.set_goal(s.unit, g, (false, i), sim_world);
         }
     }
 }
@@ -1020,17 +1081,21 @@ mod area_collect;
 pub(crate) use area_collect::Cursor as GeneratedEffects;
 
 #[cfg(test)]
-fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
+fn collection<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> Option<area_collect::Collection> {
     use ee_base::math::types::Ge2DPoint;
     let s = &mut S { h, unit };
     let mut radius = 0.0f32;
-    let player = s.h.read_record(s.unit, Query::PlayerId);
-    if s.h.generated_count(s.unit) == 0 || s.h.read_record(s.unit, Query::Built) == 0 {
+    let player = s.h.read_record(s.unit, Query::PlayerId, sim_world);
+    if s.h.generated_count(s.unit, sim_world) == 0 || s.h.read_record(s.unit, Query::Built, sim_world) == 0 {
         return None;
     }
     let mut k = 0;
-    while k < s.h.generated_count(s.unit) {
-        let r = s.h.area_effect_radius(s.unit, k);
+    while k < s.h.generated_count(s.unit, sim_world) {
+        let r = s.h.area_effect_radius(s.unit, k, sim_world);
         if r > radius {
             radius = r;
         }
@@ -1041,8 +1106,13 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
-pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    h.affecting_graphic(unit, kind)
+pub(super) fn get_effect<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    kind: i64,
+    sim_world: &mut crate::World,
+) -> Option<usize> {
+    h.affecting_graphic(unit, kind, sim_world)
 }
 
 pub(crate) fn matching_graphic(
@@ -1059,8 +1129,12 @@ pub(crate) fn matching_graphic(
     None
 }
 
-pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u))?
+pub fn immunity_graphic(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> Option<usize> {
+    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u), sim_world)?
 }
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
@@ -1079,22 +1153,22 @@ pub(super) fn graphic_in(
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
-pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> u64 {
     #[cfg(not(test))]
     {
-        drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), TargetDrain::Pop)
+        drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), TargetDrain::Pop, sim_world)
     }
     #[cfg(test)]
     loop {
-        let next = (h.read_record(unit, Query::TargetCount) > 0).then(|| {
-            let target = h.read_record(unit, Query::BuildTarget(0)) as u64;
-            h.write_record(unit, Change::Field(Field::RemoveTarget(0)));
-            (target, h.read_peer(unit, target, Query::Valid) != 0)
+        let next = (h.read_record(unit, Query::TargetCount, sim_world) > 0).then(|| {
+            let target = h.read_record(unit, Query::BuildTarget(0), sim_world) as u64;
+            h.write_record(unit, Change::Field(Field::RemoveTarget(0)), sim_world);
+            (target, h.read_peer(unit, target, Query::Valid, sim_world) != 0)
         });
         let Some((target, valid)) = next else {
             return 0;
         };
-        h.dereference(unit, target);
+        h.dereference(unit, target, sim_world);
         if valid && target != 0 {
             return target;
         }
@@ -1155,14 +1229,14 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(test)]
-pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
+pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) -> bool {
     let s = &mut S { h, unit };
-    let index = s.h.read_record(s.unit, Query::FindHeld(other));
+    let index = s.h.read_record(s.unit, Query::FindHeld(other), sim_world);
     if index < 0 {
         return false;
     }
-    s.h.write_record(s.unit, Change::Field(Field::RemoveHeld(index as usize)));
-    s.h.dereference(s.unit, other);
+    s.h.write_record(s.unit, Change::Field(Field::RemoveHeld(index as usize)), sim_world);
+    s.h.dereference(s.unit, other, sim_world);
     true
 }
 
@@ -1233,11 +1307,14 @@ impl HeldRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn finish_reset(self, session: &dyn crate::world::game_hooks::GameWorld) {
+    pub(super) fn finish_reset(self, session: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let (owner, phase, release) = self.into_parts();
-        release.finish(session);
-        UnitRelease::Holders(HolderCleanup::Reset, phase)
-            .run_release(&mut super::cu_body::game::Game::for_owner(session), super::step::StepUnit::Retained(owner));
+        release.finish(session, sim_world);
+        UnitRelease::Holders(HolderCleanup::Reset, phase).run_release(
+            &mut super::cu_body::game::Game::for_owner(session),
+            super::step::StepUnit::Retained(owner),
+            sim_world,
+        );
     }
 
     fn into_parts(self) -> (crate::ids::UnitId, HolderPhase, FinalRelease) {
@@ -1437,17 +1514,17 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
 }
 
 #[cfg(test)]
-pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     let s = &mut S { h, unit };
-    let mut i = s.h.read_record(s.unit, Query::HeldCount) - 1;
+    let mut i = s.h.read_record(s.unit, Query::HeldCount, sim_world) - 1;
     while i >= 0 {
-        if s.h.read_record(s.unit, Query::HeldByUnit(i as usize)) != 0 {
-            s.h.held_clear_holder(s.unit, i);
+        if s.h.read_record(s.unit, Query::HeldByUnit(i as usize), sim_world) != 0 {
+            s.h.held_clear_holder(s.unit, i, sim_world);
         }
-        s.h.held_dereference(s.unit, i);
+        s.h.held_dereference(s.unit, i, sim_world);
         i -= 1;
     }
-    s.h.write_record(s.unit, Change::Field(Field::ClearHeld));
+    s.h.write_record(s.unit, Change::Field(Field::ClearHeld), sim_world);
 }
 
 /// The production queue and the citizen's build targets are separate.
@@ -1523,8 +1600,9 @@ pub(super) fn drain_build_targets(
     owner: &dyn crate::world::game_hooks::GameWorld,
     builder: super::step::StepUnit,
     action: impl Into<TargetDrain>,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    BuildDrain { builder: Some(builder), action: action.into(), original: None }.run(owner)
+    BuildDrain { builder: Some(builder), action: action.into(), original: None }.run(owner, sim_world)
 }
 
 struct BuildDrain {
@@ -1561,31 +1639,46 @@ impl UnitTransition for BuildDrain {
         }
         ControlFlow::Continue(Pause::Release(last))
     }
-    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+    fn deliver(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        never: Self::Call,
+        _sim_world: &mut crate::World,
+    ) -> Option<Self::Output> {
         match never {}
     }
 }
 
 #[cfg(test)]
-fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
-    while let Some(target) = h.build_queue(unit, step) {
-        h.citizen_front_dereference(unit, target);
+fn drain_build_targets<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    mut step: BuildQueueStep,
+    sim_world: &mut crate::World,
+) {
+    while let Some(target) = h.build_queue(unit, step, sim_world) {
+        h.citizen_front_dereference(unit, target, sim_world);
         step = BuildQueueStep::RemoveFront;
     }
 }
 
-pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(test)]
-    drain_build_targets(h, unit, BuildQueueStep::Start);
+    drain_build_targets(h, unit, BuildQueueStep::Start, sim_world);
     #[cfg(not(test))]
-    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::Start);
+    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::Start, sim_world);
 }
 
-pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(test)]
-    drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
+    drain_build_targets(h, unit, BuildQueueStep::ResetProduction, sim_world);
     #[cfg(not(test))]
-    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::ResetProduction);
+    drain_build_targets(
+        h.world_owner(),
+        super::step::StepUnit::Handle(unit),
+        BuildQueueStep::ResetProduction,
+        sim_world,
+    );
 }
 
 /// A detached list still owns each peer reference. We can unlink its
@@ -1663,8 +1756,9 @@ impl ContactChange {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         drain: Option<ContactDrain>,
+        sim_world: &mut crate::World,
     ) -> Option<(bool, i64)> {
-        Contacts { change: self, unit, drain, movement: None }.run(owner)
+        Contacts { change: self, unit, drain, movement: None }.run(owner, sim_world)
     }
 }
 
@@ -1723,48 +1817,59 @@ impl UnitTransition for Contacts {
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         (origin, to): Self::Call,
+        sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, self.unit, origin, to);
+        super::eu_body::game::finish_move(owner, self.unit, origin, to, sim_world);
         None
     }
 }
 
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
-pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    ContactChange::Clear.run(h.world_owner(), unit, None);
+    ContactChange::Clear.run(h.world_owner(), unit, None, sim_world);
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
-        unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
+        unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)), sim_world)
     });
     #[cfg(test)]
-    release_contacts(h, unit, drain);
+    release_contacts(h, unit, drain, sim_world);
 }
 
 #[cfg(not(test))]
-pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
-    ContactChange::Load(saved_id).run(owner, unit, None);
+pub(crate) fn clear_loaded_contacts(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    saved_id: u32,
+    sim_world: &mut crate::World,
+) {
+    ContactChange::Load(saved_id).run(owner, unit, None, sim_world);
 }
 
 #[cfg(test)]
-pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
+pub(super) fn release_contacts(
+    h: &mut (impl CuHost + ?Sized),
+    unit: u64,
+    drain: Option<ContactDrain>,
+    sim_world: &mut crate::World,
+) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
-        h.dereference(first, unit);
+        h.dereference(first, unit, sim_world);
     }
-    h.dereference(unit, first);
+    h.dereference(unit, first, sim_world);
     for peer in pending.filter(|&peer| peer != 0) {
-        remove_contact_unit(h, peer, unit);
-        h.dereference(unit, peer);
+        remove_contact_unit(h, peer, unit, sim_world);
+        h.dereference(unit, peer, sim_world);
     }
 }
 
 /// `RemoveContactUnit(other)`: a unit removed from this unit's contact list.
 #[cfg(test)]
-fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
     let s = &mut S { h, unit };
-    if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) {
-        s.h.dereference(s.unit, other);
+    if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other)), sim_world) {
+        s.h.dereference(s.unit, other, sim_world);
     }
 }
 
@@ -1803,14 +1908,14 @@ impl AttachedEffect {
     }
 
     #[cfg(test)]
-    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
         use super::cu_records::Trace;
         let (query, destroy) = match self {
             Self::Heal => (Query::NoHealEffect, Trace::DestroyHealEffect),
             Self::Conversion => (Query::NoConversion, Trace::DestroyConversionEffect),
             Self::Fire => (Query::FireEffect, Trace::DestroyFireEffect),
         };
-        let value = h.read_record(unit, query);
+        let value = h.read_record(unit, query, sim_world);
         let active = match self {
             Self::Fire => value as u32 != 0,
             Self::Heal | Self::Conversion => value == 0,
@@ -1818,30 +1923,40 @@ impl AttachedEffect {
         if !active {
             return;
         }
-        h.record(destroy, unit, 0, 0, 0, &mut [0.; 4]);
-        h.write_record(unit, Change::Field(self.clear_field()));
+        h.record(destroy, unit, 0, 0, 0, &mut [0.; 4], sim_world);
+        h.write_record(unit, Change::Field(self.clear_field()), sim_world);
     }
 }
 
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.
-pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    AttachedEffect::Conversion.release(h, unit);
+pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    AttachedEffect::Conversion.release(h, unit, sim_world);
 }
 
 /// `SetHolder(other)`: the unit that holds this one, the references swapped.
-pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    set_link(h, unit, other, Query::Holder, Link::Holder);
+pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
+    set_link(h, unit, other, Query::Holder, Link::Holder, sim_world);
 }
 
-pub(super) fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
+pub(super) fn set_link<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    other: u64,
+    get: Query,
+    set: Link,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
-    replace_link(h.world_owner(), unit, |world, unit| {
-        Some(LinkChange { previous: get.get(world, unit) as u64, next: other, link: set })
-    });
+    replace_link(
+        h.world_owner(),
+        unit,
+        |world, unit| Some(LinkChange { previous: get.get(world, unit) as u64, next: other, link: set }),
+        sim_world,
+    );
     #[cfg(test)]
     {
-        let previous = h.read_record(unit, get) as u64;
-        LinkChange { previous, next: other, link: set }.apply(h, unit);
+        let previous = h.read_record(unit, get, sim_world) as u64;
+        LinkChange { previous, next: other, link: set }.apply(h, unit, sim_world);
     }
 }
 
@@ -1961,8 +2076,9 @@ impl PendingLink {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: impl Into<super::step::StepUnit>,
         begin: impl FnOnce(super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)>,
+        sim_world: &mut crate::World,
     ) {
-        LinkTransfer::Begin(unit.into(), begin).run(owner)
+        LinkTransfer::Begin(unit.into(), begin).run(owner, sim_world)
     }
 }
 
@@ -1998,7 +2114,12 @@ where
             Self::Done => unreachable!(),
         }
     }
-    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+    fn deliver(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        never: Self::Call,
+        _sim_world: &mut crate::World,
+    ) -> Option<Self::Output> {
         match never {}
     }
 }
@@ -2010,11 +2131,17 @@ pub(super) fn replace_link(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<super::step::StepUnit>,
     read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
+    sim_world: &mut crate::World,
 ) {
-    PendingLink::run(owner, unit, |step| {
-        let change = read(step.world, step.handle)?;
-        PendingLink::begin(step, change)
-    });
+    PendingLink::run(
+        owner,
+        unit,
+        |step| {
+            let change = read(step.world, step.handle)?;
+            PendingLink::begin(step, change)
+        },
+        sim_world,
+    );
 }
 
 impl LinkChange {
@@ -2056,78 +2183,90 @@ impl LinkChange {
     }
 
     #[cfg(test)]
-    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
         if self.unchanged() {
             return;
         }
         if self.previous != 0 {
-            h.dereference(unit, self.previous);
+            h.dereference(unit, self.previous, sim_world);
         }
         self.install(
-            h,
-            |h, field, target| {
-                h.write_record(unit, Change::Link(field, target));
+            &mut (h, sim_world),
+            |(h, world), field, target| {
+                h.write_record(unit, Change::Link(field, target), world);
             },
-            |h, target| h.reference_other(unit, target),
+            |(h, world), target| h.reference_other(unit, target, world),
         );
     }
 }
 
 /// `SetBlockingUnit(other)`: the unit blocking this one (reference counted).
-pub fn set_blocking_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    set_link(h, unit, other, Query::Blocking, Link::BlockingUnit);
+pub fn set_blocking_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
+    set_link(h, unit, other, Query::Blocking, Link::BlockingUnit, sim_world);
 }
 
 /// `SetLastResource(other)`: the last resource the unit gathered from (reference counted).
-pub fn set_last_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    set_link(h, unit, other, Query::LastResource, Link::LastResource);
+pub fn set_last_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
+    set_link(h, unit, other, Query::LastResource, Link::LastResource, sim_world);
 }
 
 /// `SetHomeBase(base)`: the unit's home base (reference counted).
-pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
-    return_to_base(h, unit, base, true);
+pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64, sim_world: &mut crate::World) {
+    return_to_base(h, unit, base, true, sim_world);
 }
 
 /// Reset flight time only after releasing the previous base and publishing
 /// the new link. A final release can retire the aircraft before publication.
-pub(crate) fn return_to_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64, keep: bool) {
+pub(crate) fn return_to_base<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    base: u64,
+    keep: bool,
+    sim_world: &mut crate::World,
+) {
     let link = if keep { Link::HomeBase } else { Link::LandAtHomeBase };
-    set_link(h, unit, base, Query::HomeBase, link);
+    set_link(h, unit, base, Query::HomeBase, link, sim_world);
 }
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
-pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
+pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::patrol_group::relink_point(h.world_owner(), unit, group);
+    super::patrol_group::relink_point(h.world_owner(), unit, group, sim_world);
     #[cfg(test)]
     {
-        let old = h.read_record(unit, Query::PatrolGroup) as u64;
+        let old = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
         if old != 0 {
-            h.patrol_dereference(unit, old);
+            h.patrol_dereference(unit, old, sim_world);
         }
-        h.write_record(unit, Change::PatrolGroup(group));
+        h.write_record(unit, Change::PatrolGroup(group), sim_world);
     }
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.
-pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 {
-    h.read_record(unit, Query::Passenger(id)) as u64
+pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, sim_world: &mut crate::World) -> u64 {
+    h.read_record(unit, Query::Passenger(id), sim_world) as u64
 }
 
 /// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location; what `UnloadCargoAt` answers,
 /// or 0.
-pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
+pub fn unload_cargo_by_id<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    id: i64,
+    location: &[[f32; 4]; 4],
+    sim_world: &mut crate::World,
+) -> u64 {
     #[cfg(not(test))]
     {
-        super::cu_cargo::unload_by_id(h.world_owner(), unit, id, location)
+        super::cu_cargo::unload_by_id(h.world_owner(), unit, id, location, sim_world)
     }
     #[cfg(test)]
     {
-        let index = h.read_record(unit, Query::PassengerIndex(id));
+        let index = h.read_record(unit, Query::PassengerIndex(id), sim_world);
         if index < 0 {
             0
         } else {
-            h.unload_cargo_at_index(unit, index, location)
+            h.unload_cargo_at_index(unit, index, location, sim_world)
         }
     }
 }

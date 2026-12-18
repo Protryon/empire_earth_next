@@ -31,16 +31,16 @@ pub(super) enum Event {
 }
 
 impl Event {
-    pub(super) fn deliver(self, owner: &dyn GameWorld) {
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         match self {
             #[cfg(not(test))]
             Self::Search(search) => {
                 search.record();
             }
             Self::Order(member, order) => {
-                order.finish(owner);
+                order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into());
+                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
             }
         }
     }
@@ -238,7 +238,7 @@ mod tests {
         let mut members = [member, member, second].into_iter();
         let Event::Order(issued, order) = owner.update(|world| next_order(world, &mut members, 9, visual)).unwrap();
         assert_eq!(issued, member);
-        let goal = order.finish(owner);
+        let goal = owner.update(|sim_world| order.finish(owner, sim_world));
         owner.update(|world| {
             assert!(!world.has_outputs());
             let u = world.units().get_by_handle(member).unwrap();

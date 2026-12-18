@@ -275,10 +275,11 @@ pub(crate) fn mute_in_background() -> bool {
 pub fn load_g_prefs(
     owner: &crate::sim_world::WorldCell,
     effects: &ee_sim::world::graphic_effects::GraphicEffects,
+    sim_world: &ee_sim::World,
 ) -> i32 {
     let s = gobj::settings_addr();
     let defaults = default_settings_object();
-    let epochs = owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_count());
+    let epochs = sim_world.tech().epoch_count();
     read_settings(epochs, false);
     let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
@@ -324,10 +325,15 @@ pub fn save_g_prefs() -> i32 {
 }
 
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.
-pub fn set_last_lobby_options() {
-    if gobj::with_lobby_options(|options| options.fields_mut().mLoadType) == 0 {
+pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
+    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().mLoadType) == 0 {
         let last = gobj::settings_addr() + gobj::SET_OPTIONS;
-        super::options::assign(super::records::user_interface().owner, last, super::records::lobby_options_ptr());
+        super::options::assign(
+            super::records::user_interface().owner,
+            last,
+            super::records::lobby_options_ptr(&sim_world.shared),
+            sim_world,
+        );
     }
     save_g_prefs();
 }

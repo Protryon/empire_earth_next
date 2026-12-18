@@ -26,12 +26,17 @@ impl Replaced {
     /// Clearance runs with the successor already installed. Only publish
     /// the packed flag after movement has finished, before the next member.
     #[cfg(not(test))]
-    pub(in crate::netmsg) fn replace(owner: &dyn GameWorld, request: Replacement, unpack_player: Option<u64>) -> Self {
+    pub(in crate::netmsg) fn replace(
+        owner: &dyn GameWorld,
+        request: Replacement,
+        unpack_player: Option<u64>,
+        sim_world: &mut crate::World,
+    ) -> Self {
         let source = request.unit;
-        let unit = crate::units::uu_body::game::replace_for_owner(owner, request);
+        let unit = crate::units::uu_body::game::replace_for_owner(owner, request, sim_world);
         if let Some(player) = unpack_player {
             let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
-            crate::units::uu_ffi::step_aside_in(owner, site);
+            crate::units::uu_ffi::step_aside_in(owner, site, sim_world);
         }
         Self { unit, packed: unpack_player.is_none() }
     }
@@ -42,29 +47,35 @@ impl Replaced {
 
 #[cfg(not(test))]
 impl UnitCommand {
-    pub(in crate::netmsg) fn apply(self, owner: &dyn GameWorld, unit: u64) -> Option<Replaced> {
+    pub(in crate::netmsg) fn apply(
+        self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<Replaced> {
         let mut game = Game::for_owner(owner);
         match self {
-            Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
-            Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false),
+            Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false, sim_world),
+            Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false, sim_world),
             Self::Halt => {
-                cu_life::clear_goals(&mut game, unit, 0);
+                cu_life::clear_goals(&mut game, unit, 0, sim_world);
                 crate::units::cu_body::start_action(
                     &mut game,
                     unit,
                     crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+                    sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, unit, false);
+                crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
             }
             Self::Jit => {
-                cu_cargo::toggle_jit(&mut game, unit);
-                cu_cargo::update_jit(&mut game, unit);
+                cu_cargo::toggle_jit(&mut game, unit, sim_world);
+                cu_cargo::update_jit(&mut game, unit, sim_world);
             }
-            Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit),
+            Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit, sim_world),
             Self::RemoveResearch { technology } => {
-                cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0)
+                cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0, sim_world)
             }
-            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, base, keep),
+            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, base, keep, sim_world),
             Self::Scramble { x, y } => {
                 use goals::{unit_queue_goal_in, QueueEntry, TimerUpdate};
                 let goal = crate::units::goal_calls::goal_new_location_in(
@@ -74,17 +85,21 @@ impl UnitCommand {
                         location: [x as i32 as f32, y as i32 as f32, 0.0],
                         ..Default::default()
                     },
+                    sim_world,
                 );
-                cu_small::clear_all_goal_queues(&mut game, unit);
-                unit_queue_goal_in(owner, unit, QueueEntry { goal, index: 0 });
-                let copy = crate::units::goal_obj::clone_goal_in(owner, goal);
-                unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 });
-                assert!(goals::change_timer_in(owner, unit, 1, TimerUpdate::Extend { delay: 1000 }), "live goal queue");
+                cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal, index: 0 }, sim_world);
+                let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
+                assert!(
+                    goals::change_timer_in(owner, unit, 1, TimerUpdate::Extend { delay: 1000 }, sim_world),
+                    "live goal queue"
+                );
             }
             Self::Pack { class, player_id } | Self::Unpack { class, player_id, .. } => {
                 let request = Replacement { unit, class, player: i64::from(player_id as u32) };
                 let player = if let Self::Unpack { owner: player, .. } = self { Some(player) } else { None };
-                return Some(Replaced::replace(owner, request, player));
+                return Some(Replaced::replace(owner, request, player, sim_world));
             }
         }
         None

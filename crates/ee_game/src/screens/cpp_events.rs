@@ -15,19 +15,26 @@ pub const EE_SCREENS_EV_TIMER_EXPIRED: u32 = 0x7e00_0004;
 pub const EE_SCREENS_EV_END_CINEMATIC: u32 = 0x7e00_0005;
 
 /// The event `event` (its arguments a and b) on `form`: its result, `None` for a code that is not one of these.
-pub(crate) fn event_args<C: Cpp>(c: &mut C, event: u32, a: usize, b: usize, form: usize) -> Option<i32> {
+pub(crate) fn event_args<C: Cpp>(
+    c: &mut C,
+    event: u32,
+    a: usize,
+    b: usize,
+    form: usize,
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     Some(match event {
         EE_SCREENS_EV_LOAD_UNIT => {
             c.ev_load_unit(form);
             0
         }
         EE_SCREENS_EV_HOT_KEY => {
-            main_group_calls::hot_key_event(c, a, b != 0);
+            main_group_calls::hot_key_event(c, a, b != 0, sim_world);
             0
         }
-        EE_SCREENS_EV_TIMER_EXPIRED => c.ev_timer_expired(),
+        EE_SCREENS_EV_TIMER_EXPIRED => c.ev_timer_expired(sim_world),
         EE_SCREENS_EV_END_CINEMATIC => {
-            c.ev_end_cinematic();
+            c.ev_end_cinematic(sim_world);
             0
         }
         _ => return None,
@@ -52,13 +59,13 @@ pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> usize {
 
 /// Dispatch a model-backed screen event without allocating a native event.
 #[cfg(not(test))]
-pub(crate) fn dispatch_nav_event(code: u32) {
+pub(crate) fn dispatch_nav_event(code: u32, sim_world: &mut ee_sim::World) {
     let event = ScreenEvent { code, args: [0; 2] };
-    event.process(0, 0);
+    event.process(0, 0, sim_world);
 }
 
 impl Event for ScreenEvent {
-    fn process(&self, form: usize, entity: usize) -> i32 {
+    fn process(&self, form: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         {
             // A shortcut may outlive removal of the form it was bound to.
@@ -74,9 +81,9 @@ impl Event for ScreenEvent {
                 return 0;
             }
             let [a, b] = self.args;
-            match event_args(&mut crate::screens::game_cpp::Ffi, self.code, a, b, form) {
+            match event_args(&mut crate::screens::game_cpp::Ffi, self.code, a, b, form, sim_world) {
                 Some(result) => result,
-                None => crate::screens::menus_ffi::ee_screens_event(self.code, form, entity),
+                None => crate::screens::menus_ffi::ee_screens_event(self.code, form, entity, sim_world),
             }
         }
         #[cfg(test)]
@@ -91,10 +98,10 @@ impl Event for ScreenEvent {
 pub(crate) struct ScenarioEvent(pub(crate) Option<SeeEventRef>);
 
 impl Event for ScenarioEvent {
-    fn process(&self, _: usize, entity: usize) -> i32 {
+    fn process(&self, _: usize, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         if let Some(event) = &self.0 {
-            return crate::screens::editor_whole_ffi::ee_screens_see_process(event, entity);
+            return crate::screens::editor_whole_ffi::ee_screens_see_process(event, entity, sim_world);
         }
         #[cfg(test)]
         let _ = (&self.0, entity);
@@ -106,7 +113,11 @@ impl Event for ScenarioEvent {
 impl Drop for ScenarioEvent {
     fn drop(&mut self) {
         if let Some(event) = &self.0 {
-            crate::screens::editor_whole_ffi::ee_screens_see_free(event);
+            use crate::screens::editor_events::SeeKind;
+            let removed = event.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(SeeKind::QuickLoad { owner } | SeeKind::QuickSave { owner }) = removed {
+                crate::gamecpp::game_actions_cpp_host::release_on_drop(owner);
+            }
         }
     }
 }
@@ -132,19 +143,20 @@ mod tests {
 
     #[test]
     fn the_events() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("ev_timer_expired", &[3]);
-        assert_eq!(event_args(&mut f, EE_SCREENS_EV_LOAD_UNIT, 0, 0, 9), Some(0));
-        assert_eq!(event_args(&mut f, EE_SCREENS_EV_TIMER_EXPIRED, 0, 0, 9), Some(3));
-        assert_eq!(event_args(&mut f, EE_SCREENS_EV_END_CINEMATIC, 0, 0, 9), Some(0));
-        assert_eq!(event_args(&mut f, 0x1234, 0, 0, 9), None);
+        assert_eq!(event_args(&mut f, EE_SCREENS_EV_LOAD_UNIT, 0, 0, 9, sim_world), Some(0));
+        assert_eq!(event_args(&mut f, EE_SCREENS_EV_TIMER_EXPIRED, 0, 0, 9, sim_world), Some(3));
+        assert_eq!(event_args(&mut f, EE_SCREENS_EV_END_CINEMATIC, 0, 0, 9, sim_world), Some(0));
+        assert_eq!(event_args(&mut f, 0x1234, 0, 0, 9, sim_world), None);
         assert_eq!(f.calls(), "ev_load_unit(9)\nev_timer_expired()\nev_end_cinematic()");
         // a hot key: pressed (the saved groups' state reset), released; no button: nothing
         let mut f = Fake::default();
-        event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 7, 1, 9);
+        event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 7, 1, 9, sim_world);
         assert_eq!(f.calls(), "mg_saved_groups_reset()");
         let mut f = Fake::default();
-        event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 0, 1, 9);
+        event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 0, 1, 9, sim_world);
         assert_eq!(f.calls(), "");
     }
 }

@@ -27,13 +27,13 @@ fn toolbar_command(control: u32) -> Option<ToolbarCommand> {
 }
 
 #[cfg(not(test))]
-fn dispatch_toolbar(control: u32) -> bool {
+fn dispatch_toolbar(control: u32, sim_world: &mut ee_sim::World) -> bool {
     use crate::screens::editor_form_ffi::{editor_snapshot, quick_file, select_tab, show_panels};
     match toolbar_command(control) {
-        Some(ToolbarCommand::Tab(index)) => select_tab(index),
-        Some(ToolbarCommand::TogglePanels) => show_panels(editor_snapshot().viewport.hide_requested),
-        Some(ToolbarCommand::QuickLoad) => quick_file(false),
-        Some(ToolbarCommand::QuickSave) => quick_file(true),
+        Some(ToolbarCommand::Tab(index)) => select_tab(index, sim_world),
+        Some(ToolbarCommand::TogglePanels) => show_panels(editor_snapshot().viewport.hide_requested, sim_world),
+        Some(ToolbarCommand::QuickLoad) => quick_file(false, sim_world),
+        Some(ToolbarCommand::QuickSave) => quick_file(true, sim_world),
         None => return false,
     }
     true
@@ -279,6 +279,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
         input.event,
         input.size_fraction,
         MINIMAP_BORDER,
+        crate::gamecpp::records::world_rts(&manager.session).mMap as usize,
     ) {
         Some(HudTarget::Queued(action)) => crate::screens::actions_ffi::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
@@ -290,28 +291,30 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action) {
+pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, sim_world: &mut ee_sim::World) {
     let form = editor_key();
     match action {
         scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input),
         scenario_editor::Action::SelectUnitFilter(filter) => {
-            crate::screens::editor_form_ffi::select_unit_filter(form, filter);
+            crate::screens::editor_form_ffi::select_unit_filter(form, filter, sim_world);
         }
         scenario_editor::Action::SelectUnitPalette(palette) => {
-            crate::screens::editor_form_ffi::select_unit_palette(form, palette);
+            crate::screens::editor_form_ffi::select_unit_palette(form, palette, sim_world);
         }
         scenario_editor::Action::SelectElevationTool(tool) => {
             crate::screens::editor_form_ffi::update_model(form, |m| m.elevation.select(tool));
         }
         scenario_editor::Action::ShowTriggerTab(page) => {
-            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id());
+            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
         }
         scenario_editor::Action::ScenarioEvent(event) => {
-            crate::screens::scenario_editor_ffi::dispatch(form, event);
+            crate::screens::scenario_editor_ffi::dispatch(form, event, sim_world);
         }
-        scenario_editor::Action::ChooseEntry(row) => crate::screens::editor_tabsx::choose_trigger_entry(form, row),
+        scenario_editor::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form, row, sim_world)
+        }
         scenario_editor::Action::TriggerControl(control) => {
-            if dispatch_toolbar(control) {
+            if dispatch_toolbar(control, sim_world) {
                 return;
             }
             if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
@@ -319,7 +322,7 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action) {
                 return;
             }
             if control == scenario_editor::CTL_MAP_CREATE {
-                crate::screens::editor_map_ffi::create_from_model();
+                crate::screens::editor_map_ffi::create_from_model(sim_world);
                 return;
             }
             if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
@@ -331,24 +334,25 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action) {
                 crate::screens::editor_form_ffi::update_model(form, |model| model.brush.size = size);
             }
         }
-        scenario_editor::Action::RemoveCargo => crate::screens::ui15a_direct::remove_cargo(form),
+        scenario_editor::Action::RemoveCargo => crate::screens::ui15a_direct::remove_cargo(form, sim_world),
         scenario_editor::Action::SelectListLine { control, line } => {
             if control == scenario_editor::CTL_CARGO_LIST {
                 return crate::screens::editor_form_ffi::update_model(form, |state| state.cargo.select(line as usize));
             }
             if control == scenario_editor::CTL_UNIT_LIST {
-                return crate::screens::editor_form_ffi::select_unit_class(form, line as usize);
+                return crate::screens::editor_form_ffi::select_unit_class(form, line as usize, sim_world);
             }
             if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
                 crate::screens::editor_terrain_ffi::pick_terrain(
                     line,
                     control == scenario_editor::CTL_TERRAIN_COLOR_LIST,
+                    sim_world,
                 );
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
             if control == scenario_editor::CTL_PLAYER_COMBO {
-                return crate::screens::editor_form_ffi::choose_player(line);
+                return crate::screens::editor_form_ffi::choose_player(line, sim_world);
             }
             if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
                 crate::screens::editor_form_ffi::update_model(form, |m| m.map_mut().pick(control, line));
@@ -382,7 +386,11 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action) {
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(x, y),
         scenario_editor::Action::RotateStep(step) => {
-            crate::screens::editor_unit_ffi::rotate(form, crate::screens::editor_unit::RotationInput::Step(step));
+            crate::screens::editor_unit_ffi::rotate(
+                form,
+                crate::screens::editor_unit::RotationInput::Step(step),
+                sim_world,
+            );
         }
         scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
             crate::screens::editor_form_ffi::update_model(form, |m| m.elevation.page(control, y));
@@ -542,13 +550,13 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         read_help_popup()
     }
 
-    fn tech_marks(&mut self, control: u32) -> Vec<usize> {
+    fn tech_marks(&mut self, control: u32, sim_world: &ee_sim::World) -> Vec<usize> {
         use crate::screens::editor_players::tech::{live, Side};
         let Some(side) = Side::from_id(control) else { return Vec::new() };
         let Some((lists, player, ..)) = crate::screens::editor_form_ffi::technologies(self.0) else {
             return Vec::new();
         };
-        live::marks(&lists[side as usize], side, player)
+        live::marks(&lists[side as usize], side, player, sim_world)
     }
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
         let side = crate::screens::editor_players::tech::Side::from_id(control)?;
@@ -600,38 +608,38 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_editor_subscreens_snapshot() -> editor_subscreens::Snapshot {
-    editor_subscreens::Snapshot::read(&mut LiveScenarioEditorHost(editor_key()))
+pub(crate) fn read_editor_subscreens_snapshot(sim_world: &ee_sim::World) -> editor_subscreens::Snapshot {
+    editor_subscreens::Snapshot::read(&mut LiveScenarioEditorHost(editor_key()), sim_world)
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Action) {
+pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Action, sim_world: &mut ee_sim::World) {
     let form = editor_key();
     match action {
         editor_subscreens::Action::MoveTechnology(arrow) => {
-            crate::screens::ui15a_direct::move_technology(form, arrow);
+            crate::screens::ui15a_direct::move_technology(form, arrow, sim_world);
         }
         editor_subscreens::Action::SetDisplayEpochs(shown) => {
-            crate::screens::editor_form_ffi::set_display_epochs(form, shown);
+            crate::screens::editor_form_ffi::set_display_epochs(form, shown, sim_world);
         }
         editor_subscreens::Action::SelectTechFilter(filter) => {
-            crate::screens::editor_form_ffi::select_tech_filter(form, filter);
+            crate::screens::editor_form_ffi::select_tech_filter(form, filter, sim_world);
         }
-        editor_subscreens::Action::SetAllPlayers => crate::screens::ui15a_direct::copy_first_player_to_all(),
+        editor_subscreens::Action::SetAllPlayers => crate::screens::ui15a_direct::copy_first_player_to_all(sim_world),
         editor_subscreens::Action::SelectPlayerPage(page) => {
-            crate::screens::ui15a_direct::select_player_page(page);
+            crate::screens::ui15a_direct::select_player_page(page, sim_world);
         }
         editor_subscreens::Action::ChooseEntry(row) => {
-            crate::screens::editor_tabsx::choose_trigger_entry(form, row);
+            crate::screens::editor_tabsx::choose_trigger_entry(form, row, sim_world);
         }
         editor_subscreens::Action::SetAreaMode(mode) => {
-            crate::screens::editor_tabsx::select_area_mode(form, mode);
+            crate::screens::editor_tabsx::select_area_mode(form, mode, sim_world);
         }
         editor_subscreens::Action::ShowTriggerTab(page) => {
-            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id());
+            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
         }
         editor_subscreens::Action::ScenarioEvent(event) => {
-            crate::screens::scenario_editor_ffi::dispatch(form, event);
+            crate::screens::scenario_editor_ffi::dispatch(form, event, sim_world);
         }
         editor_subscreens::Action::TriggerControl(control) if editor_subscreens::CTL_OPT_CHECKS.contains(&control) => {
             crate::screens::editor_form_ffi::update_model(form, |model| {
@@ -641,10 +649,10 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             });
         }
         editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_IMPORT) => {
-            crate::screens::editor_instructions_ffi::import_localization(form);
+            crate::screens::editor_instructions_ffi::import_localization(form, sim_world);
         }
         editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_EXPORT) => {
-            crate::screens::editor_instructions_ffi::export_localization(form);
+            crate::screens::editor_instructions_ffi::export_localization(form, sim_world);
         }
         editor_subscreens::Action::TriggerControl(control) => {
             if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
@@ -653,12 +661,12 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
                     *value = !*value;
                 });
             } else {
-                dispatch_scenario_editor_action(scenario_editor::Action::TriggerControl(control));
+                dispatch_scenario_editor_action(scenario_editor::Action::TriggerControl(control), sim_world);
             }
         }
         editor_subscreens::Action::SelectListLine { control, line } => {
             if control == scenario_editor::CTL_UNIT_LIST {
-                return crate::screens::editor_form_ffi::select_unit_class(form, line);
+                return crate::screens::editor_form_ffi::select_unit_class(form, line, sim_world);
             }
             if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
                 crate::screens::editor_form_ffi::update_model(form, |state| {
@@ -692,9 +700,9 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
                 });
             }
             if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
-                return crate::screens::ui15a_direct::choose_player_count(line);
+                return crate::screens::ui15a_direct::choose_player_count(line, sim_world);
             }
-            dispatch_scenario_editor_action(scenario_editor::Action::CommitComboLine { control, line });
+            dispatch_scenario_editor_action(scenario_editor::Action::CommitComboLine { control, line }, sim_world);
         }
         editor_subscreens::Action::SetEditText { control, text } => {
             if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
@@ -815,15 +823,17 @@ pub(crate) fn read_editor_triggers_snapshot() -> editor_triggers::Snapshot {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
+pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, sim_world: &mut ee_sim::World) {
     let form = editor_key();
     match action {
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input),
-        editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit),
+        editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit, sim_world),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
-            crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection)
+            crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection, sim_world)
         }
-        editor_triggers::Action::Statement(action) => crate::screens::editor_tabsx::statement_action(form, action),
+        editor_triggers::Action::Statement(action) => {
+            crate::screens::editor_tabsx::statement_action(form, action, sim_world)
+        }
         editor_triggers::Action::SetTriggerFlag(flag, value) => {
             crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = value);
         }
@@ -831,10 +841,10 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
             crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
         }
         editor_triggers::Action::ShowTab(page) => {
-            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id());
+            crate::screens::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
         }
         editor_triggers::Action::ChooseEntry(row) => {
-            crate::screens::editor_tabsx::choose_trigger_entry(form, row);
+            crate::screens::editor_tabsx::choose_trigger_entry(form, row, sim_world);
         }
         editor_triggers::Action::SetConditionChoice(index, line) => {
             crate::screens::editor_form_ffi::update_model(form, |m| {
@@ -844,16 +854,16 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
             })
         }
         editor_triggers::Action::SetEffectChoice(index, line) => {
-            crate::screens::editor_tabsx::select_effect_choice(form, (index, line))
+            crate::screens::editor_tabsx::select_effect_choice(form, (index, line), sim_world)
         }
         editor_triggers::Action::SetEffectPlayer(role, line) => {
-            crate::screens::editor_tabsx::select_effect_player(form, role, line)
+            crate::screens::editor_tabsx::select_effect_player(form, role, line, sim_world)
         }
         editor_triggers::Action::SetConditionPlayer(index, line) => {
-            crate::screens::editor_tabsx::select_condition_player(form, index, line)
+            crate::screens::editor_tabsx::select_condition_player(form, index, line, sim_world)
         }
         editor_triggers::Action::SetConditionTrigger(line) => {
-            crate::screens::editor_tabsx::select_condition_trigger(form, line)
+            crate::screens::editor_tabsx::select_condition_trigger(form, line, sim_world)
         }
         editor_triggers::Action::SetConditionCheck(index, checked) => {
             crate::screens::editor_tabsx::set_condition_check(form, index, checked)
@@ -889,10 +899,10 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
             crate::screens::editor_tabsx::cycle_object_filter(form, filter)
         }
         editor_triggers::Action::SetObjectReference(reference, line) => {
-            crate::screens::editor_tabsx::select_object_reference(form, reference, line)
+            crate::screens::editor_tabsx::select_object_reference(form, reference, line, sim_world)
         }
         editor_triggers::Action::SetObjectPlayer(role, line) => {
-            crate::screens::editor_tabsx::select_object_player(form, role, line)
+            crate::screens::editor_tabsx::select_object_player(form, role, line, sim_world)
         }
         editor_triggers::Action::SetObjectChoice(choice, line) => {
             crate::screens::editor_form_ffi::update_model(form, |m| choice.select(&mut m.object_fields, line))
@@ -900,33 +910,35 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
         editor_triggers::Action::SetObjectFlag(flag, value) => {
             crate::screens::editor_form_ffi::update_model(form, |m| flag.set(&mut m.object_fields, value))
         }
-        editor_triggers::Action::CommitObjectCounts => crate::screens::editor_tabsx::commit_object_counts(form),
+        editor_triggers::Action::CommitObjectCounts => {
+            crate::screens::editor_tabsx::commit_object_counts(form, sim_world)
+        }
         editor_triggers::Action::SelectTriggerType(choice) => {
-            crate::screens::editor_tabsx::select_trigger_type(form, choice)
+            crate::screens::editor_tabsx::select_trigger_type(form, choice, sim_world)
         }
         editor_triggers::Action::SelectObjectUnit(line) => {
-            crate::screens::scenario_editor_ffi::select_object_unit(form, line);
+            crate::screens::scenario_editor_ffi::select_object_unit(form, line, sim_world);
         }
         editor_triggers::Action::SetObjectMode(mode) => {
-            crate::screens::scenario_editor_ffi::select_object_mode(form, mode);
+            crate::screens::scenario_editor_ffi::select_object_mode(form, mode, sim_world);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
-            crate::screens::editor_tabsx::select_area_mode(form, mode);
+            crate::screens::editor_tabsx::select_area_mode(form, mode, sim_world);
         }
         editor_triggers::Action::ScenarioEvent(event) => {
-            crate::screens::scenario_editor_ffi::dispatch(form, event);
+            crate::screens::scenario_editor_ffi::dispatch(form, event, sim_world);
         }
         editor_triggers::Action::ChooseEffectRadio(index) => {
-            crate::screens::editor_tabsx::choose_effect_radio(form, index);
+            crate::screens::editor_tabsx::choose_effect_radio(form, index, sim_world);
         }
         editor_triggers::Action::SetObjectCategory(category, line) => {
-            crate::screens::editor_tabsx::select_object_category(form, category, line)
+            crate::screens::editor_tabsx::select_object_category(form, category, line, sim_world)
         }
         editor_triggers::Action::SetEffectTarget(index, line) => {
-            crate::screens::editor_tabsx::select_effect_target(form, (index, line))
+            crate::screens::editor_tabsx::select_effect_target(form, (index, line), sim_world)
         }
         editor_triggers::Action::TriggerControl(control) => {
-            dispatch_toolbar(control);
+            dispatch_toolbar(control, sim_world);
         }
         editor_triggers::Action::PointerAt { x, y } => pointer_at(x, y),
         editor_triggers::Action::MoveMilitaryObject { side, line } => {
@@ -955,6 +967,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
             crate::screens::scenario_editor_ffi::dispatch(
                 form,
                 crate::screens::scenario_editor::EE_SCREENS_SE_SELECT_NAME,
+                sim_world,
             );
         }
         editor_triggers::Action::SetTriggerDescription(text) => {
@@ -975,7 +988,14 @@ mod tests {
 
     struct DummySeplHost;
     impl SeplHost for DummySeplHost {
-        fn op(&mut self, _op: u32, _p: [usize; 3], _i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            _op: u32,
+            _p: [usize; 3],
+            _i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             0
         }
     }
@@ -987,7 +1007,14 @@ mod tests {
     }
 
     impl SeeHost for HideUiHost<'_> {
-        fn op(&mut self, id: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            id: u32,
+            _p: [usize; 3],
+            i: &mut [i32; 4],
+            f: &mut [f32; 4],
+            sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match id {
                 EE_SCREENS_SEE_OP_CHECKED => i32::from(self.checked),
                 EE_SCREENS_SEE_OP_POST_VIEWPORT => {
@@ -997,7 +1024,7 @@ mod tests {
                 EE_SCREENS_SEE_OP_HAS_EDITOR => 1,
                 EE_SCREENS_SEE_OP_SET_GAME_VIEW => {
                     let mut sepl = DummySeplHost;
-                    self.form.set_game_view(&mut sepl, *f, i[0] != 0);
+                    self.form.set_game_view(&mut sepl, *f, i[0] != 0, sim_world);
                     0
                 }
                 _ => 0,
@@ -1061,27 +1088,29 @@ mod tests {
 
     #[test]
     fn historical_hide_ui_event_sets_the_same_viewport() {
+        let sim_world = &mut ee_sim::World::new();
         let form = EditorForm::new(0, Default::default());
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
         let mut host = HideUiHost { checked: true, form: &form, posted: None };
-        let mut hide_ev = SeeKind::new(&mut host, EE_SCREENS_SEE_HIDE_UI, 0).expect("HideUi event");
+        let mut hide_ev = SeeKind::new(&mut host, EE_SCREENS_SEE_HIDE_UI, 0, sim_world).expect("HideUi event");
         hide_ev.set_hide_ui_views([0.0, 0.0, 1024.0, 606.0], [0.0, 0.0, 1024.0, 447.0]);
 
         // Click 1: checked -> unchecked (UI hidden = true).
         host.checked = !host.checked;
-        hide_ev.process(&mut host, 0);
+        hide_ev.process(&mut host, 0, sim_world);
         let (rect, is_checked) = host.posted.take().expect("HideUi must post viewport");
-        let mut vp_ev = SeeKind::new(&mut host, EE_SCREENS_SEE_CHANGE_VIEWPORT, 0).expect("ChangeViewport event");
+        let mut vp_ev =
+            SeeKind::new(&mut host, EE_SCREENS_SEE_CHANGE_VIEWPORT, 0, sim_world).expect("ChangeViewport event");
         vp_ev.set_viewport(rect, is_checked);
-        vp_ev.process(&mut host, 0);
+        vp_ev.process(&mut host, 0, sim_world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 1);
 
         // Click 2: unchecked -> checked (UI hidden = false).
         host.checked = !host.checked;
-        hide_ev.process(&mut host, 0);
+        hide_ev.process(&mut host, 0, sim_world);
         let (rect, is_checked) = host.posted.take().expect("HideUi must post viewport");
         vp_ev.set_viewport(rect, is_checked);
-        vp_ev.process(&mut host, 0);
+        vp_ev.process(&mut host, 0, sim_world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
     }
 }

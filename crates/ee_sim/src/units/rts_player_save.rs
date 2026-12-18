@@ -34,8 +34,20 @@ trait PlayerRecordIo {
     fn load_name(&mut self, player: &mut Player) -> ee_base::fs::Result<()>;
     fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()>;
     fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>>;
-    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
-    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>);
+    fn load_unit(
+        &mut self,
+        owner: &dyn GameWorld,
+        player: u64,
+        plan: UnitPlan,
+        sim_world: &mut crate::World,
+    ) -> (u64, i32);
+    fn repair_stand_in(
+        &mut self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        repair: Option<PendingRepair>,
+        sim_world: &mut crate::World,
+    );
     type Pause;
     type Resume;
     fn write_section(
@@ -45,8 +57,15 @@ trait PlayerRecordIo {
         unit: &SavedUnit,
         resume: Option<Self::Resume>,
     ) -> Result<Option<Self::Pause>, i32>;
-    fn deliver(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit, pause: Self::Pause) -> Self::Resume;
-    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64);
+    fn deliver(
+        &mut self,
+        owner: &dyn GameWorld,
+        player: u64,
+        unit: &SavedUnit,
+        pause: Self::Pause,
+        sim_world: &mut crate::World,
+    ) -> Self::Resume;
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World);
 }
 
 const OK: i32 = 0;
@@ -344,7 +363,13 @@ impl PlayerRecordIo for PlayerRecord {
         let file = self.0;
         unit_header(self, file.major, file.minor)
     }
-    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32) {
+    fn load_unit(
+        &mut self,
+        owner: &dyn GameWorld,
+        player: u64,
+        plan: UnitPlan,
+        sim_world: &mut crate::World,
+    ) -> (u64, i32) {
         let unit = match plan {
             UnitPlan::Class(class) => {
                 let off = (-10000i32 as u32) as f32 + 0.5;
@@ -357,19 +382,26 @@ impl PlayerRecordIo for PlayerRecord {
                     -10000,
                     0,
                     std::f32::consts::PI,
+                    sim_world,
                 )
             }
-            UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner),
+            UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
             UnitPlan::SimpleStandIn(unit) => unit,
         };
-        (unit, super::unit_file::load_unit(owner, unit, self.0))
+        (unit, super::unit_file::load_unit(owner, unit, self.0, sim_world))
     }
-    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>) {
+    fn repair_stand_in(
+        &mut self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        repair: Option<PendingRepair>,
+        sim_world: &mut crate::World,
+    ) {
         if let Some(repair) = repair {
-            repair.finish(owner);
+            repair.finish(owner, sim_world);
         }
-        super::unit_calls::game::clear(owner, unit);
-        super::cu_fwd_view::release_unit_ref_in(owner, unit);
+        super::unit_calls::game::clear(owner, unit, sim_world);
+        super::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
     }
     type Pause = super::unit_file::SavePause;
     type Resume = super::unit_file::Resume;
@@ -385,11 +417,18 @@ impl PlayerRecordIo for PlayerRecord {
         }
         super::unit_file::write_section(world, self.0, unit, resume)
     }
-    fn deliver(&mut self, owner: &dyn GameWorld, _: u64, unit: &SavedUnit, pause: Self::Pause) -> Self::Resume {
-        pause.run(owner, unit.handle, self.0)
+    fn deliver(
+        &mut self,
+        owner: &dyn GameWorld,
+        _: u64,
+        unit: &SavedUnit,
+        pause: Self::Pause,
+        sim_world: &mut crate::World,
+    ) -> Self::Resume {
+        pause.run(owner, unit.handle, self.0, sim_world)
     }
-    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64) {
-        crate::units::player_units::add_pending_units(owner, player, true, false);
+    fn add_pending(&mut self, owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
+        crate::units::player_units::add_pending_units(owner, player, true, false, sim_world);
     }
 }
 
@@ -398,11 +437,18 @@ pub(super) fn ee_units_rts_player_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
+    sim_world: &mut crate::World,
 ) -> i32 {
-    load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor))
+    load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor), sim_world)
 }
 
-fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo, version: (u32, u32)) -> i32 {
+fn load_player(
+    owner: &dyn GameWorld,
+    player: u64,
+    stream: &mut impl PlayerRecordIo,
+    version: (u32, u32),
+    sim_world: &mut crate::World,
+) -> i32 {
     let mut roster = RosterLoad {
         stream,
         version,
@@ -415,14 +461,14 @@ fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecor
         result: OK,
     };
     loop {
-        match (&mut roster).commit_in(owner, player) {
+        match (&mut roster).commit_in(owner, player, sim_world) {
             LoadAction::Unit(plan) => {
-                let (unit, result) = roster.stream.load_unit(owner, player, plan);
+                let (unit, result) = roster.stream.load_unit(owner, player, plan, sim_world);
                 roster.loaded = Some((plan, unit));
                 roster.result = result;
             }
-            LoadAction::Repair(unit, repair) => roster.stream.repair_stand_in(owner, unit, repair),
-            LoadAction::AddPending => roster.stream.add_pending(owner, player),
+            LoadAction::Repair(unit, repair) => roster.stream.repair_stand_in(owner, unit, repair, sim_world),
+            LoadAction::AddPending => roster.stream.add_pending(owner, player, sim_world),
             LoadAction::Done(result) => return result,
         }
     }
@@ -433,20 +479,26 @@ pub(super) fn ee_units_rts_player_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
+    sim_world: &mut crate::World,
 ) -> i32 {
-    save_player(owner, player, &mut PlayerRecord(file))
+    save_player(owner, player, &mut PlayerRecord(file), sim_world)
 }
 
-fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo) -> i32 {
+fn save_player(
+    owner: &dyn GameWorld,
+    player: u64,
+    stream: &mut impl PlayerRecordIo,
+    sim_world: &mut crate::World,
+) -> i32 {
     assert_ne!(player, 0, "saving player");
     let mut roster = RosterSave { stream, pending: None, observer: None, next_bucket: 0, link: None };
     loop {
-        let (unit, pause) = match owner.inspect(|world| roster.read(world, player)) {
+        let (unit, pause) = match roster.read(sim_world, player) {
             Ok(Some(unit)) => unit,
             Ok(None) => return OK,
             Err(result) => return result,
         };
-        let resume = roster.stream.deliver(owner, player, &unit, pause);
+        let resume = roster.stream.deliver(owner, player, &unit, pause, sim_world);
         roster.pending = Some((unit, resume));
     }
 }
@@ -537,14 +589,15 @@ mod tests {
 
     fn load(file: &mut File, fields: &mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
         let (owner, player, _) = roster(*fields, 0);
-        let result = load_player(&owner, player, file, (major, minor));
+        let result =
+            (&owner as &dyn GameWorld).update(|sim_world| load_player(&owner, player, file, (major, minor), sim_world));
         *fields = owner.0.lock().unwrap().player_by_handle(player).unwrap().rts;
         result
     }
 
     fn save(file: &mut File, fields: &EeUnitsRtsPlayerFields) -> i32 {
         let (owner, player, _) = roster(*fields, fields.mUnitCount as usize);
-        save_player(&owner, player, file)
+        (&owner as &dyn GameWorld).update(|sim_world| save_player(&owner, player, file, sim_world))
     }
 
     #[test]
@@ -552,7 +605,11 @@ mod tests {
         for count in [0, 1, 2, 4] {
             let (owner, player, mut units) = roster(sample(), count);
             let mut file = File::default();
-            assert_eq!(save_player(&owner, player, &mut file), OK);
+            assert_eq!(
+                (&owner as &dyn crate::world::game_hooks::GameWorld)
+                    .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+                OK
+            );
             if count > 1 {
                 units[1..].reverse();
             }
@@ -560,7 +617,11 @@ mod tests {
         }
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { fail_unit: Some(units[3]), ..Default::default() };
-        assert_eq!(save_player(&owner, player, &mut file), 7);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+            7
+        );
         assert_eq!(file.saved, [units[0], units[3]]);
         assert_eq!(file.log.last(), Some(&SaveUnit));
     }
@@ -569,7 +630,11 @@ mod tests {
     fn each_save_can_change_links_but_not_the_original_observer_flag() {
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { relink: true, ..Default::default() };
-        assert_eq!(save_player(&owner, player, &mut file), OK);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
+            OK
+        );
         assert_eq!(file.saved, [units[0], units[2], units[0], units[1]]);
         assert_eq!(file.data.back(), Some(&(0, 1)));
     }
@@ -644,32 +709,50 @@ mod tests {
         fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
             Ok(Some((5, self.stand_in)))
         }
-        fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32) {
-            let unit = owner.update(|world| {
-                assert!(world.player_by_handle(player).is_some());
-                let mut u = Box::new(crate::world::Unit::new(self.stand_in));
-                if self.stand_in {
-                    assert_eq!(plan, UnitPlan::ComplexStandIn);
-                    u.rts.mUnitID = 45;
-                    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                    u.complex.mCurrentResearch = 12;
-                } else {
-                    assert!(matches!(plan, UnitPlan::Class(_)));
+        fn load_unit(
+            &mut self,
+            _owner: &dyn GameWorld,
+            player: u64,
+            plan: UnitPlan,
+            sim_world: &mut crate::World,
+        ) -> (u64, i32) {
+            let unit = {
+                let world = &mut *sim_world;
+                {
+                    assert!(world.player_by_handle(player).is_some());
+                    let mut u = Box::new(crate::world::Unit::new(self.stand_in));
+                    if self.stand_in {
+                        assert_eq!(plan, UnitPlan::ComplexStandIn);
+                        u.rts.mUnitID = 45;
+                        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        u.complex.mCurrentResearch = 12;
+                    } else {
+                        assert!(matches!(plan, UnitPlan::Class(_)));
+                    }
+                    world.units_mut().insert(u, false).1
                 }
-                world.units_mut().insert(u, false).1
-            });
+            };
             self.log.push(LoadUnit);
             self.loaded_units += 1;
             (unit, if self.stand_in { 7 } else { OK })
         }
-        fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64, repair: Option<PendingRepair>) {
+        fn repair_stand_in(
+            &mut self,
+            _owner: &dyn GameWorld,
+            unit: u64,
+            repair: Option<PendingRepair>,
+            sim_world: &mut crate::World,
+        ) {
             assert_eq!(repair.expect("complex stand-in").unit, unit);
-            owner.inspect(|world| {
-                let record = world.units().get_by_handle(unit).unwrap();
-                assert_eq!(record.rts.mUnitID, 45);
-                // The classless reset must precede this callback even on a short read.
-                assert_eq!(record.complex.mCurrentResearch, 100000);
-            });
+            {
+                let world = &*sim_world;
+                {
+                    let record = world.units().get_by_handle(unit).unwrap();
+                    assert_eq!(record.rts.mUnitID, 45);
+                    // The classless reset must precede this callback even on a short read.
+                    assert_eq!(record.complex.mCurrentResearch, 100000);
+                }
+            };
             self.log.push(Repair);
         }
         type Pause = ();
@@ -687,27 +770,37 @@ mod tests {
                 Some(status) => Err(status),
             }
         }
-        fn deliver(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit, _: ()) -> i32 {
+        fn deliver(
+            &mut self,
+            _owner: &dyn GameWorld,
+            player: u64,
+            unit: &SavedUnit,
+            _: (),
+            sim_world: &mut crate::World,
+        ) -> i32 {
             self.log.push(SaveUnit);
             self.saved.push(unit.handle);
             if self.relink {
-                owner.update(|w| {
-                    let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
-                    let first = w.units().id_of_handle(first).unwrap();
-                    let second = w.units().get(first).unwrap().rts.mNext.unwrap();
-                    let third = w.units().get(second).unwrap().rts.mNext.unwrap();
-                    match self.saved.len() {
-                        1 => {
-                            w.player_by_handle_mut(player).unwrap().rts.mObserverMode = false;
-                            w.units_mut().get_mut(third).unwrap().rts.mNext = Some(third);
+                {
+                    let w = &mut *sim_world;
+                    {
+                        let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
+                        let first = w.units().id_of_handle(first).unwrap();
+                        let second = w.units().get(first).unwrap().rts.mNext.unwrap();
+                        let third = w.units().get(second).unwrap().rts.mNext.unwrap();
+                        match self.saved.len() {
+                            1 => {
+                                w.player_by_handle_mut(player).unwrap().rts.mObserverMode = false;
+                                w.units_mut().get_mut(third).unwrap().rts.mNext = Some(third);
+                            }
+                            2 => {
+                                w.units_mut().get_mut(third).unwrap().rts.mPrevious = Some(first);
+                                w.units_mut().get_mut(first).unwrap().rts.mPrevious = Some(second);
+                            }
+                            _ => {}
                         }
-                        2 => {
-                            w.units_mut().get_mut(third).unwrap().rts.mPrevious = Some(first);
-                            w.units_mut().get_mut(first).unwrap().rts.mPrevious = Some(second);
-                        }
-                        _ => {}
                     }
-                });
+                };
             }
             if self.fail_unit == Some(unit.handle) {
                 7
@@ -715,7 +808,7 @@ mod tests {
                 OK
             }
         }
-        fn add_pending(&mut self, _: &dyn GameWorld, _: u64) {
+        fn add_pending(&mut self, _: &dyn GameWorld, _: u64, _sim_world: &mut crate::World) {
             self.log.push(AddPending);
         }
     }
@@ -754,7 +847,7 @@ mod tests {
         let (owner, player, _) = roster(Default::default(), 0);
         let session: &dyn GameWorld = &owner;
         session.update(|world| world.player_by_handle_mut(player).unwrap().lists = Some(Box::default()));
-        assert_eq!(load_player(session, player, &mut f, (0, 0x118)), 7);
+        assert_eq!(session.update(|sim_world| load_player(session, player, &mut f, (0, 0x118), sim_world)), 7);
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();

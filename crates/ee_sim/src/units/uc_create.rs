@@ -190,44 +190,57 @@ fn add_pending(world: &mut crate::World, player: u64, unit: u64, place_after: Op
 
 #[cfg(not(test))]
 impl CreationEvent {
-    pub(super) fn apply(self, host: &mut crate::units::uc_body::game::SessionGame<'_>, class: u64) {
+    pub(super) fn apply(
+        self,
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+        class: u64,
+        sim_world: &mut crate::World,
+    ) {
         let records = &mut host.records;
         use crate::units::{cu_fwd_view, uck_dispatch::game::unit_created};
         match self {
             Self::ComplexCreated(unit) => {
-                unit_created(host, class, unit);
+                unit_created(host, class, unit, sim_world);
             }
             Self::Publish(publication) => {
                 let Some(Airport { plan, player, foundation, unit, keep }) =
-                    records.records(|world| publication.publish(world, class))
+                    records.records(|world| publication.publish(world, class), sim_world)
                 else {
                     return;
                 };
-                plan.create(&mut crate::units::cls_host::ClsGame::new(records.owner), i64::from(player), foundation);
+                plan.create(
+                    &mut crate::units::cls_host::ClsGame::new(records.owner),
+                    i64::from(player),
+                    foundation,
+                    sim_world,
+                );
                 // Creating runways can change the airport's class effects.
-                let effect = host.class_profile(class).attached_effect;
+                let effect = host.class_profile(class, sim_world).attached_effect;
                 if effect != 0 {
-                    host.attach_effect(unit, effect, keep);
+                    host.attach_effect(unit, effect, keep, sim_world);
                 }
             }
             Self::Settle { complex, orientation, check_player } => {
-                records.records(|world| {
-                    // UnitCreated can replace the class. Re-read it before assigning
-                    // the planet, applying tile orientation and checking preload.
-                    if complex != 0 {
-                        settle_complex(world, class, complex, orientation);
-                    }
-                    if let Some(player) = check_player {
-                        let Some(source) = world.unit_classes().by_handle(class) else { return };
-                        let unit_type = source.fields.mUnitType as i32;
-                        crate::units::player_rest::media_check(world, player, unit_type, false);
-                    }
-                });
+                records.records(
+                    |world| {
+                        // UnitCreated can replace the class. Re-read it before assigning
+                        // the planet, applying tile orientation and checking preload.
+                        if complex != 0 {
+                            settle_complex(world, class, complex, orientation);
+                        }
+                        if let Some(player) = check_player {
+                            let Some(source) = world.unit_classes().by_handle(class) else { return };
+                            let unit_type = source.fields.mUnitType as i32;
+                            crate::units::player_rest::media_check(world, player, unit_type, false);
+                        }
+                    },
+                    sim_world,
+                );
             }
             Self::UnitMedia { unit, foundation } => {
-                crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
+                crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
             }
-            Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit),
+            Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
         }
     }
 }
@@ -313,9 +326,15 @@ impl TurretLaunch {
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcHost {
     /// Resolve the model points and launcher fields from the same unit generation.
-    fn prepare_launch(&mut self, class: u64, unit: u64, prefer_turret: bool) -> LaunchSource;
+    fn prepare_launch(
+        &mut self,
+        class: u64,
+        unit: u64,
+        prefer_turret: bool,
+        sim_world: &mut crate::World,
+    ) -> LaunchSource;
     #[cfg(test)]
-    fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64;
+    fn inherit_motion(&mut self, unit: u64, shot: u64, sim_world: &mut crate::World) -> u64;
 }
 
 /// The unit and class passed to a group of related operations.
@@ -361,10 +380,11 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
     y: i64,
     map: u64,
     heading: f32,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    let kind = h.class_profile(class);
-    let unit = place_pending_unit(h, (class, kind), player, point, [x, y], map, heading);
-    h.created(class, CreationEvent::Release(unit));
+    let kind = h.class_profile(class, sim_world);
+    let unit = place_pending_unit(h, (class, kind), player, point, [x, y], map, heading, sim_world);
+    h.created(class, CreationEvent::Release(unit), sim_world);
     unit
 }
 
@@ -379,34 +399,41 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     [x, y]: [i64; 2],
     map: u64,
     heading: f32,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let unit;
     if !kind.needs_transform() {
-        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: map != 0 });
+        unit = h.allocate_unit(
+            class,
+            player,
+            Placement::Tile { tile: [x as i32, y as i32], initialize: map != 0 },
+            sim_world,
+        );
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
         if map != 0 {
             let mut ground = point;
-            h.ground_location(class, Some(map), &mut ground);
+            h.ground_location(class, Some(map), &mut ground, sim_world);
             set_position(&mut t, ground);
             if !is_building_category(kind.category) {
-                orient(h, kind, &mut t, map, heading);
+                orient(h, kind, &mut t, map, heading, sim_world);
             }
         }
-        let goal_count = if kind.pitch || kind.roll { h.class_profile(class).goal_queues } else { kind.goal_queues };
+        let goal_count =
+            if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
         if map != 0 {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-            h.level_ground(class, map, [x as i32, y as i32], &mut f[0]);
+            h.level_ground(class, map, [x as i32, y as i32], &mut f[0], sim_world);
             t.m[2][3] = f[0];
         }
-        let complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
+        let complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
         if map != 0 {
-            h.created(class, CreationEvent::ComplexCreated(complex));
+            h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
         }
     }
-    h.created(class, CreationEvent::Publish(Publication::Pending { player, unit }));
+    h.created(class, CreationEvent::Publish(Publication::Pending { player, unit }), sim_world);
     unit
 }
 
@@ -417,15 +444,16 @@ fn orient<H: UcHost + ?Sized>(
     t: &mut GeTransformation,
     map: u64,
     heading: f32,
+    sim_world: &crate::World,
 ) -> (f32, f32) {
     let mut pitch = 0.0f32;
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
     if kind.pitch {
-        pitch = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
+        pitch = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch, sim_world);
     }
     if kind.roll {
-        roll = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll);
+        roll = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll, sim_world);
     }
     t.set_orientation(RotationOrder::Ypr, heading, pitch, roll);
     (pitch, roll)
@@ -459,16 +487,25 @@ fn add_created<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
     site: CreatedAt,
+    sim_world: &mut crate::World,
 ) {
     let (orientation, keep) = match site {
         CreatedAt::Matrix => (None, true),
         CreatedAt::Tile(angles) => (Some(angles), false),
     };
     if complex != 0 || !foundation {
-        h.created(class, CreationEvent::Settle { complex, orientation, check_player: (!foundation).then_some(player) });
+        h.created(
+            class,
+            CreationEvent::Settle { complex, orientation, check_player: (!foundation).then_some(player) },
+            sim_world,
+        );
     }
-    h.created(class, CreationEvent::UnitMedia { unit, foundation });
-    h.created(class, CreationEvent::Publish(Publication::Place { player, unit, creator, complex, foundation, keep }));
+    h.created(class, CreationEvent::UnitMedia { unit, foundation }, sim_world);
+    h.created(
+        class,
+        CreationEvent::Publish(Publication::Place { player, unit, creator, complex, foundation, keep }),
+        sim_world,
+    );
 }
 
 /// `BaseCreateUnitAt(transformation, player, foundation, creator)`: a unit of the class at a transformation for a
@@ -480,9 +517,10 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     player_id: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    let placement = h.placement_world(class, player_id as usize, PlacementSite::Matrix);
-    create_placed(h, class, GeTransformation { m: transformation }, placement, foundation, creator)
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::Matrix, sim_world);
+    create_placed(h, class, GeTransformation { m: transformation }, placement, foundation, creator, sim_world)
 }
 
 pub(super) fn create_placed<H: PlacementHost + ?Sized>(
@@ -492,6 +530,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     placement: PlacementWorld,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut complex = 0u64;
     let player = placement.player;
@@ -500,22 +539,22 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true });
+        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true }, sim_world);
     } else {
         let id = kind.goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
         let map = placement.map;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        h.level_ground(class, map, [x, y], &mut f[0]);
+        h.level_ground(class, map, [x, y], &mut f[0], sim_world);
         t.m[2][3] = f[0];
-        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id });
+        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id }, sim_world);
         unit = complex;
-        h.created(class, CreationEvent::ComplexCreated(complex));
+        h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
     }
-    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Matrix);
-    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }));
-    h.created(class, CreationEvent::Release(unit));
+    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Matrix, sim_world);
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }), sim_world);
+    h.created(class, CreationEvent::Release(unit), sim_world);
     unit
 }
 
@@ -529,6 +568,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     player_id: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
@@ -537,30 +577,32 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let placement = h.placement_world(class, player_id as usize, PlacementSite::TileCenter(&mut point));
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::TileCenter(&mut point), sim_world);
     let player = placement.player;
     let map = placement.map;
     let unit;
     let kind = placement.profile;
     if !kind.needs_transform() {
-        unit = h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: true });
+        unit =
+            h.allocate_unit(class, player, Placement::Tile { tile: [x as i32, y as i32], initialize: true }, sim_world);
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
         if !is_building_category(kind.category) {
-            (orientation.pitch, orientation.roll) = orient(h, kind, &mut t, map, YAW_PI);
+            (orientation.pitch, orientation.roll) = orient(h, kind, &mut t, map, YAW_PI, sim_world);
         }
-        let goal_count = if kind.pitch || kind.roll { h.class_profile(class).goal_queues } else { kind.goal_queues };
+        let goal_count =
+            if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        h.level_ground(class, 0, [x as i32, y as i32], &mut f[0]);
+        h.level_ground(class, 0, [x as i32, y as i32], &mut f[0], sim_world);
         t.m[2][3] = f[0];
-        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
+        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
-        h.created(class, CreationEvent::ComplexCreated(complex));
+        h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
     }
-    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Tile(orientation));
-    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }));
-    h.created(class, CreationEvent::Release(unit));
+    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Tile(orientation), sim_world);
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }), sim_world);
+    h.created(class, CreationEvent::Release(unit), sim_world);
     unit
 }
 
@@ -675,7 +717,7 @@ impl FarmPlot {
 pub trait FarmHost: UcCreateRust + PlacementHost {
     #[cfg(test)]
     fn farm_type(&mut self, player: u64) -> u32;
-    fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool;
+    fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32, sim_world: &crate::World) -> bool;
     #[cfg(test)]
     fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
 }
@@ -683,38 +725,38 @@ pub trait FarmHost: UcCreateRust + PlacementHost {
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
 /// with one hit point (a wall farm's pieces turned to their places).
 #[cfg(test)]
-fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
+fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64, sim_world: &mut crate::World) {
     let kind = h.farm_type(player);
-    let (class, farm) = h.class_by_type(kind);
-    let center = h.tile_coords(unit);
+    let (class, farm) = h.class_by_type(kind, sim_world);
+    let center = h.tile_coords(unit, sim_world);
     let Some(owner) = h.farm_owner(player, class) else { return };
-    plant_grid(h, player, FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: 0 });
+    plant_grid(h, player, FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: 0 }, sim_world);
 }
 
-fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot) {
+fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot, sim_world: &mut crate::World) {
     for (index, at) in plot.positions() {
-        if !h.block_takes(player, plot.kind as i32, at, plot.size) {
+        if !h.block_takes(player, plot.kind as i32, at, plot.size, sim_world) {
             continue;
         }
-        let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32);
-        h.set_unit_hit_points(wall, 1);
-        h.move_unit_to(wall, at);
+        let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32, sim_world);
+        h.set_unit_hit_points(wall, 1, sim_world);
+        h.move_unit_to(wall, at, sim_world);
         if plot.kind == UNIT_TYPE_ROBOTIC_FARM {
             let (piece, corner) = crate::units::ucb_release::wall_piece_part(index);
             if corner {
-                let complex = h.complex_handle(wall);
-                h.play_animation(complex, 0xb);
+                let complex = h.complex_handle(wall, sim_world);
+                h.play_animation(complex, 0xb, sim_world);
             }
             let yaw = WALL_ROTATIONS[piece as usize];
             #[cfg(not(test))]
-            h.edit_unit(wall, UnitEdit::TurnFarmPiece(yaw));
+            h.edit_unit(wall, UnitEdit::TurnFarmPiece(yaw), sim_world);
             #[cfg(test)]
             {
                 let mut t = GeTransformation::IDENTITY;
-                let complex = h.complex_handle(wall);
-                h.read_transform(complex, &mut t.m);
+                let complex = h.complex_handle(wall, sim_world);
+                h.read_transform(complex, &mut t.m, sim_world);
                 t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-                h.edit_unit(complex, UnitEdit::Transform(t.m));
+                h.edit_unit(complex, UnitEdit::Transform(t.m), sim_world);
             }
         }
     }
@@ -829,9 +871,9 @@ impl RemainsSource {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn spawn(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Some((true, p, t)) = super::uu_ffi::PlacementSource::Remains(self).place(owner) else { return };
-        spawn_placed_remains(&mut super::uc_body::game::Game::for_owner(owner), p, t);
+    pub(crate) fn spawn(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let Some((true, p, t)) = super::uu_ffi::PlacementSource::Remains(self).place(owner, sim_world) else { return };
+        spawn_placed_remains(&mut super::uc_body::game::Game::for_owner(owner), p, t, sim_world);
     }
 }
 
@@ -854,12 +896,17 @@ impl RemainsSite {
 
 /// Search callbacks can replace the unit or change its player. Resolve the
 /// owner only after placement succeeds.
-fn spawn_placed_remains(h: &mut impl PlacementHost, p: FindPlacement, mut t: GeTransformation) {
+fn spawn_placed_remains(
+    h: &mut impl PlacementHost,
+    p: FindPlacement,
+    mut t: GeTransformation,
+    sim_world: &mut crate::World,
+) {
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target) as i32;
-    h.spawn_at(p.class, None, t.m, id);
+    let id = h.unit_player_id(p.target, sim_world) as i32;
+    h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {
@@ -963,6 +1010,7 @@ impl Projectile {
         source: u64,
         shot: u64,
         point: [f32; 3],
+        sim_world: &mut crate::World,
     ) -> u64 {
         let mut arming = Arming { projectile: self, source, shot, point, ground: None };
         let mut stage = ArmStage::Launcher;
@@ -970,15 +1018,16 @@ impl Projectile {
         loop {
             // Resolve the launcher's complex link only at entry. Keep the
             // original recipient across order and final-release callbacks.
-            let (complex, next) = owner.update(|world| {
+            let (complex, next) = {
+                let world = &mut *sim_world;
                 let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
                 (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
-            });
+            };
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]
                     {
-                        last.finish(owner);
+                        last.finish(owner, sim_world);
                         ArmStage::Owner(link)
                     }
                     #[cfg(test)]
@@ -988,7 +1037,7 @@ impl Projectile {
                     }
                 }
                 ArmResult::Order(order) => {
-                    order.finish(owner);
+                    order.finish(owner, sim_world);
                     if matches!(self, Self::Death) {
                         return complex;
                     }
@@ -1039,21 +1088,22 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
     effect: u64,
     target: u64,
     location: [f32; 3],
+    sim_world: &mut crate::World,
 ) {
     if effect != 0 {
-        h.attach_effect(shot, effect, false);
+        h.attach_effect(shot, effect, false, sim_world);
     }
     #[cfg(not(test))]
-    let complex = Projectile::Weapon { class, target }.arm(h.action_owner(), unit, shot, location);
+    let complex = Projectile::Weapon { class, target }.arm(h.action_owner(), unit, shot, location, sim_world);
     #[cfg(test)]
     let complex = {
-        let complex = h.complex_handle(shot);
-        h.edit_unit(complex, UnitEdit::Launcher(class));
+        let complex = h.complex_handle(shot, sim_world);
+        h.edit_unit(complex, UnitEdit::Launcher(class), sim_world);
         h.set_projectile_owner(complex, unit);
-        h.assign_projectile_goal(shot, target, location);
-        h.inherit_motion(unit, shot)
+        h.assign_projectile_goal(shot, target, location, sim_world);
+        h.inherit_motion(unit, shot, sim_world)
     };
-    h.launch_projectile(shot_class, complex, location);
+    h.launch_projectile(shot_class, complex, location, sim_world);
 }
 
 /// Launch and capture the same owned chain, from the local tag to its parents.
@@ -1193,9 +1243,10 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     target: u64,
     location: [f32; 3],
     cargo: u64,
+    sim_world: &mut crate::World,
 ) {
-    let prepared = h.prepare_launch(class, unit, false);
-    fire(h, UnitQueries { class, unit }, prepared, target, location, cargo);
+    let prepared = h.prepare_launch(class, unit, false, sim_world);
+    fire(h, UnitQueries { class, unit }, prepared, target, location, cargo, sim_world);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
@@ -1206,9 +1257,10 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     unit: u64,
     target: u64,
     location: [f32; 3],
+    sim_world: &mut crate::World,
 ) {
-    let prepared = h.prepare_launch(class, unit, true);
-    fire(h, UnitQueries { class, unit }, prepared, target, location, 0);
+    let prepared = h.prepare_launch(class, unit, true, sim_world);
+    fire(h, UnitQueries { class, unit }, prepared, target, location, 0, sim_world);
 }
 
 /// Capture the formula before looking up the projectile. A missing turret
@@ -1220,6 +1272,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     target: u64,
     location: [f32; 3],
     cargo: u64,
+    sim_world: &mut crate::World,
 ) {
     let turret = input.kind == LAUNCH_KIND_TURRET;
     let tag = if turret {
@@ -1234,53 +1287,53 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     let mut stage = if turret { ShotStage::Mount } else { ShotStage::Tile(out.flaming != 0) };
     loop {
         #[cfg(not(test))]
-        let call = h.action_owner().update(|world| pass.advance(world, stage));
+        let call = pass.advance(sim_world, stage);
         #[cfg(test)]
-        let call = pass.recorded(h, stage);
+        let call = pass.recorded(h, stage, sim_world);
         let unit = source.unit;
         stage = match call {
             ShotCall::Flaming(class, player) => {
                 pass.carried = Some(class);
-                pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player);
+                pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player, sim_world);
                 ShotStage::Attack
             }
             ShotCall::Idle => {
-                h.start_unit_action(unit, ACTION_IDLE);
+                h.start_unit_action(unit, ACTION_IDLE, sim_world);
                 ShotStage::Clear
             }
             ShotCall::Publish(next) => next,
             ShotCall::Move => {
                 pass.created = cargo;
-                pass.carried = Some(h.move_unit_to(cargo, pass.tile));
+                pass.carried = Some(h.move_unit_to(cargo, pass.tile, sim_world));
                 ShotStage::Position(None)
             }
             ShotCall::Spawn(class, player) => {
                 pass.carried = None;
                 if turret {
-                    pass.created = h.spawn_at(class, Some(unit), pass.launch.m, player);
+                    pass.created = h.spawn_at(class, Some(unit), pass.launch.m, player, sim_world);
                     // The mounted projectile already has its transform.
                     // Spawn callbacks can change both the class and effect.
-                    let profile = h.class_profile(source.class);
+                    let profile = h.class_profile(source.class, sim_world);
                     #[cfg(not(test))]
                     let class = profile.projectile;
                     #[cfg(test)]
-                    let class = h.projectile_class(source.class);
-                    arm_shot(h, source, pass.created, class, profile.creation_effect, target, location);
+                    let class = h.projectile_class(source.class, sim_world);
+                    arm_shot(h, source, pass.created, class, profile.creation_effect, target, location, sim_world);
                     break;
                 } else {
-                    pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player);
+                    pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player, sim_world);
                     ShotStage::Position(None)
                 }
             }
             ShotCall::Place(ShotPlacement::Transfer { recipient, projectile }) => {
                 #[cfg(not(test))]
-                crate::units::uu_body::game::transfer_passengers(h.action_owner(), recipient, unit);
+                crate::units::uu_body::game::transfer_passengers(h.action_owner(), recipient, unit, sim_world);
                 #[cfg(test)]
                 h.transfer_passengers(unit, recipient);
                 ShotStage::Position(Some(projectile))
             }
             ShotCall::Place(ShotPlacement::Ready { projectile, effect }) => {
-                arm_shot(h, source, pass.created, projectile, effect, target, location);
+                arm_shot(h, source, pass.created, projectile, effect, target, location, sim_world);
                 break;
             }
         };
@@ -1371,9 +1424,14 @@ impl ShotPass {
     }
 
     #[cfg(test)]
-    fn recorded(&mut self, h: &mut (impl PlacementHost + UcCreateRust + ?Sized), stage: ShotStage) -> ShotCall {
+    fn recorded(
+        &mut self,
+        h: &mut (impl PlacementHost + UcCreateRust + ?Sized),
+        stage: ShotStage,
+        sim_world: &mut crate::World,
+    ) -> ShotCall {
         let UnitQueries { unit, class } = self.source;
-        let mut projectile = self.carried.unwrap_or_else(|| h.projectile_class(class));
+        let mut projectile = self.carried.unwrap_or_else(|| h.projectile_class(class, sim_world));
         match stage {
             ShotStage::Tile(flaming) => {
                 let (tile, special) = h.launch_site(unit, self.tile, position(&self.launch), flaming);
@@ -1382,24 +1440,24 @@ impl ShotPass {
                 if self.cargo != 0 {
                     return ShotCall::Move;
                 }
-                return ShotCall::Spawn(projectile, h.unit_player_id(unit) as i32);
+                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32);
             }
-            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit) as i32),
+            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32),
             ShotStage::Position(transferred) => {
                 if let Some(saved) = transferred {
                     projectile = saved;
-                } else if h.paratrooper_bomber(unit) {
+                } else if h.paratrooper_bomber(unit, sim_world) {
                     return ShotCall::Place(ShotPlacement::Transfer {
-                        recipient: h.complex_handle(self.created),
+                        recipient: h.complex_handle(self.created, sim_world),
                         projectile,
                     });
                 }
-                let recipient = h.complex_handle(self.created);
-                h.edit_unit(recipient, UnitEdit::Transform(self.launch.m));
+                let recipient = h.complex_handle(self.created, sim_world);
+                h.edit_unit(recipient, UnitEdit::Transform(self.launch.m), sim_world);
             }
             _ => panic!("unexpected special shot in ordinary launch fixture"),
         }
-        ShotCall::Place(ShotPlacement::Ready { projectile, effect: h.class_profile(class).creation_effect })
+        ShotCall::Place(ShotPlacement::Ready { projectile, effect: h.class_profile(class, sim_world).creation_effect })
     }
 }
 
@@ -1436,49 +1494,49 @@ impl DeathMedia {
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
-pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit);
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit, sim_world);
     #[cfg(test)]
     h.place_death_class(class, unit);
     let mut after_effect = false;
     loop {
         #[cfg(not(test))]
-        let media = h.map_records(|world| DeathMedia::read(world, class, unit, after_effect));
+        let media = h.map_records(|world| DeathMedia::read(world, class, unit, after_effect), sim_world);
         #[cfg(test)]
-        let media = if !after_effect && h.unit_type_id(unit) == UNIT_TYPE_CP_ICBM {
+        let media = if !after_effect && h.unit_type_id(unit, sim_world) == UNIT_TYPE_CP_ICBM {
             DeathMedia::Done
-        } else if !after_effect && h.class_profile(class).death_effect != 0 {
-            DeathMedia::Effect(h.class_profile(class).death_effect)
+        } else if !after_effect && h.class_profile(class, sim_world).death_effect != 0 {
+            DeathMedia::Effect(h.class_profile(class, sim_world).death_effect)
         } else {
             let cue = h.death_sound(unit);
             let sound = cue.handle;
             if sound == 0 {
                 DeathMedia::Done
             } else {
-                DeathMedia::Sound(cue, h.sound_parameters(UnitSound { class, unit, sound }))
+                DeathMedia::Sound(cue, h.sound_parameters(UnitSound { class, unit, sound }, sim_world))
             }
         };
         match media {
             DeathMedia::Effect(effect) => {
-                h.attach_effect(unit, effect, false);
+                h.attach_effect(unit, effect, false, sim_world);
                 after_effect = true;
             }
             DeathMedia::Sound(cue, params) => {
-                h.play_death_sound(cue, params);
+                h.play_death_sound(cue, params, sim_world);
                 break;
             }
             DeathMedia::Done => break,
         }
     }
     #[cfg(not(test))]
-    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), unit);
+    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), unit, sim_world);
     #[cfg(test)]
     {
-        if h.begin_dying_animation(unit) {
-            h.play_animation(unit, 4);
+        if h.begin_dying_animation(unit, sim_world) {
+            h.play_animation(unit, 4, sim_world);
         }
-        h.edit_unit(unit, UnitEdit::DisableCommands);
+        h.edit_unit(unit, UnitEdit::DisableCommands, sim_world);
         h.drop_unit_path(unit);
     }
 }
@@ -1490,21 +1548,21 @@ pub trait EscapeHost: PlacementHost {
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
 #[cfg(test)]
-pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     let Some(point) = h.escape_point(unit) else {
         return;
     };
     h.drop_unit_path(unit);
-    let goal = h.new_location_2d(point);
-    start_escape(h, unit, goal);
+    let goal = h.new_location_2d(point, sim_world);
+    start_escape(h, unit, goal, sim_world);
 }
 
 /// The path and escape goal were prepared together. Assignment and action
 /// changes can invoke other systems and run after releasing the world.
-pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64) {
-    h.assign_unit_goal(unit, goal);
-    h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
-    h.unit_action_changed(unit);
+pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64, sim_world: &mut crate::World) {
+    h.assign_unit_goal(unit, goal, sim_world);
+    h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    h.unit_action_changed(unit, sim_world);
 }
 
 pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEdit, GeTransformation) {
@@ -1575,27 +1633,27 @@ impl super::goal_obj::GoalMutation for TileCentre {
 }
 
 /// Move goalless units by path, otherwise face and step toward the centre.
-pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit);
+    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit, sim_world);
     #[cfg(test)]
-    match h.centre_move(unit) {
-        CentreMove::Step(t) => h.update_unit_tile(unit, &t.m),
-        CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal),
+    match h.centre_move(unit, sim_world) {
+        CentreMove::Step(t) => h.update_unit_tile(unit, &t.m, sim_world),
+        CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal, sim_world),
     }
 }
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
-pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner());
+    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner(), sim_world);
     #[cfg(test)]
     {
-        h.initialize_health(class, unit);
-        h.initialize_loadout(class, unit);
-        h.start_unit_action(unit, ACTION_IDLE);
+        h.initialize_health(class, unit, sim_world);
+        h.initialize_loadout(class, unit, sim_world);
+        h.start_unit_action(unit, ACTION_IDLE, sim_world);
     }
-    h.class_action_changed(class, unit);
+    h.class_action_changed(class, unit, sim_world);
 }
 
 #[cfg(not(test))]
@@ -1604,7 +1662,13 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn prepare_launch(&mut self, class: u64, unit: u64, prefer_turret: bool) -> LaunchSource {
+        fn prepare_launch(
+            &mut self,
+            class: u64,
+            unit: u64,
+            prefer_turret: bool,
+            sim_world: &mut crate::World,
+        ) -> LaunchSource {
             use std::ops::ControlFlow::{Break, Continue};
             enum Mount {
                 Turret(TurretLaunch),
@@ -1612,7 +1676,7 @@ pub mod game {
             }
             // A mounted shot is a pure lookup. The ordinary path publishes
             // any pending outputs before reading the model's weapon chain.
-            let source = self.records.owner.prepare_update(|world| {
+            let source = sim_world.prepare_update(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 let trace = FormulaTrace::for_session(&world.shared);
                 if prefer_turret {
@@ -1639,12 +1703,24 @@ pub mod game {
     }
 
     impl FarmHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool {
-            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2])
+        fn block_takes(
+            &mut self,
+            player: u64,
+            unit_type: i32,
+            at: [i32; 2],
+            size: i32,
+            sim_world: &crate::World,
+        ) -> bool {
+            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2], sim_world)
         }
     }
-    pub(crate) fn replant(owner: &dyn crate::world::game_hooks::GameWorld, plot: FarmPlot, player: u64) {
-        plant_grid(&mut Game::for_owner(owner), player, plot);
+    pub(crate) fn replant(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        plot: FarmPlot,
+        player: u64,
+        sim_world: &mut crate::World,
+    ) {
+        plant_grid(&mut Game::for_owner(owner), player, plot, sim_world);
     }
 }
 

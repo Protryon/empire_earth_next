@@ -83,19 +83,25 @@ impl PlayerMutation for &mut Command<'_, '_> {
     }
 }
 
-pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
+pub(super) fn exec(
+    g: &Seat<'_>,
+    state: StateRef,
+    m: &EeAiUnitsMessage,
+    selection: Option<CommandSelection>,
+    sim_world: &mut crate::World,
+) {
     // No Lua API may run until this program returns. Keep the store
     // alive across selection, draws and slot restoration, never a borrow.
     let command = state.command();
     let state = command.state();
     let owner = state.owner;
-    if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup) {
+    if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup, sim_world) {
         return;
     }
     let mut fields = m.fields();
     let record = Record::new(m.kind as u8, &mut fields);
     if m.mode == Execution::AsIs && matches!(m.kind, EEMessageID::kMessageBuildGate) {
-        record.gate_order().apply(owner);
+        record.gate_order().apply(owner, sim_world);
         return;
     }
     let mut cmd = Command {
@@ -108,11 +114,11 @@ pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selectio
         orders: Orders::default(),
     };
     loop {
-        match state.notify(&mut cmd) {
-            Continue(action) => cmd.orders.apply(owner, action),
+        match state.notify(&mut cmd, sim_world) {
+            Continue(action) => cmd.orders.apply(owner, action, sim_world),
             Break(group) => {
                 if let Some(group) = group {
-                    clear_group(owner, group);
+                    clear_group(owner, group, sim_world);
                 }
                 break;
             }
@@ -123,10 +129,15 @@ pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selectio
 fn clear_group(
     owner: &dyn crate::world::game_hooks::GameWorld,
     group: crate::units::player_objects::SelectedGroupHandle,
+    sim_world: &mut crate::World,
 ) -> bool {
     if group.is_null() {
         return false;
     }
-    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), group.cast());
+    crate::units::group_obj::clear(
+        &mut crate::units::group_host::GameGroups::for_owner(owner),
+        group.cast(),
+        sim_world,
+    );
     true
 }

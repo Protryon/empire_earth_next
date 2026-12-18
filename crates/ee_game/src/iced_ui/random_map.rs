@@ -358,8 +358,8 @@ fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32) -> u32 {
-    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, rule_id, arg, 0, 0)
+fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
+    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, rule_id, arg, 0, 0, sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
@@ -390,7 +390,7 @@ fn player_rgb(color_index: u32) -> [u8; 3] {
 
 impl Snapshot {
     /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
-    pub fn read(host: &mut impl LobbyHost) -> Snapshot {
+    pub fn read(host: &mut impl LobbyHost, sim_world: &mut ee_sim::World) -> Snapshot {
         let title = utf8(host.string(STR_TITLE));
         let header_players = utf8(host.string(STR_PLAYERS));
         let header_team = utf8(host.string(STR_TEAM));
@@ -409,13 +409,14 @@ impl Snapshot {
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
-        let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0);
-        let engine_options: Vec<String> =
-            (0..engine_count).map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_ENGINE, i))).collect();
+        let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
+        let engine_options: Vec<String> = (0..engine_count)
+            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_ENGINE, i, sim_world)))
+            .collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
-            let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32);
+            let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32, sim_world);
             let kind = p.r.kind;
             let type_selected = if kind == 3 {
                 0 // Open
@@ -451,30 +452,30 @@ impl Snapshot {
             });
         }
 
-        let o = host.options(EE_SCREENS_LE_SOURCE_LOBBY);
+        let o = host.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
 
-        let map_sizes: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_MAP_SIZES, 0))
+        let map_sizes: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_MAP_SIZES, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0))
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, i)))
+        let map_types: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world))
+            .map(|i| utf8(host.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, i, sim_world)))
             .collect();
         let found_gen =
-            host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_LE_SOURCE_LOBBY, 0, 0, 0);
+            host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_LE_SOURCE_LOBBY, 0, 0, 0, sim_world);
         let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
 
-        let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0))
+        let resources: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let titles = host.epoch_titles();
+        let titles = host.epoch_titles(sim_world);
         let epoch_count = titles.count;
         let epoch_starts: Vec<String> =
             (0..=epoch_count).map(|i| utf8(host.string(titles.title_id(i) as u32))).collect();
@@ -485,9 +486,9 @@ impl Snapshot {
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
-        let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0);
-        let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0);
-        let unit_step = rule(host, EE_SCREENS_LE_RULE_UNIT_STEP, 0).max(1);
+        let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world);
+        let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0, sim_world);
+        let unit_step = rule(host, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world).max(1);
         let mut unit_limits = Vec::new();
         let mut cur = unit_min;
         while cur <= unit_max {
@@ -499,35 +500,35 @@ impl Snapshot {
         }
         let unit_sel = if o.unit_limit >= unit_min { ((o.unit_limit - unit_min) / unit_step) as usize } else { 0 };
 
-        let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0);
+        let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0, sim_world);
         let mut wonders = vec![utf8(host.string(STR_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }
 
-        let variant_count = rule(host, EE_SCREENS_LE_RULE_VARIANTS, 0);
+        let variant_count = rule(host, EE_SCREENS_LE_RULE_VARIANTS, 0, sim_world);
         let mut variants = Vec::new();
         let mut variant_sel = 0usize;
         for i in 0..variant_count {
-            if rule(host, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i) != 0 {
+            if rule(host, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i, sim_world) != 0 {
                 if i == o.variant {
                     variant_sel = variants.len();
                 }
-                let id = rule(host, EE_SCREENS_LE_RULE_VARIANT_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_VARIANT_NAME, i, sim_world);
                 variants.push(utf8(host.string(id)));
             }
         }
 
-        let difficulties: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_DIFFICULTIES, 0))
+        let difficulties: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_DIFFICULTIES, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();
 
-        let speeds: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_SPEEDS, 0))
+        let speeds: Vec<String> = (0..rule(host, EE_SCREENS_LE_RULE_SPEEDS, 0, sim_world))
             .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_SPEED_NAME, i);
+                let id = rule(host, EE_SCREENS_LE_RULE_SPEED_NAME, i, sim_world);
                 utf8(host.string(id))
             })
             .collect();

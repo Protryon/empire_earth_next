@@ -31,28 +31,28 @@ fn tile(x: i64, y: i64) -> u64 {
 }
 
 impl crate::units::dm_dop::ImageRecord for World {
-    fn media(&mut self, _: crate::units::dm_dop::ImageMedia, _: bool) {
+    fn media(&mut self, _: crate::units::dm_dop::ImageMedia, _: bool, _sim_world: &mut crate::World) {
         unreachable!()
     }
 }
 impl ImageManager for World {
-    fn publish(&mut self, mut walk: ImageWalk) {
+    fn publish(&mut self, mut walk: ImageWalk, sim_world: &mut crate::World) {
         let mut step = PublicationStep::Create;
         loop {
             self.scopes.set(self.scopes.get() + 1);
             let Some(event) = walk.advance(self, step) else { break };
-            step = walk.resume(self, event);
+            step = walk.resume(self, event, sim_world);
         }
     }
-    fn remove_image(&mut self, image: u64, footprint: Footprint, mut next: Removal<'_>) {
+    fn remove_image(&mut self, image: u64, footprint: Footprint, mut next: Removal<'_>, sim_world: &mut crate::World) {
         self.change_tiles(image, footprint);
-        self.dispose(image);
+        self.dispose(image, sim_world);
         next.advance(self);
     }
-    fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, _sim_world: &crate::World) {
         self.added.push((image, unit, wall));
     }
-    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, _sim_world: &crate::World) {
         self.removed.push((image, at, wall));
     }
 }
@@ -149,7 +149,7 @@ impl DmHost for World {
         self.scopes.set(self.scopes.get() + 1);
         f(self)
     }
-    fn dispose(&mut self, d: u64) {
+    fn dispose(&mut self, d: u64, _sim_world: &mut crate::World) {
         self.log.push(Event::Dispose(d, self.dops.remove(&d).unwrap().complex))
     }
 }
@@ -196,13 +196,14 @@ fn the_finds_match_player_and_unit() {
 
 #[test]
 fn a_shown_tile_frees_the_players_doppelgangers_only() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::with_tiles(3);
     w.viewer.current = true;
     w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
     w.dops.insert(601, Image { player: PLAYER, unit: 41, size: 1, complex: true, at: (1, 1), ..Default::default() });
     w.dops.insert(602, Image { player: 8, unit: 42, size: 1, ..Default::default() });
     w.tiles.get_mut(&tile(1, 1)).unwrap().extend([600, 602, 601]);
-    tile_shown(&mut w, tile(1, 1), 1, 1, PLAYER);
+    tile_shown(&mut w, tile(1, 1), 1, 1, PLAYER, sim_world);
     assert_eq!(w.tiles[&tile(1, 1)], [602]);
     assert_eq!(w.scopes.get(), 1, "the retirement edit resumes the scan");
     assert_eq!(w.log, [Event::Dispose(600, false), Event::Dispose(601, true)]);
@@ -211,6 +212,7 @@ fn a_shown_tile_frees_the_players_doppelgangers_only() {
 
 #[test]
 fn hiding_rechecks_duplicate_units_after_registering_each_image() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::with_tiles(3);
     let t = tile(1, 1);
     w.viewer.id = 3;
@@ -221,7 +223,7 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
     w.units.insert(t, vec![40, 0, 40]);
     let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
     assert_eq!(w.scopes.get(), 0);
-    hidden.apply(&mut w);
+    hidden.apply(&mut w, sim_world);
     assert_eq!(w.scopes.get(), 1, "no callback between allocation and footprint");
     assert_eq!(w.tiles[&t].len(), 1);
     assert!(HiddenTile::prepare(&w, t, PLAYER).is_none());
@@ -229,6 +231,7 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
 
 #[test]
 fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::with_tiles(2);
     let t = tile(1, 1);
     w.sources.insert(
@@ -245,14 +248,14 @@ fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
     );
     w.viewer = Viewer { id: 3, current: true, saves: true };
     w.visible = Some((t, 3));
-    add_for_unseen_unit(&mut w, 40);
+    add_for_unseen_unit(&mut w, 40, sim_world);
     assert!(w.log.is_empty());
     assert_eq!(w.scopes.get(), 1);
 
     w.visible = None;
     w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
     w.tiles.get_mut(&t).unwrap().push(600);
-    add_for_unseen_unit(&mut w, 40);
+    add_for_unseen_unit(&mut w, 40, sim_world);
     assert_eq!(w.log, [Event::Dispose(600, false), Event::New(false)]);
     assert_eq!(w.tiles[&t], [501]);
     // Two initial checks, then resume after retirement and the marker callback.
@@ -261,6 +264,7 @@ fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
 
 #[test]
 fn a_hidden_tile_remembers_a_resource_out_of_sight() {
+    let sim_world = &mut crate::World::new();
     let unit = 40;
     let t = tile(1, 1);
     let mut w = World::with_tiles(3);
@@ -271,7 +275,7 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
         Source { tile: t, category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
     );
     w.units.insert(t, vec![unit]);
-    tile_hidden(&mut w, t, PLAYER);
+    tile_hidden(&mut w, t, PLAYER, sim_world);
     assert_eq!(w.tiles[&t].len(), 1);
     let d = w.tiles[&t][0];
     assert_eq!(w.dops[&d].player, PLAYER);
@@ -281,7 +285,7 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
     w2.viewer.id = 2;
     w2.visible = Some((t, 2));
     w2.units.insert(t, vec![unit]);
-    tile_hidden(&mut w2, t, PLAYER);
+    tile_hidden(&mut w2, t, PLAYER, sim_world);
     assert_eq!(w2.reads.get(), 0);
 }
 
@@ -323,11 +327,12 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
 
 #[test]
 fn unregistering_frees_the_players_doppelgangers_everywhere() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::with_tiles(2);
     w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
     w.dops.insert(601, Image { player: 8, unit: 41, size: 1, ..Default::default() });
     w.tiles.get_mut(&tile(1, 0)).unwrap().extend([600, 601]);
-    ImageSweep::prepare(&w, PLAYER).apply(&mut w);
+    ImageSweep::prepare(&w, PLAYER).apply(&mut w, sim_world);
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.log, [Event::Dispose(600, false)]);
     assert_eq!(w.scopes.get(), 0);
@@ -378,6 +383,7 @@ fn runway_footprints_follow_facing_in_base_then_runway_order() {
 
 #[test]
 fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::with_tiles(5);
     w.viewer.current = true;
     let t = tile(2, 3);
@@ -385,7 +391,7 @@ fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
         w.dops.insert(handle, Image { player, owner, tile: t, size: 1, ..Default::default() });
         w.tiles.get_mut(&t).unwrap().push(handle);
     }
-    ImageSweep::prepare(&w, PLAYER).apply(&mut w);
+    ImageSweep::prepare(&w, PLAYER).apply(&mut w, sim_world);
     assert_eq!(w.tiles[&t], [1]);
     assert_eq!(w.log, [Event::Dispose(2, false), Event::Dispose(3, false)]);
     assert_eq!(w.removed, [(2, [2, 3], false)]);

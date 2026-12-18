@@ -49,7 +49,7 @@ impl HotKeyHost for Trace {
     fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall) {
         self.0(key, Op::EventCall, event as isize, call as isize);
     }
-    fn process(&self, key: HotKey, event: hotkey::Event) {
+    fn process(&self, key: HotKey, event: hotkey::Event, _sim_world: &mut ee_sim::World) {
         self.0(key, Op::Process, event as isize, 0);
     }
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
@@ -109,7 +109,7 @@ fn digest(keys: &[Option<HotKeyRef>; 2]) -> isize {
     h.0 as isize
 }
 
-fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isize {
+fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize, sim_world: &mut ee_sim::World) -> isize {
     match call {
         90 => {
             if let Some(k) = keys[b as usize].as_ref() {
@@ -144,7 +144,7 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isi
                 5 => hk.set_modifier(a as u32, b as usize),
                 6 => hk.set_key(a as u32),
                 7 => hk.count_keys(),
-                8 => return hk.fire_events() as isize,
+                8 => return hk.fire_events(sim_world) as isize,
                 _ => panic!("unexpected hotkey call {call}"),
             }
         }
@@ -177,7 +177,7 @@ fn host_current(_: HotKey, op: Op, a: isize, b: isize) -> isize {
     })
 }
 
-fn replay(golden: &str) -> usize {
+fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
     let mut keys = [None::<HotKeyRef>, None];
     let mut checked = 0;
     for (i, line) in golden.lines().enumerate() {
@@ -205,7 +205,7 @@ fn replay(golden: &str) -> usize {
                 }
             }
             "call" => {
-                let result = dispatch(&keys, number(1) as u32, number(2), number(3));
+                let result = dispatch(&keys, number(1) as u32, number(2), number(3), sim_world);
                 WORLD.with_borrow_mut(|world| world.trace.push_back(format!("ret {result} {ZERO}")));
             }
             _ => panic!("golden line {}: unexpected {line}", i + 1),
@@ -217,12 +217,14 @@ fn replay(golden: &str) -> usize {
 
 #[test]
 fn golden_replays() {
-    assert_eq!(replay(GOLDEN), 618);
+    let sim_world = &mut ee_sim::World::new();
+    assert_eq!(replay(GOLDEN, sim_world), 618);
 }
 
 #[test]
 #[should_panic(expected = "golden line")]
 fn a_changed_keyboard_state_fails() {
+    let sim_world = &mut ee_sim::World::new();
     // every keyboard modifier state one higher: the fires that passed the state test no longer do
     let g: Vec<String> = GOLDEN
         .lines()
@@ -234,7 +236,7 @@ fn a_changed_keyboard_state_fails() {
             None => l.to_string(),
         })
         .collect();
-    replay(&g.join("\n"));
+    replay(&g.join("\n"), sim_world);
 }
 
 #[test]
@@ -336,6 +338,7 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
 /// Exercise the real keyboard through the default host, including modifier and held-key state.
 #[test]
 fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
+    let sim_world = &mut ee_sim::World::new();
     use super::hotkey::Event;
     use ee_base::input::DeviceEvent;
     let key_event = |scan_code, down| system::handle_event(DeviceEvent::Key { scan_code, down });
@@ -353,7 +356,7 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     struct Events(Mutex<Vec<Event>>);
     impl HotKeyHost for Events {
         fn event_call(&self, _: HotKey, _: Event, _: EventCall) {}
-        fn process(&self, _: HotKey, event: Event) {
+        fn process(&self, _: HotKey, event: Event, _sim_world: &mut ee_sim::World) {
             self.0.lock().unwrap().push(event);
         }
     }
@@ -368,24 +371,24 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     k.resume_at(0);
     key_event(0x36, true);
     k.refresh_at(10);
-    assert!(!key.fire_events());
+    assert!(!key.fire_events(sim_world));
     key_event(0x1e, true);
     k.refresh_at(20);
     assert_eq!(EVENTS.value(key.modifier(0)), 1);
     assert_eq!(EVENTS.value(key.key()), 1);
     assert_eq!(EVENTS.keyboard_state(), 1);
-    assert!(key.fire_events());
+    assert!(key.fire_events(sim_world));
     k.refresh_at(30);
-    assert!(key.fire_events());
+    assert!(key.fire_events(sim_world));
     key.set_enabled(false);
     k.refresh_at(40);
-    assert!(!key.fire_events());
+    assert!(!key.fire_events(sim_world));
     key.set_enabled(true);
     key_event(0x1e, false);
     k.refresh_at(50);
-    assert!(key.fire_events());
+    assert!(key.fire_events(sim_world));
     k.refresh_at(60);
-    assert!(!key.fire_events());
+    assert!(!key.fire_events(sim_world));
     assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18, 19]);
     key.release();
 }

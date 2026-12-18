@@ -67,9 +67,9 @@ impl<'a> ImpactTarget<'a> {
 
 /// Only these operations run after the formula has been recorded.
 pub(crate) trait ImpactActions: PlacementHost {
-    fn attack_ground(&mut self, unit: u64, point: [f32; 3]);
-    fn decal(&mut self, unit: u64, point: [f32; 3]);
-    fn place(&mut self, unit: u64, point: [f32; 3]);
+    fn attack_ground(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
+    fn decal(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
+    fn place(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
 }
 
 struct Terrain<'w> {
@@ -195,7 +195,7 @@ impl ImpactRequest {
 }
 
 impl ImpactResult {
-    fn apply(self, h: &mut impl ImpactActions) -> bool {
+    fn apply(self, h: &mut impl ImpactActions, sim_world: &mut crate::World) -> bool {
         let Self { unit, input, output, trace } = self;
         let water = matches!(input.kind, EE_COMBAT_IMPACT_PROJECTILE_WATER | EE_COMBAT_IMPACT_MISSILE_WATER);
         h.capture_formula(
@@ -203,31 +203,38 @@ impl ImpactResult {
             crate::combat::captured::UnitCapture::Impact { water, input: &input, output: &output },
         );
         if output.goal != EE_COMBAT_IMPACT_GOAL_NONE {
-            h.attack_ground(unit, output.goal_point);
+            h.attack_ground(unit, output.goal_point, sim_world);
         }
         if output.place != 0 {
-            h.place(unit, input.position);
+            h.place(unit, input.position, sim_world);
             let mut t = GeTransformation::IDENTITY;
-            h.read_transform(unit, &mut t.m);
+            h.read_transform(unit, &mut t.m, sim_world);
             t.m[2][3] += output.offset;
-            h.update_unit_tile(unit, &t.m);
+            h.update_unit_tile(unit, &t.m, sim_world);
         }
         if output.decal != 0 {
             let mut at = input.position;
             if input.kind == EE_COMBAT_IMPACT_PROJECTILE_GROUND {
                 at[2] = if input.ground_read != 0 { input.ground_z } else { input.tile_height };
             }
-            h.decal(unit, at);
+            h.decal(unit, at, sim_world);
         }
         output.result != 0
     }
 }
 
 #[cfg(not(test))]
-pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
+pub fn check_impact(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    water: bool,
+    sim_world: &mut crate::World,
+) -> bool {
     use super::uc_body::{game::Game, UcHost};
-    let prepared = Game::for_owner(owner).map_records(|world| PreparedImpact::read(world, class, unit, water));
-    prepared.finish(owner)
+    let prepared =
+        Game::for_owner(owner).map_records(|world| PreparedImpact::read(world, class, unit, water), sim_world);
+    prepared.finish(owner, sim_world)
 }
 
 /// The simulation samples the surface in the goal condition's existing
@@ -241,7 +248,7 @@ impl PreparedImpact {
         Self(ImpactRequest::start(world, class, unit, water))
     }
 
-    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> bool {
         use super::{
             goal_obj, rust_goal,
             uc_body::{game::Game, UcHost},
@@ -252,11 +259,11 @@ impl PreparedImpact {
             ImpactPhase::Ready(result) => result,
             ImpactPhase::Locate { goal, request } => {
                 let mut io = rust_goal::EeUnitsGoalIo::default();
-                goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
-                h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])))
+                goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io, sim_world);
+                h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])), sim_world)
             }
         };
-        result.apply(&mut h)
+        result.apply(&mut h, sim_world)
     }
 }
 
@@ -305,16 +312,19 @@ impl<'a> ImpactSite<'a> {
 
 #[cfg(not(test))]
 impl ImpactActions for super::uc_body::game::SessionGame<'_> {
-    fn attack_ground(&mut self, unit: u64, point: [f32; 3]) {
-        crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
+    fn attack_ground(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+        crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point, sim_world);
     }
-    fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-        crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z })
-            .apply(self.records.owner, unit);
+    fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
+        crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z }).apply(
+            self.records.owner,
+            unit,
+            sim_world,
+        );
     }
-    fn place(&mut self, unit: u64, point: [f32; 3]) {
+    fn place(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
         use super::eu_more::UnitRecords;
-        self.records.records(|world| crate::units::cu_more::place_on_ground(world, unit, point));
+        self.records.records(|world| crate::units::cu_more::place_on_ground(world, unit, point), sim_world);
     }
 }
 

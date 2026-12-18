@@ -154,8 +154,17 @@ fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
 
 pub trait RunwayHost {
     /// `class->CreateUnit(x, y, player, foundation, creator)->mComplexUnit`
-    fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64;
-    fn finish(&mut self, chain: RunwayChain);
+    fn create_unit(
+        &mut self,
+        class: u64,
+        x: i64,
+        y: i64,
+        player: i64,
+        foundation: bool,
+        creator: u64,
+        sim_world: &mut crate::World,
+    ) -> u64;
+    fn finish(&mut self, chain: RunwayChain, sim_world: &mut crate::World);
 }
 
 pub struct RunwayChain {
@@ -233,16 +242,16 @@ pub fn prepare_runways(world: &mut World, cls: u64, unit: u64) -> RunwayPlan {
 }
 
 impl RunwayPlan {
-    pub fn create(self, h: &mut impl RunwayHost, player: i64, foundation: bool) {
+    pub fn create(self, h: &mut impl RunwayHost, player: i64, foundation: bool, sim_world: &mut crate::World) {
         let Self { unit, heading, origin: [mut x, mut y], step: [dx, dy], runway, camera } = self;
         x += dx;
         y += dy;
-        let first = h.create_unit(runway, x, y, player, foundation, unit);
+        let first = h.create_unit(runway, x, y, player, foundation, unit, sim_world);
         x += dx;
         y += dy;
-        let second = h.create_unit(runway, x, y, player, foundation, first);
-        let third = h.create_unit(runway, x + dx, y + dy, player, foundation, second);
-        h.finish(RunwayChain { airport: unit, parts: [first, second, third], heading: heading as u32 });
+        let second = h.create_unit(runway, x, y, player, foundation, first, sim_world);
+        let third = h.create_unit(runway, x + dx, y + dy, player, foundation, second, sim_world);
+        h.finish(RunwayChain { airport: unit, parts: [first, second, third], heading: heading as u32 }, sim_world);
         camera.set_following(false);
     }
 }

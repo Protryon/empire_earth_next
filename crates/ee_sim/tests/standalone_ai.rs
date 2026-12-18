@@ -309,12 +309,12 @@ fn session_with_module(
         world.set_standalone_rate(2, 1.);
     }
     let store = Arc::new(WorldStore::new(world));
-    next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
+    store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
     lua_value::encode(&Value::Map(vec![]), &mut memory);
     let save = next_save::NextSave { started: true, script: b"probe".to_vec(), memory, ..Default::default() };
-    assert!(next_game::next_load(store.as_ref(), cp, &next_save::encode(&save)));
+    assert!(store.update(|sim_world| next_game::next_load(store.as_ref(), cp, &next_save::encode(&save), sim_world)));
     (store, player, publication)
 }
 
@@ -326,20 +326,23 @@ fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickComplet
     store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
     });
-    let (tick, capture) = TickDriver::begin(store, start)
-        .unwrap()
-        .civilization(CivilizationInputs::default())
-        .0
-        .after_civilization()
-        .weather(0., 0., None)
-        .0
-        .advance_storms()
-        .0
-        .after_weather()
-        .after_area()
-        .update_units(None);
+    let admitted = TickDriver::begin(store, start).unwrap();
+    let (tick, capture) = store.update(|sim_world| {
+        admitted
+            .civilization(CivilizationInputs::default(), sim_world)
+            .0
+            .after_civilization(sim_world)
+            .weather(0., 0., None, sim_world)
+            .0
+            .advance_storms(sim_world)
+            .0
+            .after_weather(sim_world)
+            .after_area(sim_world)
+            .update_units(None, sim_world)
+    });
     capture.unwrap();
-    let (end, ai) = tick.after_effects().after_calamities().after_log(log_open, &0);
+    let (end, ai) =
+        store.update(|sim_world| tick.after_effects().after_calamities(sim_world).after_log(log_open, &0, sim_world));
     (end, ai.unwrap())
 }
 
@@ -390,7 +393,7 @@ fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
         });
         assert_ne!(now, scheduled);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(1);
+        store.update(|sim_world| end.finish(1, sim_world));
         let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -421,7 +424,7 @@ fn installed_micro_matches_published_inbox_and_metadata_edits() {
         store.update(|world| ee_sim::ai::chat::push(world, 7, b"hold"));
         let (end, ai) = turn(&store, 1000);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(1001);
+        store.update(|sim_world| end.finish(1001, sim_world));
         let saved = script_save(&store, player);
         retire(&store, player);
         saved
@@ -452,7 +455,7 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let files = Default::default();
     let (end, ai) = turn(&store, 1000);
     ai.replay(&store, &catalog, &files, &mut ReplyReplay::default()).unwrap();
-    end.finish(1001);
+    store.update(|sim_world| end.finish(1001, sim_world));
     let first = request(&store);
     assert_eq!(first.player, 1);
 
@@ -460,11 +463,16 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let mut replies = answer(&store, first);
     ai.replay(&store, &catalog, &files, &mut replies).unwrap();
     replies.finish().unwrap();
-    end.finish(2001);
+    store.update(|sim_world| end.finish(2001, sim_world));
     let pending = request(&store);
     assert_eq!(pending.seq, first.seq + 1);
     let mut bytes = Vec::new();
-    assert!(next_game::next_save(store.as_ref(), CpHandle::from(player), &mut bytes));
+    assert!(store.inspect(|sim_world| next_game::next_save(
+        store.as_ref(),
+        CpHandle::from(player),
+        &mut bytes,
+        sim_world
+    )));
     let save = next_save::decode(&bytes, 0).unwrap();
     // EELM contains a magic, version, and RNG state before the memory table.
     let mut at = 13;
@@ -492,7 +500,7 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
         }
         assert_eq!(ai.replay(&store, &supplied, &files, &mut replies), Err(error));
         assert!(replies.take(slot).unwrap().is_some());
-        end.finish(time + 1);
+        store.update(|sim_world| end.finish(time + 1, sim_world));
     }
 
     retire(&store, player);
@@ -501,7 +509,7 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
 fn retire(store: &WorldStore, player: u64) {
     let mut retire = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retire {
-        retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store);
+        retire = store.update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store, sim_world));
     }
 }
 
@@ -514,8 +522,8 @@ struct ScriptSave {
 fn script_save(store: &WorldStore, player: u64) -> ScriptSave {
     let cp = CpHandle::from(player);
     let mut saved = ScriptSave { strategy: Vec::new(), units: Vec::new() };
-    assert!(next_game::next_save(store, cp, &mut saved.strategy));
-    units_bind::units_save(store, cp, &mut saved.units);
+    assert!(store.inspect(|sim_world| next_game::next_save(store, cp, &mut saved.strategy, sim_world)));
+    store.inspect(|sim_world| units_bind::units_save(store, cp, &mut saved.units, sim_world));
     assert!(!saved.units.is_empty());
     saved
 }
@@ -562,7 +570,7 @@ fn offline_admission_matches_a_separately_sampled_turn() {
     for tick in 1..=2 {
         let (end, ai) = turn(&first, 0);
         ai.replay(&first, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(0);
+        first.update(|world| end.finish(0, world));
         assert!(play(&second, tick, &mut replies).is_empty());
         assert_eq!(script_save(&first, player), script_save(&second, other));
     }
@@ -624,7 +632,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let food = store.inspect(|world| slots.map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
         assert_eq!(food, if published { [13, 0, 7] } else { [13, 7, 0] });
         retire(&store, player);
@@ -685,7 +693,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         handle
     });
     let cp = CpHandle::from(target);
-    next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
+    store.update(|sim_world| next_game::next_state_set_ai(store.as_ref(), cp, b"probe", sim_world));
     if ready {
         play(&store, 1, &mut ReplyReplay::default());
     } else {
@@ -696,10 +704,10 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
         store.update(|world| world.player_mut(receiver).unwrap().lists = lists);
-        end.finish(0);
+        store.update(|sim_world| end.finish(0, sim_world));
     }
     let mut bytes = Vec::new();
-    assert!(next_game::next_save(store.as_ref(), cp, &mut bytes));
+    assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
     let events = next_save::decode(&bytes, 0).unwrap().events;
     let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
     let enemy = store.inspect(|world| world.player(sender).unwrap().saved.mEnemies[3]);
@@ -723,7 +731,7 @@ fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
     assert_eq!(ai.replay(&store, &catalog, &Default::default(), &mut replies), Err("AI replay computer slot mismatch"));
     assert!(replies.take(slot).unwrap().is_some());
     store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 1);
-    end.finish(2001);
+    store.update(|sim_world| end.finish(2001, sim_world));
     retire(&store, player);
 }
 
@@ -759,7 +767,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     resumed.update(|world| world.install_legacy_physics(clock));
     resumed.shared().random.set_seed(seed);
     let cp = CpHandle::from(other);
-    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| {
         assert!(units_bind::units_load(world, cp, &saved.units));
         assert_eq!(checkpoint.restore(world, config(false)), Err("AI replay client availability changed"));
@@ -1017,7 +1025,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             let (end, ai) = turn_with_log(store, 0, true);
             let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
             ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-            end.finish(0);
+            store.update(|sim_world| end.finish(0, sim_world));
             assert_eq!(store.inspect(World::tick_count), u64::from(tick));
             store
                 .update(World::take_outputs)
@@ -1224,7 +1232,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let replies = original.inspect(ReplyCheckpoint::save).unwrap();
     let (resumed, restored) = match_with_attack(8.);
     let cp = CpHandle::from(restored);
-    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
     resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
     resumed.shared().random.set_seed(original.shared().random.seed());
     resumed.update(|world| {
@@ -1336,7 +1344,7 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             });
             let (end, ai) = turn(&store, ms);
             ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-            end.finish(ms + 1);
+            store.update(|sim_world| end.finish(ms + 1, sim_world));
             let saved = script_save(&store, player);
             let state = next_save::decode(&saved.strategy, 0).unwrap();
             let mut at = 13;
@@ -1396,7 +1404,12 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
             let mut save = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
             save.threats.push(next_save::EeAiNextSpot { player: 2, x: 7, y: 7, time: 0, unit: 0x0200_0001 });
             save.threats_time = 0;
-            assert!(next_game::next_load(store.as_ref(), CpHandle::from(player), &next_save::encode(&save)));
+            assert!(store.update(|sim_world| next_game::next_load(
+                store.as_ref(),
+                CpHandle::from(player),
+                &next_save::encode(&save),
+                sim_world
+            )));
         }
         play(&store, 1, &mut ReplyReplay::default());
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
@@ -1463,7 +1476,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
             plane.complex.mCurrentPhysicsOrder = 99;
         });
-        ee_units_cr_circle_side(&store, handle);
+        store.update(|sim_world| ee_units_cr_circle_side(&store, handle, sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
@@ -1641,7 +1654,9 @@ fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         worker
     });
-    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
+    });
     (store, player, worker)
 }
 
@@ -1682,7 +1697,9 @@ fn installed_gather_orders_require_explored_registered_resources() {
             (world.player_handle(PlayerId::new(0).unwrap()), resource)
         });
         if registered {
-            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| p.add_unit(store.as_ref(), resource, true));
+            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
+                store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
+            });
             if matches!(patch, Patch::Classless) {
                 store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
             }
@@ -1690,7 +1707,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -1744,7 +1761,9 @@ fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         granary
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, granary, true));
+    with_ref(&refs_of(store, player).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store, granary, true, sim_world))
+    });
     granary
 }
 
@@ -1788,7 +1807,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -1818,7 +1837,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             let archive = UnitArchive::decode(&bytes).unwrap();
             store.update(|world| archive.restore(world)).unwrap();
             let mut host = Game::for_owner(store.as_ref());
-            remove_research(&mut host, building, i64::from(citizen), 0);
+            store.update(|sim_world| remove_research(&mut host, building, i64::from(citizen), 0, sim_world));
             store.inspect(|world| {
                 assert!(world.units().get_by_handle(building).unwrap().complex.mBuildQueue.is_empty());
                 assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 7);
@@ -1842,7 +1861,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     let (end, ai) = turn(&store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-    end.finish(501);
+    store.update(|sim_world| end.finish(501, sim_world));
     let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -1870,7 +1889,7 @@ fn run_order_with_manifest(store: &Arc<WorldStore>, player: u64, accepted: bool,
     let (end, ai) = turn(store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison, ..Default::default() }];
     ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-    end.finish(501);
+    store.update(|sim_world| end.finish(501, sim_world));
     let state = next_save::decode(&script_save(store, player).strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -1905,14 +1924,13 @@ fn lua_group_orders_borrow_the_stream_only_after_admission() {
         let shared = store.shared();
         let stream = Arc::downgrade(&shared.random);
         let refs = stream.strong_count();
-        let arena = Arc::downgrade(&store);
         shared.random.set_seed(41);
-        shared.random.set_trace(Some(Arc::new(move |_, _| {
+        shared.random.set_trace_in(move |_, _, world: &mut ee_sim::World| {
             // A draw must be able to reenter after the group read. No
             // draw-specific Arc is needed while the command owns its store.
             assert_eq!(stream.strong_count(), refs);
-            arena.upgrade().unwrap().inspect(|world| assert!(world.player_by_handle(player).is_some()));
-        })));
+            assert!(world.player_by_handle(player).is_some());
+        });
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
         shared.random.set_trace(None);
         // Refused orders consume nothing. A single-member selection still
@@ -1920,7 +1938,7 @@ fn lua_group_orders_borrow_the_stream_only_after_admission() {
         let mut expected = ee_base::random::URandom::new(41);
         expected.generate();
         assert_eq!(shared.random.seed(), expected.seed);
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -2294,7 +2312,7 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
         [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison: true, ..Default::default() }];
     let seed = store.shared().random.seed();
     ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-    end.finish(501);
+    store.update(|sim_world| end.finish(501, sim_world));
     // Every attempted site search costs over 22,000 of the 300,000
     // instructions. The worker stays detached when the final charge fails.
     store.inspect(|world| {
@@ -2422,7 +2440,7 @@ fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         farm
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, farm, true));
+    with_ref(&refs_of(store, player).unwrap(), |p| store.update(|sim_world| p.add_unit(store, farm, true, sim_world)));
     store.update(|world| {
         let key = world.units().id_of_handle(farm).unwrap();
         world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
@@ -2469,7 +2487,7 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -2498,7 +2516,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(501);
+        store.update(|sim_world| end.finish(501, sim_world));
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
@@ -2528,7 +2546,7 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
     let (store, player, worker) = citizen_session(16, false);
     let resource = store.update(install_resource);
     let granary = add_granary(&store, player, true);
-    let goal = goal_calls::gather_in(store.as_ref(), false, resource, granary);
+    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, resource, granary, sim_world));
     store.update(|world| {
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = GoalId::from_raw(goal)
     });
@@ -2571,7 +2589,7 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
         });
-        run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let seat = world.player_by_handle(player).unwrap();
             let cp = &seat.computer().unwrap().fields;
@@ -2638,7 +2656,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() })
         });
-        run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
             let zones = &owner.computer().unwrap().fields.lists().zones;
@@ -2861,14 +2879,14 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             (epoch.to_raw(), research.to_raw())
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
-        pay(store.as_ref(), player, epoch, 32, 1.);
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
         let after_epoch = if live { 40 } else { 50 };
         assert_eq!(wood(), after_epoch);
-        pay(store.as_ref(), player, research, 32, 0.5);
+        store.update(|sim_world| pay(store.as_ref(), player, research, 32, 0.5, sim_world));
         assert_eq!(wood(), after_epoch - 5);
         // A staged human with computer data still attached pays the ordinary price.
         store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
-        pay(store.as_ref(), player, epoch, 32, 1.);
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
         assert_eq!(wood(), after_epoch - 15);
         store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer);
         retire(&store, player);
@@ -2900,7 +2918,9 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         buyer.computer_mut().unwrap().fields.mIsCheating = false;
         node
     });
-    let allowed = |id, check| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None);
+    let allowed = |id, check| {
+        store.update(|sim_world| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None, sim_world))
+    };
     // Computer players accept epochs even when the tree lacks the entry.
     assert!(allowed(14, true));
     assert!(!allowed(15, false));
@@ -3313,7 +3333,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
         });
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(0);
+        store.update(|sim_world| end.finish(0, sim_world));
         let saved = script_save(&store, player);
         let state = next_save::decode(&saved.strategy, 0).unwrap();
         let mut at = 13;
@@ -3363,7 +3383,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let mut blinks = 0;
         loop {
             let step = store.update(|world| load.advance(world));
-            match step.resume() {
+            match store.update(|sim_world| step.resume(sim_world)) {
                 RepairProgress::Blink => {
                     blinks += 1;
                     store.inspect(|world| {
@@ -3380,7 +3400,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                 RepairProgress::Done => break,
             }
         }
-        roster.finish(&store);
+        store.update(|sim_world| roster.finish(&store, sim_world));
         assert_eq!(blinks, points);
         store.inspect(|world| {
             let p = world.player_by_handle(handle).unwrap();
@@ -3954,7 +3974,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         place_actor(world, worker, [5, 5]);
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
     });
-    ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true);
+    store.update(|sim_world| ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true, sim_world));
     store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
@@ -4005,15 +4025,20 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
         place_actor(world, worker, [5, 6]);
         resource
     });
-    assert_eq!(gather_spot::game_find_spot(store.as_ref(), worker, resource), None);
-    assert!(!gather_spot::game_accessible(store.as_ref(), worker, resource));
+    assert_eq!(
+        store.inspect(|sim_world| gather_spot::game_find_spot(store.as_ref(), worker, resource, sim_world)),
+        None
+    );
+    assert!(!store.inspect(|sim_world| gather_spot::game_accessible(store.as_ref(), worker, resource, sim_world)));
     store.update(install_order_routes);
-    let [x, y, height] = gather_spot::game_find_spot(store.as_ref(), worker, resource).expect("free gathering spot");
+    let [x, y, height] = store.inspect(|sim_world| {
+        gather_spot::game_find_spot(store.as_ref(), worker, resource, sim_world).expect("free gathering spot")
+    });
     assert_eq!(height, 2.);
     // Resource spots surround a footprint padded by one tile on every side.
     let [dx, dy] = [x, y].map(|v| (v.floor() as i32 - 6).abs());
     assert_eq!(dx.max(dy), 2, "gather location {x},{y}");
-    assert!(gather_spot::game_accessible(store.as_ref(), worker, resource));
+    assert!(store.inspect(|sim_world| gather_spot::game_accessible(store.as_ref(), worker, resource, sim_world)));
     retire(&store, player);
 }
 
@@ -4050,7 +4075,9 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         actor.owned_goal_queue(0).unwrap().goals[0]
     });
     let mut io = EeUnitsGoalIo::default();
-    goal_obj::invoke_io_in(store.as_ref(), goal, GoalAction::Destination, (worker, 0), &mut io);
+    store.update(|sim_world| {
+        goal_obj::invoke_io_in(store.as_ref(), goal, GoalAction::Destination, (worker, 0), &mut io, sim_world)
+    });
     store.inspect(|world| {
         assert_eq!(io.f[..3], goal_calls::visual_location_in(world, goal));
         let [x, y] = [io.f[0].floor() as i32, io.f[1].floor() as i32];
@@ -4137,9 +4164,11 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let input = TickInputs { scripts: Some(merchant.scripts()), ..Default::default() };
     assert!(advance(&source, input).unwrap().is_some());
     drop(source.update(World::take_outputs));
-    with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| p.add_unit(source.as_ref(), handle, true));
+    with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| {
+        source.update(|sim_world| p.add_unit(source.as_ref(), handle, true, sim_world))
+    });
     source.update(|w| w.units_mut().release_holder(key).unwrap());
-    update_active_units(source.as_ref());
+    source.update(|sim_world| update_active_units(source.as_ref(), sim_world));
     let centers = vec![
         Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
         Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),

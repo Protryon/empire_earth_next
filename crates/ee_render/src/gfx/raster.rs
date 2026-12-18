@@ -218,7 +218,7 @@ pub struct EeGfxRaster {
     /// the camera's yaw (`gRenderSnapshot.mCameraYaw`)
     pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub frame_view: fn() -> (crate::geval::viewport::GeViewport, bool),
+    pub frame_view: fn(&crate::media::GameMedia) -> (crate::geval::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
@@ -245,7 +245,7 @@ pub struct EeGfxRaster {
     /// form's `view` and `strip`, or the scenario editor's `view`
     pub label: fn(system: &mut System, label: &EeGfxLabel<'_>),
     /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`), the render snapshot's camera pitch
-    pub camera_inverse: fn() -> GeTransformation,
+    pub camera_inverse: fn(&crate::media::GameMedia) -> GeTransformation,
     pub camera_pitch: fn() -> f32,
     /// an effect batch (`effect_batch.rs`: 0 the camera batch, 1 the ground batch) drawn: its vertices, a quad each
     /// four, in `texture` (the effects' pass records it)
@@ -297,18 +297,22 @@ pub struct EeGfxScreenLine {
 
 impl EeGfxRaster {
     /// What a draw list answers, taken now, over the scene's draw state `state`.
-    fn scene_reads_from(&self, state: crate::renderer::scene_state::SceneState) -> SceneReads {
+    fn scene_reads_from(
+        &self,
+        media: &crate::media::GameMedia,
+        state: crate::renderer::scene_state::SceneState,
+    ) -> SceneReads {
         SceneReads {
             state,
             camera: (self.camera)(),
-            camera_inverse: (self.camera_inverse)(),
+            camera_inverse: (self.camera_inverse)(media),
             camera_yaw: (self.camera_yaw)(),
             camera_pitch: (self.camera_pitch)(),
             standing_plane: crate::gfx::effect_batch::plane_model(true),
             lighting: (self.lighting_inputs)(),
             fog: FogAnswer::Computed,
             screen: {
-                let (viewport, orthographic) = (self.frame_view)();
+                let (viewport, orthographic) = (self.frame_view)(media);
                 ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
             },
             can_modulate_alpha: (self.can_modulate_alpha)(),
@@ -325,7 +329,7 @@ impl EeGfxRaster {
     pub(crate) fn effect<T>(&self, graphics: &Graphics, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
         let reads = draws.then(|| {
             let state = graphics.access(|g| g.renderer().scene_state_mut().clone());
-            self.scene_reads_from(state)
+            self.scene_reads_from(graphics.media(), state)
         });
         let mut list = DrawList::outside_frame(self.resources(), reads, graphics);
         let result = f(&mut list);
@@ -337,7 +341,10 @@ impl EeGfxRaster {
 
     /// Build, read and replay in the graphics system the caller holds.
     pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let reads = draws.then(|| self.scene_reads_from(system.renderer().scene_state_mut().clone()));
+        let reads = draws.then(|| {
+            let state = system.renderer().scene_state_mut().clone();
+            self.scene_reads_from(system.renderer().media(), state)
+        });
         let mut list = DrawList::held(self.resources(), reads, system);
         let result = f(&mut list);
         list.replay_held(self);

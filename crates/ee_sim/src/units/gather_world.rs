@@ -43,13 +43,13 @@ impl GatherSpace {
 /// The world calls of the searches beyond the build goals' (the FFI adapter; the tests' mock).
 pub trait GatherWorldHost: WorldHost {
     /// the unit's `StartAction(action)` alone (the class told after)
-    fn start_only(&mut self, unit: u64, action: i64);
+    fn start_only(&mut self, unit: u64, action: i64, sim_world: &mut crate::World);
     /// Select a farm before issuing any goal or class calls.
-    fn choose_farm(&mut self, search: FarmChoice) -> Option<u64>;
+    fn choose_farm(&mut self, search: FarmChoice, sim_world: &mut crate::World) -> Option<u64>;
     /// Return a candidate, or the first rejected mine in shuffle order on exhaustion.
-    fn find_mine(&mut self, search: &MineSearch, taken: &[u64]) -> (u64, Option<u64>);
+    fn find_mine(&mut self, search: &MineSearch, taken: &[u64], sim_world: &mut crate::World) -> (u64, Option<u64>);
     /// Check capacity before replacing the worker's front order.
-    fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool;
+    fn assign_mine(&mut self, search: &mut MineSearch, resource: u64, sim_world: &mut crate::World) -> bool;
 }
 
 /// A worker's distance, current tile and candidate placements must agree.
@@ -72,17 +72,17 @@ fn tile_distance_squared(center: (i32, i32), tile: (i32, i32)) -> i32 {
 
 /// The unit utilities' `EEWorkFarm(farm, unit)`: a gather goal on a built, unhurt farm, else a build/repair goal
 /// for its player; the move started, then the class told.
-pub fn work_farm(h: &mut dyn GatherWorldHost, farm: u64, unit: u64) {
-    let f = h.build_unit(farm);
+pub fn work_farm(h: &mut dyn GatherWorldHost, farm: u64, unit: u64, sim_world: &mut crate::World) {
+    let f = h.build_unit(farm, sim_world);
     if f.built && f.hit_points == f.max_hit_points {
-        h.assign_gather(unit, farm, 0);
-        h.start_only(unit, ACTION_MOVE_TO_RESOURCE);
+        h.assign_gather(unit, farm, 0, sim_world);
+        h.start_only(unit, ACTION_MOVE_TO_RESOURCE, sim_world);
     } else {
-        let goal = h.new_build_goal(f.player, farm);
-        h.set_goal(unit, goal, 0, 0);
-        h.start_only(unit, ACTION_MOVE_TO_REPAIR_SITE);
+        let goal = h.new_build_goal(f.player, farm, sim_world);
+        h.set_goal(unit, goal, 0, 0, sim_world);
+        h.start_only(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
     }
-    h.action_changed(unit);
+    h.action_changed(unit, sim_world);
 }
 
 /// Both searches share a ring counter across all drop sites. The gather
@@ -224,9 +224,9 @@ impl FarmNotes {
 }
 
 /// 0x61ec58 `EETendNextFarm`: work the nearest free farm, using MSVC tie ordering.
-pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
-    if let Some(farm) = h.choose_farm(FarmChoice::Nearest { worker: unit, target }) {
-        work_farm(h, farm, unit);
+pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64, sim_world: &mut crate::World) {
+    if let Some(farm) = h.choose_farm(FarmChoice::Nearest { worker: unit, target }, sim_world) {
+        work_farm(h, farm, unit, sim_world);
     }
 }
 
@@ -298,29 +298,29 @@ impl MineSearch {
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's
 /// worker limit (then a random one of those). The original repeats the identical first search when it finds none:
 /// both searches are kept.
-pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
+pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64, sim_world: &mut crate::World) {
     let mut rejected = Vec::new();
     let mut search = MineSearch { worker: unit, storage: target, owner: None };
-    let mut resource = h.find_mine(&search, &rejected).0;
+    let mut resource = h.find_mine(&search, &rejected, sim_world).0;
     if resource == 0 {
-        resource = h.find_mine(&search, &rejected).0;
+        resource = h.find_mine(&search, &rejected, sim_world).0;
     }
     loop {
-        if h.assign_mine(&mut search, resource) {
+        if h.assign_mine(&mut search, resource, sim_world) {
             break;
         }
         if resource == 0 {
             return;
         }
         rejected.push(resource);
-        let (candidate, fallback) = h.find_mine(&search, &rejected);
+        let (candidate, fallback) = h.find_mine(&search, &rejected, sim_world);
         resource = candidate;
         if let Some(mine) = fallback {
-            h.assign_gather(unit, mine, target);
+            h.assign_gather(unit, mine, target, sim_world);
             break;
         }
     }
-    h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
+    h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA, sim_world);
 }
 
 impl ResourceSite for &crate::World {
@@ -354,9 +354,9 @@ pub(super) fn at_resource_spot(h: &mut impl ResourceSite, unit: u64, resource: u
 }
 
 /// 0x622593 `SendToNextFarm`: the first free farm around the drop sites of the gatherer's farm is worked.
-pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
-    if let Some(target) = h.choose_farm(FarmChoice::First { resource }) {
-        work_farm(h, target, unit);
+pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64, sim_world: &mut crate::World) {
+    if let Some(target) = h.choose_farm(FarmChoice::First { resource }, sim_world) {
+        work_farm(h, target, unit, sim_world);
     }
 }
 
@@ -430,26 +430,26 @@ mod tests {
     }
 
     impl GatherWorldHost for World {
-        fn start_only(&mut self, u: u64, a: i64) {
+        fn start_only(&mut self, u: u64, a: i64, _sim_world: &mut crate::World) {
             self.log.push(format!("start only {u:x} {a}"));
         }
-        fn choose_farm(&mut self, search: FarmChoice) -> Option<u64> {
+        fn choose_farm(&mut self, search: FarmChoice, _sim_world: &mut crate::World) -> Option<u64> {
             search.select(self)
         }
-        fn find_mine(&mut self, _: &MineSearch, taken: &[u64]) -> (u64, Option<u64>) {
+        fn find_mine(&mut self, _: &MineSearch, taken: &[u64], _sim_world: &mut crate::World) -> (u64, Option<u64>) {
             self.log.push(format!("search {NEAR_BUILDING_RANGE} {NEAR_BUILDING_KIND} {}", taken.len()));
             match self.footprint_units.iter().copied().find(|r| !taken.contains(r)) {
                 Some(found) => (found, None),
                 None => (0, taken.last().copied()),
             }
         }
-        fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool {
+        fn assign_mine(&mut self, search: &mut MineSearch, resource: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::build::BuildHost;
-            search.owner.get_or_insert_with(|| self.build_unit(search.worker).player);
+            search.owner.get_or_insert_with(|| self.build_unit(search.worker, sim_world).player);
             if resource == 0 || (self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3) {
                 return false;
             }
-            self.assign_gather(search.worker, resource, search.storage);
+            self.assign_gather(search.worker, resource, search.storage, sim_world);
             true
         }
     }
@@ -478,7 +478,8 @@ mod tests {
         let mut expected = ee_base::random::LcgRandom::default();
         for count in 0..32u64 {
             let mut mines: Vec<_> = (1..=count).collect();
-            let first = order.first(&store, &mines);
+            let first =
+                (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| order.first(&store, &mines, world));
             crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
             assert_eq!(first, mines.first().copied());
             assert_eq!(store.shared().random.seed(), expected.seed);
@@ -487,12 +488,13 @@ mod tests {
 
     #[test]
     fn a_ready_farm_is_gathered_and_another_repaired() {
+        let sim_world = &mut crate::World::new();
         let mut w = World::default();
         *w.unit(0xf1) = EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
         *w.unit(0xf2) =
             EeUnitsBuildUnit { built: true, hit_points: 4, max_hit_points: 5, player: 0x50, ..Default::default() };
-        work_farm(&mut w, 0xf1, 0xa);
-        work_farm(&mut w, 0xf2, 0xa);
+        work_farm(&mut w, 0xf1, 0xa, sim_world);
+        work_farm(&mut w, 0xf2, 0xa, sim_world);
         assert_eq!(
             w.log,
             [
@@ -510,6 +512,7 @@ mod tests {
 
     #[test]
     fn the_nearest_free_farm_is_tended() {
+        let sim_world = &mut crate::World::new();
         let mut w = World::default();
         w.radius_units = vec![0x10];
         *w.unit(0x10) = EeUnitsBuildUnit { complex: 0x10, ..Default::default() };
@@ -518,7 +521,7 @@ mod tests {
         for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)] {
             *w.unit(f) = EeUnitsBuildUnit { complex: f, tile_x: x, tile_y: 10, built: true, ..Default::default() };
         }
-        tend_next_farm(&mut w, 0xa, 0xf0);
+        tend_next_farm(&mut w, 0xa, 0xf0, sim_world);
         assert!(w.log.contains(&"new gather 22 0 false".to_string()), "{:?}", w.log);
     }
 
@@ -537,13 +540,14 @@ mod tests {
 
     #[test]
     fn a_mine_at_its_limit_is_passed_over_then_one_drawn() {
+        let sim_world = &mut crate::World::new();
         let mut w = World::default();
         w.footprint_units = vec![0x31, 0x32];
         w.users = 3;
         for m in [0x31, 0x32] {
             *w.unit(m) = EeUnitsBuildUnit { unit_class: 0x900, ..Default::default() };
         }
-        gather_near_building(&mut w, 0xa, 0xb);
+        gather_near_building(&mut w, 0xa, 0xb, sim_world);
         // two first searches (the original's repeat only when the first finds none: here one), each rejection a search
         assert_eq!(w.log.iter().filter(|l| l.starts_with("search")).count(), 3, "{:?}", w.log);
         assert!(w.log.contains(&"new gather 32 b false".to_string()), "{:?}", w.log);

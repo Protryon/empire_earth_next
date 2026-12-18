@@ -118,11 +118,11 @@ const GROUP_BUTTONS: u32 = 0xd4;
 /// The game's calls of the hot keys.
 pub trait HotKeyHost {
     /// `EE_SCREENS_GAME_*` / `EE_SCREENS_OP_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
     /// The current player's units (the aircraft's snapshot with the distances).
-    fn units(&mut self, aircraft: bool) -> Vec<EeScreensHotKeyUnit>;
+    fn units(&mut self, aircraft: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit>;
     /// Centre on the selected record after issuing the local selection command.
-    fn center(&mut self, index: usize);
+    fn center(&mut self, index: usize, sim_world: &mut ee_sim::World);
 }
 
 /// The unit selection's arguments of a code.
@@ -147,21 +147,21 @@ impl IdleUnit {
     }
 
     /// The HUD captures Shift on click. A later key release must not change an add into a replacement.
-    pub(crate) fn select(self, h: &mut impl HotKeyHost, shift: bool) {
-        select_units(h, self.event(), Some(shift));
+    pub(crate) fn select(self, h: &mut impl HotKeyHost, shift: bool, sim_world: &mut ee_sim::World) {
+        select_units(h, self.event(), Some(shift), sim_world);
     }
 }
 
 /// `EEUIEHKUnitSelection`: the hot key's units (idle citizens, idle military, town centres and capitols, or a unit
 /// type; granaries take improved ones too); the next one by id after the selection's highest (or the lowest
 /// unselected, or the lowest) with the camera on it, or all of them; Shift adds to the selection.
-fn select_units<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, shift: Option<bool>) {
+fn select_units<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, shift: Option<bool>, sim_world: &mut ee_sim::World) {
     let (unit_type, idle_workers, idle_military, select_all) = unit_selection(event);
-    h.call(EE_SCREENS_GAME_HK_UPDATE_SELECTION, 0, 0, 0);
+    h.call(EE_SCREENS_GAME_HK_UPDATE_SELECTION, 0, 0, 0, sim_world);
     let special = unit_type == TYPE_TOWN_CENTER;
     // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
     let mut units: Vec<(usize, u32, bool)> = Vec::new();
-    let all = h.units(false);
+    let all = h.units(false, sim_world);
     let want = EE_SCREENS_HK_F_COMPLEX | EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE;
     for (i, u) in all.iter().enumerate().filter(|(_, u)| u.flags & want == want) {
         let entry = (i, u.complex_id, u.flags & EE_SCREENS_HK_F_SELECTED != 0);
@@ -185,7 +185,7 @@ fn select_units<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, shift: Option<boo
     if units.is_empty() {
         return;
     }
-    h.call(EE_SCREENS_GAME_HK_RESET_SAVED, 0, 0, 0);
+    h.call(EE_SCREENS_GAME_HK_RESET_SAVED, 0, 0, 0, sim_world);
     let selection: Vec<(usize, u32)> = if !select_all {
         let (mut lowest_selected, mut highest_selected, mut lowest_unselected) = (None, None, None);
         let id = |u: Option<(usize, u32)>| u.map(|(_, id)| id);
@@ -216,16 +216,16 @@ fn select_units<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, shift: Option<boo
     } else {
         units.iter().rev().map(|&(i, uid, _)| (i, uid)).collect()
     };
-    let add = shift.unwrap_or_else(|| h.call(EE_SCREENS_GAME_HK_SHIFT, 0, 0, 0) as i32 > 0);
+    let add = shift.unwrap_or_else(|| h.call(EE_SCREENS_GAME_HK_SHIFT, 0, 0, 0, sim_world) as i32 > 0);
     // the original popped its selection from the back
     for (count, &(i, uid)) in selection.iter().rev().enumerate() {
         if !add && count == 0 {
-            h.call(EE_SCREENS_GAME_HK_SELECT_UNIT, uid, 0, 0);
+            h.call(EE_SCREENS_GAME_HK_SELECT_UNIT, uid, 0, 0, sim_world);
             if !select_all {
-                h.center(i);
+                h.center(i, sim_world);
             }
         } else {
-            h.call(EE_SCREENS_GAME_HK_ADD_UNIT, uid, 0, 0);
+            h.call(EE_SCREENS_GAME_HK_ADD_UNIT, uid, 0, 0, sim_world);
         }
     }
 }
@@ -262,9 +262,9 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: u32) -> bool {
 
 /// `EEUIESelectClosestAircraft`: the matching aircraft closest to the point under the view's centre (Shift: one not
 /// yet selected, added); the hot key alarm when there is none.
-fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: u32) {
-    let replace = h.call(EE_SCREENS_GAME_HK_SHIFT, 0, 0, 0) == 0;
-    let units = h.units(true);
+fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: u32, sim_world: &mut ee_sim::World) {
+    let replace = h.call(EE_SCREENS_GAME_HK_SHIFT, 0, 0, 0, sim_world) == 0;
+    let units = h.units(true, sim_world);
     let mut closest: Option<(u32, f32)> = None;
     for u in &units {
         if !selectable_aircraft(u, kind) || (!replace && u.flags & EE_SCREENS_HK_F_SELECTED != 0) {
@@ -276,38 +276,38 @@ fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: u32) {
         }
     }
     match closest {
-        Some((id, _)) if replace => h.call(EE_SCREENS_GAME_HK_SELECT_UNIT, id, 0, 0),
-        Some((id, _)) => h.call(EE_SCREENS_GAME_HK_ADD_UNIT, id, 0, 0),
-        None => h.call(EE_SCREENS_GAME_HK_ALARM, 0, 0, 0),
+        Some((id, _)) if replace => h.call(EE_SCREENS_GAME_HK_SELECT_UNIT, id, 0, 0, sim_world),
+        Some((id, _)) => h.call(EE_SCREENS_GAME_HK_ADD_UNIT, id, 0, 0, sim_world),
+        None => h.call(EE_SCREENS_GAME_HK_ALARM, 0, 0, 0, sim_world),
     };
 }
 
 /// One of the hot key events; `None` for another form's, else its `ProcessEvent` result (always `kErrorOK`).
-pub fn dispatch<H: HotKeyHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
+pub fn dispatch<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !is_hot_key_event(event) {
         return None;
     }
     let group = |base: u32| (base..base + GROUPS).contains(&event).then(|| event - base);
-    let saved = |h: &mut H, kind: u32, g: u32, flag: u32| {
-        h.call(EE_SCREENS_GAME_HK_UPDATE_SELECTION, 0, 0, 0);
-        h.call(EE_SCREENS_GAME_HK_RESET_SAVED, 0, 0, 0);
-        h.call(EE_SCREENS_GAME_HK_GROUP, kind, g, flag);
+    let saved = |h: &mut H, kind: u32, g: u32, flag: u32, sim_world: &mut ee_sim::World| {
+        h.call(EE_SCREENS_GAME_HK_UPDATE_SELECTION, 0, 0, 0, sim_world);
+        h.call(EE_SCREENS_GAME_HK_RESET_SAVED, 0, 0, 0, sim_world);
+        h.call(EE_SCREENS_GAME_HK_GROUP, kind, g, flag, sim_world);
     };
     if let Some(g) = group(EE_SCREENS_HK_SELECT_GROUP) {
-        saved(h, 0, g, 0);
+        saved(h, 0, g, 0, sim_world);
     } else if let Some(g) = group(EE_SCREENS_HK_SELECT_GROUP_ADD) {
-        saved(h, 0, g, 1);
+        saved(h, 0, g, 1, sim_world);
     } else if let Some(g) = group(EE_SCREENS_HK_ADD_TO_GROUP) {
-        saved(h, 1, g, 0);
+        saved(h, 1, g, 0, sim_world);
     } else if let Some(g) = group(EE_SCREENS_HK_CREATE_GROUP) {
-        saved(h, 2, g, 0);
-        h.call(EE_SCREENS_OP_HK_GROUP_BUTTON, GROUP_BUTTONS + g, 0, 0);
+        saved(h, 2, g, 0, sim_world);
+        h.call(EE_SCREENS_OP_HK_GROUP_BUTTON, GROUP_BUTTONS + g, 0, 0, sim_world);
     } else if event == EE_SCREENS_HK_PLAYER_EVENT {
-        h.call(EE_SCREENS_GAME_HK_PLAYER_EVENT, 0, 0, 0);
+        h.call(EE_SCREENS_GAME_HK_PLAYER_EVENT, 0, 0, 0, sim_world);
     } else if (EE_SCREENS_HK_AIRCRAFT..EE_SCREENS_HK_AIRCRAFT + AIRCRAFT_KINDS).contains(&event) {
-        select_aircraft(h, event - EE_SCREENS_HK_AIRCRAFT);
+        select_aircraft(h, event - EE_SCREENS_HK_AIRCRAFT, sim_world);
     } else {
-        select_units(h, event, None);
+        select_units(h, event, None, sim_world);
     }
     Some(0)
 }

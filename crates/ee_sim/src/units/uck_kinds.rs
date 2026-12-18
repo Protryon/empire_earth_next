@@ -387,51 +387,78 @@ pub mod game {
             crate::units::uc_rest::game::base_ring(world, objects, corners, append, tiles);
         }
     }
-    pub fn action_changed_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-        action_in_scope_in(owner, CaptureScope::default(), class, unit);
+    pub fn action_changed_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        action_in_scope_in(owner, CaptureScope::default(), class, unit, sim_world);
     }
     pub(crate) fn action_in_scope_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
         scope: CaptureScope,
         class: u64,
         unit: u64,
+        sim_world: &mut crate::World,
     ) {
-        change_for(owner, unit, Some(class)).deliver_in(owner, scope);
+        change_for(owner, unit, Some(class), sim_world).deliver_in(owner, scope, sim_world);
     }
 
     /// A supplied dispatch class may differ from the unit's current class.
-    fn change_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, class: Option<u64>) -> ActionChange {
-        crate::units::unit_queries::UnitQueries { unit, class: class.unwrap_or(0) }
-            .inspect_target_for(owner, |target| {
-                ActionChange::read(if class.is_some() { target } else { target.current_class() })
-            })
+    fn change_for(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        class: Option<u64>,
+        sim_world: &crate::World,
+    ) -> ActionChange {
+        crate::units::unit_queries::UnitQueries { unit, class: class.unwrap_or(0) }.inspect_target_for(
+            owner,
+            |target| ActionChange::read(if class.is_some() { target } else { target.current_class() }),
+            sim_world,
+        )
     }
 
     /// Re-read the current action after a unit callback. Rerouted planes
     /// still dispatch the base action when their class has disappeared.
-    pub(crate) fn current_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, require_class: bool) {
-        let change = change_for(owner, unit, None);
+    pub(crate) fn current_action(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        require_class: bool,
+        sim_world: &mut crate::World,
+    ) {
+        let change = change_for(owner, unit, None, sim_world);
         if !require_class || change.class != 0 {
-            change.deliver(owner);
+            change.deliver(owner, sim_world);
         }
     }
 
     impl ActionChange {
-        pub(crate) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-            self.deliver_in(owner, CaptureScope::default());
+        pub(crate) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+            self.deliver_in(owner, CaptureScope::default(), sim_world);
         }
-        fn deliver_in(self, owner: &dyn crate::world::game_hooks::GameWorld, scope: CaptureScope) {
+        fn deliver_in(
+            self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            scope: CaptureScope,
+            sim_world: &mut crate::World,
+        ) {
             let kind = match self.action {
-                Action::Sequence(sequence) => return self.entry.run(owner, self.class, sequence),
+                Action::Sequence(sequence) => return self.entry.run(owner, self.class, sequence, sim_world),
                 Action::Missile => shots::Action::Missile,
                 Action::Projectile => shots::Action::Projectile,
             };
-            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind);
+            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind, sim_world);
         }
     }
 
-    pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-        action_changed_in(owner, class, unit);
+    pub(crate) fn action_for_owner(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        action_changed_in(owner, class, unit, sim_world);
     }
 
     /// The tick already selected the update in the last AI phase, or at slot
@@ -439,6 +466,7 @@ pub mod game {
     pub(in crate::units) fn run_update(
         owner: &dyn crate::world::game_hooks::GameWorld,
         update: ClassUpdate,
+        sim_world: &mut crate::World,
     ) -> Option<crate::units::update_steps::Sequence> {
         let unit = update.target.unit;
         let class = update.class;
@@ -452,8 +480,8 @@ pub mod game {
                 });
             }
             Update::Priest => {
-                if ucb_release::priest_update(&mut Game::for_owner(owner), class, unit) {
-                    crate::units::ucp_people::game::convert_due(owner, class, unit);
+                if ucb_release::priest_update(&mut Game::for_owner(owner), class, unit, sim_world) {
+                    crate::units::ucp_people::game::convert_due(owner, class, unit, sim_world);
                 }
             }
             kind @ (Update::Torpedo | Update::Missile | Update::Bomb | Update::Projectile) => {
@@ -462,15 +490,20 @@ pub mod game {
                     Update::Missile => crate::combat::shots::FlightTimer::Missile,
                     _ => crate::combat::shots::FlightTimer::Projectile,
                 };
-                update.shot.expect("shot update").run(owner, class, unit, update.capture.as_deref(), tick);
+                update.shot.expect("shot update").run(owner, class, unit, update.capture.as_deref(), tick, sim_world);
             }
-            Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit),
+            Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit, sim_world),
             Update::None => {}
         }
         None
     }
 
-    pub(crate) fn update_effects(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    pub(crate) fn update_effects(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
         use crate::units::uc_view::ClassEffect;
         enum Emission {
             Trail(ClassEffect),
@@ -478,49 +511,53 @@ pub mod game {
             Projectile(ucs_shots::ProjectileEffects),
         }
         // Release the arena before consulting detail settings or emitting anything.
-        let effect = (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target_for(owner, |target| {
-            let ctx = target.dispatch()?;
-            let cls = &ctx.class.fields;
-            let effect = effect_for(class_kinds_of(cls.mCategory));
-            let links = &ctx.class.links;
-            match effect {
-                Effect::None => return None,
-                Effect::Projectile => {
-                    return ucs_shots::ProjectileEffects::read(ctx.world, ctx.unit?, ctx.class)
-                        .map(Emission::Projectile)
-                }
-                Effect::Trail => {
-                    let trail = links.mTrailEffect;
-                    if trail.is_null() {
-                        return None;
+        let effect = (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target_for(
+            owner,
+            |target| {
+                let ctx = target.dispatch()?;
+                let cls = &ctx.class.fields;
+                let effect = effect_for(class_kinds_of(cls.mCategory));
+                let links = &ctx.class.links;
+                match effect {
+                    Effect::None => return None,
+                    Effect::Projectile => {
+                        return ucs_shots::ProjectileEffects::read(ctx.world, ctx.unit?, ctx.class)
+                            .map(Emission::Projectile)
                     }
-                    let u = ctx.unit?;
-                    return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
-                        .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail.raw() as u64)));
+                    Effect::Trail => {
+                        let trail = links.mTrailEffect;
+                        if trail.is_null() {
+                            return None;
+                        }
+                        let u = ctx.unit?;
+                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                            .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail.raw() as u64)));
+                    }
+                    Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
+                    _ => {}
                 }
-                Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
-                _ => {}
-            }
-            let ripple = links.mRippleEffect;
-            if ripple.is_null() {
-                return None;
-            }
-            let u = ctx.unit?;
-            let hp = u.unit.mHitPoints;
-            let due = match effect {
-                Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
-                Effect::Land => hp > 0,
-                _ => hp != 0,
-            };
-            due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple.raw() as u64)))
-        });
+                let ripple = links.mRippleEffect;
+                if ripple.is_null() {
+                    return None;
+                }
+                let u = ctx.unit?;
+                let hp = u.unit.mHitPoints;
+                let due = match effect {
+                    Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
+                    Effect::Land => hp > 0,
+                    _ => hp != 0,
+                };
+                due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple.raw() as u64)))
+            },
+            sim_world,
+        );
         match effect {
-            Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit),
+            Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit, sim_world),
             Some(Emission::Trail(link)) if link.detailed() => {
-                crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit)
+                crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit, sim_world)
             }
             Some(Emission::Ripples(link)) if link.detailed() => {
-                crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit)
+                crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit, sim_world)
             }
             _ => {}
         }

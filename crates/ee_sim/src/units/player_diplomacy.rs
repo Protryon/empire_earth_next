@@ -207,9 +207,16 @@ pub enum SightScope {
 
 pub trait Diplomacy {
     type Records<'w>: Relations;
-    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
-    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, scope: SightScope);
-    fn clear_view(&mut self);
+    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R, sim_world: &mut crate::World) -> R;
+    fn sight(
+        &mut self,
+        session: &dyn GameWorld,
+        player: u64,
+        on: bool,
+        scope: SightScope,
+        sim_world: &mut crate::World,
+    );
+    fn clear_view(&mut self, sim_world: &mut crate::World);
 }
 
 impl PlayerEdit<'_> {
@@ -309,20 +316,28 @@ fn next_affected(mut previous: u64, mut step: impl FnMut(u64) -> Option<(u64, bo
 
 impl Diplomacy for EeUnitsPlayerRefs<'_> {
     type Records<'w> = PlayerEdit<'w>;
-    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        PlayerEdit::run(self.owner, self.player as u64, body)
+    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R, sim_world: &mut crate::World) -> R {
+        PlayerEdit::run(self.owner, self.player as u64, body, sim_world)
     }
-    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, scope: SightScope) {
+    fn sight(
+        &mut self,
+        session: &dyn GameWorld,
+        player: u64,
+        on: bool,
+        scope: SightScope,
+        sim_world: &mut crate::World,
+    ) {
         let player = self.resolve(player);
-        SightChange::Sweep { on, scope }.run(self, session, player);
+        SightChange::Sweep { on, scope }.run(self, session, player, sim_world);
     }
-    fn clear_view(&mut self) {
+    fn clear_view(&mut self, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.owner),
             self.resolve(0),
             0,
             true,
+            sim_world,
         );
         #[cfg(test)]
         unreachable!("test uses a diplomacy host")
@@ -394,7 +409,13 @@ enum SightChange {
 }
 
 impl SightChange {
-    fn run(self, host: &mut (impl PlayerHost + ?Sized), session: &dyn GameWorld, player: u64) {
+    fn run(
+        self,
+        host: &mut (impl PlayerHost + ?Sized),
+        session: &dyn GameWorld,
+        player: u64,
+        sim_world: &mut crate::World,
+    ) {
         use super::player_events::EventBatch;
         use std::ops::ControlFlow::{Break, Continue};
         let (mut on, scope) = match self {
@@ -405,41 +426,46 @@ impl SightChange {
         let mut previous = Some(0);
         let mut events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
         loop {
-            let step = PlayerEdit::run(session, player, |r| {
-                // Check once before removing any sight. A nested callback may
-                // change the flag, but the requested transition must finish.
-                if let Self::Sharing(flag) = self {
-                    if !on
-                        && previous == Some(0)
-                        && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
-                    {
-                        return None;
+            let step = PlayerEdit::run(
+                session,
+                player,
+                |r| {
+                    // Check once before removing any sight. A nested callback may
+                    // change the flag, but the requested transition must finish.
+                    if let Self::Sharing(flag) = self {
+                        if !on
+                            && previous == Some(0)
+                            && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
+                        {
+                            return None;
+                        }
                     }
-                }
-                loop {
-                    // Once event delivery begins, a callback cannot restart the unit walk.
-                    previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
-                    if let Some(unit) = previous {
-                        return Some(Continue(unit));
+                    loop {
+                        // Once event delivery begins, a callback cannot restart the unit walk.
+                        previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
+                        if let Some(unit) = previous {
+                            return Some(Continue(unit));
+                        }
+                        if let Some(boundary) = events.as_mut().and_then(|batch| batch.advance(r.world)) {
+                            return Some(Break(boundary));
+                        }
+                        // The last removal, the relationship change and the first
+                        // restore scan share a borrow. Only LOS sweeps touch events.
+                        match self {
+                            Self::Sharing(flag) if !on => r.share_sight(flag),
+                            Self::Sharer { other, add } if !on => r.set_sharer(other, add),
+                            _ => return None,
+                        }
+                        on = true;
+                        previous = Some(0);
+                        events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
                     }
-                    if let Some(boundary) = events.as_mut().and_then(|batch| batch.advance(r.world)) {
-                        return Some(Break(boundary));
-                    }
-                    // The last removal, the relationship change and the first
-                    // restore scan share a borrow. Only LOS sweeps touch events.
-                    match self {
-                        Self::Sharing(flag) if !on => r.share_sight(flag),
-                        Self::Sharer { other, add } if !on => r.set_sharer(other, add),
-                        _ => return None,
-                    }
-                    on = true;
-                    previous = Some(0);
-                    events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
-                }
-            });
+                },
+                sim_world,
+            );
             match step {
-                Some(Continue(unit)) => host.complex_sight(session, unit, on),
-                Some(Break(boundary)) => boundary.deliver(session),
+                Some(Continue(unit)) => host.complex_sight(session, unit, on, sim_world),
+                Some(Break(boundary)) => boundary.deliver(session, sim_world),
                 None => break,
             }
         }
@@ -455,21 +481,28 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        sim_world: &mut crate::World,
     ) -> Option<TeamChange> {
         let edit = StanceEdit { other, stance };
-        let (allied, action) = self.h.relations(|r| edit.start(r, map, ids[1]));
-        self.finish_stance(owner, edit, action, redraw);
-        self.reconcile_stance(ids, edit, allied)
+        let (allied, action) = self.h.relations(|r| edit.start(r, map, ids[1]), sim_world);
+        self.finish_stance(owner, edit, action, redraw, sim_world);
+        self.reconcile_stance(ids, edit, allied, sim_world)
     }
 
-    fn reconcile_stance(&mut self, [a, b]: [u32; 2], edit: StanceEdit, allied: bool) -> Option<TeamChange> {
+    fn reconcile_stance(
+        &mut self,
+        [a, b]: [u32; 2],
+        edit: StanceEdit,
+        allied: bool,
+        sim_world: &mut crate::World,
+    ) -> Option<TeamChange> {
         let StanceEdit { other, stance } = edit;
         if allied == (stance == 0) {
             return None;
         }
         let change = if stance == 0 { TeamChange::Ally(a, b) } else { TeamChange::Break(a, b) };
-        self.h.relations(|r| r.reconcile(other, change)).then_some(change)
+        self.h.relations(|r| r.reconcile(other, change), sim_world).then_some(change)
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
@@ -479,11 +512,12 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        sim_world: &mut crate::World,
     ) {
         let edit = StanceEdit { other, stance };
-        let action = self.h.relations(|r| edit.begin(r, map));
-        self.finish_stance(owner, edit, action, redraw);
+        let action = self.h.relations(|r| edit.begin(r, map), sim_world);
+        self.finish_stance(owner, edit, action, redraw, sim_world);
     }
 
     fn finish_stance(
@@ -491,7 +525,8 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         owner: &dyn GameWorld,
         edit: StanceEdit,
         mut action: StanceAction,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        sim_world: &mut crate::World,
     ) {
         let StanceEdit { other, stance } = edit;
         let joining = stance == 0;
@@ -500,40 +535,49 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                 StanceAction::Unchanged => break,
                 StanceAction::Share { count, me, target } => {
                     for _ in 0..count {
-                        self.h.request_sharing(owner, other, !joining);
+                        self.h.request_sharing(owner, other, !joining, sim_world);
                     }
-                    self.h.relations(|r| {
-                        let reciprocal = r.view(other, me).stance;
-                        edit.after_sharing(r, target, reciprocal)
-                    })
+                    self.h.relations(
+                        |r| {
+                            let reciprocal = r.view(other, me).stance;
+                            edit.after_sharing(r, target, reciprocal)
+                        },
+                        sim_world,
+                    )
                 }
                 StanceAction::Sight { target } => {
                     let scope = if joining { SightScope::UnitsAndEvents } else { SightScope::Units };
                     for p in [0, other] {
-                        self.h.sight(owner, p, false, scope);
+                        self.h.sight(owner, p, false, scope, sim_world);
                     }
-                    self.h.relations(|r| {
-                        r.ally(0, other, joining);
-                        r.ally(other, 0, joining);
-                        r.store_stance(target, stance, StancePhase::BeforeSight);
-                    });
+                    self.h.relations(
+                        |r| {
+                            r.ally(0, other, joining);
+                            r.ally(other, 0, joining);
+                            r.store_stance(target, stance, StancePhase::BeforeSight);
+                        },
+                        sim_world,
+                    );
                     for p in [0, other] {
-                        self.h.sight(owner, p, true, scope);
+                        self.h.sight(owner, p, true, scope, sim_world);
                     }
-                    self.h.relations(|r| {
-                        if !joining && r.viewing(other) {
-                            StanceAction::Clear { target }
-                        } else {
-                            edit.publish(r, target)
-                        }
-                    })
+                    self.h.relations(
+                        |r| {
+                            if !joining && r.viewing(other) {
+                                StanceAction::Clear { target }
+                            } else {
+                                edit.publish(r, target)
+                            }
+                        },
+                        sim_world,
+                    )
                 }
                 StanceAction::Clear { target } => {
-                    self.h.clear_view();
-                    self.h.relations(|r| edit.publish(r, target))
+                    self.h.clear_view(sim_world);
+                    self.h.relations(|r| edit.publish(r, target), sim_world)
                 }
                 StanceAction::Redraw(minimap) => {
-                    redraw(self.h, minimap);
+                    redraw(self.h, minimap, sim_world);
                     break;
                 }
             }
@@ -542,32 +586,38 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
     /// buildings' sight off before and on after.
-    pub fn sight_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+    pub fn sight_sharer(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        other: u64,
+        add: bool,
+        sim_world: &mut crate::World,
+    ) {
         if let super::player::PlayerBacking::World(player) = self.backing {
             if std::ptr::addr_eq(self.h.live().owner, owner) {
-                SightChange::Sharer { other, add }.run(self.h, owner, player);
+                SightChange::Sharer { other, add }.run(self.h, owner, player, sim_world);
                 return;
             }
         }
         // A separate sight session cannot edit the player's own lists.
-        self.h.sight(owner, 0, false, SightScope::Land);
-        self.h.relations(|r| r.set_sharer(other, add));
-        self.h.sight(owner, 0, true, SightScope::Land);
+        self.h.sight(owner, 0, false, SightScope::Land, sim_world);
+        self.h.relations(|r| r.set_sharer(other, add), sim_world);
+        self.h.sight(owner, 0, true, SightScope::Land, sim_world);
     }
 
     /// `SetSharedLOS`: on a change, every unit's sight and the events off, the flag, then on again.
-    pub fn set_shared_los(&mut self, flag: bool) {
+    pub fn set_shared_los(&mut self, flag: bool, sim_world: &mut crate::World) {
         #[cfg(test)]
         if let super::player::PlayerBacking::Test { saved, .. } = &self.backing {
             let session = &super::player::UnusedWorld;
             if saved.borrow().mSharedLOS != flag {
-                self.h.sight(session, 0, false, SightScope::UnitsAndEvents);
-                self.h.relations(|r| r.share_sight(flag));
-                self.h.sight(session, 0, true, SightScope::UnitsAndEvents);
+                self.h.sight(session, 0, false, SightScope::UnitsAndEvents, sim_world);
+                self.h.relations(|r| r.share_sight(flag), sim_world);
+                self.h.sight(session, 0, true, SightScope::UnitsAndEvents, sim_world);
             }
             return;
         }
-        set_shared_los(self.h.live(), flag);
+        set_shared_los(self.h.live(), flag, sim_world);
     }
 }
 
@@ -592,11 +642,16 @@ pub struct PendingStance {
 }
 
 impl PendingStance {
-    pub fn finish(self, owner: &dyn GameWorld, redraw: impl FnOnce(Option<Arc<MiniMap>>)) {
+    pub fn finish(
+        self,
+        owner: &dyn GameWorld,
+        redraw: impl FnOnce(Option<Arc<MiniMap>>, &mut crate::World),
+        sim_world: &mut crate::World,
+    ) {
         let refs = crate::units::player::refs_of(owner, self.sender).expect("live player");
         with_ref(&refs, |player| {
-            player.finish_stance(owner, self.edit, self.action, |_, minimap| redraw(minimap));
-            player.reconcile_stance(self.ids, self.edit, self.allied);
+            player.finish_stance(owner, self.edit, self.action, |_, minimap, world| redraw(minimap, world), sim_world);
+            player.reconcile_stance(self.ids, self.edit, self.allied, sim_world);
         });
     }
 }
@@ -610,11 +665,16 @@ impl WorldStance {
     }
 
     /// Game and scenario orders still redraw synchronously before team reconciliation.
-    pub fn apply_with_redraw(self, owner: &dyn GameWorld, redraw: impl FnOnce()) {
+    pub fn apply_with_redraw(
+        self,
+        owner: &dyn GameWorld,
+        redraw: impl FnOnce(&mut crate::World),
+        sim_world: &mut crate::World,
+    ) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
-            player.change_stance(owner, ids, players[1], stance, map, |_, _| redraw());
+            player.change_stance(owner, ids, players[1], stance, map, |_, _, sim_world| redraw(sim_world), sim_world);
         });
     }
 }
@@ -625,14 +685,15 @@ pub fn set_stance(
     other: u64,
     stance: u32,
     map: bool,
-    redraw: impl FnOnce(),
+    redraw: impl FnOnce(&crate::World),
+    sim_world: &mut crate::World,
 ) {
-    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, _| redraw()))
+    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, _, world| redraw(world), sim_world))
 }
 
-pub fn set_shared_los(refs: &EeUnitsPlayerRefs<'_>, enabled: bool) {
+pub fn set_shared_los(refs: &EeUnitsPlayerRefs<'_>, enabled: bool, sim_world: &mut crate::World) {
     let mut host = *refs;
-    SightChange::Sharing(enabled).run(&mut host, refs.owner, refs.resolve(0));
+    SightChange::Sharing(enabled).run(&mut host, refs.owner, refs.resolve(0), sim_world);
 }
 
 #[cfg(test)]

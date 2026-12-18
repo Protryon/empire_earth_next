@@ -87,37 +87,37 @@ pub(crate) fn forget(form: Handle) {
 
 // Hold the recursive frame guard through each transition, releasing the
 // collection mutex before calling game code that can query the same stack.
-pub(crate) fn push(form: Handle) {
+pub(crate) fn push(form: Handle, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
     if world_form::get(form).is_some() {
-        layers::push(&mut Live, form as usize);
+        layers::push(&mut Live, form as usize, sim_world);
     }
 }
 
-pub(crate) fn pop() {
+pub(crate) fn pop(sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
-    layers::pop(&mut Live);
+    layers::pop(&mut Live, sim_world);
 }
 
-pub(crate) fn pop_to(form: Handle) {
+pub(crate) fn pop_to(form: Handle, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
-    layers::pop_to(&mut Live, form as usize);
+    layers::pop_to(&mut Live, form as usize, sim_world);
 }
 
-pub(crate) fn swap(form: Handle) {
+pub(crate) fn swap(form: Handle, sim_world: &mut ee_sim::World) {
     let _guard = FrameGuard::hold();
     if world_form::get(form).is_some() {
-        layers::swap_form(&mut Live, form as usize);
+        layers::swap_form(&mut Live, form as usize, sim_world);
     }
 }
 
 struct Live;
 
 impl Live {
-    fn notify(&self, form: usize, slot: Slot) {
+    fn notify(&self, form: usize, slot: Slot, sim_world: &mut ee_sim::World) {
         if let Some(state) = world_form::get(handle(form)) {
             #[cfg(not(test))]
-            state.dispatch(slot);
+            state.dispatch(slot, sim_world);
             #[cfg(test)]
             match slot {
                 Slot::Open => state.open(),
@@ -162,17 +162,17 @@ impl layers::StackHost for Live {
     fn rect(&self, form: usize) -> UiRect {
         world_form::get(handle(form)).map_or_else(UiRect::default, |state| state.rectangle())
     }
-    fn open(&mut self, form: usize) {
-        self.notify(form, Slot::Open);
+    fn open(&mut self, form: usize, sim_world: &mut ee_sim::World) {
+        self.notify(form, Slot::Open, sim_world);
     }
-    fn close(&mut self, form: usize) {
-        self.notify(form, Slot::Close);
+    fn close(&mut self, form: usize, sim_world: &mut ee_sim::World) {
+        self.notify(form, Slot::Close, sim_world);
     }
-    fn activate(&mut self, form: usize) {
-        self.notify(form, Slot::Activate);
+    fn activate(&mut self, form: usize, sim_world: &mut ee_sim::World) {
+        self.notify(form, Slot::Activate, sim_world);
     }
-    fn deactivate(&mut self, form: usize) {
-        self.notify(form, Slot::Deactivate);
+    fn deactivate(&mut self, form: usize, sim_world: &mut ee_sim::World) {
+        self.notify(form, Slot::Deactivate, sim_world);
     }
     #[cfg(test)]
     fn forms_len(&self) -> usize {
@@ -199,6 +199,7 @@ mod tests {
 
     #[test]
     fn snapshots_preserve_stack_order_while_a_covering_world_hides_the_previous_one() {
+        let sim_world = &mut ee_sim::World::new();
         let mut first = 0u8;
         let mut second = 0u8;
         let a = NonNull::from(&mut first);
@@ -207,8 +208,8 @@ mod tests {
         world_form::register(b, world_form::FormSpec { form_id: 302, ..Default::default() });
         let a = a.as_ptr().cast();
         let b = b.as_ptr().cast();
-        push(a);
-        push(b);
+        push(a, sim_world);
+        push(b, sim_world);
         assert_eq!(stacked_forms(), [a as usize, b as usize]);
         assert_eq!(visible_forms(), [b as usize]);
         assert_eq!(stack_snapshot(), [(a, false), (b, true)]);
@@ -218,7 +219,7 @@ mod tests {
         finish_input();
         assert!(top_covered() && !input_requested());
         set_top_covered(false);
-        pop_to(a);
+        pop_to(a, sim_world);
         assert_eq!(visible_forms(), [a as usize]);
         forget(a);
         assert!(stack_snapshot().is_empty());

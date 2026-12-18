@@ -22,9 +22,9 @@ pub fn ee_screens_ui_construct(
     ptr
 }
 
-pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
+pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
     for queue in 0..3 {
-        crate::screens::actions_ffi::ee_screens_actions_clear(queue);
+        crate::screens::actions_ffi::ee_screens_actions_clear(queue, sim_world);
     }
     if let Some(owner) = UI.matching(rec) {
         owner.session.ui.unregister(&owner.posts);
@@ -77,36 +77,14 @@ pub(crate) fn manager_forms() {
 
 /// The UI thread loop's ops (`ee_screenscpp_ui_game`, `EE_SCREENS_UG_OP_*`) on the UI object, its thread's queue
 /// and the manager's record; None for the C++'s.
-pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
+pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
+    if let Some(result) = queue_op(ui, op, a) {
+        return Some(result);
+    }
     use crate::screens::ui_game::*;
     Some(match op {
-        EE_SCREENS_UG_OP_QUITTING => {
-            UI.matching(ui.cast()).is_none_or(|r| r.mIsQuitting.load(Ordering::Acquire)) as i64
-        }
-        EE_SCREENS_UG_OP_UPDATING => {
-            UI.matching(ui.cast()).is_some_and(|r| r.mIsUpdating.load(Ordering::Acquire) != 0) as i64
-        }
-        EE_SCREENS_UG_OP_QUEUE_LOCK => {
-            if let Some(rec) = UI.matching(ui.cast()) {
-                if let Some(thread) = &rec.mThread {
-                    let lock = thread.message_lock();
-                    if a != 0 {
-                        lock.enter()
-                    } else {
-                        lock.leave()
-                    }
-                }
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_TIME => ee_base::time::current_time() as i64,
-        EE_SCREENS_UG_OP_SLEEP => {
-            ee_base::plat_core::time::sleep(a as u32);
-            0
-        }
-        EE_SCREENS_UG_OP_THREAD_NAME => 0,
         EE_SCREENS_UG_OP_ACTIONS_CLEAR => {
-            crate::screens::actions_ffi::ee_screens_actions_clear(a as u32);
+            crate::screens::actions_ffi::ee_screens_actions_clear(a as u32, sim_world);
             0
         }
         EE_SCREENS_UG_OP_B13D_OFF => {
@@ -119,7 +97,7 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UG_OP_SWAP_MAIN | EE_SCREENS_UG_OP_SWAP_EDITOR => {
             let form =
                 if op == EE_SCREENS_UG_OP_SWAP_MAIN { ui_objects::main_game_form() } else { ui_objects::editor_form() };
-            crate::iced_ui::swap_toolkit_form(form);
+            crate::iced_ui::swap_toolkit_form(form, sim_world);
             0
         }
         _ => return None,
@@ -128,7 +106,14 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
 
 /// The UI thread messages' ops (`ee_screenscpp_ui_message`, `EE_SCREENS_UI_OP_*`) on the UI object, the records
 /// and the UI thread's own Rust; None for the C++'s.
-pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn ui_message(
+    owner: &EeScreensUserInterfaceFields,
+    op: u32,
+    a: i64,
+    b: i64,
+    c: i64,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     use crate::screens::ui_game::*;
     use crate::screens::ui_game_ffi::GameHost;
     use crate::screens::ui_thread::*;
@@ -138,7 +123,7 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
     Some(match op {
         EE_SCREENS_UI_OP_PROCESS_EVENT => {
             if let Some(event) = UI.matching(ui.cast()).and_then(|rec| rec.take_event(a as usize)) {
-                event.process(0, b as usize);
+                event.process(0, b as usize, sim_world);
             }
             0
         }
@@ -178,35 +163,35 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
         }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
             // the file `post_load_saved_game` queued with the message
-            load_saved_game(game, crate::screens::ui15a_direct::take_posted_load());
+            load_saved_game(game, crate::screens::ui15a_direct::take_posted_load(), sim_world);
             0
         }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
-            save_and_test_scenario(game);
+            save_and_test_scenario(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_TEST_SCENARIO => {
-            test_scenario(game);
+            test_scenario(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CLOSE_EDITOR => {
-            close_scenario_editor(game);
+            close_scenario_editor(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_ENTER_EDITOR => {
-            enter_editor_request(game, a != 0);
+            enter_editor_request(game, a != 0, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CANCEL_GAME => {
-            cancel_game(game);
+            cancel_game(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_LOAD_FROM_EDITOR => {
-            start_loading_from_editor(game);
+            start_loading_from_editor(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_RESTART => {
-            restart_game(game);
+            restart_game(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {
@@ -224,21 +209,21 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
                 None
             };
             let civ = if shown { 0 } else { a };
-            show_civilization_builder(game, civ, editor, shown);
+            show_civilization_builder(game, civ, editor, shown, sim_world);
             0
         }
         EE_SCREENS_UI_OP_LAG => {
-            crate::screens::ui_game_ffi::ee_screens_ui_show_lag_status(a as u32, b != 0);
+            crate::screens::ui_game_ffi::ee_screens_ui_show_lag_status(a as u32, b != 0, sim_world);
             0
         }
         EE_SCREENS_UI_OP_LOBBY => {
             use crate::screens::lobby_form_ffi as lobby;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             match a {
-                0 => lobby::ee_screens_lobby_update_player(b as _, c as _),
-                1 => lobby::ee_screens_lobby_update_game_options(),
-                2 => lobby::ee_screens_lobby_show_transfer_progress(b as u8, c as u8),
-                _ => lobby::ee_screens_lobby_update_form(),
+                0 => lobby::ee_screens_lobby_update_player(b as _, c as _, sim_world),
+                1 => lobby::ee_screens_lobby_update_game_options(sim_world),
+                2 => lobby::ee_screens_lobby_show_transfer_progress(b as u8, c as u8, sim_world),
+                _ => lobby::ee_screens_lobby_update_form(sim_world),
             }
             0
         }
@@ -274,7 +259,7 @@ pub(crate) fn post_if_ui(message: u32) {
 
 /// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) that post to the UI thread or read and write the two
 /// records; None for the C++'s.
-pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
+pub(crate) fn screens(op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
     use crate::screens::ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST;
     use crate::screens::{chat::*, main_game::*, main_game_options::*, menus::*, save_load::*, scenario_screens::*};
     use crate::screens::{settings_form::*, splash::*};
@@ -292,7 +277,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         // the lobby's form is model-backed: its own posted event opens it (its model reset, its open event run)
         EE_SCREENS_OP_OPEN_FORM if a == crate::screens::lobby_form::LE_FORM_LOBBY => {
-            crate::screens::lobby_form_ffi::post_open();
+            crate::screens::lobby_form_ffi::post_open(sim_world);
             0
         }
         EE_SCREENS_OP_OPEN_FORM => {
@@ -344,6 +329,38 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             }
             0
         }
+        _ => return None,
+    })
+}
+
+pub(super) fn queue_op(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
+    use crate::screens::ui_game::*;
+    Some(match op {
+        EE_SCREENS_UG_OP_QUITTING => {
+            UI.matching(ui.cast()).is_none_or(|r| r.mIsQuitting.load(Ordering::Acquire)) as i64
+        }
+        EE_SCREENS_UG_OP_UPDATING => {
+            UI.matching(ui.cast()).is_some_and(|r| r.mIsUpdating.load(Ordering::Acquire) != 0) as i64
+        }
+        EE_SCREENS_UG_OP_QUEUE_LOCK => {
+            if let Some(rec) = UI.matching(ui.cast()) {
+                if let Some(thread) = &rec.mThread {
+                    let lock = thread.message_lock();
+                    if a != 0 {
+                        lock.enter()
+                    } else {
+                        lock.leave()
+                    }
+                }
+            }
+            0
+        }
+        EE_SCREENS_UG_OP_TIME => ee_base::time::current_time() as i64,
+        EE_SCREENS_UG_OP_SLEEP => {
+            ee_base::plat_core::time::sleep(a as u32);
+            0
+        }
+        EE_SCREENS_UG_OP_THREAD_NAME => 0,
         _ => return None,
     })
 }

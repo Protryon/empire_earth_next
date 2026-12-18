@@ -55,7 +55,7 @@ struct Host<'a> {
 }
 
 impl CursorHost for Host<'_> {
-    fn op(&mut self, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> i32 {
+    fn op(&mut self, op: u32, a: u32, b: u32, f: &mut [f32; 3], _sim_world: &mut ee_sim::World) -> i32 {
         let w = self.w;
         let sel = |i: u32| &w.units[i as usize].0;
         let cargo = |i: u32, j: u32| &w.units[i as usize].1[j as usize];
@@ -238,9 +238,9 @@ fn parse(line: &str) -> World {
     w
 }
 
-fn run(w: &World) -> (i32, String) {
+fn run(w: &World, sim_world: &mut ee_sim::World) -> (i32, String) {
     let mut h = Host { w, trace: String::new() };
-    let r = cursor_kind(&mut h);
+    let r = cursor_kind(&mut h, sim_world);
     (r, h.trace)
 }
 
@@ -249,10 +249,11 @@ const GOLDEN: &str = include_str!("../golden_cursor.txt");
 /// `build/sc21/cursor/driver.cpp 1 N golden`: the original's cursor kind and its predicate calls, per world.
 #[test]
 fn golden_cursor() {
+    let sim_world = &mut ee_sim::World::new();
     let mut n = 0;
     for (k, line) in GOLDEN.lines().enumerate() {
         let w = parse(line);
-        let (r, trace) = run(&w);
+        let (r, trace) = run(&w, sim_world);
         assert_eq!((r, trace.as_str()), (w.result, w.trace.as_str()), "case {k}: {line}");
         n += 1;
     }
@@ -312,29 +313,31 @@ fn soldier_world() -> World {
 
 #[test]
 fn military_over_an_enemy_by_range() {
+    let sim_world = &mut ee_sim::World::new();
     let mut w = soldier_world();
     // exactly the minimum range away: in range (>=)
-    assert_eq!(run(&w), (1, "pick 0;seen;targetable;attack 0;release;".to_string()));
+    assert_eq!(run(&w, sim_world), (1, "pick 0;seen;targetable;attack 0;release;".to_string()));
     w.aim = [1.5, 0.0, 0.0];
-    assert_eq!(run(&w).0, 3);
+    assert_eq!(run(&w, sim_world).0, 3);
     // unseen (allowed dead) with long range: 7
     w.aim = [3.0, 0.0, 0.0];
     w.flags = 0x8002;
     w.seen = false;
-    assert_eq!(run(&w).0, 7);
+    assert_eq!(run(&w, sim_world).0, 7);
     w.seen = true;
-    assert_eq!(run(&w).0, 1);
+    assert_eq!(run(&w, sim_world).0, 1);
 }
 
 #[test]
 fn nothing_without_a_live_first_or_outside_the_view() {
+    let sim_world = &mut ee_sim::World::new();
     let mut w = soldier_world();
     w.first = 2;
-    assert_eq!(run(&w), (0, String::new()));
+    assert_eq!(run(&w, sim_world), (0, String::new()));
     let mut w = soldier_world();
     w.in_view = false;
-    assert_eq!(run(&w), (0, String::new()));
+    assert_eq!(run(&w, sim_world), (0, String::new()));
     let mut w = soldier_world();
     w.t_disabled = true;
-    assert_eq!(run(&w), (2, "pick 0;seen;release;".to_string()));
+    assert_eq!(run(&w, sim_world), (2, "pick 0;seen;release;".to_string()));
 }

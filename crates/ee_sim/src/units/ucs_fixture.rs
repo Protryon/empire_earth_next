@@ -33,11 +33,11 @@ impl ShotHost for Mock {
     fn find_drop(&mut self, _: u64) -> (u64, [f32; 3]) {
         (self.shots.drop_target, [0.; 3])
     }
-    fn unload_first(&mut self, _: u64) -> u64 {
+    fn unload_first(&mut self, _: u64, _sim_world: &mut crate::World) -> u64 {
         self.shots.events.push(Event::Unload(self.shots.cargo));
         self.shots.cargo
     }
-    fn launch_cargo(&mut self, launch: super::CargoLaunch) {
+    fn launch_cargo(&mut self, launch: super::CargoLaunch, _sim_world: &mut crate::World) {
         let super::CargoLaunch { class, unit, target, at, cargo } = launch;
         assert_eq!((class, unit, at), (1, 2, [0.; 3]));
         self.shots.events.push(Event::Launch(target, cargo));
@@ -55,13 +55,13 @@ impl ShotHost for Mock {
     }
 }
 impl ImpactActions for Mock {
-    fn attack_ground(&mut self, _: u64, point: [f32; 3]) {
+    fn attack_ground(&mut self, _: u64, point: [f32; 3], _sim_world: &mut crate::World) {
         self.shots.events.push(Event::Attack(point));
     }
-    fn decal(&mut self, _: u64, _: [f32; 3]) {
+    fn decal(&mut self, _: u64, _: [f32; 3], _sim_world: &mut crate::World) {
         self.shots.events.push(Event::Decal);
     }
-    fn place(&mut self, _: u64, _: [f32; 3]) {
+    fn place(&mut self, _: u64, _: [f32; 3], _sim_world: &mut crate::World) {
         self.shots.events.push(Event::Place);
     }
 }

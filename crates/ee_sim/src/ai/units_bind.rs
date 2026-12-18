@@ -102,6 +102,45 @@ impl<'a, C: Copy> CommandState<'a, C> {
         Self { source: Cp { owner, ctx }, script: token.script_command(owner) }
     }
 
+    // Lua errors can longjmp. Call only with fully parsed arguments and
+    // finish dispatch before pushing any Lua results or charging the VM.
+    #[track_caller]
+    fn execute<R>(&self, run: impl FnOnce(&mut crate::World) -> R) -> R {
+        use crate::world::game_hooks::Access;
+        let at = std::panic::Location::caller();
+        match self.state().owner.access(at) {
+            Access::Connected { store, sink } => {
+                let (result, batch) = store.commit_at(at, run);
+                if let Some(batch) = batch {
+                    sink.deliver(batch);
+                }
+                result
+            }
+            Access::ScriptCommand(command) => command.store().write_at(at, run),
+            Access::Standalone(store) => store.write_at(at, run),
+            Access::StandaloneVm(_) => unreachable!("command requires a live script token"),
+            #[cfg(feature = "test-world")]
+            Access::Fixture => unreachable!("Lua requires a session"),
+        }
+    }
+
+    #[track_caller]
+    fn query<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+        use crate::world::game_hooks::Access;
+        let at = std::panic::Location::caller();
+        match self.state().owner.access(at) {
+            Access::Connected { store, .. } | Access::Standalone(store) => store.read_at(at, read),
+            Access::ScriptCommand(command) => command.store().read_at(at, read),
+            Access::StandaloneVm(_) => unreachable!("query requires a live script token"),
+            #[cfg(feature = "test-world")]
+            Access::Fixture => unreachable!("Lua requires a session"),
+        }
+    }
+
+    fn submit<N: PlayerMutation>(&self, notice: N) -> N::Output {
+        self.execute(|world| notice.apply_in(world))
+    }
+
     fn state(&self) -> Cp<'_, C> {
         let owner: &dyn crate::world::game_hooks::GameWorld = match &self.script {
             Some(command) => command,
@@ -120,7 +159,7 @@ impl<'a> StateRef<'a> {
     /// state generation, even if a callback later replaces the player.
     fn enter(l: LuaCtx<'a>, player: CpHandle, input: BindingInput<'_>) -> (Self, usize) {
         let (owner, token) = (l.owner(), l.token());
-        let (ctx, n) = CommandState::new(token, owner, player).state().notify(BindingEntry { player, input });
+        let (ctx, n) = CommandState::new(token, owner, player).submit(BindingEntry { player, input });
         (Self { ctx, owner, token }, n)
     }
 
@@ -175,7 +214,7 @@ impl<'a> StateRef<'a> {
     ) -> Option<Q::Output> {
         let admitted = crate::ai::lua_host::debit(l, amount);
         let query = if admitted { prepare() } else { None };
-        let result = CommandState::new(l.token(), l.owner(), player).state().notify(BindingQuery { player, query });
+        let result = CommandState::new(l.token(), l.owner(), player).submit(BindingQuery { player, query });
         if !admitted {
             crate::ai::lua_host::over_budget(l);
         }
@@ -189,15 +228,19 @@ impl<'a> StateRef<'a> {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.ctx.read_for(self.owner, f).expect("live UnitsState")
+        self.command().query(|world| self.read_in(f, world))
+    }
+
+    fn read_in<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R, world: &crate::World) -> R {
+        self.ctx.read_for(self.owner, f, world).expect("live UnitsState")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        self.command().state().notify(ScanState(self.ctx, f))
+        self.command().submit(ScanState(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.command().state().notify(EditState(self.ctx, f))
+        self.command().submit(EditState(self.ctx, f))
     }
 }
 
@@ -710,7 +753,7 @@ impl StateRef<'_> {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.command().state().notify(UpdateHeld { key: self.ctx, count, take, select })
+        self.command().submit(UpdateHeld { key: self.ctx, count, take, select })
     }
 }
 
@@ -1191,7 +1234,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let filter = read_filter(l, s, 1);
     let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let (tested, len) = s.command().state().notify(ResourceList { state: s.ctx, game: &g, filter, room });
+    let (tested, len) = s.command().submit(ResourceList { state: s.ctx, game: &g, filter, room });
     push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
@@ -1275,7 +1318,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        let (workers, room) = s.command().state().notify(ResourceRecord(g, u.handle()));
+        let (workers, room) = s.command().submit(ResourceRecord(g, u.handle()));
         set_int(l, c"workers", workers);
         set_bool(l, c"has_room", room);
         return;
@@ -1305,7 +1348,9 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    let attacker = host_ops::facts(s, g, report.record.gaia, own.then(|| u.id() as i32), &c, &mut f);
+    let attacker = s.command().execute(|sim_world| {
+        host_ops::facts(s, g, report.record.gaia, own.then(|| u.id() as i32), &c, &mut f, sim_world)
+    });
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -2048,7 +2093,7 @@ fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Seat<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    case_ops::exec(g, s, m, Some(CommandSelection::new(s.ctx, take_them)));
+    s.command().execute(|sim_world| case_ops::exec(g, s, m, Some(CommandSelection::new(s.ctx, take_them)), sim_world));
 }
 
 /// Only the plain ID array crosses Lua reads. Publish the input and
@@ -2323,25 +2368,33 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let (x, y) = (int_at(l, 3), int_at(l, 4));
     // The builder tests the base decision, including for a computer.
-    let offer = crate::units::player::PlayerEdit::run(s.command().state().owner, g.me_ptr.0, |edit| {
-        let tech =
-            class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?.technology();
-        let approved = crate::units::player_econ::game::approved_production(
-            edit.world,
+    let offer = s.command().execute(|sim_world| {
+        crate::units::player::PlayerEdit::run(
+            s.command().state().owner,
             g.me_ptr.0,
-            (tech as i32, 0x20, 1),
-            true,
-            3,
-            None,
-        );
-        Some((tech, approved.is_some()))
+            |edit| {
+                let tech = class_at(edit.world, unit_type)
+                    .filter(|c| is_building(c) || host_ops::land_building(c))?
+                    .technology();
+                let approved = crate::units::player_econ::game::approved_production(
+                    edit.world,
+                    g.me_ptr.0,
+                    (tech as i32, 0x20, 1),
+                    true,
+                    3,
+                    None,
+                );
+                Some((tech, approved.is_some()))
+            },
+            sim_world,
+        )
     });
     let Some((tech, approved)) = offer else { return result(l, BAD_ARGUMENT, 0, 0) };
     if !approved {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    if !host_ops::can_place(g.world_owner(), g.me_ptr, unit_type, x, y) {
+    if !s.command().query(|sim_world| host_ops::can_place(g.world_owner(), g.me_ptr, unit_type, x, y, sim_world)) {
         trace_cmd(&g, s, "build", CANNOT_PLACE, 0, unit_type, x);
         return result(l, CANNOT_PLACE, 0, 0);
     }
@@ -2357,8 +2410,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ),
         true,
     );
-    let new =
-        s.command().state().notify(ClaimFoundation { game: &g, state: s.ctx, unit_type, tile: [x, y], above: before });
+    let new = s.command().submit(ClaimFoundation { game: &g, state: s.ctx, unit_type, tile: [x, y], above: before });
     let n = ids_len(s);
     let reason = if new != 0 { OK } else { CANNOT_PLACE };
     trace_cmd(&g, s, "build", reason, n, unit_type, new);
@@ -2889,7 +2941,15 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }
-    case_ops::exec(&g, s, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]), None);
+    s.command().execute(|sim_world| {
+        case_ops::exec(
+            &g,
+            s,
+            &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]),
+            None,
+            sim_world,
+        )
+    });
     trace_cmd(&g, s, "replant", OK, 1, id, 0);
     result(l, OK, 1, 0)
 }
@@ -3528,17 +3588,26 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
 /// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (nothing without a
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
-pub fn units_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) {
-    let snapshot = me.read_for(owner, |world, (player, objects)| {
-        let s = objects.units_state(world)?;
-        let check = player.ai_session().inputs().save_check.then_some((
-            s.held.len(),
-            s.events.len(),
-            s.memory.len(),
-            s.trades.len(),
-        ));
-        Some((s.save(), check))
-    });
+pub fn units_save(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    out: &mut Vec<u8>,
+    sim_world: &crate::World,
+) {
+    let snapshot = me.read_for(
+        owner,
+        |world, (player, objects)| {
+            let s = objects.units_state(world)?;
+            let check = player.ai_session().inputs().save_check.then_some((
+                s.held.len(),
+                s.events.len(),
+                s.memory.len(),
+                s.trades.len(),
+            ));
+            Some((s.save(), check))
+        },
+        sim_world,
+    );
     let Some(Some((bytes, check))) = snapshot else {
         return;
     };

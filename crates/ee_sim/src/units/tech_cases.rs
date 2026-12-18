@@ -151,9 +151,9 @@ impl Completion {
 }
 
 impl CompletionPlan {
-    pub(crate) fn finish(mut self, owner: &dyn GameWorld) -> Self {
+    pub(crate) fn finish(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Self {
         if let Some(pending) = self.research.take() {
-            pending.tree.walk_in(owner).research(pending.technology, pending.researcher);
+            pending.tree.walk_in(owner).research(pending.technology, pending.researcher, sim_world);
         }
         self
     }
@@ -381,27 +381,27 @@ struct ResearchCommit {
 
 impl ResearchChange {
     #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) -> Option<u64> {
-        self.drive(owner, unit).goal
+    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> Option<u64> {
+        self.drive(owner, unit, sim_world).goal
     }
 
     /// Cancellation clears the effect and production timer together. Class
     /// replacement in an unload callback must precede the wall decision.
     #[cfg(not(test))]
-    pub(super) fn finish_production(owner: &dyn GameWorld, unit: u64) -> bool {
-        Self::Cancel.drive(owner, unit).non_wall
+    pub(super) fn finish_production(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> bool {
+        Self::Cancel.drive(owner, unit, sim_world).non_wall
     }
 
     #[cfg(not(test))]
-    fn drive(self, owner: &dyn GameWorld, unit: u64) -> ResearchCommit {
+    fn drive(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> ResearchCommit {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = owner.update(|world| self.advance(super::step::UnitStep::for_tick(world, unit), stage));
+            let next = self.advance(super::step::UnitStep::for_tick(sim_world, unit), stage);
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(),
-                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
+                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player, sim_world),
                 Break(mut commit) => {
                     if let Some(load) = commit.load.take() {
                         load.post();
@@ -411,7 +411,7 @@ impl ResearchChange {
                         }
                     }
                     if let Some(plan) = commit.completion.take() {
-                        plan.finish(owner);
+                        plan.finish(owner, sim_world);
                     }
                     return commit;
                 }

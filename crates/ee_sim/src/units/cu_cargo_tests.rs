@@ -37,7 +37,16 @@ impl CuHost for Mock {
         self.jit_at = Some(self.log.len());
     }
 
-    fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
+    fn record(
+        &mut self,
+        op: Trace,
+        unit: u64,
+        a: u64,
+        b: i64,
+        c: i64,
+        _f: &mut [f32; 4],
+        _sim_world: &crate::World,
+    ) -> i64 {
         assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b, c));
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
@@ -50,7 +59,7 @@ impl CuHost for Mock {
 }
 
 impl CuCargoHost for Mock {
-    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool {
+    fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
         assert_eq!(m[0][0], 1.0, "the search starts from the identity");
         self.placements.push(*p);
         self.placed
@@ -59,6 +68,7 @@ impl CuCargoHost for Mock {
 
 #[test]
 fn update_jit_releases_the_research_and_the_queue_from_the_back() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::CurrentNode, 0, 40)
         .sequence(Trace::Read(Query::QueueSize), 0, &[2, 1, 0])
@@ -68,7 +78,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
-    update_jit(&mut h, 1);
+    update_jit(&mut h, 1, sim_world);
     // the current research is a technology (class index 0): allowed again, the JIT list told
     assert!(h.log.contains(&(Trace::SetNodeAllowed, 40, 1, 0)));
     let heroes: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::HeroesInProduction).map(|e| e.2).collect();
@@ -80,11 +90,12 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
 
 #[test]
 fn remove_research_keeps_the_rest_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::QueueSize), 0, &[3, 2, 1, 0])
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 7, 5])
         .sequence(Trace::Read(Query::FrontFlag), 0, &[0, 1, 0]);
-    remove_research(&mut h, 1, 5, 0);
+    remove_research(&mut h, 1, 5, 0, sim_world);
     // the first 5 removed, the second kept (not remove-all)
     let pushed: Vec<(i64, i64)> =
         h.log.iter().filter(|e| e.0 == Trace::SetAppendProduction).map(|e| (e.2, e.3)).collect();
@@ -95,11 +106,12 @@ fn remove_research_keeps_the_rest_in_order() {
 
 #[test]
 fn replace_research_renames_or_drops_from_the_back() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Research), 0, 5)
         .answer(Trace::Read(Query::QueueSize), 0, 3)
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 6, 5]);
-    replace_research(&mut h, 1, 5, 100000);
+    replace_research(&mut h, 1, 5, 100000, sim_world);
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 0, 0)));
     let erased: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetRemoveProduction).map(|e| e.2).collect();
     assert_eq!(erased, [2, 0]);
@@ -107,6 +119,7 @@ fn replace_research_renames_or_drops_from_the_back() {
 
 #[test]
 fn queue_research_pays_and_counts_a_hero_within_the_limit() {
+    let sim_world = &mut crate::World::new();
     let base = || {
         Mock::default()
             .answer(Trace::ResearchNode, 0, 40)
@@ -118,15 +131,15 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
     let mut scenario = base().answer(Trace::ScenarioGame, 0, 1);
-    queue_research(&mut scenario, 1, 300, false);
+    queue_research(&mut scenario, 1, 300, false, sim_world);
     assert_eq!(scenario.count(Trace::Pay), 1);
     assert_eq!(scenario.count(Trace::Read(Query::HeroLimit)), 0);
     assert_eq!(scenario.count(Trace::HeroCount), 0);
     let mut h = base().answer(Trace::HeroCount, 0, 2);
-    queue_research(&mut h, 1, 300, false);
+    queue_research(&mut h, 1, 300, false, sim_world);
     assert_eq!(h.count(Trace::Pay), 0, "the hero limit is reached");
     let mut h = base().answer(Trace::HeroCount, 0, 1).answer(Trace::Read(Query::JitManufacturing), 0, 1);
-    queue_research(&mut h, 1, 300, true);
+    queue_research(&mut h, 1, 300, true, sim_world);
     assert!(h.log.contains(&(Trace::SetPrependProduction, 0, 300, 1)));
     assert!(h.log.contains(&(Trace::HeroesInProduction, 0, 1, 0)));
     assert_eq!(h.count(Trace::Pay), 1);
@@ -135,12 +148,13 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
 
 #[test]
 fn load_cargo_takes_a_living_unit_that_fits() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3).answer(
         Trace::Read(Query::CargoRoom),
         0,
         2,
     );
-    assert_eq!(load_cargo(&mut h, 1, 9, false, false), 7);
+    assert_eq!(load_cargo(&mut h, 1, 9, false, false, sim_world), 7);
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3)
         .answer(Trace::Read(Query::CargoRoom), 0, 5)
@@ -148,7 +162,7 @@ fn load_cargo_takes_a_living_unit_that_fits() {
         .answer(Trace::OffMapInfo, 9, 70)
         .answer(Trace::IsTransport, 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a0);
-    assert_eq!(load_cargo(&mut h, 1, 9, false, true), 0);
+    assert_eq!(load_cargo(&mut h, 1, 9, false, true, sim_world), 0);
     assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::SetOffMapReason, 70, 6, 0)), "a fortress' reason");
     assert!(h.log.contains(&(Trace::CargoAdded, 9, 1, 0)));
@@ -157,17 +171,18 @@ fn load_cargo_takes_a_living_unit_that_fits() {
 
 #[test]
 fn garrison_and_kill_cargo_count_the_dead() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 1)
         .answer(Trace::Read(Query::Class(ClassField::GarrisonCapacity)), 0, 4)
         .answer(Trace::UnitDeadStatistic, 9, 2);
-    assert!(garrison_unit(&mut h, 1, 9));
+    assert!(garrison_unit(&mut h, 1, 9, sim_world));
     assert!(h.log.contains(&(Trace::LowerStatistics, 0, 2, 0)));
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::CargoCount), 0, &[1, 1, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::Class(ClassField::Category)), 9, 2);
-    kill_cargo(&mut h, 1);
+    kill_cargo(&mut h, 1, sim_world);
     assert!(h.log.contains(&(Trace::KillUnit, 9, 0, 0)));
     assert!(h.log.contains(&(Trace::UnitStatsReset, 9, 1, 0)));
 }
@@ -237,12 +252,13 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
 
 #[test]
 fn release_and_replace_cargo() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
         Trace::Read(Query::Cargo(0)),
         0,
         &[8, 9, 9],
     );
-    release_cargo(&mut h, 1, 9);
+    release_cargo(&mut h, 1, 9, sim_world);
     assert!(h.log.contains(&(Trace::UnloadCargo, 9, 0, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::PeerLink(Link::Container)));
     let mut h = Mock::default()
@@ -250,7 +266,7 @@ fn release_and_replace_cargo() {
         .answer(Trace::Read(Query::Cargo(0)), 0, 8)
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 8, 2)
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 7, 5);
-    replace_cargo(&mut h, 1, 8, 7);
+    replace_cargo(&mut h, 1, 8, 7, sim_world);
     assert!(h.log.contains(&(Trace::Link(Link::CargoAt(0)), 7, 0, 0)));
     let rooms: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetCargoRoom).map(|e| e.2).collect();
     assert_eq!(rooms, [2, -3, 0]);
@@ -258,13 +274,14 @@ fn release_and_replace_cargo() {
 
 #[test]
 fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
         .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[UNIT_TYPE_TELEPORTER, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
-    unload_cargo_at_tile(&mut h, 1, 10, 11, true);
+    unload_cargo_at_tile(&mut h, 1, 10, 11, true, sim_world);
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
     assert!(h.placements[0].corners && h.placements[0].include_center);
@@ -291,22 +308,24 @@ fn immediate_unload_selects_the_last_matching_live_slot() {
 
 #[test]
 fn unloading_now_needs_the_cargo_aboard() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 8);
-    assert!(!unload_cargo_now(&mut h, 1, 9));
+    assert!(!unload_cargo_now(&mut h, 1, 9, sim_world));
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 9);
-    assert!(unload_cargo_now(&mut h, 1, 9), "a dead cargo is released");
+    assert!(unload_cargo_now(&mut h, 1, 9, sim_world), "a dead cargo is released");
     assert!(h.log.contains(&(Trace::ReleaseCargo, 9, 0, 0)));
 }
 
 #[test]
 fn unload_cargo_at_answers_a_still_referenced_cargo() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::TileX), 9, 4)
         .answer(Trace::UnloadCargo, 9, 1);
     let m = [[0.0f32; 4]; 4];
-    assert_eq!(unload_cargo_at(&mut h, 1, 0, &m), 9);
+    assert_eq!(unload_cargo_at(&mut h, 1, 0, &m, sim_world), 9);
     assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));
     assert!(h.log.contains(&(Trace::UnitStartAction, 9, 5000, 0)));
     assert_eq!(h.count(Trace::PeerLink(Link::Container)), 1);
@@ -314,12 +333,13 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 
 #[test]
 fn aircraft_unload_assigns_the_queried_planet_before_activation() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::Class(ClassField::Domains)), 9, MOVEMENT_AIR)
         .answer(Trace::LandContinent, 9, 0x1_0007);
-    unload_cargo_at(&mut h, 1, 0, &identity());
+    unload_cargo_at(&mut h, 1, 0, &identity(), sim_world);
     let trace = h
         .log
         .iter()
@@ -429,8 +449,9 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
 
 #[test]
 fn order_repair_puts_the_target_first() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
-    order_repair(&mut h, 1, 9);
+    order_repair(&mut h, 1, 9, sim_world);
     assert!(h.log.contains(&(Trace::ReferenceOther, 79, 0, 0)));
     let ops = h.ops();
     assert!(
@@ -438,7 +459,7 @@ fn order_repair_puts_the_target_first() {
             < ops.iter().position(|&step| step == Trace::DropFinishedGoals).unwrap()
     );
     let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
-    order_repair(&mut h, 1, 9);
+    order_repair(&mut h, 1, 9, sim_world);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
     assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
@@ -447,8 +468,8 @@ fn order_repair_puts_the_target_first() {
         9,
         1,
     );
-    add_build_target(&mut h, 1, 9);
-    add_contact(&mut h, 1, 9);
+    add_build_target(&mut h, 1, 9, sim_world);
+    add_contact(&mut h, 1, 9, sim_world);
     assert_eq!(h.count(Trace::ReferenceOther), 2);
 }
 

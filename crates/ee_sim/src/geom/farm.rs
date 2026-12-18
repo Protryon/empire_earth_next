@@ -30,6 +30,18 @@ pub trait FarmTerrain {
     fn mesh_z(&self, x: f32, y: f32) -> f32;
 }
 
+impl FarmTerrain for crate::terrain::TerrainField {
+    fn z(&self, x: u32, y: u32) -> f32 {
+        self.z(x, y)
+    }
+    fn normal(&self, x: u32, y: u32) -> GeVector {
+        *self.point(x, y).normal.expect("a quantized normal")
+    }
+    fn mesh_z(&self, x: f32, y: f32) -> f32 {
+        self.mesh_z(x, y)
+    }
+}
+
 /// A field: its tile area (`mArea`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxFarmField {

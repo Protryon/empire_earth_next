@@ -279,6 +279,7 @@ fn a_tracer_hits_at_the_end() {
 
 #[test]
 fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
+    let sim_world = &mut ee_sim::World::new();
     use ee_sim::world::effect_store::tracer::ProjectileClock;
     use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
 
@@ -309,7 +310,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
         assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
         assert_eq!(r.transformation.m[1][3], 12.0);
-        update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, (result == 7).then_some(1));
+        update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, (result == 7).then_some(1), sim_world);
     }
 }
 

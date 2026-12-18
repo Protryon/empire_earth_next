@@ -125,7 +125,7 @@ impl ConditionTypes {
     }
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
-    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32) {
+    pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32, sim_world: &mut ee_sim::World) {
         match slot {
             EE_SCREENS_SEET_SHOW => self.model.lock().trigger_draft.condition_captions.show(ty),
             EE_SCREENS_SEET_HIDE => {
@@ -140,18 +140,18 @@ impl ConditionTypes {
         }
         match ty {
             ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
-            PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
-            PLAYER_TECHNOLOGY => self.player_technology(c, slot),
-            TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot),
-            PLAYER_DIPLOMACY => diplomacy(c, &self.model, slot),
-            GAME_ATTRIBUTE => game(c, &self.model, slot),
-            CHAT_MESSAGE => chat(c, &self.model, slot),
+            PLAYER_ATTRIBUTE => self.player_attribute(c, slot, sim_world),
+            PLAYER_TECHNOLOGY => self.player_technology(c, slot, sim_world),
+            TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot, sim_world),
+            PLAYER_DIPLOMACY => diplomacy(c, &self.model, slot, sim_world),
+            GAME_ATTRIBUTE => game(c, &self.model, slot, sim_world),
+            CHAT_MESSAGE => chat(c, &self.model, slot, sim_world),
             _ => {}
         }
     }
 
     /// `EESETSCTPlayerResearch`: a player has researched a technology.
-    fn player_technology<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, slot: u32) {
+    fn player_technology<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, slot: u32, sim_world: &mut ee_sim::World) {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 c.fields.mPlayer = self.model.lock().trigger_draft.condition_players.player(0);
@@ -170,7 +170,7 @@ impl ConditionTypes {
             }
             EE_SCREENS_SEET_SHOW => {
                 // listed on the first Show of this object (made with every scenario editor)
-                let choice = ConditionChoice::new(c.technology_lines(&self.techs), [163, 676, 413, 694]);
+                let choice = ConditionChoice::new(c.technology_lines(&self.techs, sim_world), [163, 676, 413, 694]);
                 self.model.lock().trigger_draft.choices[0] = choice;
             }
             _ => {}
@@ -178,7 +178,7 @@ impl ConditionTypes {
     }
 
     /// `EESETSCTPlayerResource`: a player's attribute against an amount or another player's attribute.
-    fn player_attribute<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, slot: u32) {
+    fn player_attribute<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, slot: u32, sim_world: &mut ee_sim::World) {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 c.fields.mPlayer = self.model.lock().trigger_draft.condition_players.player(0);
@@ -206,10 +206,10 @@ impl ConditionTypes {
                 self.model.lock().trigger_draft.set_comparison(e.mUsesPlayerAttribute);
             }
             EE_SCREENS_SEET_SHOW => {
-                let first = ConditionChoice::new(attribute_names(c), [167, 646, 292, 664]);
+                let first = ConditionChoice::new(attribute_names(c, sim_world), [167, 646, 292, 664]);
                 let second = ConditionChoice { rect: [506, 670, 631, 688], ..first.clone() };
                 let operators = ConditionChoice::new(
-                    (0..5).map(|i| c.string(IDS_TRIGGER_COMPARISON_FIRST + i)),
+                    (0..5).map(|i| c.string(IDS_TRIGGER_COMPARISON_FIRST + i, sim_world)),
                     [297, 646, 347, 664],
                 );
                 self.model.lock().trigger_draft.choices = [first, operators, second];
@@ -223,21 +223,21 @@ impl ConditionTypes {
 
 /// The player attribute type's attributes: the resources, ten variables ("Variable0".."Variable9"), each resource
 /// sent and received, the statistics (two of them under the last statistic's name), the player settings.
-fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> Vec<Vec<u8>> {
+fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>, sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for id in IDS_TRIGGER_RESOURCE_FIRST..=IDS_TRIGGER_RESOURCE_FIRST + 10 {
-        out.push(c.string(id));
+        out.push(c.string(id, sim_world));
     }
-    let variable = c.string(IDS_VARIABLE);
+    let variable = c.string(IDS_VARIABLE, sim_world);
     for i in 0..10 {
         let mut v = variable.clone();
         v.extend_from_slice(i.to_string().as_bytes());
         out.push(v);
     }
     for id in IDS_RESOURCE_NAME_FIRST..=IDS_RESOURCE_NAME_IRON {
-        let name = c.string(id);
+        let name = c.string(id, sim_world);
         for what in [IDS_SENT, IDS_RECEIVED] {
-            let word = c.string(what);
+            let word = c.string(what, sim_world);
             let mut v = name.clone();
             v.push(b' ');
             v.extend_from_slice(&word);
@@ -246,23 +246,23 @@ fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> Vec<Vec<u8>> {
     }
     for id in IDS_BUILDINGS_LOST..=IDS_STAT_FOR_FUTURE_USE6 {
         let k = id - IDS_VARIABLE;
-        out.push(c.string(if k != 0x16 && k != 0x17 { id } else { IDS_STAT_FOR_FUTURE_USE6 }));
+        out.push(c.string(if k != 0x16 && k != 0x17 { id } else { IDS_STAT_FOR_FUTURE_USE6 }, sim_world));
     }
     for id in IDS_TRIGGER_PLAYER_SETTING_FIRST..=IDS_TRIGGER_PLAYER_SETTING_FIRST + 5 {
-        out.push(c.string(id));
+        out.push(c.string(id, sim_world));
     }
     out
 }
 
 /// `EESETSCTChatMessage`: a chat message contains a text.
-fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
+fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let text = model.lock().trigger_draft.chat.clone();
-            c.set_effect_text(EE_SCREENS_SEET_S_CHAT, &text);
+            c.set_effect_text(EE_SCREENS_SEET_S_CHAT, &text, sim_world);
         }
         EE_SCREENS_SEET_LOAD => {
-            let text = c.effect_text(EE_SCREENS_SEET_S_CHAT);
+            let text = c.effect_text(EE_SCREENS_SEET_S_CHAT, sim_world);
             model.lock().trigger_draft.set_chat(&text);
         }
         EE_SCREENS_SEET_SHOW => {
@@ -273,7 +273,7 @@ fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
 }
 
 /// `EESETSCTDiplomacy`: a player's diplomacy towards another.
-fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
+fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             c.fields.mPlayer = model.lock().trigger_draft.condition_players.player(0);
@@ -289,8 +289,10 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slo
             model.lock().trigger_draft.choices[0].select(e.mDiplomacy as usize);
         }
         EE_SCREENS_SEET_SHOW => {
-            let choice =
-                ConditionChoice::new((IDS_ALLIED..=IDS_TRIGGER_ENEMY).map(|id| c.string(id)), [336, 666, 486, 684]);
+            let choice = ConditionChoice::new(
+                (IDS_ALLIED..=IDS_TRIGGER_ENEMY).map(|id| c.string(id, sim_world)),
+                [336, 666, 486, 684],
+            );
             model.lock().trigger_draft.choices[0] = choice;
         }
         _ => {}
@@ -298,7 +300,7 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slo
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
-fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
+fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32, sim_world: &mut ee_sim::World) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
@@ -332,8 +334,10 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             model.lock().trigger_draft.show_game_fields();
         }
         EE_SCREENS_SEET_SHOW => {
-            let choice =
-                ConditionChoice::new((IDS_TRIGGER_EASY..=IDS_TRIGGER_HARD).map(|id| c.string(id)), [14, 668, 214, 686]);
+            let choice = ConditionChoice::new(
+                (IDS_TRIGGER_EASY..=IDS_TRIGGER_HARD).map(|id| c.string(id, sim_world)),
+                [14, 668, 214, 686],
+            );
             model.lock().trigger_draft.choices[0] = choice;
             model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
             model.lock().trigger_draft.show_game_fields();
@@ -343,7 +347,12 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
 }
 
 /// `EESETSCTTriggerAttribute`: a trigger is on or has fired.
-fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
+fn trigger_attribute<H: SeplHost + ?Sized>(
+    c: &mut Cx<H>,
+    model: &SharedEditorModel,
+    slot: u32,
+    sim_world: &mut ee_sim::World,
+) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = model.lock().trigger_draft.condition_trigger.selected {
@@ -359,7 +368,7 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorMo
             model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
-            let names = c.names(NameList::Triggers);
+            let names = c.names(NameList::Triggers, sim_world);
             model.lock().trigger_draft.condition_trigger =
                 crate::screens::editor_tscreen::ConditionTrigger { names: names.into(), selected: None };
         }
@@ -380,14 +389,27 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn technologies(&mut self, kept: &[i32]) -> Vec<(i32, Vec<u8>)> {
+        fn technologies(&mut self, kept: &[i32], _sim_world: &mut ee_sim::World) -> Vec<(i32, Vec<u8>)> {
             self.tech_requests.push(kept.to_vec());
             let ids = if kept.is_empty() { &[100, 101, 102][..] } else { kept };
             ids.iter().map(|&id| (id, format!("s{id}").into_bytes())).collect()
         }
 
-        fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-            self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+        fn op(
+            &mut self,
+            op: u32,
+            args: [usize; 3],
+            i: &mut [i32; 4],
+            f: &mut [f32; 4],
+            sim_world: &mut ee_sim::World,
+        ) -> i32 {
+            self.trigger(
+                op,
+                &mut crate::screens::editor_trigx::Statement { args, ..Default::default() },
+                i,
+                f,
+                sim_world,
+            )
         }
 
         fn trigger(
@@ -396,6 +418,7 @@ mod tests {
             call: &mut crate::screens::editor_trigx::Statement<'_>,
             i: &mut [i32; 4],
             _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
         ) -> i32 {
             self.ops.push((op, *i));
             match op {
@@ -417,10 +440,16 @@ mod tests {
         }
     }
 
-    fn run(ty: u32, slot: u32, fields: &mut EeScenarioConditionFields, types: &ConditionTypes) -> Rec {
+    fn run(
+        ty: u32,
+        slot: u32,
+        fields: &mut EeScenarioConditionFields,
+        types: &ConditionTypes,
+        sim_world: &mut ee_sim::World,
+    ) -> Rec {
         let mut h = Rec::default();
         let mut c = Cx { model: types.model.clone(), h: &mut h, effect: 2, fields: *fields };
-        types.call(&mut c, ty, slot);
+        types.call(&mut c, ty, slot, sim_world);
         *fields = c.fields;
         h
     }
@@ -440,10 +469,11 @@ mod tests {
 
     #[test]
     fn condition_trigger_preserves_source_bytes_and_ignores_missing_rows() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mTrigger: 1, ..Default::default() };
         types.model.lock().trigger_draft.condition_trigger.names = vec![b"<First>".to_vec(), vec![0xe9]].into();
-        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         {
             let mut model = types.model.lock();
             let target = &mut model.trigger_draft.condition_trigger;
@@ -452,12 +482,13 @@ mod tests {
             assert_eq!(target.selected, Some(1));
             target.select(0);
         }
-        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert_eq!(f.mTrigger, 0);
     }
 
     #[test]
     fn game_and_trigger_checks_reload_independently() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields {
             mUsesDifficulty: true,
@@ -465,22 +496,23 @@ mod tests {
             mHasTriggerFired: true,
             ..Default::default()
         };
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         assert!(types.model.lock().trigger_draft.choices[0].visible);
         let captions = types.model.lock().trigger_draft.condition_captions;
         assert!(!captions.items[1].visible && !captions.items[2].visible && captions.items[3].visible);
-        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         assert_eq!(types.model.lock().trigger_draft.condition_checks, [false, true, true]);
         f.mHasTriggerFired = false;
-        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert!(!f.mIsTriggerOn && f.mHasTriggerFired);
     }
 
     #[test]
     fn game_hour_drag_and_page_preserve_thumb_and_clamp_edges() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mHour: 14, ..Default::default() };
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         {
             let mut m = types.model.lock();
             let hour = &mut m.trigger_draft.hour;
@@ -499,49 +531,52 @@ mod tests {
             hour.page(591, 680);
             assert_eq!(hour.value(), 23);
         }
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert_eq!(f.mHour, 23);
     }
 
     #[test]
     fn game_store_raises_the_maximum_and_reads_the_hour() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = EeScenarioConditionFields::default();
         let types = ConditionTypes::default();
         types.model.lock().trigger_draft.condition_checks = [true; 3];
         types.model.lock().trigger_draft.hour.set(9);
         types.model.lock().trigger_draft.choices[0].selected = Some(2);
         types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
         assert_eq!((f.mDifficulty, f.mMinTime, f.mMaxTime, f.mHour), (2, 7, 7, 9));
     }
 
     #[test]
     fn research_lists_once_and_stores_the_picked_technology() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
-        let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);
+        let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types, sim_world);
         assert_eq!(types.techs.snapshot(), vec![100, 101, 102]);
         assert_eq!(h.tech_requests, [Vec::<i32>::new()]);
         assert_eq!(&*types.model.lock().trigger_draft.choices[0].lines, &["s100", "s101", "s102"]);
-        let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);
+        let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types, sim_world);
         assert_eq!(h.tech_requests, [vec![100, 101, 102]]);
         types.model.lock().trigger_draft.choices[0].select(2);
         types.model.lock().trigger_draft.condition_players.count = Some(2);
         types.model.lock().trigger_draft.condition_players.set_player(0, 3);
-        run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert_eq!((f.mPlayer, f.mTechnology), (3, 102));
         // a technology not in the list loads as the first line
         f.mTechnology = 5;
-        run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         assert_eq!(types.model.lock().trigger_draft.choices[0].selected, Some(0));
     }
 
     #[test]
     fn attribute_list_has_the_originals_entries() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut f, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut f, &types, sim_world);
         let model = types.model.lock();
         let choices = &model.trigger_draft.choices;
         let lines = &choices[0].lines;
@@ -559,10 +594,11 @@ mod tests {
 
     #[test]
     fn condition_player_selectors_round_trip_groups_and_numbered_players() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         types.model.lock().trigger_draft.condition_players.count = Some(2);
         let mut f = EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 8, ..Default::default() };
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
         {
             let mut m = types.model.lock();
             let players = &mut m.trigger_draft.condition_players;
@@ -571,27 +607,29 @@ mod tests {
             players.select(1, 3);
             players.select(1, 7);
         }
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_STORE, &mut f, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
         assert_eq!((f.mPlayer, f.mOtherPlayer), (7, 4));
     }
 
     #[test]
     fn player_attribute_load_and_store_follow_the_comparison_mode() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mUsesPlayerAttribute: true, ..Default::default() };
         for compare in [true, false] {
             f.mUsesPlayerAttribute = compare;
-            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types, sim_world);
             assert_eq!(types.model.lock().trigger_draft.compare_player_attribute, compare);
             assert_eq!(types.model.lock().trigger_draft.choices[2].visible, compare);
             f.mUsesPlayerAttribute = !compare;
-            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types, sim_world);
             assert_eq!(f.mUsesPlayerAttribute, compare);
         }
     }
 
     #[test]
     fn attribute_edits_survive_a_switch_to_diplomacy_and_back() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         types.model.lock().trigger_draft.condition_players.count = Some(2);
         let mut attribute = EeScenarioConditionFields {
@@ -604,8 +642,8 @@ mod tests {
             mUsesPlayerAttribute: true,
             ..Default::default()
         };
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types);
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types, sim_world);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types, sim_world);
         {
             let mut model = types.model.lock();
             let draft = &mut model.trigger_draft;
@@ -618,15 +656,15 @@ mod tests {
             draft.choices[1].select(4);
             draft.set_number(0, "1234567");
         }
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut attribute, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut attribute, &types, sim_world);
         assert_eq!((attribute.mAttribute, attribute.mOperator, attribute.mAmount), (15, 4, 123456));
         assert!(!attribute.mUsesPlayerAttribute);
         assert_eq!(attribute.mOtherAttribute, 40);
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_HIDE, &mut attribute, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_HIDE, &mut attribute, &types, sim_world);
         let mut diplomacy =
             EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 7, mDiplomacy: 1, ..Default::default() };
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_SHOW, &mut diplomacy, &types);
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_LOAD, &mut diplomacy, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_SHOW, &mut diplomacy, &types, sim_world);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_LOAD, &mut diplomacy, &types, sim_world);
         {
             let mut model = types.model.lock();
             let draft = &mut model.trigger_draft;
@@ -636,11 +674,11 @@ mod tests {
             draft.choices[0].select(0);
             draft.choices[0].select(100);
         }
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_STORE, &mut diplomacy, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_STORE, &mut diplomacy, &types, sim_world);
         assert_eq!((diplomacy.mPlayer, diplomacy.mOtherPlayer, diplomacy.mDiplomacy), (2, 7, 0));
-        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_HIDE, &mut diplomacy, &types);
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types);
-        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_HIDE, &mut diplomacy, &types, sim_world);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types, sim_world);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types, sim_world);
         let model = types.model.lock();
         let draft = &model.trigger_draft;
         assert_eq!(draft.condition_players.lines, [Some(5), Some(6)]);
@@ -651,27 +689,29 @@ mod tests {
 
     #[test]
     fn chat_load_and_store_preserve_original_bytes_and_clear_new_entries() {
+        let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut fields = EeScenarioConditionFields::default();
-        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types);
-        run(CHAT_MESSAGE, EE_SCREENS_SEET_LOAD, &mut fields, &types);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types, sim_world);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_LOAD, &mut fields, &types, sim_world);
         assert_eq!(&*types.model.lock().trigger_draft.chat, b"caf\xe9");
-        let saved = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types);
+        let saved = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types, sim_world);
         assert_eq!(saved.texts, [b"caf\xe9".to_vec()]);
         types.model.lock().trigger_draft.set_chat(b"first\r\nsecond");
-        let edited = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types);
+        let edited = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types, sim_world);
         assert_eq!(edited.texts, [b"first".to_vec()]);
-        run(CHAT_MESSAGE, EE_SCREENS_SEET_HIDE, &mut fields, &types);
-        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_HIDE, &mut fields, &types, sim_world);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types, sim_world);
         assert!(types.model.lock().trigger_draft.chat.is_empty());
     }
 
     #[test]
     fn always_true_never_touches_form_controls() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = EeScenarioConditionFields::default();
-        let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_SHOW, &mut f, &ConditionTypes::default());
+        let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_SHOW, &mut f, &ConditionTypes::default(), sim_world);
         assert!(h.ops.is_empty());
-        let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default());
+        let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default(), sim_world);
         assert!(h.ops.is_empty());
     }
 }

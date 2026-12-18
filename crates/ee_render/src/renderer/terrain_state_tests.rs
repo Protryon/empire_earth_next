@@ -78,10 +78,10 @@ fn a_new_state_has_the_default_water_and_its_registered_sets() {
 
 #[test]
 fn the_colour_table_colours_the_terrain_points() {
-    let (mut r, mut terrain) = render(2, 2);
+    let (r, mut terrain) = render(2, 2);
     let (x, y) = valid_points(&terrain, 6)[2];
     // the colour table: up to 256 entries, the rest white
-    r.set_color_table(&[[0.25f32, 0.5, 0.75]; 3]);
+    terrain.set_color_table(&[[0.25f32, 0.5, 0.75]; 3]);
     terrain.set_color_index(x, y, 2);
     assert_eq!(r.vertex_color(&terrain, x, y), [0.25, 0.5, 0.75]);
     terrain.set_color_index(x, y, 3);

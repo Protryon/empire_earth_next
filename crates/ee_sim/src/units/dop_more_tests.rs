@@ -59,13 +59,14 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
 }
 #[test]
 fn simple_images_do_not_consume_a_model_index() {
+    let sim_world = &mut crate::World::new();
     let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
     let dop = view(&owner);
     configure(&owner, dop, |d| {
         d.base.mIsComplex = false;
         d.complex.mModel = GraphicObjectHandle::from_raw(33);
     });
-    assert_eq!(TakeImage.commit_in(&owner, dop).model, None);
+    assert_eq!(TakeImage.commit_in(&owner, dop, sim_world).model, None);
     assert_eq!(image(&owner, dop).complex.mModel.raw(), 33);
 }
 
@@ -80,7 +81,12 @@ fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
             d.complex.mTileY = 5;
             d.complex.mFrame = 24;
         });
-        assert_eq!(TakeImage.commit_in(&owner, dop).model, Some(33));
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| TakeImage.commit_in(&owner, dop, sim_world))
+                .model,
+            Some(33)
+        );
         assert!(image(&owner, dop).complex.mModel.is_null());
         let repair = ModelRepair { dop, model: GraphicObjectHandle::from_raw(40) };
         assert_eq!(repair.handle(), 40);
@@ -143,16 +149,19 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let dop_raw = did_a.to_raw();
 
     // FinishFractions in world A marks only world A's unit as foundation and reports its class kind.
-    let media_a = (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a);
+    let media_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
     assert_eq!(media_a, Some(FoundationMedia { player: 0, kind: 43 }));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    let media_b = (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b);
+    let media_b = (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
     assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
-    let taken_a = TakeImage.commit_in(&owner_a, dop_raw);
+    let taken_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| TakeImage.commit_in(&owner_a, dop_raw, sim_world));
     assert_eq!(taken_a.model, Some(101));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 
@@ -176,7 +185,8 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
 
     // Retiring the image in world A must not touch the same slot in world B.
     use crate::units::dm_body::{free, game::Game};
-    free(&mut Game::for_owner(&owner_a), dop_raw);
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| free(&mut Game::for_owner(&owner_a), dop_raw, sim_world));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.doppelganger(did_a).is_none()));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 }
@@ -255,7 +265,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     }) else {
         panic!("missing disposal");
     };
-    assert!(discard.deliver(session).is_none());
+    assert!(session.update(|sim_world| discard.deliver(session, sim_world)).is_none());
     session.update(|world| {
         assert!(world.doppelganger(doppelganger_id(dop).unwrap()).is_none());
         world.restorables.unregister(Restorable::Environment(3));

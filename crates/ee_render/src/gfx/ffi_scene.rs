@@ -9,14 +9,14 @@ use crate::gfx::effect_common::EeGfxParticleGround;
 
 // ---- the capture's per-object arithmetic (capture.rs)
 
-struct Ground<'a>(&'a EeGfxParticleGround);
+struct Ground<'a>(&'a EeGfxParticleGround<'a>);
 
 impl GroundHeights for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_valid_tile)(x, y)
+        self.0.valid(x, y)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(x, y)
+        self.0.z(x, y)
     }
 }
 

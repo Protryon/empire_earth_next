@@ -43,8 +43,8 @@ enum HeldAction {
 }
 
 impl HeldAction {
-    fn acquire(h: &mut (impl ActionHost + ?Sized), action: Action) -> Self {
-        h.call(EE_SCREENS_ACTION_REFERENCE, action);
+    fn acquire(h: &mut (impl ActionHost + ?Sized), action: Action, sim_world: &mut ee_sim::World) -> Self {
+        h.call(EE_SCREENS_ACTION_REFERENCE, action, sim_world);
         Self::Referenced(action)
     }
 
@@ -55,9 +55,9 @@ impl HeldAction {
         }
     }
 
-    fn release(self, h: &mut (impl ActionHost + ?Sized)) {
+    fn release(self, h: &mut (impl ActionHost + ?Sized), sim_world: &mut ee_sim::World) {
         if let Self::Referenced(action) = self {
-            h.call(EE_SCREENS_ACTION_DEREFERENCE, action);
+            h.call(EE_SCREENS_ACTION_DEREFERENCE, action, sim_world);
         }
         // Owned actions release their original reference on drop.
     }
@@ -80,10 +80,10 @@ enum Pending {
 
 /// The action's calls and the locks.
 pub trait ActionHost {
-    fn lobby(&mut self, action: LobbyTransition);
-    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld);
-    fn run(&mut self, action: Action, session: &SharedWorld);
-    fn call(&mut self, op: u32, action: Action) -> u32;
+    fn lobby(&mut self, action: LobbyTransition, sim_world: &ee_sim::World);
+    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld, sim_world: &mut ee_sim::World);
+    fn run(&mut self, action: Action, session: &SharedWorld, sim_world: &mut ee_sim::World);
+    fn call(&mut self, op: u32, action: Action, sim_world: &mut ee_sim::World) -> u32;
 }
 
 /// The three queues, each locked only around its own push or pop (never across a host call: running or releasing an
@@ -129,8 +129,8 @@ impl Actions {
     }
 
     /// `PostAction`: the action queued with a reference of its own.
-    pub fn post<H: ActionHost + ?Sized>(&self, h: &mut H, action: Action) {
-        push_back(&self.queue, Pending::Action(HeldAction::acquire(h, action)));
+    pub fn post<H: ActionHost + ?Sized>(&self, h: &mut H, action: Action, sim_world: &mut ee_sim::World) {
+        push_back(&self.queue, Pending::Action(HeldAction::acquire(h, action, sim_world)));
     }
 
     /// Transfer an initial reference directly to the queue.
@@ -159,68 +159,69 @@ impl Actions {
         h: &mut H,
         owner: &'static crate::sim_world::WorldCell,
         session: &SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
         if len(&self.queue) == 0 {
             return;
         }
-        h.call(EE_SCREENS_ACTION_LOCK, 0);
+        h.call(EE_SCREENS_ACTION_LOCK, 0, sim_world);
         let last = self.undo.lock().unwrap().back().map(HeldAction::id);
         while let Some(pending) = pop_front(&self.queue) {
             let action = match pending {
                 Pending::Action(action) => action,
                 Pending::Sim(action) => {
-                    action.run(owner, session);
+                    action.run(owner, session, sim_world);
                     continue;
                 }
                 Pending::Lobby(action) => {
-                    h.lobby(action);
+                    h.lobby(action, sim_world);
                     continue;
                 }
                 Pending::Minimap(action) => {
-                    h.minimap(action, session);
+                    h.minimap(action, session, sim_world);
                     continue;
                 }
             };
-            h.run(action.id(), session);
-            if h.call(EE_SCREENS_ACTION_UNDOABLE, action.id()) == 0 {
-                action.release(h);
+            h.run(action.id(), session, sim_world);
+            if h.call(EE_SCREENS_ACTION_UNDOABLE, action.id(), sim_world) == 0 {
+                action.release(h, sim_world);
                 continue;
             }
             while let Some(redo) = pop_front(&self.redo) {
-                redo.release(h);
+                redo.release(h, sim_world);
             }
             if Some(action.id()) == last {
-                action.release(h);
+                action.release(h, sim_world);
             } else {
                 push_back(&self.undo, action);
                 if len(&self.undo) > ACTIONS_UNDO_LIMIT {
                     if let Some(oldest) = pop_front(&self.undo) {
-                        oldest.release(h);
+                        oldest.release(h, sim_world);
                     }
                 }
             }
         }
-        h.call(EE_SCREENS_ACTION_UNLOCK, 0);
+        h.call(EE_SCREENS_ACTION_UNLOCK, 0, sim_world);
     }
 
     /// `Undo`: the last undoable action undone onto the redo list; `EE_SCREENS_ACTION_NONE` when there is none.
-    pub fn undo<H: ActionHost + ?Sized>(&self, h: &mut H) -> i32 {
+    pub fn undo<H: ActionHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
         let Some(action) = pop_back(&self.undo) else { return EE_SCREENS_ACTION_NONE };
-        h.call(EE_SCREENS_ACTION_UNDO, action.id());
+        h.call(EE_SCREENS_ACTION_UNDO, action.id(), sim_world);
         push_back(&self.redo, action);
         0
     }
 
     /// `Redo`: the last undone action run again onto the undo list; `EE_SCREENS_ACTION_NONE` when there is none.
-    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H, session: &SharedWorld) -> i32 {
+    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H, session: &SharedWorld, sim_world: &mut ee_sim::World) -> i32 {
         let Some(action) = pop_back(&self.redo) else { return EE_SCREENS_ACTION_NONE };
-        h.run(action.id(), session);
+        h.run(action.id(), session, sim_world);
         push_back(&self.undo, action);
         0
     }
 
     /// `ClearQueue`: every action of the queue released, first to last.
-    pub fn clear<H: ActionHost + ?Sized>(&self, h: &mut H, queue: Queue) {
+    pub fn clear<H: ActionHost + ?Sized>(&self, h: &mut H, queue: Queue, sim_world: &mut ee_sim::World) {
         loop {
             let action = match queue {
                 Queue::Actions => pop_front(&self.queue),
@@ -230,7 +231,7 @@ impl Actions {
             match action {
                 None => break,
                 Some(Pending::Action(action)) => {
-                    action.release(h);
+                    action.release(h, sim_world);
                 }
                 Some(Pending::Minimap(_) | Pending::Lobby(_) | Pending::Sim(_)) => {}
             }

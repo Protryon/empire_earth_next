@@ -91,7 +91,7 @@ fn restore_order_sections_between_independent_worlds_without_duplicate_holders()
             let record = FileHandle::lend_memory(file, |file| part.read(&mut SaveCtx::of(file))).unwrap();
             target.update(|world| world.fixups.restore_world(record));
         }
-        assert!(LoadQueue::records_for(&target).next().is_none());
+        assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
         for (part, file) in &files {
             assert_eq!(encode(&target, *part).state().contents(), file.state().contents(), "{part:?}");
         }
@@ -124,7 +124,7 @@ fn unit_order_can_be_restored_from_the_saved_id_index_before_players_are_install
     file.state_mut().rewind();
     let record = FileHandle::lend_memory(&mut file, |h| OrderSection::Units.read(&mut SaveCtx::of(h))).unwrap();
     target.update(|world| world.fixups.restore_world(record));
-    assert!(LoadQueue::records_for(&target).next().is_none());
+    assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
     assert_eq!(
         target.inspect(|world| OrderSection::Units.capture(world)),
         SavedOrder::Units { chain: vec![B, A], steps: [vec![A, B], vec![], vec![]] }

@@ -22,7 +22,7 @@ use crate::screens::mouse_modes::{
 
 /// The host: one op on the button with up to three arguments and its answer.
 pub trait ButtonHost {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64;
 }
 
 /// The button's `mIsCommand`.
@@ -208,34 +208,34 @@ pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
 struct Ops<'a, H: ButtonHost>(&'a mut H);
 
 impl<H: ButtonHost> Ops<'_, H> {
-    fn o(&mut self, op: u32) -> i64 {
-        self.0.op(op, 0, 0, 0)
+    fn o(&mut self, op: u32, sim_world: &mut ee_sim::World) -> i64 {
+        self.0.op(op, 0, 0, 0, sim_world)
     }
-    fn a(&mut self, op: u32, a: i64) -> i64 {
-        self.0.op(op, a, 0, 0)
+    fn a(&mut self, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.0.op(op, a, 0, 0, sim_world)
     }
-    fn send(&mut self, kind: i64, b: i64, c: i64) {
-        self.0.op(EE_SCREENS_SB_OP_SEND, kind, b, c);
+    fn send(&mut self, kind: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) {
+        self.0.op(EE_SCREENS_SB_OP_SEND, kind, b, c, sim_world);
     }
-    fn sound(&mut self, sound: i64) {
-        self.a(EE_SCREENS_SB_OP_SOUND, sound);
+    fn sound(&mut self, sound: i64, sim_world: &mut ee_sim::World) {
+        self.a(EE_SCREENS_SB_OP_SOUND, sound, sim_world);
     }
     /// The targeting mode's tail: the UI state, the cancel button, the group panel refreshed.
-    fn mode(&mut self, ui_state: i64) {
-        self.a(EE_SCREENS_SB_OP_UI_STATE, ui_state);
-        self.o(EE_SCREENS_SB_OP_SHOW_CANCEL);
-        self.o(EE_SCREENS_SB_OP_REFRESH_GROUP);
+    fn mode(&mut self, ui_state: i64, sim_world: &mut ee_sim::World) {
+        self.a(EE_SCREENS_SB_OP_UI_STATE, ui_state, sim_world);
+        self.o(EE_SCREENS_SB_OP_SHOW_CANCEL, sim_world);
+        self.o(EE_SCREENS_SB_OP_REFRESH_GROUP, sim_world);
     }
     /// A refusal: the second sound, and the reason in the chat once per refusal interval.
-    fn refuse(&mut self) {
-        self.sound(EE_SCREENS_SB_SOUND_BUTTON2);
-        let delay = self.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL) as u32;
-        let now = self.o(EE_SCREENS_SB_OP_TIME) as u32;
-        let last = self.o(EE_SCREENS_SB_OP_LAST_ERROR) as u32;
+    fn refuse(&mut self, sim_world: &mut ee_sim::World) {
+        self.sound(EE_SCREENS_SB_SOUND_BUTTON2, sim_world);
+        let delay = self.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL, sim_world) as u32;
+        let now = self.o(EE_SCREENS_SB_OP_TIME, sim_world) as u32;
+        let last = self.o(EE_SCREENS_SB_OP_LAST_ERROR, sim_world) as u32;
         if now.wrapping_sub(last) > delay {
-            self.o(EE_SCREENS_SB_OP_CHAT_REASON);
-            let now = self.o(EE_SCREENS_SB_OP_TIME);
-            self.a(EE_SCREENS_SB_OP_SET_LAST_ERROR, now);
+            self.o(EE_SCREENS_SB_OP_CHAT_REASON, sim_world);
+            let now = self.o(EE_SCREENS_SB_OP_TIME, sim_world);
+            self.a(EE_SCREENS_SB_OP_SET_LAST_ERROR, now, sim_world);
         }
     }
 }
@@ -248,48 +248,49 @@ pub struct ClickModifiers {
 }
 
 /// `EEUIFMGStatusButton::Command`: a command button pressed.
-pub fn command(host: &mut impl ButtonHost) {
-    command_with_modifiers(host, ClickModifiers::default());
+pub fn command(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
+    command_with_modifiers(host, ClickModifiers::default(), sim_world);
 }
 
 /// `EEUIFMGStatusButton::Command` with explicit [`ClickModifiers`].
-pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers) {
+pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
     let mut h = Ops(host);
-    let button = h.o(EE_SCREENS_SB_OP_BUTTON) as u32;
+    let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
     match button {
         0 => {
-            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 0);
+            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 0, sim_world);
         }
         1 => {
-            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 1);
+            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 1, sim_world);
         }
         // unload: a selected unit that can (a teleporter needs the unload cost in power)
         2 => 'unload: {
-            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT);
+            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
             if count < 0 {
                 break 'unload;
             }
             let mut found = false;
             let mut i = 0;
             while i < count as u32 as i64 && !found {
-                found = h.a(EE_SCREENS_SB_OP_UNIT, i) != 0
-                    && !(h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i) == EE_SCREENS_SB_TYPE_TELEPORTER
-                        && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 0, 0) < h.o(EE_SCREENS_SB_OP_UNLOAD_COST));
+                found = h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0
+                    && !(h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world) == EE_SCREENS_SB_TYPE_TELEPORTER
+                        && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 0, 0, sim_world)
+                            < h.o(EE_SCREENS_SB_OP_UNLOAD_COST, sim_world));
                 i += 1;
             }
             if !found {
                 break 'unload;
             }
-            if h.o(EE_SCREENS_SB_OP_FIRST_SELECTED) != 0
-                && h.o(EE_SCREENS_SB_OP_FIRST_CATEGORY) == EE_SCREENS_SB_CATEGORY_FORTRESS
-                && h.o(EE_SCREENS_SB_OP_FIRST_TYPE) != EE_SCREENS_SB_TYPE_TELEPORTER
+            if h.o(EE_SCREENS_SB_OP_FIRST_SELECTED, sim_world) != 0
+                && h.o(EE_SCREENS_SB_OP_FIRST_CATEGORY, sim_world) == EE_SCREENS_SB_CATEGORY_FORTRESS
+                && h.o(EE_SCREENS_SB_OP_FIRST_TYPE, sim_world) != EE_SCREENS_SB_TYPE_TELEPORTER
             {
-                h.send(EE_SCREENS_SB_SEND_UNLOAD, 0, 0);
+                h.send(EE_SCREENS_SB_SEND_UNLOAD, 0, 0, sim_world);
                 break 'unload;
             }
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR);
-            h.a(EE_SCREENS_SB_OP_POINTER, 0xc);
-            h.mode(3);
+            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
+            h.a(EE_SCREENS_SB_OP_POINTER, 0xc, sim_world);
+            h.mode(3, sim_world);
         }
         3 | 0x1f | 0x1c => {
             let kind = match button {
@@ -297,52 +298,52 @@ pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifi
                 0x1f => EE_SCREENS_SB_SEND_DISBAND,
                 _ => EE_SCREENS_SB_SEND_SELF_DESTRUCT,
             };
-            h.send(kind, 0, 0);
-            h.a(EE_SCREENS_SB_OP_UI_STATE, 0);
+            h.send(kind, 0, 0, sim_world);
+            h.a(EE_SCREENS_SB_OP_UI_STATE, 0, sim_world);
         }
         0x1b | 0x22 => {
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR);
-            h.o(EE_SCREENS_SB_OP_START_PATROL);
+            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
+            h.o(EE_SCREENS_SB_OP_START_PATROL, sim_world);
         }
         0x14 | 0x23 => {
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR);
-            h.o(EE_SCREENS_SB_OP_START_FLARE);
+            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
+            h.o(EE_SCREENS_SB_OP_START_FLARE, sim_world);
         }
-        0x12 => h.send(EE_SCREENS_SB_SEND_PATROL, 0, 0),
-        0x13 => h.send(EE_SCREENS_SB_SEND_REPLANT, 0, 0),
-        0x16 => h.send(EE_SCREENS_SB_SEND_CLEAR_AIRPORT, 0, 0),
-        0x17 => h.send(EE_SCREENS_SB_SEND_EXPLORE, 0, 0),
-        0x19 => h.send(EE_SCREENS_SB_SEND_LOCK, 1, 0),
-        0x1a => h.send(EE_SCREENS_SB_SEND_LOCK, 0, 0),
+        0x12 => h.send(EE_SCREENS_SB_SEND_PATROL, 0, 0, sim_world),
+        0x13 => h.send(EE_SCREENS_SB_SEND_REPLANT, 0, 0, sim_world),
+        0x16 => h.send(EE_SCREENS_SB_SEND_CLEAR_AIRPORT, 0, 0, sim_world),
+        0x17 => h.send(EE_SCREENS_SB_SEND_EXPLORE, 0, 0, sim_world),
+        0x19 => h.send(EE_SCREENS_SB_SEND_LOCK, 1, 0, sim_world),
+        0x1a => h.send(EE_SCREENS_SB_SEND_LOCK, 0, 0, sim_world),
         0x1d => {
-            h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 1);
+            h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 1, sim_world);
         }
         0x1e => {
-            h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 1);
+            h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 1, sim_world);
         }
-        0x24 => h.send(EE_SCREENS_SB_SEND_PACK, 1, 0),
-        0x25 => h.send(EE_SCREENS_SB_SEND_PACK, 0, 0),
-        0x28 => h.send(EE_SCREENS_SB_SEND_FANATIC, 0, 0),
+        0x24 => h.send(EE_SCREENS_SB_SEND_PACK, 1, 0, sim_world),
+        0x25 => h.send(EE_SCREENS_SB_SEND_PACK, 0, 0, sim_world),
+        0x28 => h.send(EE_SCREENS_SB_SEND_FANATIC, 0, 0, sim_world),
         // just-in-time manufacturing: refused early in a deathmatch
         0x29 | 0x2a => 'jit: {
-            if h.o(EE_SCREENS_SB_OP_GAME_RESOURCES) == 4 {
-                let clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK) as u32);
-                let delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY) as i32;
+            if h.o(EE_SCREENS_SB_OP_GAME_RESOURCES, sim_world) == 4 {
+                let clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK, sim_world) as u32);
+                let delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY, sim_world) as i32;
                 if clock < delay.wrapping_mul(1000) as f32 {
-                    h.a(EE_SCREENS_SB_OP_CHAT_STRING, EE_SCREENS_SB_IDS_JIT_NOT_YET);
+                    h.a(EE_SCREENS_SB_OP_CHAT_STRING, EE_SCREENS_SB_IDS_JIT_NOT_YET, sim_world);
                     break 'jit;
                 }
             }
-            h.send(EE_SCREENS_SB_SEND_JIT, 0, 0);
-            h.o(EE_SCREENS_SB_OP_REFRESH_GROUP);
+            h.send(EE_SCREENS_SB_SEND_JIT, 0, 0, sim_world);
+            h.o(EE_SCREENS_SB_OP_REFRESH_GROUP, sim_world);
         }
         // the market's trades
         0x5dc..=0x5e3 => {
-            if h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button as i64) != 0 {
-                let decoded = h.a(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64);
+            if h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button as i64, sim_world) != 0 {
+                let decoded = h.a(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64, sim_world);
                 if decoded >= 0 {
-                    let shift = shift_pressed(&mut h, modifiers) as i64;
-                    h.send(EE_SCREENS_SB_SEND_EXCHANGE, decoded, shift);
+                    let shift = shift_pressed(&mut h, modifiers, sim_world) as i64;
+                    h.send(EE_SCREENS_SB_SEND_EXCHANGE, decoded, shift, sim_world);
                 }
             }
         }
@@ -350,215 +351,229 @@ pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifi
         _ => {
             if let Some(mode) = command_mode(button as _) {
                 if mode.lock_cursor {
-                    h.o(EE_SCREENS_SB_OP_LOCK_CURSOR);
-                    h.a(EE_SCREENS_SB_OP_POINTER, mode.pointer as i64);
+                    h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
+                    h.a(EE_SCREENS_SB_OP_POINTER, mode.pointer as i64, sim_world);
                 }
-                h.mode(mode.ui_state as i64);
+                h.mode(mode.ui_state as i64, sim_world);
             }
         }
     }
-    h.sound(EE_SCREENS_SB_SOUND_BUTTON1);
+    h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
 }
 
 /// `EEUIFMGStatusButton::CopyData`: the queue count, whether the button is available under its test
 /// ([`command_panel`]'s), and its icon; then `UIButton::CopyData`.
-pub fn copy_data(host: &mut impl ButtonHost) -> i64 {
+pub fn copy_data(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) -> i64 {
     let mut h = Ops(host);
     let mut facts = EeScreensButtonFacts::default();
     let mut units = Vec::new();
-    h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 0);
-    let test = if h.o(EE_SCREENS_SB_OP_IS_COMMAND) != 0 {
-        command_panel::command_test(h.o(EE_SCREENS_SB_OP_BUTTON) as u32)
+    h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 0, sim_world);
+    let test = if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
+        command_panel::command_test(h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32)
     } else {
-        let count = h.o(EE_SCREENS_SB_OP_COUNT);
+        let count = h.o(EE_SCREENS_SB_OP_COUNT, sim_world);
         if count != 0 {
             // Iced reads mCount directly. Keep the old text callback only for captured traces.
             #[cfg(test)]
-            h.a(EE_SCREENS_SB_OP_COUNT_TEXT, count);
-            h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 1);
+            h.a(EE_SCREENS_SB_OP_COUNT_TEXT, count, sim_world);
+            h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 1, sim_world);
         }
-        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND) as i32;
-        let calamity = h.o(EE_SCREENS_SB_OP_NODE_CALAMITY) as u32;
+        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world) as i32;
+        let calamity = h.o(EE_SCREENS_SB_OP_NODE_CALAMITY, sim_world) as u32;
         let is_calamity = command_panel::tech_is_calamity(kind, calamity);
         if is_calamity {
-            facts.calamity_cost = h.a(EE_SCREENS_SB_OP_CALAMITY_CLASS_COST, calamity as i64) as i32;
+            facts.calamity_cost = h.a(EE_SCREENS_SB_OP_CALAMITY_CLASS_COST, calamity as i64, sim_world) as i32;
         }
         command_panel::tech_test(is_calamity, facts.calamity_cost)
     };
     match test {
         EE_SCREENS_BUTTON_FANATIC | EE_SCREENS_BUTTON_UNLOAD | EE_SCREENS_BUTTON_POWER => {
-            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT);
+            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
             facts.has_group = count >= 0;
-            facts.unload_cost = h.o(EE_SCREENS_SB_OP_UNLOAD_COST) as i32;
+            facts.unload_cost = h.o(EE_SCREENS_SB_OP_UNLOAD_COST, sim_world) as i32;
             for i in 0..count.max(0) as u32 as i64 {
-                let mut unit =
-                    EeScreensButtonUnit { present: h.a(EE_SCREENS_SB_OP_UNIT, i) != 0, ..Default::default() };
+                let mut unit = EeScreensButtonUnit {
+                    present: h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0,
+                    ..Default::default()
+                };
                 if unit.present {
-                    unit.unit_type = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i) as u32;
-                    unit.power = h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0) as i32;
+                    unit.unit_type = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world) as u32;
+                    unit.power = h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0, sim_world) as i32;
                     if test == EE_SCREENS_BUTTON_FANATIC {
-                        unit.in_set = h.a(EE_SCREENS_SB_OP_IN_FANATIC_SET, unit.unit_type as i64) != 0;
-                        unit.cloaked = h.a(EE_SCREENS_SB_OP_UNIT_CLOAKED, i) != 0;
+                        unit.in_set = h.a(EE_SCREENS_SB_OP_IN_FANATIC_SET, unit.unit_type as i64, sim_world) != 0;
+                        unit.cloaked = h.a(EE_SCREENS_SB_OP_UNIT_CLOAKED, i, sim_world) != 0;
                     } else if test == EE_SCREENS_BUTTON_POWER {
-                        unit.in_node = h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, unit.unit_type as i64) != 0;
+                        unit.in_node = h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, unit.unit_type as i64, sim_world) != 0;
                     }
                 }
                 units.push(unit);
             }
         }
         EE_SCREENS_BUTTON_TRADE => {
-            let button = h.o(EE_SCREENS_SB_OP_BUTTON);
-            facts.affordable = h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button) != 0;
+            let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world);
+            facts.affordable = h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button, sim_world) != 0;
         }
         EE_SCREENS_BUTTON_JIT => {
-            facts.game_resources = h.o(EE_SCREENS_SB_OP_GAME_RESOURCES) as i32;
-            facts.clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK) as u32);
-            facts.jit_delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY) as u32;
+            facts.game_resources = h.o(EE_SCREENS_SB_OP_GAME_RESOURCES, sim_world) as i32;
+            facts.clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK, sim_world) as u32);
+            facts.jit_delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY, sim_world) as u32;
         }
-        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce = h.o(EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET) != 0,
+        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce = h.o(EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, sim_world) != 0,
         _ => {}
     }
     let available = command_panel::available(test, &facts, &units);
-    h.a(EE_SCREENS_SB_OP_SET_AVAILABLE, available as i64);
-    let has_object = h.o(EE_SCREENS_SB_OP_HAS_OBJECT) != 0;
-    let button = h.o(EE_SCREENS_SB_OP_BUTTON) as u32;
-    let state = h.o(EE_SCREENS_SB_OP_STATE) as u32;
-    let bitmaps = h.o(EE_SCREENS_SB_OP_BITMAPS);
+    h.a(EE_SCREENS_SB_OP_SET_AVAILABLE, available as i64, sim_world);
+    let has_object = h.o(EE_SCREENS_SB_OP_HAS_OBJECT, sim_world) != 0;
+    let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
+    let state = h.o(EE_SCREENS_SB_OP_STATE, sim_world) as u32;
+    let bitmaps = h.o(EE_SCREENS_SB_OP_BITMAPS, sim_world);
     let icon = command_panel::icon(has_object, button, state, bitmaps & 1 != 0, bitmaps & 2 != 0, bitmaps & 4 != 0);
-    h.a(EE_SCREENS_SB_OP_ICON, icon as i64);
-    h.o(EE_SCREENS_SB_OP_BASE_COPY_DATA)
+    h.a(EE_SCREENS_SB_OP_ICON, icon as i64, sim_world);
+    h.o(EE_SCREENS_SB_OP_BASE_COPY_DATA, sim_world)
 }
 
 /// `EEUIFMGStatusButton::ButtonUp`: a command, or a tech node (build, wall, gate, research with Shift's five,
 /// research, or a calamity a selected unit can pay).
-pub fn button_up(host: &mut impl ButtonHost) {
-    button_up_with_modifiers(host, ClickModifiers::default());
+pub fn button_up(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
+    button_up_with_modifiers(host, ClickModifiers::default(), sim_world);
 }
 
 /// `EEUIFMGStatusButton::ButtonUp` with explicit [`ClickModifiers`].
-pub fn button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers) {
+pub fn button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
     let mut h = Ops(host);
-    h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 0);
-    h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 0);
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND) != 0 {
-        command_with_modifiers(h.0, modifiers);
+    h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 0, sim_world);
+    h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 0, sim_world);
+    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
+        command_with_modifiers(h.0, modifiers, sim_world);
     } else {
-        tech_up(&mut h, modifiers);
+        tech_up(&mut h, modifiers, sim_world);
     }
-    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP);
+    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP, sim_world);
 }
 
-fn shift_pressed<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers) -> bool {
-    modifiers.shift.unwrap_or_else(|| h.o(EE_SCREENS_SB_OP_SHIFT) != 0)
+fn shift_pressed<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) -> bool {
+    modifiers.shift.unwrap_or_else(|| h.o(EE_SCREENS_SB_OP_SHIFT, sim_world) != 0)
 }
 
-fn tech_up<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers) {
-    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND);
+fn tech_up<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
+    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world);
     if kind == 5 {
-        let cost = h.o(EE_SCREENS_SB_OP_CALAMITY_COST);
-        let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT);
+        let cost = h.o(EE_SCREENS_SB_OP_CALAMITY_COST, sim_world);
+        let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
         let mut found = false;
         let mut i = 0;
         while count >= 0 && i < count as u32 as i64 && !found {
-            found = h.a(EE_SCREENS_SB_OP_UNIT, i) != 0 && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0) >= cost && {
-                let t = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i);
-                h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, t) != 0
-            };
+            found = h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0
+                && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0, sim_world) >= cost
+                && {
+                    let t = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world);
+                    h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, t, sim_world) != 0
+                };
             i += 1;
         }
         if found {
-            h.sound(EE_SCREENS_SB_SOUND_BUTTON1);
-            h.o(EE_SCREENS_SB_OP_START_CALAMITY);
+            h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
+            h.o(EE_SCREENS_SB_OP_START_CALAMITY, sim_world);
         } else {
-            h.a(EE_SCREENS_SB_OP_REASON_STRING, EE_SCREENS_SB_IDS_INSUFFICIENT_POWER);
-            h.refuse();
+            h.a(EE_SCREENS_SB_OP_REASON_STRING, EE_SCREENS_SB_IDS_INSUFFICIENT_POWER, sim_world);
+            h.refuse(sim_world);
         }
         return;
     }
-    let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS);
+    let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
     if class > 0 {
-        if h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class) == 0 {
+        if h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class, sim_world) == 0 {
             return;
         }
-        if h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class) != 0 {
-            let gate = |h: &mut Ops<H>| {
-                h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT) != 0 && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class) != 0
+        if h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class, sim_world) != 0 {
+            let gate = |h: &mut Ops<H>, sim_world: &mut ee_sim::World| {
+                h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT, sim_world) != 0
+                    && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class, sim_world) != 0
             };
-            if kind != 6 && !gate(h) {
-                h.o(EE_SCREENS_SB_OP_BUILD_UNIT);
+            if kind != 6 && !gate(h, sim_world) {
+                h.o(EE_SCREENS_SB_OP_BUILD_UNIT, sim_world);
             } else if kind == 6 {
-                h.o(EE_SCREENS_SB_OP_START_WALL);
-            } else if gate(h) {
-                h.o(EE_SCREENS_SB_OP_START_GATE);
+                h.o(EE_SCREENS_SB_OP_START_WALL, sim_world);
+            } else if gate(h, sim_world) {
+                h.o(EE_SCREENS_SB_OP_START_GATE, sim_world);
             } else if kind == 10 {
-                h.o(EE_SCREENS_SB_OP_START_PATROL);
+                h.o(EE_SCREENS_SB_OP_START_PATROL, sim_world);
             }
             return;
         }
-        if shift_pressed(h, modifiers) {
-            if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 5) != 0 {
-                h.send(EE_SCREENS_SB_SEND_RESEARCH, 1, 0);
-                h.sound(EE_SCREENS_SB_SOUND_BUTTON1);
+        if shift_pressed(h, modifiers, sim_world) {
+            if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 5, sim_world) != 0 {
+                h.send(EE_SCREENS_SB_SEND_RESEARCH, 1, 0, sim_world);
+                h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
             }
             return;
         }
     }
-    if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 1) != 0 {
-        h.send(EE_SCREENS_SB_SEND_RESEARCH, 0, 0);
-        h.sound(EE_SCREENS_SB_SOUND_BUTTON1);
+    if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 1, sim_world) != 0 {
+        h.send(EE_SCREENS_SB_SEND_RESEARCH, 0, 0, sim_world);
+        h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
     } else {
-        h.refuse();
+        h.refuse(sim_world);
     }
 }
 
 /// `EEUIFMGStatusButton::MouseRButtonUp`: a command runs; a tech node in the button cancels one queued item
 /// (Shift: five, for units only).
-pub fn right_button_up(host: &mut impl ButtonHost) {
-    right_button_up_with_modifiers(host, ClickModifiers::default());
+pub fn right_button_up(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
+    right_button_up_with_modifiers(host, ClickModifiers::default(), sim_world);
 }
 
 /// `EEUIFMGStatusButton::MouseRButtonUp` with explicit [`ClickModifiers`].
-pub fn right_button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers) {
+pub fn right_button_up_with_modifiers(
+    host: &mut impl ButtonHost,
+    modifiers: ClickModifiers,
+    sim_world: &mut ee_sim::World,
+) {
     let mut h = Ops(host);
-    h.o(EE_SCREENS_SB_OP_RELEASE_MOUSE);
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND) != 0 {
-        h.o(EE_SCREENS_SB_OP_BUTTON_UP);
+    h.o(EE_SCREENS_SB_OP_RELEASE_MOUSE, sim_world);
+    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
+        h.o(EE_SCREENS_SB_OP_BUTTON_UP, sim_world);
         return;
     }
-    if h.o(EE_SCREENS_SB_OP_MOUSE_INSIDE) != 0 {
-        cancel_tech(&mut h, modifiers);
+    if h.o(EE_SCREENS_SB_OP_MOUSE_INSIDE, sim_world) != 0 {
+        cancel_tech(&mut h, modifiers, sim_world);
     }
 }
 
-fn cancel_tech<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers) {
-    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND);
+fn cancel_tech<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
+    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world);
     if kind != 5 {
-        let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS);
+        let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
         let mut shift = false;
-        if class > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class) != 0 {
-            shift = h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class) == 0
+        if class > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class, sim_world) != 0 {
+            shift = h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class, sim_world) == 0
                 && kind != 6
-                && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class) == 0
+                && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class, sim_world) == 0
                 && kind != 10;
         }
-        let shift = shift && shift_pressed(h, modifiers);
-        h.send(EE_SCREENS_SB_SEND_REMOVE, shift as i64, 0);
+        let shift = shift && shift_pressed(h, modifiers, sim_world);
+        h.send(EE_SCREENS_SB_SEND_REMOVE, shift as i64, 0, sim_world);
     }
-    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP);
+    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP, sim_world);
 }
 
 /// Iced already hit-tested the slot. A right click executes commands just like a left click,
 /// but cancels queued research. Don't re-read the toolkit's pointer or keyboard state.
-pub(crate) fn dispatch_hud_click(host: &mut impl ButtonHost, right_button: bool, shift: bool) {
+pub(crate) fn dispatch_hud_click(
+    host: &mut impl ButtonHost,
+    right_button: bool,
+    shift: bool,
+    sim_world: &mut ee_sim::World,
+) {
     let modifiers = ClickModifiers { shift: Some(shift) };
     if right_button {
         let mut h = Ops(host);
-        if h.o(EE_SCREENS_SB_OP_IS_COMMAND) == 0 {
-            cancel_tech(&mut h, modifiers);
+        if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) == 0 {
+            cancel_tech(&mut h, modifiers, sim_world);
             return;
         }
     }
-    button_up_with_modifiers(host, modifiers);
+    button_up_with_modifiers(host, modifiers, sim_world);
 }
 
 /// The target bound by the command panel when a slot is shown. Identifiers only, so a click
@@ -601,7 +616,7 @@ mod live {
     }
 
     impl ButtonHost for LiveHost<'_, '_> {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
             use CommandTarget::{Button, Research};
             match (op, self.target) {
                 (EE_SCREENS_SB_OP_IS_COMMAND, target) => return i64::from(matches!(target, Button(_))),
@@ -622,21 +637,21 @@ mod live {
                 (EE_SCREENS_SB_OP_COUNT, _) => return i64::from(self.face.queue_count),
                 (EE_SCREENS_SB_OP_NODE_CALAMITY, Research(r)) => {
                     return uit_direct::sbt_node_calamity(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
                     )
                 }
                 (EE_SCREENS_SB_OP_NODE_PRESENT, Research(r)) => {
-                    return i64::from(game::research_node(self.call, r.technology) != 0)
+                    return i64::from(game::research_node(self.call, r.technology, sim_world) != 0)
                 }
                 (EE_SCREENS_SB_OP_NODE_NAME_ID, Research(r)) => {
                     return uit_direct::sbt_node_name_id(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
                     )
                 }
                 (EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, Research(r)) => {
-                    return i64::from(game::can_produce_quiet(self.call, r))
+                    return i64::from(game::can_produce_quiet(self.call, r, sim_world))
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Button(index)) if a == EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY => {
                     let key = game::mg_object_hot_key(index);
@@ -647,7 +662,10 @@ mod live {
                     return tk_direct::sbt_text_length(self.call);
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_NODE_HOT_KEY => {
-                    let key = uit_globals::sbt_node_hot_key(game::research_node(self.call, r.technology));
+                    let key = uit_globals::sbt_node_hot_key(
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
+                    );
                     if key == 0 {
                         return -1;
                     }
@@ -655,7 +673,7 @@ mod live {
                     return tk_direct::sbt_text_length(self.call);
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_COST => {
-                    game::hud_node_cost(self.call, r);
+                    game::hud_node_cost(self.call, r, sim_world);
                     return tk_direct::sbt_text_length(self.call);
                 }
                 (EE_SCREENS_SB_OP_SHOW_CANCEL, _) => {
@@ -666,8 +684,12 @@ mod live {
                 (EE_SCREENS_SB_OP_SET_LAST_ERROR, _) => *self.last_error = a as u32,
                 // The command panel's base buttons have no release sound. The widget owns its press.
                 (EE_SCREENS_SB_OP_BASE_BUTTON_UP, _) => {}
-                (EE_SCREENS_SB_OP_START_FLARE, _) => main_form_ffi::ee_screens_main_form_start(self.call, 3, 0),
-                (EE_SCREENS_SB_OP_START_PATROL, _) => main_form_ffi::ee_screens_main_form_start(self.call, 4, 0),
+                (EE_SCREENS_SB_OP_START_FLARE, _) => {
+                    main_form_ffi::ee_screens_main_form_start(self.call, 3, 0, sim_world)
+                }
+                (EE_SCREENS_SB_OP_START_PATROL, _) => {
+                    main_form_ffi::ee_screens_main_form_start(self.call, 4, 0, sim_world)
+                }
                 (
                     EE_SCREENS_SB_OP_START_GATE | EE_SCREENS_SB_OP_START_WALL | EE_SCREENS_SB_OP_START_CALAMITY,
                     Research(r),
@@ -677,46 +699,50 @@ mod live {
                         EE_SCREENS_SB_OP_START_WALL => 1,
                         _ => 2,
                     };
-                    main_form_ffi::ee_screens_main_form_start(self.call, mode, i64::from(r.technology));
+                    main_form_ffi::ee_screens_main_form_start(self.call, mode, i64::from(r.technology), sim_world);
                 }
                 (EE_SCREENS_SB_OP_BUILD_UNIT, Research(r)) => {
                     main_form_ffi::ee_screens_main_form_build_unit(
                         self.call,
                         i64::from(r.unit_id),
                         i64::from(r.technology),
+                        sim_world,
                     );
                 }
                 (EE_SCREENS_SB_OP_NODE_KIND, Research(r)) => {
                     return uit_direct::sbt_node_kind(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
                     )
                 }
                 (EE_SCREENS_SB_OP_NODE_CLASS, Research(r)) => {
                     return uit_direct::sbt_node_class(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
                     )
                 }
                 (EE_SCREENS_SB_OP_NODE_MAKES_UNIT, Research(r)) => {
                     return uit_direct::sbt_node_makes_unit(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
                     )
                 }
                 (EE_SCREENS_SB_OP_NODE_CONTAINS, Research(r)) => {
                     return i64::from(game::sbt_node_contains(
-                        self.call.tech_owner(),
-                        game::research_node(self.call, r.technology),
+                        game::research_node(self.call, r.technology, sim_world),
                         a,
+                        sim_world,
                     ))
                 }
                 (EE_SCREENS_SB_OP_CALAMITY_COST, Research(r)) => {
-                    let calamity = ui15a_direct::sbt_node_calamity_class(game::research_node(self.call, r.technology));
+                    let calamity = ui15a_direct::sbt_node_calamity_class(
+                        game::research_node(self.call, r.technology, sim_world),
+                        sim_world,
+                    );
                     return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity) };
                 }
                 (EE_SCREENS_SB_OP_CAN_PRODUCE, Research(r)) => {
-                    return i64::from(game::can_produce_research(self.call, r, a))
+                    return i64::from(game::can_produce_research(self.call, r, a, sim_world))
                 }
                 (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_RESEARCH => {
                     game::send_research(r.unit_id, r.technology, b != 0)
@@ -724,7 +750,11 @@ mod live {
                 (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_REMOVE => {
                     game::send_remove_research(r.unit_id, r.technology, b != 0)
                 }
-                _ => return crate::screens::status_button_ffi::ee_screens_status_button_op(self.call, op, a, b, c),
+                _ => {
+                    return crate::screens::status_button_ffi::ee_screens_status_button_op(
+                        self.call, op, a, b, c, sim_world,
+                    )
+                }
             }
             0
         }
@@ -736,31 +766,40 @@ mod live {
         last_error: &mut u32,
         right_button: bool,
         shift: bool,
+        sim_world: &mut ee_sim::World,
     ) {
-        game::with_form_call(form, |call| {
+        game::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
             dispatch_hud_click(
                 &mut LiveHost { call, target, last_error, face: CommandFace::default() },
                 right_button,
                 shift,
+                sim_world,
             )
         });
     }
 
-    pub(crate) fn hud_command_help(target: CommandTarget) -> String {
-        game::with_form_call(crate::screens::ui_objects::main_game_form(), |call| {
-            let text = help_bytes(&mut LiveHost { call, target, last_error: &mut 0, face: CommandFace::default() });
-            String::from_utf8_lossy(&text).into_owned()
-        })
+    pub(crate) fn hud_command_help(target: CommandTarget, sim_world: &mut ee_sim::World) -> String {
+        game::with_form_call(
+            crate::sim_world::WorldScope::outputs(sim_world),
+            crate::screens::ui_objects::main_game_form(),
+            |call| {
+                let text = help_bytes(
+                    &mut LiveHost { call, target, last_error: &mut 0, face: CommandFace::default() },
+                    sim_world,
+                );
+                String::from_utf8_lossy(&text).into_owned()
+            },
+        )
     }
 
     /// Reuse the current form call after its group refresh. Do all game queries outside
     /// the mailbox lock, then publish the command panel as one update.
-    pub(crate) fn refresh_commands(call: &mut crate::screens::hud_direct::FormCallHead) {
+    pub(crate) fn refresh_commands(call: &mut crate::screens::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
         let mut buttons = hud_model::command_snapshot();
         for (_, target, face) in &mut buttons {
-            face.icon_id = game::command_icon(*target);
+            face.icon_id = game::command_icon(*target, sim_world);
             let mut host = LiveHost { call, target: *target, last_error: &mut 0, face: *face };
-            copy_data(&mut host);
+            copy_data(&mut host, sim_world);
             *face = host.face;
         }
         hud_model::publish_commands(buttons);
@@ -815,15 +854,15 @@ trait HelpHost: ButtonHost {
 
 impl<H: HelpHost> Ops<'_, H> {
     /// A text of `kind` with `arg`, `None` when there is none.
-    fn text(&mut self, kind: i64, arg: i64) -> Option<Vec<u8>> {
-        let len = self.0.op(EE_SCREENS_SB_OP_HELP_TEXT, kind, arg, 0);
+    fn text(&mut self, kind: i64, arg: i64, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        let len = self.0.op(EE_SCREENS_SB_OP_HELP_TEXT, kind, arg, 0, sim_world);
         if len < 0 {
             return None;
         }
         Some(self.0.read_help_text(len as usize))
     }
-    fn string(&mut self, id: i64) -> Vec<u8> {
-        self.text(EE_SCREENS_SB_TEXT_STRING, id).unwrap_or_default()
+    fn string(&mut self, id: i64, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.text(EE_SCREENS_SB_TEXT_STRING, id, sim_world).unwrap_or_default()
     }
 }
 
@@ -837,90 +876,91 @@ fn hot_key(out: &mut Vec<u8>, name: Option<Vec<u8>>) {
 }
 
 /// Compute the complete command or technology tooltip, including any hot key.
-fn help_bytes(host: &mut impl HelpHost) -> Vec<u8> {
+fn help_bytes(host: &mut impl HelpHost, sim_world: &mut ee_sim::World) -> Vec<u8> {
     let mut h = Ops(host);
     let mut out: Vec<u8> = Vec::new();
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND) != 0 {
-        let button = h.o(EE_SCREENS_SB_OP_BUTTON) as u32;
+    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
+        let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
         if (0x5dc..=0x5e3).contains(&button) {
             // the decode's outputs, resource * 2 + sell, whether it accepted the button or not (b 1)
-            let decoded = h.0.op(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64, 1, 0);
+            let decoded = h.0.op(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64, 1, 0, sim_world);
             let (resource, sell) = (decoded >> 1, decoded & 1 != 0);
-            let name = h.string(if sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY });
-            let price = h.0.op(EE_SCREENS_SB_OP_TRADE_PRICE, resource, sell as i64, 0) as i32;
-            let cost = h.string(resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE);
+            let name =
+                h.string(if sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, sim_world);
+            let price = h.0.op(EE_SCREENS_SB_OP_TRADE_PRICE, resource, sell as i64, 0, sim_world) as i32;
+            let cost = h.string(resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, sim_world);
             // "%s %d %s"
             out.extend_from_slice(&name);
             out.extend_from_slice(b" 100 ");
             out.extend_from_slice(&cost);
-            let cost = h.string(EE_SCREENS_SB_IDS_TRADE_FOR);
+            let cost = h.string(EE_SCREENS_SB_IDS_TRADE_FOR, sim_world);
             out.push(b' ');
             out.extend_from_slice(&cost);
-            let cost = h.string(EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD);
+            let cost = h.string(EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD, sim_world);
             // " %ld %s"
             out.extend_from_slice(format!(" {price} ").as_bytes());
             out.extend_from_slice(&cost);
         } else {
-            out = h.string(command_panel::command_help_string(button) as i64);
+            out = h.string(command_panel::command_help_string(button) as i64, sim_world);
             if command_panel::command_help_priest(button)
-                && h.a(EE_SCREENS_SB_OP_GROUP_COUNT, 0) > 0
-                && h.a(EE_SCREENS_SB_OP_UNIT_PRIEST, 0) != 0
+                && h.a(EE_SCREENS_SB_OP_GROUP_COUNT, 0, sim_world) > 0
+                && h.a(EE_SCREENS_SB_OP_UNIT_PRIEST, 0, sim_world) != 0
             {
                 out.extend_from_slice(b": ");
-                let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER);
+                let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, sim_world);
                 out.extend_from_slice(&power);
                 out.extend_from_slice(b": ");
-                let cost = h.a(EE_SCREENS_SB_OP_CONVERSION_COST, 0) as i32;
+                let cost = h.a(EE_SCREENS_SB_OP_CONVERSION_COST, 0, sim_world) as i32;
                 out.extend_from_slice(cost.to_string().as_bytes());
             }
         }
-        let name = h.text(EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY, 0);
+        let name = h.text(EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY, 0, sim_world);
         hot_key(&mut out, name);
-    } else if h.o(EE_SCREENS_SB_OP_NODE_PRESENT) != 0 {
-        let index = h.o(EE_SCREENS_SB_OP_NODE_CLASS);
-        let has_class = index > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, index) != 0;
+    } else if h.o(EE_SCREENS_SB_OP_NODE_PRESENT, sim_world) != 0 {
+        let index = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
+        let has_class = index > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, index, sim_world) != 0;
         let (named, population) = if has_class {
-            let named = h.a(EE_SCREENS_SB_OP_CLASS_UPGRADE_NAMED, index) != 0;
-            (named, h.a(EE_SCREENS_SB_OP_CLASS_POPULATION, index) as i32)
+            let named = h.a(EE_SCREENS_SB_OP_CLASS_UPGRADE_NAMED, index, sim_world) != 0;
+            (named, h.a(EE_SCREENS_SB_OP_CLASS_POPULATION, index, sim_world) as i32)
         } else {
             (false, 0)
         };
-        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND) as i32;
-        let calamity_cost = if kind == 5 { h.o(EE_SCREENS_SB_OP_CALAMITY_COST) as i32 } else { 0 };
-        let makes_unit = h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT) != 0;
-        let name_id = h.o(EE_SCREENS_SB_OP_NODE_NAME_ID) as i32;
+        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world) as i32;
+        let calamity_cost = if kind == 5 { h.o(EE_SCREENS_SB_OP_CALAMITY_COST, sim_world) as i32 } else { 0 };
+        let makes_unit = h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT, sim_world) != 0;
+        let name_id = h.o(EE_SCREENS_SB_OP_NODE_NAME_ID, sim_world) as i32;
         let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
         out = match plan.name {
-            1 => h.text(EE_SCREENS_SB_TEXT_UPGRADE_NAME, index).unwrap_or_default(),
+            1 => h.text(EE_SCREENS_SB_TEXT_UPGRADE_NAME, index, sim_world).unwrap_or_default(),
             0 => {
-                let id = h.a(EE_SCREENS_SB_OP_CLASS_NAME_ID, index);
-                h.string(id)
+                let id = h.a(EE_SCREENS_SB_OP_CLASS_NAME_ID, index, sim_world);
+                h.string(id, sim_world)
             }
             // "%s"
-            _ => h.string(name_id as i64),
+            _ => h.string(name_id as i64, sim_world),
         };
         out.extend_from_slice(b": ");
         if plan.power {
-            let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER);
+            let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, sim_world);
             out.extend_from_slice(&power);
             out.extend_from_slice(format!(": {calamity_cost}").as_bytes());
         } else {
-            let cost = h.text(EE_SCREENS_SB_TEXT_COST, 0).unwrap_or_default();
+            let cost = h.text(EE_SCREENS_SB_TEXT_COST, 0, sim_world).unwrap_or_default();
             out.extend_from_slice(&cost);
         }
         if plan.population {
             // " %s: %ld" of the (unsigned long) count
-            let pop = h.string(EE_SCREENS_SB_IDS_POP_COST);
+            let pop = h.string(EE_SCREENS_SB_IDS_POP_COST, sim_world);
             out.push(b' ');
             out.extend_from_slice(&pop);
             out.extend_from_slice(format!(": {}", population as u32 as i32).as_bytes());
         }
         if plan.unit_name {
-            let name = h.string(name_id as i64);
+            let name = h.string(name_id as i64, sim_world);
             out.push(b' ');
             out.extend_from_slice(&name);
         }
-        let name = h.text(EE_SCREENS_SB_TEXT_NODE_HOT_KEY, 0);
+        let name = h.text(EE_SCREENS_SB_TEXT_NODE_HOT_KEY, 0, sim_world);
         hot_key(&mut out, name);
     }
     out

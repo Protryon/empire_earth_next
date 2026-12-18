@@ -320,36 +320,43 @@ pub struct EeScreensMainFormIo {
 
 pub trait StatusHost: FormHost {
     /// Winner handles and seconds left for the teams with a countdown.
-    fn wonder_countdowns(&mut self) -> Vec<(i64, u32)>;
+    fn wonder_countdowns(&mut self, sim_world: &mut ee_sim::World) -> Vec<(i64, u32)>;
 }
 
 pub trait FormHost {
-    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo, sim_world: &mut ee_sim::World) -> i64;
     /// The held text = `text`.
     fn set_text(&mut self, text: &[u8]);
     /// The held text's bytes.
     fn text(&mut self) -> Vec<u8>;
     /// `EEPreviewWall` of `tiles`.
-    fn preview_wall(&mut self, tiles: &[[i32; 2]]);
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World);
 
-    fn a(&mut self, op: u32, a: i64) -> i64 {
-        self.op(op, a, 0, &mut EeScreensMainFormIo::default())
+    fn a(&mut self, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.op(op, a, 0, &mut EeScreensMainFormIo::default(), sim_world)
     }
-    fn ab(&mut self, op: u32, a: i64, b: i64) -> i64 {
-        self.op(op, a, b, &mut EeScreensMainFormIo::default())
+    fn ab(&mut self, op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.op(op, a, b, &mut EeScreensMainFormIo::default(), sim_world)
     }
-    fn t(&mut self, op: u32) -> bool {
-        self.a(op, 0) != 0
+    fn t(&mut self, op: u32, sim_world: &mut ee_sim::World) -> bool {
+        self.a(op, 0, sim_world) != 0
     }
-    fn field(&mut self, field: i64) -> i64 {
-        self.a(EE_SCREENS_MF_OP_FIELD, field)
+    fn field(&mut self, field: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.a(EE_SCREENS_MF_OP_FIELD, field, sim_world)
     }
-    fn set_field(&mut self, field: i64, value: i64) {
-        self.ab(EE_SCREENS_MF_OP_SET_FIELD, field, value);
+    fn set_field(&mut self, field: i64, value: i64, sim_world: &mut ee_sim::World) {
+        self.ab(EE_SCREENS_MF_OP_SET_FIELD, field, value, sim_world);
     }
-    fn io(&mut self, op: u32, a: i64, b: i64, io: EeScreensMainFormIo) -> EeScreensMainFormIo {
+    fn io(
+        &mut self,
+        op: u32,
+        a: i64,
+        b: i64,
+        io: EeScreensMainFormIo,
+        sim_world: &mut ee_sim::World,
+    ) -> EeScreensMainFormIo {
         let mut io = io;
-        self.op(op, a, b, &mut io);
+        self.op(op, a, b, &mut io, sim_world);
         io
     }
 }
@@ -365,201 +372,206 @@ fn um_ceil(value: f32) -> i32 {
 }
 
 /// `EEUIFMainGame::CopyData` (0x264dc4): `UIForm::CopyData`'s result.
-pub fn copy_data(h: &mut impl StatusHost) -> i64 {
+pub fn copy_data(h: &mut impl StatusHost, sim_world: &mut ee_sim::World) -> i64 {
     // Iced draws the entire overlay. Only the original replay needs damage rectangles.
     #[cfg(test)]
-    let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default());
-    h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 1);
-    let selected =
-        h.t(EE_SCREENS_MF_OP_HAS_PLAYER) && (h.t(EE_SCREENS_MF_OP_GROUP_HAS_FIRST) || h.t(EE_SCREENS_MF_OP_HAS_VIEWED));
-    h.a(EE_SCREENS_MF_OP_SET_UNIT_SELECTED, selected as i64);
-    if h.field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED) != 0 {
+    let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default(), sim_world);
+    h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 1, sim_world);
+    let selected = h.t(EE_SCREENS_MF_OP_HAS_PLAYER, sim_world)
+        && (h.t(EE_SCREENS_MF_OP_GROUP_HAS_FIRST, sim_world) || h.t(EE_SCREENS_MF_OP_HAS_VIEWED, sim_world));
+    h.a(EE_SCREENS_MF_OP_SET_UNIT_SELECTED, selected as i64, sim_world);
+    if h.field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, sim_world) != 0 {
         for i in 0..EE_SCREENS_MF_ERROR_LINES {
-            h.a(EE_SCREENS_MF_OP_LOG_LINE, i);
+            h.a(EE_SCREENS_MF_OP_LOG_LINE, i, sim_world);
         }
-        h.set_field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, 0);
+        h.set_field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, 0, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 0);
+    h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 0, sim_world);
     #[cfg(test)]
-    if !h.t(EE_SCREENS_MF_OP_IS_CURRENT) {
+    if !h.t(EE_SCREENS_MF_OP_IS_CURRENT, sim_world) {
         let mut dirty = view;
         dirty.f[2] -= 1.0;
         dirty.f[3] -= 1.0;
-        h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty);
+        h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty, sim_world);
     }
-    let elapsed = h.a(EE_SCREENS_MF_OP_POLL, 0) as u32;
+    let elapsed = h.a(EE_SCREENS_MF_OP_POLL, 0, sim_world) as u32;
     if elapsed > 0 {
-        let total = (h.field(EE_SCREENS_MF_FIELD_ELAPSED) as u32).wrapping_add(elapsed);
-        h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, total as i64);
-        refresh_status(h);
+        let total = (h.field(EE_SCREENS_MF_FIELD_ELAPSED, sim_world) as u32).wrapping_add(elapsed);
+        h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, total as i64, sim_world);
+        refresh_status(h, sim_world);
     }
-    if h.field(EE_SCREENS_MF_FIELD_REFRESH_GROUP) != 0 {
-        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_RESET);
-        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_REFRESH);
-        h.set_field(EE_SCREENS_MF_FIELD_REFRESH_GROUP, 0);
-    } else if h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_WANTS_REFRESH) != 0 || elapsed > 0 {
-        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_REFRESH);
+    if h.field(EE_SCREENS_MF_FIELD_REFRESH_GROUP, sim_world) != 0 {
+        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_RESET, sim_world);
+        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_REFRESH, sim_world);
+        h.set_field(EE_SCREENS_MF_FIELD_REFRESH_GROUP, 0, sim_world);
+    } else if h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_WANTS_REFRESH, sim_world) != 0 || elapsed > 0 {
+        h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_REFRESH, sim_world);
     }
-    if !h.t(EE_SCREENS_MF_OP_MOUSE_CAPTURED) && h.field(EE_SCREENS_MF_FIELD_UI_STATE) != EE_SCREENS_MF_STATE_NO_SCROLL {
-        h.a(EE_SCREENS_MF_OP_SCROLL, 0);
+    if !h.t(EE_SCREENS_MF_OP_MOUSE_CAPTURED, sim_world)
+        && h.field(EE_SCREENS_MF_FIELD_UI_STATE, sim_world) != EE_SCREENS_MF_STATE_NO_SCROLL
+    {
+        h.a(EE_SCREENS_MF_OP_SCROLL, 0, sim_world);
     }
-    match h.field(EE_SCREENS_MF_FIELD_UI_STATE) {
-        EE_SCREENS_MF_STATE_GATE => preview_gate(h),
-        EE_SCREENS_MF_STATE_WALL => preview_wall(h),
+    match h.field(EE_SCREENS_MF_FIELD_UI_STATE, sim_world) {
+        EE_SCREENS_MF_STATE_GATE => preview_gate(h, sim_world),
+        EE_SCREENS_MF_STATE_WALL => preview_wall(h, sim_world),
         // every other state (5, the calamity's, included)
         _ => {
-            h.a(EE_SCREENS_MF_OP_PREVIEW_PLACEMENT, 0);
+            h.a(EE_SCREENS_MF_OP_PREVIEW_PLACEMENT, 0, sim_world);
         }
     }
-    h.a(EE_SCREENS_MF_OP_BASE_COPY_DATA, 0)
+    h.a(EE_SCREENS_MF_OP_BASE_COPY_DATA, 0, sim_world)
 }
 
 /// The gate mode's preview: the wall under the mouse (a picked wall's tile, else the mouse's tile) and its direction.
-fn preview_gate(h: &mut impl FormHost) {
-    let picked = h.a(EE_SCREENS_MF_OP_PICK, 0);
+fn preview_gate(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    let picked = h.a(EE_SCREENS_MF_OP_PICK, 0, sim_world);
     let tile = if picked == 2 {
-        h.io(EE_SCREENS_MF_OP_PICKED_TILE, 0, 0, EeScreensMainFormIo::default()).n
+        h.io(EE_SCREENS_MF_OP_PICKED_TILE, 0, 0, EeScreensMainFormIo::default(), sim_world).n
     } else {
-        h.io(EE_SCREENS_MF_OP_MOUSE_TILE, 0, 0, EeScreensMainFormIo::default()).n
+        h.io(EE_SCREENS_MF_OP_MOUSE_TILE, 0, 0, EeScreensMainFormIo::default(), sim_world).n
     };
     if picked != 0 {
-        h.a(EE_SCREENS_MF_OP_RELEASE, 0);
+        h.a(EE_SCREENS_MF_OP_RELEASE, 0, sim_world);
     }
     let mut io = EeScreensMainFormIo::default();
-    io.n[0] = h.field(EE_SCREENS_MF_FIELD_GATE_DIRECTION);
-    if h.op(EE_SCREENS_MF_OP_FIND_GATE_WALL, tile[0], tile[1], &mut io) != 0 {
-        h.op(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0, &mut io);
-        h.set_field(EE_SCREENS_MF_FIELD_GATE_DIRECTION, io.n[0]);
+    io.n[0] = h.field(EE_SCREENS_MF_FIELD_GATE_DIRECTION, sim_world);
+    if h.op(EE_SCREENS_MF_OP_FIND_GATE_WALL, tile[0], tile[1], &mut io, sim_world) != 0 {
+        h.op(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0, &mut io, sim_world);
+        h.set_field(EE_SCREENS_MF_FIELD_GATE_DIRECTION, io.n[0], sim_world);
     } else {
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1);
-        h.a(EE_SCREENS_MF_OP_CLEAR_GHOSTS, 0);
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1, sim_world);
+        h.a(EE_SCREENS_MF_OP_CLEAR_GHOSTS, 0, sim_world);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0, sim_world);
     }
 }
 
 /// The wall mode's preview: the mouse's tile alone (state 0), or the tiles from the start to it (state 1).
-fn preview_wall(h: &mut impl FormHost) {
-    let tile = h.io(EE_SCREENS_MF_OP_MOUSE_TILE, 0, 0, EeScreensMainFormIo::default()).n;
+fn preview_wall(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    let tile = h.io(EE_SCREENS_MF_OP_MOUSE_TILE, 0, 0, EeScreensMainFormIo::default(), sim_world).n;
     let mut end = Ge2DPoint::new(tile[0] as i32 as f32, tile[1] as i32 as f32);
-    if h.field(EE_SCREENS_MF_FIELD_WALL_STATE) == 0 {
+    if h.field(EE_SCREENS_MF_FIELD_WALL_STATE, sim_world) == 0 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
         let tiles = [[end.x as i32, end.y as i32]];
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1);
-        h.preview_wall(&tiles);
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1, sim_world);
+        h.preview_wall(&tiles, sim_world);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0, sim_world);
     }
-    if h.field(EE_SCREENS_MF_FIELD_WALL_STATE) == 1 {
+    if h.field(EE_SCREENS_MF_FIELD_WALL_STATE, sim_world) == 1 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
-        let start = h.io(EE_SCREENS_MF_OP_WALL_START, 0, 0, EeScreensMainFormIo::default()).f;
+        let start = h.io(EE_SCREENS_MF_OP_WALL_START, 0, 0, EeScreensMainFormIo::default(), sim_world).f;
         let mut tiles = Vec::new();
         Ge2DPoint::new(start[0], start[1]).interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1);
-        h.preview_wall(&tiles);
-        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1, sim_world);
+        h.preview_wall(&tiles, sim_world);
+        h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0, sim_world);
     }
 }
 
 /// `EEUIFMainGame::RefreshStatus` (0x266a3b).
-pub fn refresh_status(h: &mut impl StatusHost) {
+pub fn refresh_status(h: &mut impl StatusHost, sim_world: &mut ee_sim::World) {
     // the five resources, set when the label's number differs
     for i in 0..5 {
-        let value = h.a(EE_SCREENS_MF_OP_RESOURCE, i) as i32;
+        let value = h.a(EE_SCREENS_MF_OP_RESOURCE, i, sim_world) as i32;
         let control = EE_SCREENS_MF_CTL_RESOURCE + i;
-        if value != h.a(EE_SCREENS_MF_OP_LABEL_INT, control) as i32 {
-            h.ab(EE_SCREENS_MF_OP_LABEL_SET_LONG, control, value as i64);
+        if value != h.a(EE_SCREENS_MF_OP_LABEL_INT, control, sim_world) as i32 {
+            h.ab(EE_SCREENS_MF_OP_LABEL_SET_LONG, control, value as i64, sim_world);
         }
     }
     // the population "%ld/%ld", set when the text differs
-    let population = h.a(EE_SCREENS_MF_OP_POPULATION, 0) as i32;
-    let limit = h.a(EE_SCREENS_MF_OP_POPULATION_LIMIT, 0) as i32;
+    let population = h.a(EE_SCREENS_MF_OP_POPULATION, 0, sim_world) as i32;
+    let limit = h.a(EE_SCREENS_MF_OP_POPULATION_LIMIT, 0, sim_world) as i32;
     h.set_text(format!("{population}/{limit}").as_bytes());
-    if h.a(EE_SCREENS_MF_OP_LABEL_DIFFERS, EE_SCREENS_MF_CTL_POPULATION) != 0 {
-        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_POPULATION);
+    if h.a(EE_SCREENS_MF_OP_LABEL_DIFFERS, EE_SCREENS_MF_CTL_POPULATION, sim_world) != 0 {
+        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_POPULATION, sim_world);
     }
-    if h.t(EE_SCREENS_MF_OP_VICTORY_ENABLED) {
-        wonder_countdowns(h);
+    if h.t(EE_SCREENS_MF_OP_VICTORY_ENABLED, sim_world) {
+        wonder_countdowns(h, sim_world);
     }
     // the clock or the frame rate
     let clock = EE_SCREENS_MF_CTL_GAME_CLOCK;
-    if !h.t(EE_SCREENS_MF_OP_IN_CINEMATIC) {
-        match h.field(EE_SCREENS_MF_FIELD_CLOCK_MODE) as i32 {
+    if !h.t(EE_SCREENS_MF_OP_IN_CINEMATIC, sim_world) {
+        match h.field(EE_SCREENS_MF_FIELD_CLOCK_MODE, sim_world) as i32 {
             1 => {
-                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_SHOWN);
-                h.a(EE_SCREENS_MF_OP_TEXT_TIME, 0);
-                h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, clock);
+                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_SHOWN, sim_world);
+                h.a(EE_SCREENS_MF_OP_TEXT_TIME, 0, sim_world);
+                h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, clock, sim_world);
             }
             2 => {
-                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_SHOWN);
-                h.a(EE_SCREENS_MF_OP_TEXT_STRING, EE_SCREENS_MF_IDS_FPS);
+                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_SHOWN, sim_world);
+                h.a(EE_SCREENS_MF_OP_TEXT_STRING, EE_SCREENS_MF_IDS_FPS, sim_world);
                 let mut text = h.text();
-                let fps = h.io(EE_SCREENS_MF_OP_FPS, 0, 0, EeScreensMainFormIo::default()).f[0];
+                let fps = h.io(EE_SCREENS_MF_OP_FPS, 0, 0, EeScreensMainFormIo::default(), sim_world).f[0];
                 // "%s: %ld" of the (unsigned long) ceiling
                 text.extend_from_slice(format!(": {}", um_ceil(fps)).as_bytes());
                 h.set_text(&text);
-                h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, clock);
+                h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, clock, sim_world);
             }
             _ => {
-                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_HIDDEN);
+                h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_HIDDEN, sim_world);
             }
         }
     } else {
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_HIDDEN);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, clock, EE_SCREENS_MF_HIDDEN, sim_world);
     }
     // pause, then the game's result
-    if h.t(EE_SCREENS_MF_OP_HAS_COMMS) && h.t(EE_SCREENS_MF_OP_COMMS_PAUSED) && h.t(EE_SCREENS_MF_OP_HAS_TEAMS) {
-        h.a(EE_SCREENS_MF_OP_TEXT_STRING, EE_SCREENS_MF_IDS_GAME_PAUSED);
-        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_WIN_LOSE);
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_SHOWN);
-        h.a(EE_SCREENS_MF_OP_SET_MUTED, 1);
+    if h.t(EE_SCREENS_MF_OP_HAS_COMMS, sim_world)
+        && h.t(EE_SCREENS_MF_OP_COMMS_PAUSED, sim_world)
+        && h.t(EE_SCREENS_MF_OP_HAS_TEAMS, sim_world)
+    {
+        h.a(EE_SCREENS_MF_OP_TEXT_STRING, EE_SCREENS_MF_IDS_GAME_PAUSED, sim_world);
+        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_WIN_LOSE, sim_world);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_SHOWN, sim_world);
+        h.a(EE_SCREENS_MF_OP_SET_MUTED, 1, sim_world);
     } else {
-        let result = h.a(EE_SCREENS_MF_OP_GAME_RESULT, 0) as i32;
+        let result = h.a(EE_SCREENS_MF_OP_GAME_RESULT, 0, sim_world) as i32;
         if result != 0 {
-            h.a(EE_SCREENS_MF_OP_SET_MUTED, 1);
-            h.a(EE_SCREENS_MF_OP_PAUSE_TEXT, (result == 1) as i64);
+            h.a(EE_SCREENS_MF_OP_SET_MUTED, 1, sim_world);
+            h.a(EE_SCREENS_MF_OP_PAUSE_TEXT, (result == 1) as i64, sim_world);
         } else {
-            h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_HIDDEN);
-            if h.t(EE_SCREENS_MF_OP_MUTED) {
-                h.a(EE_SCREENS_MF_OP_SET_MUTED, 0);
+            h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_HIDDEN, sim_world);
+            if h.t(EE_SCREENS_MF_OP_MUTED, sim_world) {
+                h.a(EE_SCREENS_MF_OP_SET_MUTED, 0, sim_world);
             }
         }
     }
-    if h.field(EE_SCREENS_MF_FIELD_ELAPSED) as u32 > 2 {
-        h.a(EE_SCREENS_MF_OP_SET_DIRTY, EE_SCREENS_MF_CTL_MINI_MAP);
-        h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, 0);
+    if h.field(EE_SCREENS_MF_FIELD_ELAPSED, sim_world) as u32 > 2 {
+        h.a(EE_SCREENS_MF_OP_SET_DIRTY, EE_SCREENS_MF_CTL_MINI_MAP, sim_world);
+        h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, 0, sim_world);
     }
     // the lag icons: player 1's 0xfc down to player 8's 0xf5
-    let mask = h.a(EE_SCREENS_MF_OP_LAG_STATUS, 0) as u16 as u32;
+    let mask = h.a(EE_SCREENS_MF_OP_LAG_STATUS, 0, sim_world) as u16 as u32;
     let mut bit = 1u32;
     let mut player = 1;
     let mut icon = EE_SCREENS_MF_CTL_LAG_LAST + 7;
     while icon >= EE_SCREENS_MF_CTL_LAG_LAST {
         if mask & bit != 0 {
-            h.ab(EE_SCREENS_MF_OP_LAG_COLOR, icon, player);
-            h.ab(EE_SCREENS_MF_OP_SET_MODE, icon, EE_SCREENS_MF_SHOWN);
+            h.ab(EE_SCREENS_MF_OP_LAG_COLOR, icon, player, sim_world);
+            h.ab(EE_SCREENS_MF_OP_SET_MODE, icon, EE_SCREENS_MF_SHOWN, sim_world);
         } else {
-            h.ab(EE_SCREENS_MF_OP_SET_MODE, icon, EE_SCREENS_MF_HIDDEN);
+            h.ab(EE_SCREENS_MF_OP_SET_MODE, icon, EE_SCREENS_MF_HIDDEN, sim_world);
         }
         bit <<= 1;
         player += 1;
         icon -= 1;
     }
-    if h.t(EE_SCREENS_MF_OP_HAS_INSTRUCTIONS) {
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_SHOWN);
+    if h.t(EE_SCREENS_MF_OP_HAS_INSTRUCTIONS, sim_world) {
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_SHOWN, sim_world);
     } else {
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_HIDDEN);
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING_ALERT, EE_SCREENS_MF_HIDDEN);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_HIDDEN, sim_world);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_BRIEFING_ALERT, EE_SCREENS_MF_HIDDEN, sim_world);
     }
-    let entries = h.a(EE_SCREENS_MF_OP_LOG_ENTRIES, 0) as u32;
-    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES, (entries > 0) as i64);
-    if h.field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED) == 0 {
-        h.a(EE_SCREENS_MF_OP_UPDATE_CURSOR, 0);
+    let entries = h.a(EE_SCREENS_MF_OP_LOG_ENTRIES, 0, sim_world) as u32;
+    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES, (entries > 0) as i64, sim_world);
+    if h.field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, sim_world) == 0 {
+        h.a(EE_SCREENS_MF_OP_UPDATE_CURSOR, 0, sim_world);
     }
 }
 
 /// The wonder countdowns: each team's winner and time left, shortest first (a stable sort: `std::sort`'s insertion
 /// sort for so few rows), in labels 0xe..0x12; the labels left over hidden.
-fn wonder_countdowns(h: &mut impl StatusHost) {
-    let mut rows = h.wonder_countdowns();
+fn wonder_countdowns(h: &mut impl StatusHost, sim_world: &mut ee_sim::World) {
+    let mut rows = h.wonder_countdowns(sim_world);
     rows.sort_by_key(|r| r.1);
     let mut row = 0usize;
     let mut control = EE_SCREENS_MF_CTL_WONDER;
@@ -567,16 +579,16 @@ fn wonder_countdowns(h: &mut impl StatusHost) {
         if control >= EE_SCREENS_MF_CTL_WONDER + 5 {
             break;
         }
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, control, EE_SCREENS_MF_SHOWN);
-        h.ab(EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR, control, rows[row].0);
-        h.ab(EE_SCREENS_MF_OP_TEXT_WONDER, rows[row].0, rows[row].1 as i64);
-        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, control);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, control, EE_SCREENS_MF_SHOWN, sim_world);
+        h.ab(EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR, control, rows[row].0, sim_world);
+        h.ab(EE_SCREENS_MF_OP_TEXT_WONDER, rows[row].0, rows[row].1 as i64, sim_world);
+        h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, control, sim_world);
         control += 1;
         row += 1;
     }
     if row < 5 {
         for unused in row as i64 + EE_SCREENS_MF_CTL_WONDER..EE_SCREENS_MF_CTL_WONDER + 5 {
-            h.ab(EE_SCREENS_MF_OP_SET_MODE, unused, EE_SCREENS_MF_HIDDEN);
+            h.ab(EE_SCREENS_MF_OP_SET_MODE, unused, EE_SCREENS_MF_HIDDEN, sim_world);
         }
     }
 }
@@ -584,26 +596,26 @@ fn wonder_countdowns(h: &mut impl StatusHost) {
 /// `EEUIFMainGame::DisplayChatLine` (0x2649a2) of the host's call (colour, name, text, flags): the next free chat
 /// line (the lines scrolled up when all seven are used), the rest of a long text on further lines (the original's
 /// recursion, a loop here).
-pub fn display_chat_line(h: &mut impl FormHost) {
+pub fn display_chat_line(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
     loop {
         let mut i = EE_SCREENS_MF_CTL_CHAT_LINE7 - 1;
         let mut free = false;
-        let shown = if h.a(EE_SCREENS_MF_OP_MODE, EE_SCREENS_MF_CTL_CHAT_LINE7) == EE_SCREENS_MF_HIDDEN {
+        let shown = if h.a(EE_SCREENS_MF_OP_MODE, EE_SCREENS_MF_CTL_CHAT_LINE7, sim_world) == EE_SCREENS_MF_HIDDEN {
             // below the first used line from the bottom, else the first line
             let mut at = None;
             while i >= EE_SCREENS_MF_CTL_CHAT_LINE1 {
-                free = h.a(EE_SCREENS_MF_OP_MODE, i) == EE_SCREENS_MF_HIDDEN;
+                free = h.a(EE_SCREENS_MF_OP_MODE, i, sim_world) == EE_SCREENS_MF_HIDDEN;
                 if !free {
                     at = Some(i + 1);
                     break;
                 }
                 i -= 1;
             }
-            h.a(EE_SCREENS_MF_OP_CHAT_DISPLAY, at.unwrap_or(EE_SCREENS_MF_CTL_CHAT_LINE1))
+            h.a(EE_SCREENS_MF_OP_CHAT_DISPLAY, at.unwrap_or(EE_SCREENS_MF_CTL_CHAT_LINE1), sim_world)
         } else {
             // all seven used: the lines from the last free one (or all) scrolled up, the text on the last
             while i >= EE_SCREENS_MF_CTL_CHAT_LINE1 {
-                free = h.a(EE_SCREENS_MF_OP_MODE, i) == EE_SCREENS_MF_HIDDEN;
+                free = h.a(EE_SCREENS_MF_OP_MODE, i, sim_world) == EE_SCREENS_MF_HIDDEN;
                 if free {
                     break;
                 }
@@ -611,21 +623,21 @@ pub fn display_chat_line(h: &mut impl FormHost) {
             }
             if free {
                 while i < EE_SCREENS_MF_CTL_CHAT_LINE7 {
-                    h.a(EE_SCREENS_MF_OP_CHAT_COPY, i);
+                    h.a(EE_SCREENS_MF_OP_CHAT_COPY, i, sim_world);
                     i += 1;
                 }
             }
             if !free {
                 i = EE_SCREENS_MF_CTL_CHAT_LINE1;
                 while i < EE_SCREENS_MF_CTL_CHAT_LINE7 {
-                    h.a(EE_SCREENS_MF_OP_CHAT_COPY, i);
+                    h.a(EE_SCREENS_MF_OP_CHAT_COPY, i, sim_world);
                     i += 1;
                 }
             }
-            h.a(EE_SCREENS_MF_OP_CHAT_DISPLAY, i)
+            h.a(EE_SCREENS_MF_OP_CHAT_DISPLAY, i, sim_world)
         };
-        if (shown as u32) < h.a(EE_SCREENS_MF_OP_CHAT_LENGTH, 0) as u32 {
-            h.a(EE_SCREENS_MF_OP_CHAT_REST, shown);
+        if (shown as u32) < h.a(EE_SCREENS_MF_OP_CHAT_LENGTH, 0, sim_world) as u32 {
+            h.a(EE_SCREENS_MF_OP_CHAT_REST, shown, sim_world);
         } else {
             return;
         }
@@ -633,30 +645,30 @@ pub fn display_chat_line(h: &mut impl FormHost) {
 }
 
 /// `EEUIFMainGame::ShowInformation` (0x26533e) of the host's dialog message.
-pub fn show_information(h: &mut impl FormHost) {
-    if !h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT) {
-        h.a(EE_SCREENS_MF_OP_HIDE_MESSAGES, 0);
+pub fn show_information(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    if !h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT, sim_world) {
+        h.a(EE_SCREENS_MF_OP_HIDE_MESSAGES, 0, sim_world);
         return;
     }
-    h.a(EE_SCREENS_MF_OP_INFO_SET_TEXT, 0);
-    if h.t(EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT) {
-        if h.t(EE_SCREENS_MF_OP_INFO_HAS_BUTTON) {
-            h.a(EE_SCREENS_MF_OP_INFO_PORTRAIT, 0);
+    h.a(EE_SCREENS_MF_OP_INFO_SET_TEXT, 0, sim_world);
+    if h.t(EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT, sim_world) {
+        if h.t(EE_SCREENS_MF_OP_INFO_HAS_BUTTON, sim_world) {
+            h.a(EE_SCREENS_MF_OP_INFO_PORTRAIT, 0, sim_world);
         } else {
-            h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, EE_SCREENS_MF_HIDDEN);
+            h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, EE_SCREENS_MF_HIDDEN, sim_world);
         }
     }
-    let sound = h.io(EE_SCREENS_MF_OP_INFO_SOUND, 0, 0, EeScreensMainFormIo::default()).n;
+    let sound = h.io(EE_SCREENS_MF_OP_INFO_SOUND, 0, 0, EeScreensMainFormIo::default(), sim_world).n;
     if sound[1] as u32 != u32::MAX {
-        let time = (h.a(EE_SCREENS_MF_OP_PLAY_TIME, sound[0]) as i32).wrapping_add(300);
-        let duration = h.a(EE_SCREENS_MF_OP_INFO_DURATION, 0);
-        h.ab(EE_SCREENS_MF_OP_INFO_SCROLL, time as u32 as i64, duration);
+        let time = (h.a(EE_SCREENS_MF_OP_PLAY_TIME, sound[0], sim_world) as i32).wrapping_add(300);
+        let duration = h.a(EE_SCREENS_MF_OP_INFO_DURATION, 0, sim_world);
+        h.ab(EE_SCREENS_MF_OP_INFO_SCROLL, time as u32 as i64, duration, sim_world);
     } else {
-        let duration = h.a(EE_SCREENS_MF_OP_INFO_DURATION, 0);
-        h.ab(EE_SCREENS_MF_OP_INFO_SCROLL, duration, 0);
+        let duration = h.a(EE_SCREENS_MF_OP_INFO_DURATION, 0, sim_world);
+        h.ab(EE_SCREENS_MF_OP_INFO_SCROLL, duration, 0, sim_world);
     }
-    let rect = h.io(EE_SCREENS_MF_OP_INFO_RECT, 0, 0, EeScreensMainFormIo::default()).f;
-    h.a(EE_SCREENS_MF_OP_CHAT_TOP, lrintf(rect[0] - rect[1] + 5.0) as i64);
+    let rect = h.io(EE_SCREENS_MF_OP_INFO_RECT, 0, 0, EeScreensMainFormIo::default(), sim_world).f;
+    h.a(EE_SCREENS_MF_OP_CHAT_TOP, lrintf(rect[0] - rect[1] + 5.0) as i64, sim_world);
 }
 
 // ---- the form's construction and modes: its fields, the panel group's select, the tests, the hot keys
@@ -939,212 +951,212 @@ pub fn hot_keys() -> Vec<FormHotKey> {
 }
 
 /// The host's io of one hot key (EE_SCREENS_MF_OP_ADD_HOT_KEY's a, b and io).
-fn add_hot_key(h: &mut impl FormHost, k: &FormHotKey) {
+fn add_hot_key(h: &mut impl FormHost, k: &FormHotKey, sim_world: &mut ee_sim::World) {
     let a =
         k.key as i64 | (k.modifiers[0] as i64) << 16 | (k.modifiers[1] as i64) << 32 | (k.modifiers[2] as i64) << 48;
     let b = (k.always as i64) << 32;
     let mut io = EeScreensMainFormIo::default();
     io.n[0] = (k.events[0] as u64 | (k.events[1] as u64) << 32) as i64;
     io.n[1] = (k.events[2] as u64 | (k.events[3] as u64) << 32) as i64;
-    h.op(EE_SCREENS_MF_OP_ADD_HOT_KEY, a, b, &mut io);
+    h.op(EE_SCREENS_MF_OP_ADD_HOT_KEY, a, b, &mut io, sim_world);
 }
 
 /// `EEUIFMainGame`'s constructor (0x262e73) after `UIForm`'s: the error lock, the flags, the six panel groups, the
 /// unit hack, the 200 ms poll, the mouse actions, the entity groups, every mode's mouse and keyboard test, the wheel
 /// zoom and grab scroll, the hot keys. It reads no control (the form's controls are made after it).
-pub fn construct(h: &mut impl FormHost) {
-    h.a(EE_SCREENS_MF_OP_CREATE_ERROR_LOCK, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_INFO_BLINKING, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_BUTTON_BLINKING, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_TOOLTIP_SHADOW, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_UI_STATE, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_CURRENT_GROUP, 0);
+pub fn construct(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.a(EE_SCREENS_MF_OP_CREATE_ERROR_LOCK, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_INFO_BLINKING, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_BUTTON_BLINKING, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_TOOLTIP_SHADOW, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_UI_STATE, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_CURRENT_GROUP, 0, sim_world);
     for i in 0..6 {
-        h.a(EE_SCREENS_MF_OP_CREATE_GROUP, i);
+        h.a(EE_SCREENS_MF_OP_CREATE_GROUP, i, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_NEW_UNIT_HACK, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, 0);
-    h.a(EE_SCREENS_MF_OP_NEW_POLL, 200);
-    let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 0, 0, EeScreensMainFormIo::default()).n;
+    h.a(EE_SCREENS_MF_OP_NEW_UNIT_HACK, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_ELAPSED, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_NEW_POLL, 200, sim_world);
+    let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 0, 0, EeScreensMainFormIo::default(), sim_world).n;
     let edges = EeScreensMainFormIo {
         f: [0.0, 0.0, size[0] as u32 as f32 - 1.0, size[1] as u32 as f32 - 1.0],
         ..Default::default()
     };
-    h.io(EE_SCREENS_MF_OP_NEW_SCROLL, 0, 0, edges);
+    h.io(EE_SCREENS_MF_OP_NEW_SCROLL, 0, 0, edges, sim_world);
     for action in 0..4 {
-        h.a(EE_SCREENS_MF_OP_NEW_ACTION, action);
+        h.a(EE_SCREENS_MF_OP_NEW_ACTION, action, sim_world);
     }
-    h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, -1);
-    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_CLOCK_MODE, 0);
-    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 0, 1);
-    set_entity_group(h, 1);
-    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 9, 0);
-    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 8, 0);
+    h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, -1, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_CLOCK_MODE, 0, sim_world);
+    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 0, 1, sim_world);
+    set_entity_group(h, 1, sim_world);
+    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 9, 0, sim_world);
+    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 8, 0, sim_world);
     for (mode, test) in MOUSE_TESTS {
-        h.ab(EE_SCREENS_MF_OP_MOUSE_TEST, mode, test);
+        h.ab(EE_SCREENS_MF_OP_MOUSE_TEST, mode, test, sim_world);
     }
     for (mode, test) in KEYBOARD_TESTS {
-        h.ab(EE_SCREENS_MF_OP_KEYBOARD_TEST, mode, test);
+        h.ab(EE_SCREENS_MF_OP_KEYBOARD_TEST, mode, test, sim_world);
     }
     // Only the recorded constructor trace registers toolkit mouse events.
     #[cfg(test)]
-    h.a(EE_SCREENS_MF_OP_WHEEL_ZOOM, EE_SCREENS_CAM_WHEEL_ZOOM as i64);
+    h.a(EE_SCREENS_MF_OP_WHEEL_ZOOM, EE_SCREENS_CAM_WHEEL_ZOOM as i64, sim_world);
     #[cfg(test)]
-    h.a(EE_SCREENS_MF_OP_GRAB_SCROLL, 0);
+    h.a(EE_SCREENS_MF_OP_GRAB_SCROLL, 0, sim_world);
     for k in hot_keys() {
-        add_hot_key(h, &k);
+        add_hot_key(h, &k, sim_world);
     }
-    set_hot_key_mode(h, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_B5F0, 0);
-    h.set_field(EE_SCREENS_MF_FIELD_REFRESH_GROUP, 1);
+    set_hot_key_mode(h, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_B5F0, 0, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_REFRESH_GROUP, 1, sim_world);
 }
 
 /// `EEUIFMainGame::SetHotKeyMode` (0x2668a0): group 2 always, groups 0 and 1 by the mode (0 the first, 1 the second,
 /// 2 both).
-pub fn set_hot_key_mode(h: &mut impl FormHost, mode: i64) {
-    h.set_field(EE_SCREENS_MF_FIELD_HOT_KEY_MODE, mode);
-    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 2, 1);
-    let (first, second) = match h.field(EE_SCREENS_MF_FIELD_HOT_KEY_MODE) as u32 {
+pub fn set_hot_key_mode(h: &mut impl FormHost, mode: i64, sim_world: &mut ee_sim::World) {
+    h.set_field(EE_SCREENS_MF_FIELD_HOT_KEY_MODE, mode, sim_world);
+    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 2, 1, sim_world);
+    let (first, second) = match h.field(EE_SCREENS_MF_FIELD_HOT_KEY_MODE, sim_world) as u32 {
         0 => (1, 0),
         1 => (0, 1),
         2 => (1, 1),
         _ => return,
     };
-    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 0, first);
-    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 1, second);
+    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 0, first, sim_world);
+    h.ab(EE_SCREENS_MF_OP_HOT_KEY_GROUP, 1, second, sim_world);
 }
 
 /// `EEUIFMainGame::SetUIState` (0x2668ee): the ghosts cleared, the manager's update forced, the JIT manufacturing
 /// updated, a wall or gate placement ended, the new mode.
-pub fn set_ui_state(h: &mut impl FormHost, state: i64) {
-    h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1);
-    h.a(EE_SCREENS_MF_OP_CLEAR_GHOSTS, 0);
-    h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0);
-    h.a(EE_SCREENS_MF_OP_FORCE_UI_UPDATE, 0);
-    h.a(EE_SCREENS_MF_OP_UPDATE_JIT, 0);
-    match h.field(EE_SCREENS_MF_FIELD_UI_STATE) {
+pub fn set_ui_state(h: &mut impl FormHost, state: i64, sim_world: &mut ee_sim::World) {
+    h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 1, sim_world);
+    h.a(EE_SCREENS_MF_OP_CLEAR_GHOSTS, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_GHOST_LOCK, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_FORCE_UI_UPDATE, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_UPDATE_JIT, 0, sim_world);
+    match h.field(EE_SCREENS_MF_FIELD_UI_STATE, sim_world) {
         EE_SCREENS_MF_STATE_WALL => {
-            h.a(EE_SCREENS_MF_OP_BUILD_TERMINATE, 0);
+            h.a(EE_SCREENS_MF_OP_BUILD_TERMINATE, 0, sim_world);
         }
         EE_SCREENS_MF_STATE_GATE => {
-            h.a(EE_SCREENS_MF_OP_BUILD_TERMINATE, 1);
+            h.a(EE_SCREENS_MF_OP_BUILD_TERMINATE, 1, sim_world);
         }
         _ => {}
     }
-    h.set_field(EE_SCREENS_MF_FIELD_UI_STATE, state);
+    h.set_field(EE_SCREENS_MF_FIELD_UI_STATE, state, sim_world);
 }
 
 /// `EEUIFMainGame::SetEntityGroup` (0x2655da): the old entity group off (once one was set), the new one on, the
 /// current panel group selected, mode 0, the bottom panel redrawn.
-pub fn set_entity_group(h: &mut impl FormHost, group: i64) {
-    if h.field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET) != 0 {
-        let old = h.field(EE_SCREENS_MF_FIELD_ENTITY_GROUP);
-        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, old, 0);
+pub fn set_entity_group(h: &mut impl FormHost, group: i64, sim_world: &mut ee_sim::World) {
+    if h.field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET, sim_world) != 0 {
+        let old = h.field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, sim_world);
+        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, old, 0, sim_world);
     }
-    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 1);
-    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET, 1);
-    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, group);
-    h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_SELECT);
-    set_ui_state(h, 0);
+    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 1, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET, 1, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, group, sim_world);
+    h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_SELECT, sim_world);
+    set_ui_state(h, 0, sim_world);
     #[cfg(test)]
     {
-        let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default()).f;
-        let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default()).n;
+        let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default(), sim_world).f;
+        let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default(), sim_world).n;
         let dirty = EeScreensMainFormIo {
             f: [0.0, view[3], size[0] as u32 as f32, size[1] as u32 as f32],
             ..Default::default()
         };
-        h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty);
+        h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0);
+    h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0, sim_world);
 }
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
 /// the tech, mode 1, the building's ghost at the mouse), else the refusal's sound and its text in the chat log.
-pub fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64) {
-    let node = h.a(EE_SCREENS_MF_OP_NODE, tech) != 0;
-    let unit = h.a(EE_SCREENS_MF_OP_UNIT, unit);
+pub fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, sim_world: &mut ee_sim::World) {
+    let node = h.a(EE_SCREENS_MF_OP_NODE, tech, sim_world) != 0;
+    let unit = h.a(EE_SCREENS_MF_OP_UNIT, unit, sim_world);
     if unit != 2 || !node {
         return;
     }
-    if h.a(EE_SCREENS_MF_OP_CAN_PRODUCE, tech) != 0 {
-        h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1);
-        h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech);
-        set_ui_state(h, EE_SCREENS_MF_STATE_BUILD);
-        h.a(EE_SCREENS_MF_OP_GHOST, 0);
+    if h.a(EE_SCREENS_MF_OP_CAN_PRODUCE, tech, sim_world) != 0 {
+        h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1, sim_world);
+        h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech, sim_world);
+        set_ui_state(h, EE_SCREENS_MF_STATE_BUILD, sim_world);
+        h.a(EE_SCREENS_MF_OP_GHOST, 0, sim_world);
     } else {
-        h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON2);
-        h.a(EE_SCREENS_MF_OP_CHAT_LOG_ERROR, 0);
+        h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON2, sim_world);
+        h.a(EE_SCREENS_MF_OP_CHAT_LOG_ERROR, 0, sim_world);
     }
 }
 
 /// `EEUIFMainGame::StartGate` (0x2664b4): the gate placement (mode 0xb) of a tech whose node has a unit class.
-pub fn start_gate(h: &mut impl FormHost, tech: i64) {
-    let node = h.a(EE_SCREENS_MF_OP_NODE, tech) != 0;
-    if !h.t(EE_SCREENS_MF_OP_NODE_CLASS) || !node {
+pub fn start_gate(h: &mut impl FormHost, tech: i64, sim_world: &mut ee_sim::World) {
+    let node = h.a(EE_SCREENS_MF_OP_NODE, tech, sim_world) != 0;
+    if !h.t(EE_SCREENS_MF_OP_NODE_CLASS, sim_world) || !node {
         return;
     }
-    h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech);
-    h.a(EE_SCREENS_MF_OP_GATE_BEGIN, tech);
-    set_ui_state(h, EE_SCREENS_MF_STATE_GATE);
-    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1);
+    h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech, sim_world);
+    h.a(EE_SCREENS_MF_OP_GATE_BEGIN, tech, sim_world);
+    set_ui_state(h, EE_SCREENS_MF_STATE_GATE, sim_world);
+    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1, sim_world);
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
-pub fn start_wall(h: &mut impl FormHost, tech: i64) {
-    let node = h.a(EE_SCREENS_MF_OP_NODE, tech) != 0;
-    if !h.t(EE_SCREENS_MF_OP_NODE_CLASS) || !node {
+pub fn start_wall(h: &mut impl FormHost, tech: i64, sim_world: &mut ee_sim::World) {
+    let node = h.a(EE_SCREENS_MF_OP_NODE, tech, sim_world) != 0;
+    if !h.t(EE_SCREENS_MF_OP_NODE_CLASS, sim_world) || !node {
         return;
     }
-    h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech);
-    h.a(EE_SCREENS_MF_OP_WALL_BEGIN, tech);
-    set_ui_state(h, EE_SCREENS_MF_STATE_WALL);
-    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1);
+    h.set_field(EE_SCREENS_MF_FIELD_BUILD_TECH, tech, sim_world);
+    h.a(EE_SCREENS_MF_OP_WALL_BEGIN, tech, sim_world);
+    set_ui_state(h, EE_SCREENS_MF_STATE_WALL, sim_world);
+    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1, sim_world);
 }
 
 /// The cancel-mode button shown and the main game form's panel group refreshed (the targeting modes' start).
-fn show_cancel(h: &mut impl FormHost) {
-    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_CANCEL_UI_MODE, EE_SCREENS_MF_SHOWN);
-    h.a(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0);
+fn show_cancel(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_CANCEL_UI_MODE, EE_SCREENS_MF_SHOWN, sim_world);
+    h.a(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0, sim_world);
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
 /// at once at the mouse when it targets its caster's spot (kind 1), else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
-pub fn start_calamity(h: &mut impl FormHost, tech: i64) {
-    let node = h.a(EE_SCREENS_MF_OP_NODE, tech) != 0;
-    if !h.t(EE_SCREENS_MF_OP_CASTER) || !node {
+pub fn start_calamity(h: &mut impl FormHost, tech: i64, sim_world: &mut ee_sim::World) {
+    let node = h.a(EE_SCREENS_MF_OP_NODE, tech, sim_world) != 0;
+    if !h.t(EE_SCREENS_MF_OP_CASTER, sim_world) || !node {
         return;
     }
-    let calamity = h.a(EE_SCREENS_MF_OP_NODE_CALAMITY, 0) as i32;
-    if calamity <= 0 || h.a(EE_SCREENS_MF_OP_CALAMITY_CLASS, calamity as i64) == 0 {
+    let calamity = h.a(EE_SCREENS_MF_OP_NODE_CALAMITY, 0, sim_world) as i32;
+    if calamity <= 0 || h.a(EE_SCREENS_MF_OP_CALAMITY_CLASS, calamity as i64, sim_world) == 0 {
         return;
     }
-    if h.a(EE_SCREENS_MF_OP_CALAMITY_SET, tech) as i32 == 1 {
-        h.a(EE_SCREENS_MF_OP_CALAMITY_CAST, 0);
+    if h.a(EE_SCREENS_MF_OP_CALAMITY_SET, tech, sim_world) as i32 == 1 {
+        h.a(EE_SCREENS_MF_OP_CALAMITY_CAST, 0, sim_world);
         return;
     }
-    set_ui_state(h, EE_SCREENS_MF_STATE_CALAMITY);
-    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_CANCEL_UI_MODE, EE_SCREENS_MF_SHOWN);
+    set_ui_state(h, EE_SCREENS_MF_STATE_CALAMITY, sim_world);
+    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_CANCEL_UI_MODE, EE_SCREENS_MF_SHOWN, sim_world);
     if tech == EE_SCREENS_MF_TECH_VOLCANO {
-        h.a(EE_SCREENS_MF_OP_GHOST, 1);
+        h.a(EE_SCREENS_MF_OP_GHOST, 1, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0);
+    h.a(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0, sim_world);
 }
 
 /// `EEUIFMainGame::StartFlare` (0x26679a) and `StartPatrol` (0x26681d): the targeting mode when units are
 /// selected.
-pub fn start_targeting(h: &mut impl FormHost, state: i64) {
-    if h.a(EE_SCREENS_MF_OP_SELECTED_COUNT, 0) as u32 == 0 {
+pub fn start_targeting(h: &mut impl FormHost, state: i64, sim_world: &mut ee_sim::World) {
+    if h.a(EE_SCREENS_MF_OP_SELECTED_COUNT, 0, sim_world) as u32 == 0 {
         return;
     }
-    set_ui_state(h, state);
-    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1);
-    show_cancel(h);
+    set_ui_state(h, state, sim_world);
+    h.a(EE_SCREENS_MF_OP_PLAY_SOUND, EE_SCREENS_MF_SOUND_BUTTON1, sim_world);
+    show_cancel(h, sim_world);
 }
 
 // ---- the form's members (round 28): Activate, Deactivate, Open, Close, DrawPolygons, UpdateBackgroundMedia,
@@ -1277,28 +1289,28 @@ pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
 /// The form's default background media (`mMediaID` when none), the carbon one.
 pub const EE_SCREENS_MF_MEDIA_CARBON: i64 = 0x377;
 
-pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
+pub fn member(h: &mut impl FormHost, which: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
     match which {
         #[cfg(test)]
-        EE_SCREENS_MF_DO_ACTIVATE => activate(h),
+        EE_SCREENS_MF_DO_ACTIVATE => activate(h, sim_world),
         #[cfg(test)]
-        EE_SCREENS_MF_DO_DEACTIVATE => deactivate(h),
+        EE_SCREENS_MF_DO_DEACTIVATE => deactivate(h, sim_world),
         #[cfg(test)]
-        EE_SCREENS_MF_DO_OPEN => open(h),
+        EE_SCREENS_MF_DO_OPEN => open(h, sim_world),
         #[cfg(test)]
-        EE_SCREENS_MF_DO_CLOSE => close(h),
+        EE_SCREENS_MF_DO_CLOSE => close(h, sim_world),
         #[cfg(test)]
-        EE_SCREENS_MF_DO_DRAW => return draw_polygons(h),
-        EE_SCREENS_MF_DO_UPDATE_MEDIA => update_background_media(h, a != 0),
-        EE_SCREENS_MF_DO_SHOW_BACKGROUNDS => show_all_backgrounds(h),
-        EE_SCREENS_MF_DO_HIDE_BACKGROUNDS => hide_all_backgrounds(h),
-        EE_SCREENS_MF_DO_HIDE_MESSAGES => hide_messages(h),
-        EE_SCREENS_MF_DO_PAUSE_TEXT => set_pause_text(h, a != 0),
-        EE_SCREENS_MF_DO_INFO_PAUSE => pause_information(h, a != 0),
-        EE_SCREENS_MF_DO_CHAT_TOP => set_chat_top(h, a),
-        EE_SCREENS_MF_DO_SAVED_GROUPS => refresh_saved_groups(h),
+        EE_SCREENS_MF_DO_DRAW => return draw_polygons(h, sim_world),
+        EE_SCREENS_MF_DO_UPDATE_MEDIA => update_background_media(h, a != 0, sim_world),
+        EE_SCREENS_MF_DO_SHOW_BACKGROUNDS => show_all_backgrounds(h, sim_world),
+        EE_SCREENS_MF_DO_HIDE_BACKGROUNDS => hide_all_backgrounds(h, sim_world),
+        EE_SCREENS_MF_DO_HIDE_MESSAGES => hide_messages(h, sim_world),
+        EE_SCREENS_MF_DO_PAUSE_TEXT => set_pause_text(h, a != 0, sim_world),
+        EE_SCREENS_MF_DO_INFO_PAUSE => pause_information(h, a != 0, sim_world),
+        EE_SCREENS_MF_DO_CHAT_TOP => set_chat_top(h, a, sim_world),
+        EE_SCREENS_MF_DO_SAVED_GROUPS => refresh_saved_groups(h, sim_world),
         EE_SCREENS_MF_DO_ICON_BAR => {
-            h.a(EE_SCREENS_MF_OP_ICON_BAR_UPDATE, 0);
+            h.a(EE_SCREENS_MF_OP_ICON_BAR_UPDATE, 0, sim_world);
         }
         _ => {}
     }
@@ -1306,223 +1318,241 @@ pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
 }
 
 /// The game window's size (`gGameWindow`'s `GetWidth()`, `GetHeight()`) as the original's floats.
-fn window_size(h: &mut impl FormHost) -> (f32, f32) {
-    let n = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default()).n;
+fn window_size(h: &mut impl FormHost, sim_world: &mut ee_sim::World) -> (f32, f32) {
+    let n = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default(), sim_world).n;
     (n[0] as u32 as f32, n[1] as u32 as f32)
 }
 
 /// `EEUIFMainGame::Activate` (0x2648d4): the mouse freed, the scroll edges the window less a pixel, the base's
 /// activation, a game paused only by leaving the form resumed (by its server), the cursor unlocked, the saved
 /// groups refreshed.
-pub fn activate(h: &mut impl FormHost) {
-    h.a(EE_SCREENS_MF_OP_MOUSE_FREEZE, 0);
-    let (w, hh) = window_size(h);
-    h.io(EE_SCREENS_MF_OP_SCROLL_EDGES, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w - 1.0, hh - 1.0], n: [0; 2] });
-    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_ACTIVATE);
-    if !h.t(EE_SCREENS_MF_OP_USER_PAUSED)
-        && h.a(EE_SCREENS_MF_OP_COMMS_PAUSED, 0) as u8 == 1
-        && h.t(EE_SCREENS_MF_OP_IS_SERVER)
+pub fn activate(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.a(EE_SCREENS_MF_OP_MOUSE_FREEZE, 0, sim_world);
+    let (w, hh) = window_size(h, sim_world);
+    h.io(
+        EE_SCREENS_MF_OP_SCROLL_EDGES,
+        0,
+        0,
+        EeScreensMainFormIo { f: [0.0, 0.0, w - 1.0, hh - 1.0], n: [0; 2] },
+        sim_world,
+    );
+    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_ACTIVATE, sim_world);
+    if !h.t(EE_SCREENS_MF_OP_USER_PAUSED, sim_world)
+        && h.a(EE_SCREENS_MF_OP_COMMS_PAUSED, 0, sim_world) as u8 == 1
+        && h.t(EE_SCREENS_MF_OP_IS_SERVER, sim_world)
     {
-        h.a(EE_SCREENS_MF_OP_UNPAUSE, 0);
+        h.a(EE_SCREENS_MF_OP_UNPAUSE, 0, sim_world);
     }
-    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 0);
-    refresh_saved_groups(h);
+    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 0, sim_world);
+    refresh_saved_groups(h, sim_world);
 }
 
 /// `EEUIFMainGame::Deactivate` (0x264d40): the mouse freed and reset (no shift mode, the first pointer, the
 /// window's bounds), the cursor locked, mode 0, the base's deactivation.
-pub fn deactivate(h: &mut impl FormHost) {
-    h.a(EE_SCREENS_MF_OP_MOUSE_FREEZE, 0);
-    let (w, hh) = window_size(h);
-    h.io(EE_SCREENS_MF_OP_MOUSE_RESET, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] });
-    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1);
-    set_ui_state(h, 0);
-    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_DEACTIVATE);
+pub fn deactivate(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.a(EE_SCREENS_MF_OP_MOUSE_FREEZE, 0, sim_world);
+    let (w, hh) = window_size(h, sim_world);
+    h.io(EE_SCREENS_MF_OP_MOUSE_RESET, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] }, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1, sim_world);
+    set_ui_state(h, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_DEACTIVATE, sim_world);
 }
 
 /// `EEUIFMainGame::Open` (0x266038): the sound's latency and volume, the mouse centred, the base's opening, an empty
 /// error log, the cancel button's event, the two blinkings, the unit hack's list, the main panel, the backgrounds'
 /// media, the mini map, entity groups 1 and 3, the epoch's title, the unit panel's background, the graphics posted
 /// and faded in, the main form's unit panels off.
-pub fn open(h: &mut impl FormHost) {
-    h.a(EE_SCREENS_MF_OP_LATENCY, 100);
-    h.a(EE_SCREENS_MF_OP_MASTER_VOLUME, 0);
-    let n = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default()).n;
+pub fn open(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.a(EE_SCREENS_MF_OP_LATENCY, 100, sim_world);
+    h.a(EE_SCREENS_MF_OP_MASTER_VOLUME, 0, sim_world);
+    let n = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default(), sim_world).n;
     let centre = [(n[0] as u32 / 2) as f32, (n[1] as u32 / 2) as f32];
-    h.io(EE_SCREENS_MF_OP_MOUSE_POSITION, 0, 0, EeScreensMainFormIo { f: [centre[0], centre[1], 0.0, 0.0], n: [0; 2] });
-    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_OPEN);
+    h.io(
+        EE_SCREENS_MF_OP_MOUSE_POSITION,
+        0,
+        0,
+        EeScreensMainFormIo { f: [centre[0], centre[1], 0.0, 0.0], n: [0; 2] },
+        sim_world,
+    );
+    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_OPEN, sim_world);
     for _ in 0..EE_SCREENS_MF_ERROR_LINES {
-        h.a(EE_SCREENS_MF_OP_LOG_APPEND, 0);
+        h.a(EE_SCREENS_MF_OP_LOG_APPEND, 0, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_CANCEL_EVENT, 0);
-    let button = h.field(EE_SCREENS_MF_FIELD_BUTTON_BLINKING);
-    h.ab(EE_SCREENS_MF_OP_BLINKING, 0, button);
-    let info = h.field(EE_SCREENS_MF_FIELD_INFO_BLINKING);
-    h.ab(EE_SCREENS_MF_OP_BLINKING, 1, info);
-    h.a(EE_SCREENS_MF_OP_FILL_HACK, 0);
-    h.a(EE_SCREENS_MF_OP_MAIN_GROUP, 0);
-    update_background_media(h, false);
-    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_MINI_MAP, EE_SCREENS_MF_SHOWN);
-    h.set_field(EE_SCREENS_MF_FIELD_CURRENT_GROUP, 0);
-    set_entity_group(h, 1);
-    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 3, 1);
-    if h.t(EE_SCREENS_MF_OP_HAS_PLAYER) && h.t(EE_SCREENS_MF_OP_HAS_TECHS) {
-        h.a(EE_SCREENS_MF_OP_TEXT_EPOCH_TITLE, 0);
+    h.a(EE_SCREENS_MF_OP_CANCEL_EVENT, 0, sim_world);
+    let button = h.field(EE_SCREENS_MF_FIELD_BUTTON_BLINKING, sim_world);
+    h.ab(EE_SCREENS_MF_OP_BLINKING, 0, button, sim_world);
+    let info = h.field(EE_SCREENS_MF_FIELD_INFO_BLINKING, sim_world);
+    h.ab(EE_SCREENS_MF_OP_BLINKING, 1, info, sim_world);
+    h.a(EE_SCREENS_MF_OP_FILL_HACK, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_MAIN_GROUP, 0, sim_world);
+    update_background_media(h, false, sim_world);
+    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_MINI_MAP, EE_SCREENS_MF_SHOWN, sim_world);
+    h.set_field(EE_SCREENS_MF_FIELD_CURRENT_GROUP, 0, sim_world);
+    set_entity_group(h, 1, sim_world);
+    h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, 3, 1, sim_world);
+    if h.t(EE_SCREENS_MF_OP_HAS_PLAYER, sim_world) && h.t(EE_SCREENS_MF_OP_HAS_TECHS, sim_world) {
+        h.a(EE_SCREENS_MF_OP_TEXT_EPOCH_TITLE, 0, sim_world);
     } else {
         h.set_text(b"");
     }
-    h.a(EE_SCREENS_MF_OP_STATUS_TEXT, 0);
-    h.a(EE_SCREENS_MF_OP_MAIN_GROUP, 1);
-    h.a(EE_SCREENS_MF_OP_POST_GRAPHICS, 0);
-    unit_panels_off(h);
+    h.a(EE_SCREENS_MF_OP_STATUS_TEXT, 0, sim_world);
+    h.a(EE_SCREENS_MF_OP_MAIN_GROUP, 1, sim_world);
+    h.a(EE_SCREENS_MF_OP_POST_GRAPHICS, 0, sim_world);
+    unit_panels_off(h, sim_world);
 }
 
 /// The main game form's two unit panels off: entity group 9 and background 0x97, entity group 8 and background
 /// 0x98 (`gUIManager->GetMainGameForm()`'s).
-pub fn unit_panels_off(h: &mut impl FormHost) {
-    h.ab(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 9, 0);
-    h.ab(EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x97, 0);
-    h.ab(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 8, 0);
-    h.ab(EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x98, 0);
+pub fn unit_panels_off(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    h.ab(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 9, 0, sim_world);
+    h.ab(EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x97, 0, sim_world);
+    h.ab(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 8, 0, sim_world);
+    h.ab(EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x98, 0, sim_world);
 }
 
 /// `EEUIFMainGame::Close` (0x264cf1): the messages hidden, the UI's render object back to the graphics thread, the
 /// backgrounds' media unloaded, the sound's latency 200, the base's closing.
-pub fn close(h: &mut impl FormHost) {
-    hide_messages(h);
-    h.a(EE_SCREENS_MF_OP_GRAPHICS_UI, 0);
-    update_background_media(h, false);
-    h.a(EE_SCREENS_MF_OP_LATENCY, 200);
-    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_CLOSE);
+pub fn close(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    hide_messages(h, sim_world);
+    h.a(EE_SCREENS_MF_OP_GRAPHICS_UI, 0, sim_world);
+    update_background_media(h, false, sim_world);
+    h.a(EE_SCREENS_MF_OP_LATENCY, 200, sim_world);
+    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_CLOSE, sim_world);
 }
 
 /// `EEUIFMainGame::DrawPolygons` (0x26550c): the bottom panels (and with a selected unit the unit panels) unless the
 /// main game form is in the no-scroll mode, then the base's drawing.
 #[cfg(test)]
-pub fn draw_polygons(h: &mut impl FormHost) -> i64 {
-    if h.a(EE_SCREENS_MF_OP_MAIN_UI_STATE, 0) as i32 != EE_SCREENS_MF_STATE_NO_SCROLL as i32 {
+pub fn draw_polygons(h: &mut impl FormHost, sim_world: &mut ee_sim::World) -> i64 {
+    if h.a(EE_SCREENS_MF_OP_MAIN_UI_STATE, 0, sim_world) as i32 != EE_SCREENS_MF_STATE_NO_SCROLL as i32 {
         for id in [0x74, 0x73, 0x72] {
-            h.a(EE_SCREENS_MF_OP_DRAW_BACKGROUND, id);
+            h.a(EE_SCREENS_MF_OP_DRAW_BACKGROUND, id, sim_world);
         }
-        if h.t(EE_SCREENS_MF_OP_UNIT_SELECTED) {
+        if h.t(EE_SCREENS_MF_OP_UNIT_SELECTED, sim_world) {
             for id in [0x6f, 0x70, 0x71] {
-                h.a(EE_SCREENS_MF_OP_DRAW_BACKGROUND, id);
+                h.a(EE_SCREENS_MF_OP_DRAW_BACKGROUND, id, sim_world);
             }
         }
     }
-    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_DRAW)
+    h.a(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_DRAW, sim_world)
 }
 
 /// `EEUIFMainGame::UpdateBackgroundMedia` (0x264b4b): with a player whose tech tree exists (and the form visible
 /// when asked), the backgrounds take the epoch's media (the carbon one when carbon is used): textures 8 on 0x67..0x6a
 /// and 0x64, 4 on 0x6b..0x7c, the old media unloaded once the new one loaded, the whole window redrawn when the form
 /// is current; otherwise the old media unloaded and none kept.
-pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool) {
-    let old = h.t(EE_SCREENS_MF_OP_MEDIA_OLD);
-    if h.t(EE_SCREENS_MF_OP_HAS_PLAYER)
-        && h.t(EE_SCREENS_MF_OP_HAS_TECHS)
-        && (!only_if_visible || h.t(EE_SCREENS_MF_OP_FORM_VISIBLE))
+pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, sim_world: &mut ee_sim::World) {
+    let old = h.t(EE_SCREENS_MF_OP_MEDIA_OLD, sim_world);
+    if h.t(EE_SCREENS_MF_OP_HAS_PLAYER, sim_world)
+        && h.t(EE_SCREENS_MF_OP_HAS_TECHS, sim_world)
+        && (!only_if_visible || h.t(EE_SCREENS_MF_OP_FORM_VISIBLE, sim_world))
     {
-        let mut media = h.a(EE_SCREENS_MF_OP_PLAYER_MEDIA_ID, 0);
-        h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, media);
-        if h.t(EE_SCREENS_MF_OP_USING_CARBON) {
+        let mut media = h.a(EE_SCREENS_MF_OP_PLAYER_MEDIA_ID, 0, sim_world);
+        h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, media, sim_world);
+        if h.t(EE_SCREENS_MF_OP_USING_CARBON, sim_world) {
             media = EE_SCREENS_MF_MEDIA_CARBON;
-            h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, media);
+            h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, media, sim_world);
         }
-        if h.a(EE_SCREENS_MF_OP_MEDIA, media) != 0 {
-            h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 1);
+        if h.a(EE_SCREENS_MF_OP_MEDIA, media, sim_world) != 0 {
+            h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 1, sim_world);
             if old {
-                h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 0);
+                h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 0, sim_world);
             }
         }
-        if h.t(EE_SCREENS_MF_OP_IS_CURRENT) {
-            h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0);
+        if h.t(EE_SCREENS_MF_OP_IS_CURRENT, sim_world) {
+            h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0, sim_world);
             #[cfg(test)]
             {
-                let (w, hh) = window_size(h);
-                h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] });
+                let (w, hh) = window_size(h, sim_world);
+                h.io(
+                    EE_SCREENS_MF_OP_ADD_DIRTY,
+                    0,
+                    0,
+                    EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] },
+                    sim_world,
+                );
             }
         }
     } else {
         if old {
-            h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 0);
+            h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 0, sim_world);
         }
-        h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, -1);
+        h.set_field(EE_SCREENS_MF_FIELD_MEDIA_ID, -1, sim_world);
     }
 }
 
 /// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'
 /// (0x6f..0x71), then 0x65, 0x90, 0x8f, 0x91 shown, entity groups 0 and 1 on, everything redrawn.
-pub fn show_all_backgrounds(h: &mut impl FormHost) {
+pub fn show_all_backgrounds(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
     for id in 0x67..0x7d {
         if id != 0x6b && !(0x6f..=0x71).contains(&id) {
-            h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 1);
+            h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 1, sim_world);
         }
     }
     for id in [0x65, 0x90, 0x8f, 0x91] {
-        h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 1);
+        h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 1, sim_world);
     }
     for group in 0..2 {
-        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 1);
+        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 1, sim_world);
     }
-    h.a(EE_SCREENS_MF_OP_REDRAW_ALL, 0);
+    h.a(EE_SCREENS_MF_OP_REDRAW_ALL, 0, sim_world);
 }
 
 /// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91
 /// hidden, entity groups 0 to 2 off.
-pub fn hide_all_backgrounds(h: &mut impl FormHost) {
+pub fn hide_all_backgrounds(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
     for id in (0x67..0x7d).chain([0x64, 0x65, 0x90, 0x8f, 0x91]) {
-        h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 0);
+        h.ab(EE_SCREENS_MF_OP_BACKGROUND, id, 0, sim_world);
     }
     for group in 0..3 {
-        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 0);
+        h.ab(EE_SCREENS_MF_OP_ENTITY_GROUP, group, 0, sim_world);
     }
 }
 
 /// `EEUIFMainGame::HideMessages` (0x2669e8): the information's scrolling text stopped and hidden (without one, the
 /// physics told to show the dialog message), its portrait hidden, the chat lines back up.
-pub fn hide_messages(h: &mut impl FormHost) {
-    if h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT) {
-        h.a(EE_SCREENS_MF_OP_INFO_STOP, 0);
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_MESSAGE, EE_SCREENS_MF_HIDDEN);
+pub fn hide_messages(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
+    if h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT, sim_world) {
+        h.a(EE_SCREENS_MF_OP_INFO_STOP, 0, sim_world);
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_MESSAGE, EE_SCREENS_MF_HIDDEN, sim_world);
     } else {
-        h.a(EE_SCREENS_MF_OP_POST_SHOW_DIALOG, 0);
+        h.a(EE_SCREENS_MF_OP_POST_SHOW_DIALOG, 0, sim_world);
     }
-    if h.t(EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT) {
-        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, EE_SCREENS_MF_HIDDEN);
+    if h.t(EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT, sim_world) {
+        h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, EE_SCREENS_MF_HIDDEN, sim_world);
     }
-    set_chat_top(h, 0);
+    set_chat_top(h, 0, sim_world);
 }
 
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
-pub fn set_pause_text(h: &mut impl FormHost, victory: bool) {
+pub fn set_pause_text(h: &mut impl FormHost, victory: bool, sim_world: &mut ee_sim::World) {
     let id = if victory { EE_SCREENS_MF_IDS_VICTORIOUS } else { EE_SCREENS_MF_IDS_DEFEATED };
-    h.a(EE_SCREENS_MF_OP_TEXT_STRING, id);
-    h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_WIN_LOSE);
-    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_SHOWN);
+    h.a(EE_SCREENS_MF_OP_TEXT_STRING, id, sim_world);
+    h.a(EE_SCREENS_MF_OP_LABEL_SET_TEXT, EE_SCREENS_MF_CTL_WIN_LOSE, sim_world);
+    h.ab(EE_SCREENS_MF_OP_SET_MODE, EE_SCREENS_MF_CTL_WIN_LOSE, EE_SCREENS_MF_SHOWN, sim_world);
 }
 
 /// `EEUIFMainGame::PauseInformation` (0x2662d7, `pause`) and `ResumeInformation` (0x266367): the information's
 /// scrolling text, when shown.
-pub fn pause_information(h: &mut impl FormHost, pause: bool) {
-    if h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT)
-        && h.a(EE_SCREENS_MF_OP_MODE, EE_SCREENS_MF_CTL_DIALOG_MESSAGE) as u32 == EE_SCREENS_MF_SHOWN as u32
+pub fn pause_information(h: &mut impl FormHost, pause: bool, sim_world: &mut ee_sim::World) {
+    if h.t(EE_SCREENS_MF_OP_INFO_HAS_TEXT, sim_world)
+        && h.a(EE_SCREENS_MF_OP_MODE, EE_SCREENS_MF_CTL_DIALOG_MESSAGE, sim_world) as u32 == EE_SCREENS_MF_SHOWN as u32
     {
-        h.a(EE_SCREENS_MF_OP_INFO_PAUSE, pause as i64);
+        h.a(EE_SCREENS_MF_OP_INFO_PAUSE, pause as i64, sim_world);
     }
 }
 
 /// `EEUIFMainGame::SetChatTop` (0x26676e): each chat line's (0x65..0x6b) shadow offset.
-pub fn set_chat_top(h: &mut impl FormHost, top: i64) {
+pub fn set_chat_top(h: &mut impl FormHost, top: i64, sim_world: &mut ee_sim::World) {
     for line in EE_SCREENS_MF_CTL_CHAT_LINE1..=EE_SCREENS_MF_CTL_CHAT_LINE7 {
-        h.ab(EE_SCREENS_MF_OP_CHAT_SHADOW, line, top);
+        h.ab(EE_SCREENS_MF_OP_CHAT_SHADOW, line, top, sim_world);
     }
 }
 
 /// `EEUIFMainGame::RefreshSavedGroups` (0x26716e): the ten saved-group buttons.
-pub fn refresh_saved_groups(h: &mut impl FormHost) {
+pub fn refresh_saved_groups(h: &mut impl FormHost, sim_world: &mut ee_sim::World) {
     for id in EE_SCREENS_MF_CTL_SAVED_GROUP1..EE_SCREENS_MF_CTL_SAVED_GROUP1 + 10 {
-        h.a(EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH, id);
+        h.a(EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH, id, sim_world);
     }
 }
 

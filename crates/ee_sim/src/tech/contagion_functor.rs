@@ -467,14 +467,15 @@ mod live {
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
-    pub fn clear_orders(owner: &dyn GameWorld, unit: u64) {
+    pub fn clear_orders(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut game = cu_body::game::Game::for_owner(owner);
-        cu_world::clear_build_targets(&mut game, unit);
+        cu_world::clear_build_targets(&mut game, unit, sim_world);
         crate::units::cu_small::clear_actor_queues(
             &mut game,
             crate::units::goals::QueueActor::Listed { unit, complex_only: true },
+            sim_world,
         );
-        cu_misc::cancel_goals(owner, unit.into(), 0, true);
+        cu_misc::cancel_goals(owner, unit.into(), 0, true, sim_world);
     }
 
     enum Visit {
@@ -516,8 +517,8 @@ mod live {
             }
         }
 
-        pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            self.run(owner, cast, Work::Begin(unit, Visit::Infect));
+        pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast, sim_world: &mut crate::World) {
+            self.run(owner, cast, Work::Begin(unit, Visit::Infect), sim_world);
         }
 
         /// Return the freed unit only for mind control. All other cures are
@@ -549,31 +550,44 @@ mod live {
             None
         }
 
-        pub fn cure(self, owner: &dyn GameWorld, unit: u64) {
-            self.cure_marked(owner, unit, 0);
+        pub fn cure(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+            self.cure_marked(owner, unit, 0, sim_world);
         }
 
-        pub(in crate::tech) fn cure_marked(self, owner: &dyn GameWorld, unit: u64, flags: u32) {
-            self.run(owner, Cast::default(), Work::Begin(unit, Visit::Cure(flags)));
+        pub(in crate::tech) fn cure_marked(
+            self,
+            owner: &dyn GameWorld,
+            unit: u64,
+            flags: u32,
+            sim_world: &mut crate::World,
+        ) {
+            self.run(owner, Cast::default(), Work::Begin(unit, Visit::Cure(flags)), sim_world);
         }
 
-        fn free(owner: &dyn GameWorld, victim: Victim, cx: u64) {
-            clear_orders(owner, cx);
-            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), cx, 5000);
-            let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
+        fn free(owner: &dyn GameWorld, victim: Victim, cx: u64, sim_world: &mut crate::World) {
+            clear_orders(owner, cx, sim_world);
+            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), cx, 5000, sim_world);
+            let class =
+                rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()), sim_world);
             if let Some(Some(class)) = class {
-                uck_kinds::game::action_changed_in(owner, class, cx);
+                uck_kinds::game::action_changed_in(owner, class, cx, sim_world);
             }
         }
 
         /// Apply one standalone tick. The manager already holds the World
         /// when selecting a victim and calls the two phases directly.
-        pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            self.run(owner, cast, Work::Begin(unit, Visit::Apply));
+        pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast, sim_world: &mut crate::World) {
+            self.run(owner, cast, Work::Begin(unit, Visit::Apply), sim_world);
         }
 
-        pub(in crate::tech) fn finish_tick(self, owner: &dyn GameWorld, cast: Cast, pending: Pending) {
-            self.run(owner, cast, Work::Resume(pending));
+        pub(in crate::tech) fn finish_tick(
+            self,
+            owner: &dyn GameWorld,
+            cast: Cast,
+            pending: Pending,
+            sim_world: &mut crate::World,
+        ) {
+            self.run(owner, cast, Work::Resume(pending), sim_world);
         }
 
         fn advance(self, world: &mut World, cast: Cast, work: Work) -> Option<Pending> {
@@ -593,7 +607,7 @@ mod live {
             }
         }
 
-        fn run(self, owner: &dyn GameWorld, cast: Cast, mut work: Work) {
+        fn run(self, owner: &dyn GameWorld, cast: Cast, mut work: Work, sim_world: &mut crate::World) {
             loop {
                 match work {
                     Work::Resume(Pending { victim, pause: Pause::Command(command) }) => {
@@ -605,6 +619,7 @@ mod live {
                                     i64::from(damage),
                                     cast.player,
                                     i64::from(self.fields.mMode),
+                                    sim_world,
                                 );
                                 if self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE {
                                     work =
@@ -615,16 +630,18 @@ mod live {
                             FollowUp::Halt { cx, change } => {
                                 let mut game = cu_body::game::Game::for_owner(owner);
                                 if let Some(airport) = change {
-                                    cu_misc::finish_disabled(&mut game, airport, 0x1a);
+                                    cu_misc::finish_disabled(&mut game, airport, 0x1a, sim_world);
                                 }
-                                cu_misc::halt(&mut game, cx);
+                                cu_misc::halt(&mut game, cx, sim_world);
                             }
-                            FollowUp::Free(cx) => Self::free(owner, victim, cx),
+                            FollowUp::Free(cx) => Self::free(owner, victim, cx, sim_world),
                         }
                         return;
                     }
                     phase => {
-                        let Some(next) = owner.update(|world| self.advance(world, cast, phase)) else { return };
+                        let next = self.advance(sim_world, cast, phase);
+                        owner.flush_outputs_in(sim_world);
+                        let Some(next) = next else { return };
                         work = Work::Resume(next);
                     }
                 }

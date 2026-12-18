@@ -215,33 +215,34 @@ impl Snapshot {
         computer_menu::choices(&self.computer_ais)
     }
 
-    pub fn read(host: &mut impl DiplomacyHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let chat_header = string(IDS_CHAT);
-        let player_header = string(IDS_PLAYER_NAME);
-        let civ_header = string(IDS_CIV_NAME);
-        let stance_header = string(IDS_RELATIONSHIP);
-        let ally_header = string(IDS_ALLY);
-        let ok_label = string(IDS_OK);
-        let clear_label = string(IDS_CLEAR_TRIBUTES);
-        let cancel_label = string(IDS_CANCEL);
-        let friendly_label = string(IDS_FRIENDLY);
-        let hostile_label = string(IDS_HOSTILE);
+    pub fn read(host: &mut impl DiplomacyHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(IDS_TITLE, sim_world);
+        let chat_header = string(IDS_CHAT, sim_world);
+        let player_header = string(IDS_PLAYER_NAME, sim_world);
+        let civ_header = string(IDS_CIV_NAME, sim_world);
+        let stance_header = string(IDS_RELATIONSHIP, sim_world);
+        let ally_header = string(IDS_ALLY, sim_world);
+        let ok_label = string(IDS_OK, sim_world);
+        let clear_label = string(IDS_CLEAR_TRIBUTES, sim_world);
+        let cancel_label = string(IDS_CANCEL, sim_world);
+        let friendly_label = string(IDS_FRIENDLY, sim_world);
+        let hostile_label = string(IDS_HOSTILE, sim_world);
         let name_ids: Vec<i32> =
             ee_data::ffi::game_rules().game_options.difficulties.iter().map(|d| d.name_id).collect();
-        let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32)).collect();
+        let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32, sim_world)).collect();
 
-        let current_index = host.call(EE_SCREENS_GAME_DS_CURRENT, 0, 0, 0, 0);
-        let teams_locked = host.call(EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, 0, 0, 0) != 0;
-        let multiplayer = host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0, 0) != 0;
+        let current_index = host.call(EE_SCREENS_GAME_DS_CURRENT, 0, 0, 0, 0, sim_world);
+        let teams_locked = host.call(EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, 0, 0, 0, sim_world) != 0;
+        let multiplayer = host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0, 0, sim_world) != 0;
         // the host's (or a single player's), and none under Lock Difficulty
-        let computer_changes =
-            (!multiplayer || host.call(EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0) != 0) && !host.difficulty_locked();
+        let computer_changes = (!multiplayer || host.call(EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0, sim_world) != 0)
+            && !host.difficulty_locked(sim_world);
         let computer_ais = host.computer_ais();
-        let num_players = host.call(EE_SCREENS_GAME_DS_PLAYERS, 0, 0, 0, 0);
+        let num_players = host.call(EE_SCREENS_GAME_DS_PLAYERS, 0, 0, 0, 0, sim_world);
 
-        let Some(local) = host.player(current_index) else {
+        let Some(local) = host.player(current_index, sim_world) else {
             return Snapshot {
                 title,
                 chat_header,
@@ -262,9 +263,10 @@ impl Snapshot {
             };
         };
 
-        let local_name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, current_index)).into_owned();
+        let local_name =
+            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, current_index, sim_world)).into_owned();
         let local_civ =
-            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, current_index)).into_owned();
+            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, current_index, sim_world)).into_owned();
         let mut local_resources = local.resources;
         for (k, slot) in local_resources.iter_mut().enumerate() {
             let live = host.label_number(14 + k as u32);
@@ -281,15 +283,17 @@ impl Snapshot {
         for row_index in 0..DS_MAX_ROWS {
             let row_control = DS_FIRST_ROW + (row_index as u32) * 11;
             if opponent < num_players {
-                if let Some(p) = host.player(opponent) {
+                if let Some(p) = host.player(opponent, sim_world) {
                     let hidden = p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2;
                     if !hidden {
-                        let name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, opponent)).into_owned();
+                        let name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, opponent, sim_world))
+                            .into_owned();
                         let civilization =
-                            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, opponent)).into_owned();
+                            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, opponent, sim_world))
+                                .into_owned();
                         let their_stance_friendly = p.enemies.get(local.player_id as usize).copied().unwrap_or(1) == 0;
-                        let custom_chat = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 1, 0, 0, 0) != 0;
-                        let allied = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 5, 0, 0, 0) != 0;
+                        let custom_chat = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 1, 0, 0, 0, sim_world) != 0;
+                        let allied = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 5, 0, 0, 0, sim_world) != 0;
                         let mut tributes = [0u32; 5];
                         for (k, amount) in tributes.iter_mut().enumerate() {
                             *amount = host.tribute(row_control + 6 + k as u32) as u32;

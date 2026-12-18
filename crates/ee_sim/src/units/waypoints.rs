@@ -299,29 +299,33 @@ fn publish_route(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     delivery: PathDelivery<'_>,
+    sim_world: &mut crate::World,
 ) -> Option<GoalCall> {
     use crate::world::game_hooks::DrawStep::{Done, Wait};
     use std::ops::ControlFlow::{Break, Continue};
     let mut location = None;
     loop {
-        let result = owner.draw_phase(|world, resumed: Option<(Swimming, f32)>| {
-            let snap = if let Some((route, draw)) = resumed {
-                route.resume(world, delivery, draw)
-            } else if let Some(at) = location.take() {
-                let taken = !matches!(delivery, PathDelivery::Found(_));
-                Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
-            } else {
-                UnitStep::for_tick(world, unit).publish_path(delivery)
-            };
-            match snap {
-                Snap::Depth(route, wait) => Wait(route, wait),
-                Snap::Location(call) => Done(Some(Continue(call))),
-                Snap::Ready(call) => Done(Some(Break(call))),
-            }
-        })?;
+        let result = owner.draw_phase(
+            |world, resumed: Option<(Swimming, f32)>| {
+                let snap = if let Some((route, draw)) = resumed {
+                    route.resume(world, delivery, draw)
+                } else if let Some(at) = location.take() {
+                    let taken = !matches!(delivery, PathDelivery::Found(_));
+                    Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
+                } else {
+                    UnitStep::for_tick(world, unit).publish_path(delivery)
+                };
+                match snap {
+                    Snap::Depth(route, wait) => Wait(route, wait),
+                    Snap::Location(call) => Done(Some(Continue(call))),
+                    Snap::Ready(call) => Done(Some(Break(call))),
+                }
+            },
+            sim_world,
+        )?;
         match result {
             Break(call) => return call,
-            Continue(call) => location = Some(call.point_for_owner(owner, [0.; 3])),
+            Continue(call) => location = Some(call.point_for_owner(owner, [0.; 3], sim_world)),
         }
     }
 }
@@ -873,6 +877,7 @@ pub fn waypoint_step(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     check: crate::units::cls_condition::WaypointCheck,
+    sim_world: &mut crate::World,
 ) -> bool {
     use crate::astar::pm;
     use std::ops::ControlFlow::{Break, Continue};
@@ -901,10 +906,11 @@ pub fn waypoint_step(
             |world, answer, after| {
                 after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
             },
+            sim_world,
         );
         match result {
             WaypointResult::Answer(value) => return value,
-            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }).flag(),
+            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }, sim_world).flag(),
             wait @ WaypointResult::Wait(..) => pending = Some(wait),
         }
     }
@@ -916,29 +922,34 @@ mod game {
     use crate::astar::pm;
     use crate::units::dop_records::RecordUpdate;
 
-    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
+    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true }, sim_world);
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
-    pub fn group_path_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, path: &[[f32; 3]]) {
+    pub fn group_path_goals(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &[[f32; 3]],
+        sim_world: &mut crate::World,
+    ) {
         use crate::units::goals::{self, QueueEntry};
         let mut delivery = GroupDelivery::Start(path);
         loop {
-            match delivery.commit_in(owner, unit) {
+            match delivery.commit_in(owner, unit, sim_world) {
                 Delivery::Goal { goal, keep_attack } => {
                     let entry = QueueEntry { index: 0, goal };
                     if keep_attack {
-                        goals::add_goal_in(owner, unit, entry, 1);
+                        goals::add_goal_in(owner, unit, entry, 1, sim_world);
                     } else {
-                        goals::unit_set_goal_in(owner, unit, entry, true);
+                        goals::unit_set_goal_in(owner, unit, entry, true, sim_world);
                     }
                 }
                 Delivery::Move => {
-                    crate::units::cu_body::prepare_to_move_in(owner, unit);
-                    goals::refresh_both_for(owner, unit);
+                    crate::units::cu_body::prepare_to_move_in(owner, unit, sim_world);
+                    goals::refresh_both_for(owner, unit, sim_world);
                     return;
                 }
                 Delivery::Done => return,
@@ -951,19 +962,25 @@ mod game {
     }
 
     /// Kill cancels the searches before clearing any route left by callbacks.
-    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         pm::call_then(
             owner,
             |_| (PathCall::CancelPaths { unit, auto_paths: true }, ()),
             |world, _| drop_path(world, unit),
+            sim_world,
         );
     }
 
     /// Publish the path and prepare the goal callback together. Resolving a
     /// location may replace the path or the goal before the snap.
-    pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
-        if let Some(call) = publish_route(owner, unit, delivery) {
-            call.invoke_in(owner, (unit, 0));
+    pub(crate) fn deliver_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        delivery: PathDelivery<'_>,
+        sim_world: &mut crate::World,
+    ) {
+        if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
+            call.invoke_in(owner, (unit, 0), sim_world);
         }
     }
 }

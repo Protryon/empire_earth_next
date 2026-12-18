@@ -146,16 +146,16 @@ pub(crate) fn cem_spec_delete() {
 // ---- the saved game headers (`new EEPSaveGameHeader`, `delete header`: the save/load host's, gamecpp persist)
 
 /// `new EEPSaveGameHeader`.
-pub(crate) fn header_new() -> usize {
-    crate::gamecpp::persist_parts::hdr_new_usize()
+pub(crate) fn header_new(sim_world: &ee_sim::World) -> usize {
+    crate::gamecpp::persist_parts::hdr_new_usize(sim_world)
 }
 /// `delete header`.
 pub(crate) fn header_delete(header: usize) {
     crate::gamecpp::persist_parts::hdr_delete_usize(header);
 }
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
-pub(crate) fn lobby_header_new() {
-    slots::LOBBY_HEADER.set(header_new());
+pub(crate) fn lobby_header_new(sim_world: &ee_sim::World) {
+    slots::LOBBY_HEADER.set(header_new(sim_world));
 }
 /// `delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)`.
 pub(crate) fn lobby_header_delete() {
@@ -195,8 +195,8 @@ pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimFileOut)
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.
-pub(crate) fn data_add_archive(archive: usize) {
-    crate::gamecpp::app_direct_ops::data_add_archive(archive);
+pub(crate) fn data_add_archive(archive: usize, sim_world: &mut ee_sim::World) {
+    crate::gamecpp::app_direct_ops::data_add_archive(archive, sim_world);
 }
 
 // ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)

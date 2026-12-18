@@ -165,12 +165,12 @@ impl Default for ScenarioScreens {
 /// UTF-8 bytes.
 pub trait ScenarioHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` on `form` with up to four arguments and an answer.
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
-    fn text(&mut self, form: u32, which: u32, arg: u32) -> Vec<u8>;
+    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer.
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32;
+    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// A resource string (whatever `GetString` left when it fails).
-    fn string(&mut self, id: u32) -> Vec<u8>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A combo box's `GetCurrentSelection` (its selection, whatever the result).
     fn combo_selection(&mut self, form: u32, control: u32) -> u32;
 }
@@ -219,79 +219,88 @@ fn list(bytes: &[u8]) -> Vec<Vec<u8>> {
     bytes.split(|&b| b == 0).take(count).map(|s| s.to_vec()).collect()
 }
 
-fn flags<H: ScenarioHost>(host: &mut H) -> u32 {
-    host.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0)
+fn flags<H: ScenarioHost>(host: &mut H, sim_world: &mut ee_sim::World) -> u32 {
+    host.call(SC_FORM_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0, sim_world)
 }
 
 /// The text shown after a finished scenario's name: a space and the completed string.
-fn completed_suffix<H: ScenarioHost>(host: &mut H) -> Vec<u8> {
-    [b" ".as_slice(), &host.string(SC_IDS_SCENARIO_COMPLETED)].concat()
+fn completed_suffix<H: ScenarioHost>(host: &mut H, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    [b" ".as_slice(), &host.string(SC_IDS_SCENARIO_COMPLETED, sim_world)].concat()
 }
 
-fn close_campaign_message<H: ScenarioHost>(host: &mut H, error: &[u8], name: &[u8]) {
+fn close_campaign_message<H: ScenarioHost>(host: &mut H, error: &[u8], name: &[u8], sim_world: &mut ee_sim::World) {
     let text = [error, b"\n\"", name, b"\""].concat();
-    host.put_text(SC_FORM_SELECT, EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN, 0, &text);
+    host.put_text(SC_FORM_SELECT, EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN, 0, &text, sim_world);
 }
 
 /// The selected scenario list line's scenario name (without the completed text); none for an empty list.
-fn selected_scenario<H: ScenarioHost>(host: &mut H) -> Option<Vec<u8>> {
-    let selection = host.call(SC_FORM_SELECT, EE_SCREENS_OP_FORM_LIST_SELECTION, SC_FORM_SELECT, SC_CS_SCENARIOS, 0, 0);
-    if host.call(SC_FORM_SELECT, EE_SCREENS_OP_FORM_LIST_COUNT, SC_FORM_SELECT, SC_CS_SCENARIOS, 0, 0) == 0 {
+fn selected_scenario<H: ScenarioHost>(host: &mut H, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+    let selection =
+        host.call(SC_FORM_SELECT, EE_SCREENS_OP_FORM_LIST_SELECTION, SC_FORM_SELECT, SC_CS_SCENARIOS, 0, 0, sim_world);
+    if host.call(SC_FORM_SELECT, EE_SCREENS_OP_FORM_LIST_COUNT, SC_FORM_SELECT, SC_CS_SCENARIOS, 0, 0, sim_world) == 0 {
         return None;
     }
-    let suffix = completed_suffix(host);
+    let suffix = completed_suffix(host, sim_world);
     let line = host.text(
         SC_FORM_SELECT,
         EE_SCREENS_TEXT_FORM_LIST_DATA,
         SC_FORM_SELECT << 24 | SC_CS_SCENARIOS << 16 | (selection & 0xffff),
+        sim_world,
     );
     Some(without_suffix(&line, &suffix).to_vec())
 }
 
-fn append_scenario<H: ScenarioHost>(host: &mut H, text: &[u8]) {
-    host.put_text(SC_FORM_SELECT, EE_SCREENS_TEXT_FORM_LIST_APPEND, SC_FORM_SELECT << 16 | SC_CS_SCENARIOS, text);
+fn append_scenario<H: ScenarioHost>(host: &mut H, text: &[u8], sim_world: &mut ee_sim::World) {
+    host.put_text(
+        SC_FORM_SELECT,
+        EE_SCREENS_TEXT_FORM_LIST_APPEND,
+        SC_FORM_SELECT << 16 | SC_CS_SCENARIOS,
+        text,
+        sim_world,
+    );
 }
 
 /// The current campaign loaded and its open scenarios listed (completed ones marked), the progress text, the map
 /// backdrop (`show_map`), the next scenario selected and the difficulty shown; a campaign that does not load or
 /// open reports it and closes the form. `built_in` is the campaign's built-in number (its checksum must match).
-fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool) {
+fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool, sim_world: &mut ee_sim::World) {
     let f = SC_FORM_SELECT;
-    host.call(f, EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, 0, 0, 0, 0);
-    host.call(f, EE_SCREENS_OP_FORM_LIST_CLEAR, f, SC_CS_SCENARIOS, 0, 0);
-    host.call(f, EE_SCREENS_OP_COMBO_CLEAR, SC_CS_DIFFICULTY, 0, 0, 0);
+    host.call(f, EE_SCREENS_GAME_SHOW_SINGLE_PLAYER, 0, 0, 0, 0, sim_world);
+    host.call(f, EE_SCREENS_OP_FORM_LIST_CLEAR, f, SC_CS_SCENARIOS, 0, 0, sim_world);
+    host.call(f, EE_SCREENS_OP_COMBO_CLEAR, SC_CS_DIFFICULTY, 0, 0, 0, sim_world);
     for id in SC_IDS_DIFFICULTIES {
-        let text = host.string(id);
-        host.put_text(f, EE_SCREENS_TEXT_COMBO_APPEND, SC_CS_DIFFICULTY, &text);
+        let text = host.string(id, sim_world);
+        host.put_text(f, EE_SCREENS_TEXT_COMBO_APPEND, SC_CS_DIFFICULTY, &text, sim_world);
     }
-    host.call(f, EE_SCREENS_OP_REMOVE_BACKGROUND, SC_BACKGROUND_MAP, 0, 0, 0);
-    let name = host.text(f, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0);
-    let file = [b"Campaigns\\".as_slice(), &name, &host.text(f, EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0)].concat();
-    if host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, &name) == 0 {
-        let error = host.text(f, EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0);
-        close_campaign_message(host, &error, &file);
+    host.call(f, EE_SCREENS_OP_REMOVE_BACKGROUND, SC_BACKGROUND_MAP, 0, 0, 0, sim_world);
+    let name = host.text(f, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0, sim_world);
+    let file =
+        [b"Campaigns\\".as_slice(), &name, &host.text(f, EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, sim_world)].concat();
+    if host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, &name, sim_world) == 0 {
+        let error = host.text(f, EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, sim_world);
+        close_campaign_message(host, &error, &file, sim_world);
         return;
     }
     let mut valid = true;
     if built_in != 0 {
-        host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0);
-        if built_in != 1 && built_in != host.call(f, EE_SCREENS_GAME_CAMPAIGN_CHECKSUM, 0, 0, 0, 0) {
+        host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
+        if built_in != 1 && built_in != host.call(f, EE_SCREENS_GAME_CAMPAIGN_CHECKSUM, 0, 0, 0, 0, sim_world) {
             valid = false;
         }
     }
-    if host.put_text(f, EE_SCREENS_TEXT_CS_ARCHIVE, valid as u32, &file) == 0 {
-        let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED);
-        close_campaign_message(host, &error, &file);
+    if host.put_text(f, EE_SCREENS_TEXT_CS_ARCHIVE, valid as u32, &file, sim_world) == 0 {
+        let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, sim_world);
+        close_campaign_message(host, &error, &file, sim_world);
         return;
     }
     if show_map {
-        host.call(f, EE_SCREENS_GAME_CS_MAP_BACKDROP, 0, 0, 0, 0);
+        host.call(f, EE_SCREENS_GAME_CS_MAP_BACKDROP, 0, 0, 0, 0, sim_world);
     }
-    let scenarios = list(&host.text(f, EE_SCREENS_TEXT_CS_SCENARIOS, 0));
-    host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0);
-    let completed = list(&host.text(f, EE_SCREENS_TEXT_CS_COMPLETED, 0));
-    let suffix = completed_suffix(host);
-    let all_open = host.call(f, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0) != 0;
+    let scenarios = list(&host.text(f, EE_SCREENS_TEXT_CS_SCENARIOS, 0, sim_world));
+    host.call(f, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
+    let completed = list(&host.text(f, EE_SCREENS_TEXT_CS_COMPLETED, 0, sim_world));
+    let suffix = completed_suffix(host, sim_world);
+    let all_open = host.call(f, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0;
     if !all_open {
         // the completed ones (marked), then the first one not completed
         for i in 0..=completed.len() {
@@ -300,75 +309,86 @@ fn refresh<H: ScenarioHost>(host: &mut H, built_in: u32, show_map: bool) {
             }
             if i < completed.len() {
                 if scenarios.contains(&completed[i]) {
-                    append_scenario(host, &[scenarios[i].as_slice(), &suffix].concat());
+                    append_scenario(host, &[scenarios[i].as_slice(), &suffix].concat(), sim_world);
                 }
             } else {
-                append_scenario(host, &scenarios[i]);
+                append_scenario(host, &scenarios[i], sim_world);
                 break;
             }
         }
         if completed.is_empty() {
-            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_HIDDEN, 0, 0);
+            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_HIDDEN, 0, 0, sim_world);
         } else {
             let text = if completed.len() == scenarios.len() {
-                host.string(SC_IDS_CAMPAIGN_COMPLETED)
+                host.string(SC_IDS_CAMPAIGN_COMPLETED, sim_world)
             } else {
-                host.text(f, EE_SCREENS_TEXT_CS_PROGRESS, (completed.len() as u32) << 16 | scenarios.len() as u32)
+                host.text(
+                    f,
+                    EE_SCREENS_TEXT_CS_PROGRESS,
+                    (completed.len() as u32) << 16 | scenarios.len() as u32,
+                    sim_world,
+                )
             };
-            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_SHOWN, 0, 0);
-            host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_CS_PROGRESS, &text);
+            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_SHOWN, 0, 0, sim_world);
+            host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_CS_PROGRESS, &text, sim_world);
         }
     } else {
         for scenario in &scenarios {
             if completed.contains(scenario) {
-                append_scenario(host, &[scenario.as_slice(), &suffix].concat());
+                append_scenario(host, &[scenario.as_slice(), &suffix].concat(), sim_world);
             } else {
-                append_scenario(host, scenario);
+                append_scenario(host, scenario, sim_world);
             }
         }
-        host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_HIDDEN, 0, 0);
+        host.call(f, EE_SCREENS_OP_SHOW, SC_CS_PROGRESS, SC_HIDDEN, 0, 0, sim_world);
     }
     // the next scenario: the first one not completed when all are open, else the last listed one
-    let count = host.call(f, EE_SCREENS_OP_FORM_LIST_COUNT, f, SC_CS_SCENARIOS, 0, 0);
+    let count = host.call(f, EE_SCREENS_OP_FORM_LIST_COUNT, f, SC_CS_SCENARIOS, 0, 0, sim_world);
     let mut selection = count;
-    if host.call(f, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0) != 0 {
-        let suffix = completed_suffix(host);
+    if host.call(f, EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET, 0, 0, 0, 0, sim_world) != 0 {
+        let suffix = completed_suffix(host, sim_world);
         for i in 0..count {
             selection = i + 1;
-            let line = host.text(f, EE_SCREENS_TEXT_FORM_LIST_DATA, f << 24 | SC_CS_SCENARIOS << 16 | (i & 0xffff));
+            let line =
+                host.text(f, EE_SCREENS_TEXT_FORM_LIST_DATA, f << 24 | SC_CS_SCENARIOS << 16 | (i & 0xffff), sim_world);
             if !completed.iter().any(|c| c.as_slice() == without_suffix(&line, &suffix)) {
                 break;
             }
         }
     }
-    host.call(f, EE_SCREENS_OP_FORM_LIST_SELECT, f, SC_CS_SCENARIOS, selection.saturating_sub(1), 0);
-    let level = host.call(f, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0);
-    host.call(f, EE_SCREENS_OP_COMBO_SELECT, SC_CS_DIFFICULTY, level, 0, 0);
+    host.call(f, EE_SCREENS_OP_FORM_LIST_SELECT, f, SC_CS_SCENARIOS, selection.saturating_sub(1), 0, sim_world);
+    let level = host.call(f, EE_SCREENS_GAME_DIFFICULTY, 0, 0, 0, 0, sim_world);
+    host.call(f, EE_SCREENS_OP_COMBO_SELECT, SC_CS_DIFFICULTY, level, 0, 0, sim_world);
 }
 
 /// One page of the intro's text (the briefing, hints or history) under its heading.
-fn page<H: ScenarioHost>(host: &mut H, title: u32, which: u32, tab_stop: bool) {
+fn page<H: ScenarioHost>(host: &mut H, title: u32, which: u32, tab_stop: bool, sim_world: &mut ee_sim::World) {
     let f = SC_FORM_INTRO;
-    let text = host.string(title);
-    host.put_text(f, EE_SCREENS_TEXT_LABEL, SC_SI_TITLE, &text);
-    host.call(f, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_SHOWN, 0, 0);
-    host.call(f, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_TEXT, 1, 0, 0);
+    let text = host.string(title, sim_world);
+    host.put_text(f, EE_SCREENS_TEXT_LABEL, SC_SI_TITLE, &text, sim_world);
+    host.call(f, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_SHOWN, 0, 0, sim_world);
+    host.call(f, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_TEXT, 1, 0, 0, sim_world);
     if tab_stop {
-        host.call(f, EE_SCREENS_OP_TAB_STOP, 1, 0, 0, 0);
+        host.call(f, EE_SCREENS_OP_TAB_STOP, 1, 0, 0, 0, sim_world);
     }
-    let text = host.text(f, which, 0);
-    host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_SI_TEXT, &text);
+    let text = host.text(f, which, 0, sim_world);
+    host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_SI_TEXT, &text, sim_world);
 }
 
 /// One of the two forms' events; false for another code (nothing called). No lock is held across a host call.
-pub fn dispatch<H: ScenarioHost>(host: &mut H, state: &Mutex<ScenarioScreens>, event: u32) -> bool {
+pub fn dispatch<H: ScenarioHost>(
+    host: &mut H,
+    state: &Mutex<ScenarioScreens>,
+    event: u32,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     let (f, i) = (SC_FORM_SELECT, SC_FORM_INTRO);
     match event {
         EE_SCREENS_CS_OPEN => {
-            let name = host.text(f, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0);
-            let built_in = host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, &name);
-            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_DIFFICULTY, SC_SHOWN, 0, 0);
-            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_DIFFICULTY_LABEL, SC_SHOWN, 0, 0);
+            let name = host.text(f, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0, sim_world);
+            let built_in = host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, &name, sim_world);
+            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_DIFFICULTY, SC_SHOWN, 0, 0, sim_world);
+            host.call(f, EE_SCREENS_OP_SHOW, SC_CS_DIFFICULTY_LABEL, SC_SHOWN, 0, 0, sim_world);
             for (control, trigger, code) in [
                 (SC_CS_CAMPAIGNS, SC_TRIGGER_SELECTION_CHANGED, EE_SCREENS_CS_SELECT_CAMPAIGN),
                 (SC_CS_SCENARIOS, SC_TRIGGER_SELECTION_CHANGED, EE_SCREENS_CS_SELECT_SCENARIO),
@@ -376,148 +396,169 @@ pub fn dispatch<H: ScenarioHost>(host: &mut H, state: &Mutex<ScenarioScreens>, e
                 (SC_CS_START, SC_TRIGGER_BUTTON_UP, EE_SCREENS_CS_START),
                 (SC_CS_BACK, SC_TRIGGER_BUTTON_UP, EE_SCREENS_CS_BACK),
             ] {
-                host.call(f, EE_SCREENS_OP_TRIGGER, f, control, trigger, code);
+                host.call(f, EE_SCREENS_OP_TRIGGER, f, control, trigger, code, sim_world);
             }
-            refresh(host, built_in, true);
+            refresh(host, built_in, true, sim_world);
         }
         EE_SCREENS_CS_SELECT_CAMPAIGN => {
-            let selection = host.call(f, EE_SCREENS_OP_FORM_LIST_SELECTION, f, SC_CS_CAMPAIGNS, 0, 0);
-            let name =
-                host.text(f, EE_SCREENS_TEXT_FORM_LIST_DATA, f << 24 | SC_CS_CAMPAIGNS << 16 | (selection & 0xffff));
-            host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_NAME, 0, &name);
-            refresh(host, 0, false);
+            let selection = host.call(f, EE_SCREENS_OP_FORM_LIST_SELECTION, f, SC_CS_CAMPAIGNS, 0, 0, sim_world);
+            let name = host.text(
+                f,
+                EE_SCREENS_TEXT_FORM_LIST_DATA,
+                f << 24 | SC_CS_CAMPAIGNS << 16 | (selection & 0xffff),
+                sim_world,
+            );
+            host.put_text(f, EE_SCREENS_TEXT_CAMPAIGN_NAME, 0, &name, sim_world);
+            refresh(host, 0, false, sim_world);
         }
         EE_SCREENS_CS_SELECT_SCENARIO => {
             // the campaign's description for the selected scenario, whose name is remembered
-            let Some(name) = selected_scenario(host) else { return true };
-            if host.put_text(f, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, &name) != 0 {
-                let mut text = host.text(f, EE_SCREENS_TEXT_CS_DESCRIPTION, 0);
+            let Some(name) = selected_scenario(host, sim_world) else { return true };
+            if host.put_text(f, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, &name, sim_world) != 0 {
+                let mut text = host.text(f, EE_SCREENS_TEXT_CS_DESCRIPTION, 0, sim_world);
                 if text.is_empty() {
-                    text = host.string(SC_IDS_NO_DESCRIPTION);
+                    text = host.string(SC_IDS_NO_DESCRIPTION, sim_world);
                 }
-                host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_CS_DESCRIPTION, &text);
-                host.put_text(f, EE_SCREENS_TEXT_CS_SCENARIO_NAME, 0, &name);
+                host.put_text(f, EE_SCREENS_TEXT_LABEL_LINES, f << 16 | SC_CS_DESCRIPTION, &text, sim_world);
+                host.put_text(f, EE_SCREENS_TEXT_CS_SCENARIO_NAME, 0, &name, sim_world);
             }
         }
         EE_SCREENS_CS_DIFFICULTY => {
             let level = host.combo_selection(f, SC_CS_DIFFICULTY);
-            host.call(f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, level, 0, 0, 0);
+            host.call(f, EE_SCREENS_GAME_CS_SET_DIFFICULTY, level, 0, 0, 0, sim_world);
         }
         EE_SCREENS_CS_START => {
             // the selected scenario's header into the intro form, which opens; one that does not open is reported
-            let Some(name) = selected_scenario(host) else { return true };
-            if host.put_text(f, EE_SCREENS_TEXT_CS_START, 0, &name) == 2 {
-                host.call(f, EE_SCREENS_OP_OPEN_FORM, i, 0, 0, 0);
+            let Some(name) = selected_scenario(host, sim_world) else { return true };
+            if host.put_text(f, EE_SCREENS_TEXT_CS_START, 0, &name, sim_world) == 2 {
+                host.call(f, EE_SCREENS_OP_OPEN_FORM, i, 0, 0, 0, sim_world);
             } else {
-                let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED);
-                close_campaign_message(host, &error, &name);
+                let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, sim_world);
+                close_campaign_message(host, &error, &name, sim_world);
             }
         }
         EE_SCREENS_CS_BACK | EE_SCREENS_CS_CLOSE_CALLBACK => {
-            host.call(f, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0);
+            host.call(f, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
         }
         EE_SCREENS_CS_CLOSE | EE_SCREENS_SI_MOUSE => {}
         EE_SCREENS_SI_BACK => {
             // back to the game, the main game form, the campaign or the scenario load screen
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0);
-            let flags = flags(host);
+            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0, sim_world);
+            let flags = flags(host, sim_world);
             if flags & EE_SCREENS_SI_FLAG_IN_GAME != 0 {
-                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
             } else if flags & EE_SCREENS_SI_FLAG_LOADING != 0 {
-                host.call(i, EE_SCREENS_OP_OPEN_MAIN_GAME_FORM, 0, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_OPEN_MAIN_GAME_FORM, 0, 0, 0, 0, sim_world);
             } else if flags & EE_SCREENS_SI_FLAG_CAMPAIGN != 0 {
-                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, sim_world);
             } else {
-                host.call(i, EE_SCREENS_OP_OPEN_FORM, SC_FORM_SCENARIO_LOAD, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_OPEN_FORM, SC_FORM_SCENARIO_LOAD, 0, 0, 0, sim_world);
             }
         }
         EE_SCREENS_SI_BRIEFING => {
-            page(host, SC_IDS_MENU_BRIEFING, EE_SCREENS_TEXT_SI_BRIEFING, true);
-            if flags(host) & EE_SCREENS_SI_FLAG_SCROLL != 0 {
-                let lines = host.call(i, EE_SCREENS_OP_LABEL_LINE_COUNT, SC_SI_TEXT, 0, 0, 0);
+            page(host, SC_IDS_MENU_BRIEFING, EE_SCREENS_TEXT_SI_BRIEFING, true, sim_world);
+            if flags(host, sim_world) & EE_SCREENS_SI_FLAG_SCROLL != 0 {
+                let lines = host.call(i, EE_SCREENS_OP_LABEL_LINE_COUNT, SC_SI_TEXT, 0, 0, 0, sim_world);
                 if lines > 0 {
-                    host.call(i, EE_SCREENS_OP_LABEL_START_LINE, SC_SI_TEXT, lines - 1, 0, 0);
+                    host.call(i, EE_SCREENS_OP_LABEL_START_LINE, SC_SI_TEXT, lines - 1, 0, 0, sim_world);
                 }
-                host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 0, 0, 0);
+                host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 0, 0, 0, sim_world);
             }
         }
-        EE_SCREENS_SI_HINTS => page(host, SC_IDS_MENU_HINTS, EE_SCREENS_TEXT_SI_HINTS, false),
-        EE_SCREENS_SI_HISTORY => page(host, SC_IDS_MENU_HISTORY, EE_SCREENS_TEXT_SI_HISTORY, false),
+        EE_SCREENS_SI_HINTS => page(host, SC_IDS_MENU_HINTS, EE_SCREENS_TEXT_SI_HINTS, false, sim_world),
+        EE_SCREENS_SI_HISTORY => page(host, SC_IDS_MENU_HISTORY, EE_SCREENS_TEXT_SI_HISTORY, false, sim_world),
         EE_SCREENS_SI_MAP => {
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0);
-            host.call(i, EE_SCREENS_OP_LABEL_CLEAR, SC_SI_TEXT, 0, 0, 0);
-            host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_TEXT, 0, 0, 0);
+            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_OP_LABEL_CLEAR, SC_SI_TEXT, 0, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_TEXT, 0, 0, 0, sim_world);
         }
         EE_SCREENS_SI_CLOSE => {
             // the briefing's blinking and sound stopped, the map backdrop dropped
-            host.call(i, EE_SCREENS_GAME_SI_BLINK_OFF, 0, 0, 0, 0);
-            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_IN_GAME, 0, 0, 0);
-            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0);
+            host.call(i, EE_SCREENS_GAME_SI_BLINK_OFF, 0, 0, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_IN_GAME, 0, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0, sim_world);
             if let Some(sound) = state.lock().unwrap().sound {
-                host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0);
-                host.call(i, EE_SCREENS_GAME_SOUND_LATENCY, 200, 0, 0, 0);
+                host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0, sim_world);
+                host.call(i, EE_SCREENS_GAME_SOUND_LATENCY, 200, 0, 0, 0, sim_world);
             }
-            host.call(i, EE_SCREENS_OP_REMOVE_BACKGROUND, SC_BACKGROUND_MAP, 0, 0, 0);
-            host.call(i, EE_SCREENS_OP_SLEEP, 500, 0, 0, 0);
+            host.call(i, EE_SCREENS_OP_REMOVE_BACKGROUND, SC_BACKGROUND_MAP, 0, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_OP_SLEEP, 500, 0, 0, 0, sim_world);
         }
         EE_SCREENS_SI_MOVIE => {
             // the sound at once (the original played the scenario's movie first when it had one)
-            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_SOUND_OVER, 0, 0, 0);
+            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_SOUND_OVER, 0, 0, 0, sim_world);
         }
         EE_SCREENS_SI_SOUND_OVER => {
             // the briefing sound once, then the briefing page
             let sound = state.lock().unwrap().sound;
             if let Some(sound) = sound {
-                host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0);
+                host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0, sim_world);
             }
-            host.call(i, EE_SCREENS_OP_GROUP, 0, 1, 0, 0);
-            if host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0) != 0 {
-                let sound = host.call(i, EE_SCREENS_GAME_SI_PLAY_SOUND, sound.unwrap_or(SC_NO_SOUND), 0, 0, 0);
+            host.call(i, EE_SCREENS_OP_GROUP, 0, 1, 0, 0, sim_world);
+            if host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) != 0 {
+                let sound =
+                    host.call(i, EE_SCREENS_GAME_SI_PLAY_SOUND, sound.unwrap_or(SC_NO_SOUND), 0, 0, 0, sim_world);
                 state.lock().unwrap().sound = Some(sound).filter(|&s| s != SC_NO_SOUND);
             }
-            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_BRIEFING, 0, 0, 0);
+            host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_BRIEFING, 0, 0, 0, sim_world);
         }
         EE_SCREENS_SI_OPEN => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
             // sound or the briefing; no media: start at once
             state.lock().unwrap().sound = None;
-            host.call(i, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0, 0);
-            host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_81, 0, 0, 0);
-            let map = host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0) != 0;
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_MAP_BUTTON, if map { SC_SHOWN } else { SC_HIDDEN }, 0, 0);
-            let movie = host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0) != 0;
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_MOVIE_BUTTON, if movie { SC_SHOWN } else { SC_HIDDEN }, 0, 0);
-            let flags = flags(host);
+            host.call(i, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0, 0, sim_world);
+            host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_81, 0, 0, 0, sim_world);
+            let map = host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, sim_world) != 0;
+            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_MAP_BUTTON, if map { SC_SHOWN } else { SC_HIDDEN }, 0, 0, sim_world);
+            let movie = host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) != 0;
+            host.call(
+                i,
+                EE_SCREENS_OP_SHOW,
+                SC_SI_MOVIE_BUTTON,
+                if movie { SC_SHOWN } else { SC_HIDDEN },
+                0,
+                0,
+                sim_world,
+            );
+            let flags = flags(host, sim_world);
             let in_game = flags & EE_SCREENS_SI_FLAG_IN_GAME != 0;
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_START_BUTTON, if in_game { SC_HIDDEN } else { SC_SHOWN }, 0, 0);
+            host.call(
+                i,
+                EE_SCREENS_OP_SHOW,
+                SC_SI_START_BUTTON,
+                if in_game { SC_HIDDEN } else { SC_SHOWN },
+                0,
+                0,
+                sim_world,
+            );
             let next = if !in_game && flags & EE_SCREENS_SI_FLAG_LOADING == 0 {
                 EE_SCREENS_SI_MOVIE
             } else {
                 if in_game {
-                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 1, 0, 0);
+                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_SCROLL, 1, 0, 0, sim_world);
                 }
                 EE_SCREENS_SI_BRIEFING
             };
-            let start = host.text(i, EE_SCREENS_TEXT_SI_BRIEFING, 0).is_empty()
-                && host.text(i, EE_SCREENS_TEXT_SI_HINTS, 0).is_empty()
-                && host.text(i, EE_SCREENS_TEXT_SI_HISTORY, 0).is_empty()
-                && host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0) == 0
-                && host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0) == 0;
+            let start = host.text(i, EE_SCREENS_TEXT_SI_BRIEFING, 0, sim_world).is_empty()
+                && host.text(i, EE_SCREENS_TEXT_SI_HINTS, 0, sim_world).is_empty()
+                && host.text(i, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world).is_empty()
+                && host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0, sim_world) == 0
+                && host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0, sim_world) == 0;
             if start {
-                host.call(i, EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_SI_START, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_SI_START, 0, 0, 0, sim_world);
             } else {
-                host.call(i, EE_SCREENS_OP_POST_EVENT, next, 0, 0, 0);
+                host.call(i, EE_SCREENS_OP_POST_EVENT, next, 0, 0, 0, sim_world);
             }
         }
         EE_SCREENS_SI_START => {
             // the saved game loaded, or a single player game of the scenario (or the campaign's) started
-            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0);
-            if host.call(i, EE_SCREENS_GAME_SI_GET_SCENARIO, 0, 0, 0, 0) != 0 {
-                host.call(i, EE_SCREENS_GAME_MASTER_VOLUME, 0, 0, 0, 0);
-                let flags = flags(host);
+            host.call(i, EE_SCREENS_OP_SHOW, SC_SI_TITLE, SC_HIDDEN, 0, 0, sim_world);
+            if host.call(i, EE_SCREENS_GAME_SI_GET_SCENARIO, 0, 0, 0, 0, sim_world) != 0 {
+                host.call(i, EE_SCREENS_GAME_MASTER_VOLUME, 0, 0, 0, 0, sim_world);
+                let flags = flags(host, sim_world);
                 if flags & EE_SCREENS_SI_FLAG_LOADING != 0 {
-                    host.call(i, EE_SCREENS_GAME_SI_POST_LOAD, 0, 0, 0, 0);
-                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0);
+                    host.call(i, EE_SCREENS_GAME_SI_POST_LOAD, 0, 0, 0, 0, sim_world);
+                    host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0, sim_world);
                 } else if flags & EE_SCREENS_SI_FLAG_IN_GAME == 0 {
                     host.call(
                         i,
@@ -526,6 +567,7 @@ pub fn dispatch<H: ScenarioHost>(host: &mut H, state: &Mutex<ScenarioScreens>, e
                         0,
                         0,
                         0,
+                        sim_world,
                     );
                 }
             }
@@ -569,7 +611,7 @@ mod tests {
     }
 
     impl ScenarioHost for Sounds {
-        fn call(&mut self, _: u32, op: u32, a: u32, _: u32, _: u32, _: u32) -> u32 {
+        fn call(&mut self, _: u32, op: u32, a: u32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
             match op {
                 EE_SCREENS_GAME_SOUND_STOP | EE_SCREENS_GAME_SI_PLAY_SOUND => self.log.push((op, a)),
                 _ => {}
@@ -580,13 +622,13 @@ mod tests {
                 _ => 0,
             }
         }
-        fn text(&mut self, _: u32, _: u32, _: u32) -> Vec<u8> {
+        fn text(&mut self, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _: u32, _: u32, _: u32, _: &[u8]) -> u32 {
+        fn put_text(&mut self, _: u32, _: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn string(&mut self, _: u32) -> Vec<u8> {
+        fn string(&mut self, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn combo_selection(&mut self, _: u32, _: u32) -> u32 {
@@ -598,20 +640,21 @@ mod tests {
     /// play that finds no instance (the host's u32::MAX) leaves nothing to stop.
     #[test]
     fn the_briefing_sound_is_stopped_only_when_one_plays() {
+        let sim_world = &mut ee_sim::World::new();
         let (stop, play) = (EE_SCREENS_GAME_SOUND_STOP, EE_SCREENS_GAME_SI_PLAY_SOUND);
         let state = Mutex::new(ScenarioScreens::new());
         let mut h = Sounds { play: 7, log: Vec::new() };
-        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, sim_world);
         assert_eq!(h.log, [(stop, 0), (play, 0)]);
         assert_eq!(state.lock().unwrap().sound, Some(7));
         h.log.clear();
         h.play = SC_NO_SOUND;
-        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, sim_world);
         assert_eq!(h.log, [(stop, 7), (play, 7)]);
         assert_eq!(state.lock().unwrap().sound, None);
         h.log.clear();
-        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
-        dispatch(&mut h, &state, EE_SCREENS_SI_CLOSE);
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, sim_world);
+        dispatch(&mut h, &state, EE_SCREENS_SI_CLOSE, sim_world);
         assert_eq!(h.log, [(play, SC_NO_SOUND)]);
     }
 }

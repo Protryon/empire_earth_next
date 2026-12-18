@@ -60,11 +60,11 @@ impl<'a> Context<'a> {
     }
 }
 
-pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> i32 {
+pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile, sim_world: &mut crate::World) -> i32 {
     let mut ctx = Context::new(owner, unit, archive);
-    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive));
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive), sim_world);
     if let Some(mut spare) = ctx.spare {
-        spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
+        spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner), sim_world);
     }
     status
 }
@@ -176,20 +176,30 @@ fn finish_section(action: SaveAction) -> Result<Option<SavePause>, i32> {
 }
 
 impl SavePause {
-    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> Resume {
+    pub(super) fn run(
+        self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        archive: SaveFile,
+        sim_world: &mut crate::World,
+    ) -> Resume {
         match self {
             Self::Goal(queues, call) => Resume::Goal(
                 queues,
-                call.archive_in(owner, SaveCtx(archive.file).file(), (archive.major, archive.minor)),
+                call.archive_in(owner, SaveCtx(archive.file).file(), (archive.major, archive.minor), sim_world),
             ),
-            Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path()),
+            Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path(sim_world)),
         }
     }
 }
 
 impl Context<'_> {
-    fn save_path(&mut self) -> i32 {
-        let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
+    fn save_path(&mut self, sim_world: &mut crate::World) -> i32 {
+        let goal = match crate::astar::pm::call(
+            self.owner,
+            crate::astar::pm::PathCall::PathGoal { unit: self.unit },
+            sim_world,
+        ) {
             crate::astar::pm::PathReply::Goal(goal) => goal,
             _ => None,
         };
@@ -200,10 +210,10 @@ impl Context<'_> {
         let (x, y) = goal.unwrap_or_default();
         ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true).code()
     }
-    fn release_link(&mut self, link: RetainedLink) {
-        if let Some(last) = link.commit_in(self.owner, self.unit) {
-            last.finish(self.owner);
-            self.edit(link.clear());
+    fn release_link(&mut self, link: RetainedLink, sim_world: &mut crate::World) {
+        if let Some(last) = link.commit_in(self.owner, self.unit, sim_world) {
+            last.finish(self.owner, sim_world);
+            self.edit(link.clear(), sim_world);
         }
     }
 }
@@ -292,24 +302,24 @@ impl Writer for SaveRecords<'_> {
     }
 }
 impl Restore for Context<'_> {
-    fn edit(&mut self, edit: UnitEdit) {
-        RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
+    fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World) {
+        RecordEdit::Unit(edit).commit_in(self.owner, self.unit, sim_world);
     }
 }
 
 impl Loader for Context<'_> {
-    fn restore_pose(&mut self, pose: SavedPose) {
-        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source)) {
-            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value);
+    fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
+        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
+            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value, sim_world);
         }
     }
-    fn release_attacker(&mut self) {
-        self.release_link(RetainedLink::LastAttacker);
+    fn release_attacker(&mut self, sim_world: &mut crate::World) {
+        self.release_link(RetainedLink::LastAttacker, sim_world);
     }
-    fn release_owner(&mut self) {
-        self.release_link(RetainedLink::Owner);
+    fn release_owner(&mut self, sim_world: &mut crate::World) {
+        self.release_link(RetainedLink::Owner, sim_world);
     }
-    fn path(&mut self) -> i32 {
+    fn path(&mut self, sim_world: &mut crate::World) -> i32 {
         let mut f = self.file.file();
         let (r, pending) = pending_path(self, || {
             let mut pair = [0, 0];
@@ -317,12 +327,14 @@ impl Loader for Context<'_> {
             (r.code(), pair)
         });
         if let Some([x, y]) = pending {
-            crate::astar::pm::restore_pending(self.owner, self.unit, (x, y));
+            crate::astar::pm::restore_pending(self.owner, self.unit, (x, y), sim_world);
         }
         r
     }
-    fn location(&mut self) -> i32 {
-        ee_data::value_codecs::transform_load(&mut self.file.file()).map(|t| self.edit(UnitEdit::Location(t))).code()
+    fn location(&mut self, sim_world: &mut crate::World) -> i32 {
+        ee_data::value_codecs::transform_load(&mut self.file.file())
+            .map(|t| self.edit(UnitEdit::Location(t), sim_world))
+            .code()
     }
     fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32 {
         let mut n = 0;
@@ -352,11 +364,12 @@ impl Loader for Context<'_> {
         }
         r
     }
-    fn goal_queues(&mut self) -> i32 {
+    fn goal_queues(&mut self, sim_world: &mut crate::World) -> i32 {
         load_queues(
             self,
-            |ctx, step| step.commit_in(ctx.owner, ctx.unit),
-            |ctx, queue| {
+            sim_world,
+            |ctx, step, sim_world| step.commit_in(ctx.owner, ctx.unit, sim_world),
+            |ctx, queue, sim_world| {
                 let q = match queue {
                     Some(queue) => queue,
                     None => ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
@@ -364,7 +377,7 @@ impl Loader for Context<'_> {
                         ..Default::default()
                     }),
                 };
-                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file.file(), (ctx.major, ctx.minor))
+                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file.file(), (ctx.major, ctx.minor), sim_world)
             },
         )
     }

@@ -255,7 +255,20 @@ impl World {
 
     /// Install the renderer's model table on the world. AI retains only the output endpoints.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
+        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
+    }
+
+    /// The renderer supplies its models and camera. Keep the environment,
+    /// graphics, effects and audio catalogs together as constructed by SharedWorld.
+    pub fn with_render_resources(
+        models: crate::geom::model_library::ModelReader,
+        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
+    ) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
+    }
+
+    fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
+        let shared = std::sync::Arc::new(resources);
         let ai_session =
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {

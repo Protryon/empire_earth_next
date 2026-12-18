@@ -13,7 +13,8 @@ use crate::world::game_hooks::GameWorld;
 fn edit_herd_in<'a, R>(
     owner: &'a dyn GameWorld,
     edit: impl FnOnce(&crate::World) -> AreaEdit<EeHerdFields>,
-    body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R,
+    body: impl FnOnce(&mut Herd<'_, Game<'a>>, &mut crate::World) -> R,
+    sim_world: &mut crate::World,
 ) -> (u64, R) {
     AreaEdit::run_phase(
         owner,
@@ -21,45 +22,58 @@ fn edit_herd_in<'a, R>(
         |world, herd, _, runtime| {
             std::ops::ControlFlow::Continue((herd, runtime, crate::astar::objects::HerdInputs::read(world)))
         },
-        |fields, (herd, runtime, inputs)| {
+        |fields, (herd, runtime, inputs), sim_world| {
             let mut game = Game::for_herd(owner, herd, runtime, inputs);
-            (herd, body(&mut Herd::new(&mut game, fields)))
+            (herd, body(&mut Herd::new(&mut game, fields), sim_world))
         },
+        sim_world,
     )
 }
 
-fn with_herd_in<'a, R>(owner: &'a dyn GameWorld, h: u64, body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R) -> R {
-    edit_herd_in(owner, |_| AreaEdit::Update(h), body).1
+fn with_herd_in<'a, R>(
+    owner: &'a dyn GameWorld,
+    h: u64,
+    body: impl FnOnce(&mut Herd<'_, Game<'a>>, &mut crate::World) -> R,
+    sim_world: &mut crate::World,
+) -> R {
+    edit_herd_in(owner, |_| AreaEdit::Update(h), body, sim_world).1
 }
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
-pub fn new_default(owner: &dyn GameWorld) -> u64 {
+pub fn new_default(owner: &dyn GameWorld, sim_world: &mut crate::World) -> u64 {
     edit_herd_in(
         owner,
         |_| AreaEdit::Create(AREA_KIND_HERD),
-        |h| {
+        |h, sim_world| {
             h.reset_handles();
-            h.clear();
+            h.clear(sim_world);
         },
+        sim_world,
     )
     .0
 }
 
 /// `new EEHerd(player, animal, id)` in `owner`: its handle.
-pub fn new_herd_in(owner: &dyn GameWorld, player: u64, (animal, id): (i32, u16)) -> u64 {
-    edit_herd_in(owner, |_| AreaEdit::Create(AREA_KIND_HERD), |x| x.construct(player, animal, id)).0
+pub fn new_herd_in(owner: &dyn GameWorld, player: u64, (animal, id): (i32, u16), sim_world: &mut crate::World) -> u64 {
+    edit_herd_in(
+        owner,
+        |_| AreaEdit::Create(AREA_KIND_HERD),
+        |x, sim_world| x.construct(player, animal, id, sim_world),
+        sim_world,
+    )
+    .0
 }
 
 /// `delete` of a herd in `owner` (0: nothing).
-pub fn delete_herd_in(owner: &dyn GameWorld, h: u64) {
+pub fn delete_herd_in(owner: &dyn GameWorld, h: u64, sim_world: &mut crate::World) {
     if h == 0 {
         return;
     }
-    edit_herd_in(owner, |_| AreaEdit::Delete(h), |x| x.clear());
+    edit_herd_in(owner, |_| AreaEdit::Delete(h), |x, sim_world| x.clear(sim_world), sim_world);
 }
 
 /// The unit's herd's `AttackBack(unit, true)` or `HandleUnitHit(unit)` in `owner`.
-pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
+pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool, sim_world: &mut crate::World) {
     use std::ops::ControlFlow::{Break, Continue};
     AreaEdit::run_phase(
         owner,
@@ -80,19 +94,20 @@ pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
                 counter,
             ))
         },
-        |fields, (mut game, member, counter)| {
+        |fields, (mut game, member, counter), sim_world| {
             let mut herd = Herd::new(&mut game, fields);
             if let Some(units) = counter {
-                herd.attack(member.last_attacker, &units);
+                herd.attack(member.last_attacker, &units, sim_world);
             } else {
-                herd.handle_unit_hit(unit, member);
+                herd.handle_unit_hit(unit, member, sim_world);
             }
         },
+        sim_world,
     );
 }
 
 /// `AddUnit` in `owner`.
-pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
+pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64, sim_world: &mut crate::World) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
     AreaEdit::run_phase(
         owner,
@@ -101,16 +116,17 @@ pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
             let Some(joined) = super::herd_world::admit(world, handle, fields, unit) else { return Break(false) };
             Continue((Game::for_herd(owner, handle, runtime, crate::astar::objects::HerdInputs::read(world)), joined))
         },
-        |fields, (mut game, joined)| {
-            Herd::new(&mut game, fields).join(unit, joined);
+        |fields, (mut game, joined), sim_world| {
+            Herd::new(&mut game, fields).join(unit, joined, sim_world);
             true
         },
+        sim_world,
     )
 }
 
 /// `RemoveUnit` in `owner`.
-pub fn remove_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
-    with_herd_in(owner, herd, |h| h.remove_unit(unit))
+pub fn remove_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64, sim_world: &mut crate::World) -> bool {
+    with_herd_in(owner, herd, |h, sim_world| h.remove_unit(unit, sim_world), sim_world)
 }
 
 /// `Update`.
@@ -118,16 +134,17 @@ pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,
     step: crate::astar::objects::HerdSnapshot,
     time: u32,
+    sim_world: &mut crate::World,
 ) -> Option<Box<crate::astar::objects::HerdWrite>> {
     step.tick(|herd, fields, runtime, inputs| {
         let mut game = Game::for_herd(owner, herd, runtime, inputs);
-        Herd::new(&mut game, fields).update(time);
+        Herd::new(&mut game, fields).update(time, sim_world);
     })
 }
 
 /// `Create` (the area's override) over `tiles` in `owner`.
-pub fn herd_create_in(owner: &dyn GameWorld, herd: u64, tiles: &[EeHerdPoint]) {
-    with_herd_in(owner, herd, |h| h.create(tiles))
+pub fn herd_create_in(owner: &dyn GameWorld, herd: u64, tiles: &[EeHerdPoint], sim_world: &mut crate::World) {
+    with_herd_in(owner, herd, |h, sim_world| h.create(tiles, sim_world), sim_world)
 }
 
 pub enum HerdArchive {
@@ -136,19 +153,35 @@ pub enum HerdArchive {
 }
 
 /// Release the roster borrow before touching the archive or invoking game callbacks.
-pub fn transfer(owner: &dyn GameWorld, snapshot: HerdArchive, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
+pub fn transfer(
+    owner: &dyn GameWorld,
+    snapshot: HerdArchive,
+    major: u32,
+    minor: u32,
+    mut stream: SaveCtx,
+    sim_world: &mut crate::World,
+) -> i32 {
     let mut file = SaveFile::new(&mut stream);
     match snapshot {
         HerdArchive::Save(record) => record.write(major, minor, &mut file),
-        HerdArchive::Load(snapshot) => snapshot.run(owner, |herd, fields, runtime, inputs| {
-            let mut game = Game::for_herd(owner, herd, runtime, inputs);
-            Herd::new(&mut game, fields).load(major, minor, &mut file)
-        }),
+        HerdArchive::Load(snapshot) => snapshot.run(
+            owner,
+            |herd, fields, runtime, inputs, _world| {
+                let mut game = Game::for_herd(owner, herd, runtime, inputs);
+                Herd::new(&mut game, fields).load(major, minor, &mut file)
+            },
+            sim_world,
+        ),
     }
 }
 
 /// `RepairPointers` in `owner`.
-pub fn repair_pointers_in(owner: &dyn GameWorld, herd: u64, (major, minor): (u32, u32)) -> i32 {
+pub fn repair_pointers_in(
+    owner: &dyn GameWorld,
+    herd: u64,
+    (major, minor): (u32, u32),
+    sim_world: &mut crate::World,
+) -> i32 {
     AreaEdit::<EeHerdFields>::run_phase(
         owner,
         |_| AreaEdit::Update(herd),
@@ -156,9 +189,10 @@ pub fn repair_pointers_in(owner: &dyn GameWorld, herd: u64, (major, minor): (u32
             super::herd_world::restore_roster(world, handle, fields);
             std::ops::ControlFlow::Continue((runtime, crate::astar::objects::HerdInputs::read(world)))
         },
-        |fields, (runtime, inputs)| {
+        |fields, (runtime, inputs), sim_world| {
             let mut game = Game::for_herd(owner, herd, runtime, inputs);
-            Herd::new(&mut game, fields).finish_repair(major, minor)
+            Herd::new(&mut game, fields).finish_repair(major, minor, sim_world)
         },
+        sim_world,
     )
 }

@@ -23,26 +23,33 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
     }
-    fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32 {
-        target.tree.walk_in(self.scene.owner()).research_node_now(target.technology)
+    fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32 {
+        target.tree.walk_in(self.scene.owner()).research_node_now(target.technology, sim_world)
     }
-    fn make_area_effects(&mut self, complex: u64) {
+    fn make_area_effects(&mut self, complex: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::make_area_effects(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             complex,
+            sim_world,
         );
     }
-    fn sight(&mut self, unit: u64, on: bool) {
-        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on);
+    fn sight(&mut self, unit: u64, on: bool, sim_world: &mut crate::World) {
+        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on, sim_world);
     }
-    fn set_flight(&mut self, unit: u64, value: i32) {
-        self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value));
+    fn set_flight(&mut self, unit: u64, value: i32, sim_world: &mut crate::World) {
+        self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value), sim_world);
     }
-    fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value));
+    fn set_hit_points(&mut self, unit: u64, value: i32, sim_world: &mut crate::World) {
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value), sim_world);
     }
-    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
-        crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64);
+    fn class_media(
+        &mut self,
+        upgrade: StatsHandle,
+        slot: MediaSlot,
+        value: NonZeroUsize,
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64, sim_world);
     }
     fn refresh_group(&mut self, group: usize) {
         if let Some(ui) = self.ui.current() {
@@ -54,31 +61,39 @@ impl EventEffects for EeScenarioEvGame<'_> {
             ui.background_media();
         }
     }
-    fn swap_graphic(&mut self, progress: crate::units::cu_life::AnimationProgress, old: u64, model: NonZeroUsize) {
+    fn swap_graphic(
+        &mut self,
+        progress: crate::units::cu_life::AnimationProgress,
+        old: u64,
+        model: NonZeroUsize,
+        sim_world: &mut crate::World,
+    ) {
         let unit = progress.unit;
         let swap = crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             progress,
             old,
             model.get() as u64,
+            sim_world,
         );
-        self.scene.edit_unit(unit, swap);
+        self.scene.edit_unit(unit, swap, sim_world);
     }
-    fn obsolete(&mut self, target: TreeTarget<i32>) {
-        target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology);
+    fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World) {
+        target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology, sim_world);
     }
-    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32) {
-        target.tree.walk_in(self.scene.owner()).require(target.technology, id);
+    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World) {
+        target.tree.walk_in(self.scene.owner()).require(target.technology, id, sim_world);
     }
-    fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
+    fn replace_queued(&mut self, player: u64, class: u64, technology: i32, sim_world: &mut crate::World) {
         crate::units::uu_body::replace_queued_technology(
             &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
             player,
             class,
             i64::from(technology),
+            sim_world,
         );
     }
-    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
-        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request)
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, sim_world: &mut crate::World) -> u64 {
+        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, sim_world)
     }
 }

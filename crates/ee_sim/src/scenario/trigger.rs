@@ -50,8 +50,13 @@ pub struct EeScenarioTimedEffect {
 /// `EESMTConditionWrapper::Evaluate`: the entry's condition (negated if set); `next` whether the chain goes on (AND:
 /// the result, OR: its negation, end: never; another operator leaves it).
 #[cfg(test)]
-pub fn entry<H: Host>(host: &mut H, e: &EeScenarioConditionEntry, next: &mut bool) -> bool {
-    let result = host.read(ScenarioRead::Condition(e.condition as i32)) == 1;
+pub fn entry<H: Host>(
+    host: &mut H,
+    e: &EeScenarioConditionEntry,
+    next: &mut bool,
+    sim_world: &mut crate::World,
+) -> bool {
+    let result = host.read(ScenarioRead::Condition(e.condition as i32), sim_world) == 1;
     combine(e, result, next)
 }
 
@@ -78,15 +83,16 @@ pub fn evaluate<H: Host>(
     effects: &[EeScenarioEffectEntry],
     time: f32,
     out: &mut Vec<EeScenarioTimedEffect>,
+    sim_world: &mut crate::World,
 ) {
     let Some(mut chain) = Chain::start(state, in_world_cinematic) else { return };
     while let Some(index) = chain.next(conditions) {
-        let value = host.read(ScenarioRead::Condition(index as i32)) == 1;
+        let value = host.read(ScenarioRead::Condition(index as i32), sim_world) == 1;
         chain.answer(conditions, value);
     }
     if chain.finish(state, time) {
         let last = last_group(effects);
-        let chosen = if last > 0 { host.read(ScenarioRead::Random(0, last)) as i32 } else { 0 };
+        let chosen = if last > 0 { host.read(ScenarioRead::Random(0, last), sim_world) as i32 } else { 0 };
         schedule(effects, time, out, chosen);
     }
 }
@@ -183,7 +189,7 @@ mod tests {
     }
 
     impl Host for World {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
+        fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             self.log.push(op);
             match op {
                 ScenarioRead::Condition(a) => *self.results.get(a as usize).unwrap_or(&-1),
@@ -205,11 +211,15 @@ mod tests {
         EeScenarioTriggerState { is_on: true, ..EeScenarioTriggerState::default() }
     }
 
-    fn evaluated(results: &[i64], conditions: &[EeScenarioConditionEntry]) -> (bool, Vec<i32>) {
+    fn evaluated(
+        results: &[i64],
+        conditions: &[EeScenarioConditionEntry],
+        sim_world: &mut crate::World,
+    ) -> (bool, Vec<i32>) {
         let mut w = World { results: results.to_vec(), draws: vec![], log: vec![] };
         let mut s = on();
         let mut out = vec![];
-        evaluate(&mut w, &mut s, false, conditions, &[e(0, 0, 4)], 1000.0, &mut out);
+        evaluate(&mut w, &mut s, false, conditions, &[e(0, 0, 4)], 1000.0, &mut out, sim_world);
         (
             s.has_fired,
             w.log
@@ -224,65 +234,69 @@ mod tests {
 
     #[test]
     fn the_chain_skips_a_false_and_group_to_after_the_next_or() {
+        let sim_world = &mut crate::World::new();
         // (0 AND 1) OR (2 AND 3) END: 0 false skips to after entry 1 (the OR), so 2 and 3 decide
         let chain = [c(0, 1), c(1, 2), c(2, 1), c(3, 0)];
-        assert_eq!(evaluated(&[0, 1, 1, 1], &chain), (true, vec![0, 2, 3]));
-        assert_eq!(evaluated(&[0, 1, 1, 0], &chain), (false, vec![0, 2, 3]));
+        assert_eq!(evaluated(&[0, 1, 1, 1], &chain, sim_world), (true, vec![0, 2, 3]));
+        assert_eq!(evaluated(&[0, 1, 1, 0], &chain, sim_world), (false, vec![0, 2, 3]));
         // a true OR entry ends the chain at once
-        assert_eq!(evaluated(&[1, 1, 0, 0], &chain), (true, vec![0, 1]));
+        assert_eq!(evaluated(&[1, 1, 0, 0], &chain, sim_world), (true, vec![0, 1]));
         // a false AND without an OR after it ends the chain false
         let all = [c(0, 1), c(1, 1), c(2, 0)];
-        assert_eq!(evaluated(&[1, 0, 1], &all), (false, vec![0, 1]));
+        assert_eq!(evaluated(&[1, 0, 1], &all, sim_world), (false, vec![0, 1]));
         // a missing condition is false; a negated one true
         let mut not = c(9, 0);
         not.is_not = true;
-        assert_eq!(evaluated(&[], &[not]), (true, vec![9]));
+        assert_eq!(evaluated(&[], &[not], sim_world), (true, vec![9]));
     }
 
     #[test]
     fn an_unknown_operator_leaves_the_chain_going() {
-        assert_eq!(evaluated(&[0, 1], &[c(0, 7), c(1, 0)]), (true, vec![0, 1]));
+        let sim_world = &mut crate::World::new();
+        assert_eq!(evaluated(&[0, 1], &[c(0, 7), c(1, 0)], sim_world), (true, vec![0, 1]));
     }
 
     #[test]
     fn the_duration_starts_then_waits_then_fires() {
+        let sim_world = &mut crate::World::new();
         let mut w = World { results: vec![1], draws: vec![], log: vec![] };
         let mut s = on();
         s.condition_duration = 2;
         let mut out = vec![];
         let chain = [c(0, 0)];
         let fx = [e(0, 3, 5)];
-        evaluate(&mut w, &mut s, false, &chain, &fx, 1500.7, &mut out);
+        evaluate(&mut w, &mut s, false, &chain, &fx, 1500.7, &mut out, sim_world);
         assert_eq!((s.condition_start_time, s.has_fired, out.len()), (1500, false, 0));
-        evaluate(&mut w, &mut s, false, &chain, &fx, 3499.0, &mut out);
+        evaluate(&mut w, &mut s, false, &chain, &fx, 3499.0, &mut out, sim_world);
         assert_eq!((s.has_fired, out.len()), (false, 0));
-        evaluate(&mut w, &mut s, false, &chain, &fx, 3500.0, &mut out);
+        evaluate(&mut w, &mut s, false, &chain, &fx, 3500.0, &mut out, sim_world);
         assert_eq!((s.has_fired, s.is_on, s.condition_start_time), (true, false, 0));
         assert_eq!(out, vec![EeScenarioTimedEffect { effect: 5, time: 6500 }]);
         // a false chain clears the start time; an off trigger reads nothing
         let mut s = on();
         s.condition_start_time = 77;
         let mut w = World { results: vec![0], draws: vec![], log: vec![] };
-        evaluate(&mut w, &mut s, false, &chain, &fx, 0.0, &mut out);
+        evaluate(&mut w, &mut s, false, &chain, &fx, 0.0, &mut out, sim_world);
         assert_eq!(s.condition_start_time, 0);
         s.is_on = false;
-        evaluate(&mut w, &mut s, false, &chain, &fx, 0.0, &mut out);
+        evaluate(&mut w, &mut s, false, &chain, &fx, 0.0, &mut out, sim_world);
         assert_eq!(w.log.len(), 1);
         // a cinematic skips the triggers outside it
         s.is_on = true;
-        evaluate(&mut w, &mut s, true, &chain, &fx, 0.0, &mut out);
+        evaluate(&mut w, &mut s, true, &chain, &fx, 0.0, &mut out, sim_world);
         assert_eq!(w.log.len(), 1);
     }
 
     #[test]
     fn or_groups_of_effects_take_one_random_group() {
+        let sim_world = &mut crate::World::new();
         let fx = [e(1, 0, 1), e(2, 0, 2), e(1, 1, 3), e(2, 0, 4), e(0, 2, 5)];
         for (draw, want) in [(0, vec![1, 2]), (1, vec![3, 4]), (2, vec![5])] {
             let mut w = World { results: vec![1], draws: vec![draw], log: vec![] };
             let mut s = on();
             s.is_looping = true;
             let mut out = vec![];
-            evaluate(&mut w, &mut s, false, &[c(0, 0)], &fx, 10.0, &mut out);
+            evaluate(&mut w, &mut s, false, &[c(0, 0)], &fx, 10.0, &mut out, sim_world);
             assert_eq!(out.iter().map(|t| t.effect).collect::<Vec<_>>(), want);
             assert_eq!(w.log.last(), Some(&ScenarioRead::Random(0, 2)));
             assert!(s.is_on && s.has_fired);
@@ -290,7 +304,7 @@ mod tests {
         // a draw past the groups schedules nothing (the original's inclusive range)
         let mut w = World { results: vec![1], draws: vec![3], log: vec![] };
         let mut out = vec![];
-        evaluate(&mut w, &mut on(), false, &[c(0, 0)], &fx, 10.0, &mut out);
+        evaluate(&mut w, &mut on(), false, &[c(0, 0)], &fx, 10.0, &mut out, sim_world);
         assert!(out.is_empty());
     }
 }

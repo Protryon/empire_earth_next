@@ -12,41 +12,41 @@ use crate::gamecpp::map::local_player as current_player;
 use crate::tech_tree::objects::world_player as player_at;
 
 /// The node `id` of `tree`'s data (`tree->Get(id)->mData`, a copy).
-fn data(tree: usize, id: i64) -> ee_sim::tech::nodes::EeTechNodeDataFields {
-    tree_data(tree, id as i32)
+fn data(tree: usize, id: i64, sim_world: &ee_sim::World) -> ee_sim::tech::nodes::EeTechNodeDataFields {
+    tree_data(tree, id as i32, sim_world)
 }
 
 /// `gWorld.mPlayers[selection + 1]->GetTechTree()`.
-pub(crate) fn sh_player_tree(selection: u32) -> usize {
-    player_tree(player_at(selection as i64 + 1))
+pub(crate) fn sh_player_tree(selection: u32, sim_world: &ee_sim::World) -> usize {
+    player_tree(player_at(selection as i64 + 1, sim_world), sim_world)
 }
 
 /// `tree->Get(technology)->mData->mID`.
-pub(crate) fn sh_tree_data_id(t: usize, technology: i64) -> i64 {
-    data(t, technology).mID as i64
+pub(crate) fn sh_tree_data_id(t: usize, technology: i64, sim_world: &ee_sim::World) -> i64 {
+    data(t, technology, sim_world).mID as i64
 }
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies != NULL`.
-pub(crate) fn mf_has_techs() -> bool {
-    player_tree(current_player()) != 0
+pub(crate) fn mf_has_techs(sim_world: &ee_sim::World) -> bool {
+    player_tree(current_player(sim_world), sim_world) != 0
 }
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies->mMediaID`.
-pub(crate) fn mf_player_media_id() -> i64 {
-    with_tree(player_tree(current_player()), |t| t.mMediaID as i64)
+pub(crate) fn mf_player_media_id(sim_world: &ee_sim::World) -> i64 {
+    with_tree(player_tree(current_player(sim_world), sim_world), |t| t.mMediaID as i64, sim_world)
 }
 
 /// `player->GetTechTree()->Get(technology)`.
-pub(crate) fn mg_player_node(player: usize, technology: i64) -> usize {
-    handle_of(get(player_tree(player), technology as i32))
+pub(crate) fn mg_player_node(player: usize, technology: i64, sim_world: &ee_sim::World) -> usize {
+    handle_of(get(player_tree(player, sim_world), technology as i32, sim_world))
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's).
-pub(crate) fn up_node(technology: i64) -> usize {
-    handle_of(get(player_tree(current_player()), technology as i32))
+pub(crate) fn up_node(technology: i64, sim_world: &ee_sim::World) -> usize {
+    handle_of(get(player_tree(current_player(sim_world), sim_world), technology as i32, sim_world))
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(id)` (the portrait's).
-pub(crate) fn pt_node(id: i64) -> usize {
-    handle_of(get(player_tree(current_player()), id as i32))
+pub(crate) fn pt_node(id: i64, sim_world: &ee_sim::World) -> usize {
+    handle_of(get(player_tree(current_player(sim_world), sim_world), id as i32, sim_world))
 }

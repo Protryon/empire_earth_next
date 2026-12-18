@@ -19,15 +19,15 @@ fn c_line(line: &[u8]) -> CString {
 }
 
 /// The camera's location moved to (x, y) at once, following the terrain.
-fn camera_to(x: f32, y: f32) {
-    let mut location = super::camera_io::location();
+fn camera_to(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: f32, y: f32, sim_world: &mut ee_sim::World) {
+    let mut location = super::camera_io::location(sim_world);
     location.x = x;
     location.y = y;
-    super::camera_io::set_location(&location, true, true);
+    super::camera_io::set_location(&location, true, true, sim_world, owner);
 }
 
 /// List output records each localized line when capture is active.
-struct Host<'a>(Option<&'a Recording>);
+struct Host<'a>(Option<&'a Recording>, Option<&'a dyn ee_sim::world::game_hooks::GameWorld>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -45,29 +45,34 @@ impl CheatHost for Host<'_> {
             crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
         }
     }
-    fn goto(&mut self, x: f32, y: f32) {
+    fn goto(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
-        let map = super::map::world_map();
+        let map = super::map::map_in(sim_world);
         let (tx, ty) = if map != 0 { crate::rts::map::terrain(map).closest_tile_to_point(point) } else { (0, 0) };
         if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
-            camera_to(tx as f32, ty as f32);
+            camera_to(self.1.expect("cheat session"), tx as f32, ty as f32, sim_world);
         }
     }
-    fn find(&mut self, id: u32) {
+    fn find(&mut self, id: u32, sim_world: &mut ee_sim::World) {
         // the camera to the unit's tile
-        let u = crate::rts::world::g_world_unit(id);
+        let u = crate::rts::world::g_world_unit(id, sim_world);
         if u != 0 {
-            let r = super::records::with_unit(u, |rec| rec.rts);
-            camera_to(r.mTileX as f32, r.mTileY as f32);
+            let r = super::records::with_unit(u, |rec| rec.rts, sim_world);
+            camera_to(self.1.expect("cheat session"), r.mTileX as f32, r.mTileY as f32, sim_world);
         }
     }
 }
 
-pub(super) fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, mut plan: CheatPlan, recording: &Recording) {
-    while let Some(output) = plan.advance(owner) {
+pub(super) fn apply(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    mut plan: CheatPlan,
+    recording: &Recording,
+    sim_world: &mut ee_sim::World,
+) {
+    while let Some(output) = plan.advance(owner, sim_world) {
         match output {
-            CheatOutput::List => super::records::ref_of(game_cheats()).list(&mut Host(Some(recording))),
+            CheatOutput::List => super::records::ref_of(game_cheats()).list(&mut Host(Some(recording), Some(owner))),
             CheatOutput::MakeVisible { slot } => {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
@@ -75,7 +80,7 @@ pub(super) fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, mut plan: 
                 super::net::global().local_input(message, 0xff).ok();
             }
             CheatOutput::EndGame { victory } => {
-                crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), victory);
+                crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), victory, sim_world);
             }
         }
     }
@@ -83,14 +88,20 @@ pub(super) fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, mut plan: 
 
 /// `EECheatCodes()`: the table from the string resources.
 pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
-    Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None))))
+    Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None, None))))
 }
 
 /// Parse the screen text up to the first terminator, preserving the original
 /// parameter when the line does not provide a number.
-pub(crate) fn parse(text: &[u8], code: &mut i32, parameter: &mut i32) {
+pub(crate) fn parse(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    text: &[u8],
+    code: &mut i32,
+    parameter: &mut i32,
+    sim_world: &mut ee_sim::World,
+) {
     let text = text.split(|&byte| byte == 0).next().unwrap_or_default();
-    super::records::ref_of(game_cheats()).parse(&mut Host(None), text, code, parameter);
+    super::records::ref_of(game_cheats()).parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
 }
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
@@ -104,8 +115,13 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
 struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl CheatSweepHost for SweepHost<'_> {
-    fn append_players(&self, roster: ee_sim::world::WorldView<'_>, out: &mut ee_sim::app::capture_record::Payload) {
-        self.1.inspect(|world| crate::app::cheat_capture::append_players(world, roster, out));
+    fn append_players(
+        &self,
+        roster: ee_sim::world::WorldView<'_>,
+        out: &mut ee_sim::app::capture_record::Payload,
+        sim_world: &ee_sim::World,
+    ) {
+        crate::app::cheat_capture::append_players(sim_world, roster, out);
     }
 
     fn recording_active(&self) -> bool {
@@ -116,30 +132,30 @@ impl CheatSweepHost for SweepHost<'_> {
         self.0.commit(tag, bytes);
     }
 
-    fn parse(&mut self, line: &str) -> (i32, i32) {
+    fn parse(&mut self, line: &str, sim_world: &mut ee_sim::World) -> (i32, i32) {
         let (mut code, mut parameter) = (0i32, 0i32);
-        parse(line.as_bytes(), &mut code, &mut parameter);
+        parse(self.1, line.as_bytes(), &mut code, &mut parameter, sim_world);
         (code, parameter)
     }
 
-    fn apply(&mut self, cheat: CheatCall) {
+    fn apply(&mut self, cheat: CheatCall, sim_world: &mut ee_sim::World) {
         if let Some(plan) = CheatPlan::decode(
             cheat.code,
             cheat.player as u32,
             cheat.parameter,
-            crate::gamecpp::records::world_fields().mCheatsEnabled,
-            crate::gamecpp::records::world_rts().mNumPlayers,
+            crate::gamecpp::records::world_fields(&sim_world.shared).mCheatsEnabled,
+            crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers,
         ) {
-            apply(self.1, plan, self.0);
+            apply(self.1, plan, self.0, sim_world);
         }
     }
 
-    fn set_enabled(&mut self, on: bool) -> bool {
-        super::records::with_world_fields_mut(|f| std::mem::replace(&mut f.mCheatsEnabled, on))
+    fn set_enabled(&mut self, on: bool, sim_world: &ee_sim::World) -> bool {
+        super::records::with_world_fields_mut(&sim_world.shared, |f| std::mem::replace(&mut f.mCheatsEnabled, on))
     }
 
-    fn camera(&mut self) -> [f32; 3] {
-        let location = super::camera_io::location();
+    fn camera(&mut self, sim_world: &ee_sim::World) -> [f32; 3] {
+        let location = super::camera_io::location(sim_world);
         [location.x, location.y, location.z]
     }
 }
@@ -149,11 +165,12 @@ pub fn ee_gamecpp_capture_cheat_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     world: Option<ee_sim::world::WorldView<'_>>,
     recording: &Recording,
+    sim_world: &mut ee_sim::World,
 ) {
     if !recording.active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    capture_cheat_sweep(&mut SweepHost(recording, owner), world);
+    capture_cheat_sweep(&mut SweepHost(recording, owner), world, sim_world);
 }
 
 #[cfg(test)]
@@ -169,11 +186,11 @@ mod tests {
 
     #[test]
     fn host_string_reads_rust_resource_table() {
-        assert!(!Host(None).string(1).is_empty());
+        assert!(!Host(None, None).string(1).is_empty());
     }
 
     #[test]
     fn no_communications_is_no_multiplayer_session() {
-        assert!(!Host(None).multiplayer());
+        assert!(!Host(None, None).multiplayer());
     }
 }

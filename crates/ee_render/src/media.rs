@@ -10,6 +10,8 @@ use crate::renderer::textures::TextureLibrary;
 pub struct GameMedia {
     pub models: Arc<ModelCache>,
     pub textures: Arc<TextureLibrary>,
+    /// These are the resources used by unlocked draws and asset loaders.
+    pub camera: Arc<ee_sim::world::camera_targets::CameraTargets>,
 }
 
 impl GameMedia {

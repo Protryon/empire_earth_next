@@ -9,17 +9,17 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
     let slot = PlayerId::new(2).unwrap();
     let rules = GrantRules { can_buy: true, allow_custom: true, local: Some(slot) };
     let choice = Civilization { name: b"Local".to_vec(), upgrades: vec![1, 2] };
-    assert!(choice.accept(&session, slot, rules).is_none());
+    assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.update(|world| {
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 2;
         player.civilization.mAvailablePoints = 8;
         world.set_player(slot, player);
     });
-    let purchase = choice.accept(&session, slot, rules).unwrap();
+    let purchase = session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).unwrap());
     assert!(purchase.capture().is_none());
-    purchase.finish();
-    assert!(choice.accept(&session, slot, rules).is_none());
+    session.update(|sim_world| purchase.finish(sim_world));
+    assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.inspect(|world| {
         let p = world.player(slot).unwrap();
         assert!(p.saved.mCivUpgradesPurchased);
@@ -63,10 +63,12 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
         assert_eq!(civ.mAvailablePoints, 8);
         assert!(civ.mPurchasedUpgrades.as_slice().is_empty());
     });
-    choice
-        .accept(&session, seat, GrantRules { can_buy: true, allow_custom: true, local: Some(seat) })
-        .unwrap()
-        .finish();
+    session.update(|sim_world| {
+        choice
+            .accept(&session, seat, GrantRules { can_buy: true, allow_custom: true, local: Some(seat) }, sim_world)
+            .unwrap()
+            .finish(sim_world)
+    });
     let refusal = validate().unwrap_err();
     assert_eq!(random.seed(), 123);
     // Reentrant delivery can rename a player and draw from the stream.
@@ -74,7 +76,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     random.generate_int(1, 5);
     assert_eq!(refusal.requester, b"remote");
     assert_eq!(refusal.local, b"remote");
-    refusal.finish(&session);
+    session.update(|sim_world| refusal.finish(&session, sim_world));
     let mut expected = ee_base::random::URandom::new(123);
     expected.generate_int(1, 5);
     expected.generate_int(0, 1);

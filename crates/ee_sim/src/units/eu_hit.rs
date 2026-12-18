@@ -210,17 +210,17 @@ impl Damage {
 }
 
 trait Combatant {
-    fn defense(&mut self, hit: Hit) -> (Defense, i32);
-    fn forward(&mut self, previous: u64, hit: Hit);
-    fn respond(&mut self, hit: Hit, defense: Defense, damage: i32);
+    fn defense(&mut self, hit: Hit, sim_world: &mut crate::World) -> (Defense, i32);
+    fn forward(&mut self, previous: u64, hit: Hit, sim_world: &mut crate::World);
+    fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, sim_world: &mut crate::World);
 }
 
-fn take_hit(h: &mut impl Combatant, hit: Hit) {
-    let (defense, damage) = h.defense(hit);
+fn take_hit(h: &mut impl Combatant, hit: Hit, sim_world: &mut crate::World) {
+    let (defense, damage) = h.defense(hit, sim_world);
     if defense.previous != 0 {
-        h.forward(defense.previous, hit);
+        h.forward(defense.previous, hit, sim_world);
     } else if defense.points > 0 {
-        h.respond(hit, defense, damage);
+        h.respond(hit, defense, damage, sim_world);
     }
 }
 
@@ -337,7 +337,7 @@ pub mod game {
     }
 
     impl Combatant for OwnedLiveUnit<'_> {
-        fn defense(&mut self, hit: Hit) -> (Defense, i32) {
+        fn defense(&mut self, hit: Hit, sim_world: &mut crate::World) -> (Defense, i32) {
             use std::ops::ControlFlow::{Break, Continue};
             let mut pass = crate::tech::area_records::ModifierPass::damage(hit.damage);
             let mut target = self.unit;
@@ -347,71 +347,78 @@ pub mod game {
                 // Only the first read follows the hit part to its complex unit.
                 // A graphic can change the list, so resume on the original
                 // complex unit while keeping the hit's initial defenses.
-                let step = rec::with_unit_and_class_in(self.owner, target, |world, u, _| {
-                    let unit = if trace.is_none() {
-                        let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
-                        let cinematic = world.in_cinematic();
-                        let disabled = cx.is_some_and(|x| {
-                            x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
-                        });
-                        defense = Defense {
-                            complex: cx.is_some(),
-                            previous: world.units().handle_of_opt(cx.and_then(|x| x.complex.mPreviousPart)),
-                            visual_only: cinematic || disabled,
-                            points: u.unit.mHitPoints,
+                let step = rec::with_unit_and_class_in(
+                    self.owner,
+                    target,
+                    |world, u, _| {
+                        let unit = if trace.is_none() {
+                            let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
+                            let cinematic = world.in_cinematic();
+                            let disabled = cx.is_some_and(|x| {
+                                x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
+                            });
+                            defense = Defense {
+                                complex: cx.is_some(),
+                                previous: world.units().handle_of_opt(cx.and_then(|x| x.complex.mPreviousPart)),
+                                visual_only: cinematic || disabled,
+                                points: u.unit.mHitPoints,
+                            };
+                            if !defense.uses_modifiers(hit) {
+                                return None;
+                            }
+                            let unit = cx?;
+                            target = unit.as_handle();
+                            trace = Some(crate::combat::captured::FormulaTrace::for_session(&world.shared));
+                            unit
+                        } else {
+                            u
                         };
-                        if !defense.uses_modifiers(hit) {
-                            return None;
+                        if let Some(graphic) = pass.advance(world, unit) {
+                            return Some(Continue(graphic));
                         }
-                        let unit = cx?;
-                        target = unit.as_handle();
-                        trace = Some(crate::combat::captured::FormulaTrace::for_session(&world.shared));
-                        unit
-                    } else {
-                        u
-                    };
-                    if let Some(graphic) = pass.advance(world, unit) {
-                        return Some(Continue(graphic));
-                    }
-                    // A graphic may have replaced the original target's complex link.
-                    let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
-                        .resolve(world)
-                        .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
-                        .unwrap_or_default();
-                    let rules = &world.data.rules.combat;
-                    Some(Break(crate::combat::EeCombatMoraleIn {
-                        value: pass.value,
-                        positive,
-                        negative,
-                        positive_share: rules.positive_morale,
-                        negative_share: rules.negative_morale,
-                    }))
-                })
+                        // A graphic may have replaced the original target's complex link.
+                        let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
+                            .resolve(world)
+                            .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
+                            .unwrap_or_default();
+                        let rules = &world.data.rules.combat;
+                        Some(Break(crate::combat::EeCombatMoraleIn {
+                            value: pass.value,
+                            positive,
+                            negative,
+                            positive_share: rules.positive_morale,
+                            negative_share: rules.negative_morale,
+                        }))
+                    },
+                    sim_world,
+                )
                 .flatten();
                 match step {
                     None => return (defense, hit.damage),
-                    Some(Continue(graphic)) => graphic.show(self.owner),
+                    Some(Continue(graphic)) => graphic.show(self.owner, sim_world),
                     Some(Break(morale)) => break morale,
                 }
             };
             let damage = trace.expect("damage pass visited its target").morale(&morale);
             (defense, damage)
         }
-        fn forward(&mut self, previous: u64, hit: Hit) {
-            take_hit(&mut OwnedLiveUnit { owner: self.owner, unit: previous }, hit)
+        fn forward(&mut self, previous: u64, hit: Hit, sim_world: &mut crate::World) {
+            take_hit(&mut OwnedLiveUnit { owner: self.owner, unit: previous }, hit, sim_world)
         }
-        fn respond(&mut self, hit: Hit, defense: Defense, damage: i32) {
+        fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, sim_world: &mut crate::World) {
             let mut pass = HitPass::new(hit, defense, damage);
             loop {
-                match self.owner.update(|world| pass.advance(world, self.unit)) {
-                    Work::Release(last) => last.finish(self.owner),
-                    Work::Defend(action) => action.run(self.owner),
+                match pass.advance(sim_world, self.unit) {
+                    Work::Release(last) => last.finish(self.owner, sim_world),
+                    Work::Defend(action) => action.run(self.owner, sim_world),
                     Work::React(response) => {
-                        pass.defender.as_ref().expect("computer defender").deliver(self.owner, response)
+                        pass.defender.as_ref().expect("computer defender").deliver(self.owner, response, sim_world)
                     }
-                    Work::Alert(boundary) => boundary.deliver(self.owner),
-                    Work::Unload(unload) => unload.run(&mut crate::units::uc_body::game::Game::for_owner(self.owner)),
-                    Work::Kill => self.dispatch_death(true),
+                    Work::Alert(boundary) => boundary.deliver(self.owner, sim_world),
+                    Work::Unload(unload) => {
+                        unload.run(&mut crate::units::uc_body::game::Game::for_owner(self.owner), sim_world)
+                    }
+                    Work::Kill => self.dispatch_death(true, sim_world),
                     Work::Publish => {}
                     Work::Done(notice) => {
                         if let Some(notice) = notice {
@@ -637,8 +644,9 @@ pub mod game {
         damage: i64,
         player: u32,
         mode: i64,
+        sim_world: &mut crate::World,
     ) {
-        take_hit(&mut OwnedLiveUnit { owner, unit }, Hit { attacker, damage: damage as i32, player, mode });
+        take_hit(&mut OwnedLiveUnit { owner, unit }, Hit { attacker, damage: damage as i32, player, mode }, sim_world);
     }
 }
 

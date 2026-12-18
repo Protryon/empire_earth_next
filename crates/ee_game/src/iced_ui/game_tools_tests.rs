@@ -53,8 +53,9 @@ fn update_press_emits_event_and_hover_tracks_help() {
 
 #[test]
 fn texts_read_asks_for_db_string_ids() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = Rec::default();
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.title, "S7108");
     assert_eq!(t.labels, vec!["S30617", "S30202", "S7046", "S7061"]);
     assert_eq!(t.helps, vec!["S8575", "S8573", "S8574", "S8576"]);
@@ -152,13 +153,14 @@ fn a_press_is_the_menus_event_and_a_hover_sends_nothing() {
 
 #[test]
 fn the_menus_open_and_return_push_and_pop_the_screen_not_a_form() {
+    let sim_world = &mut ee_sim::World::new();
     // menus.rs: EDITORS_OPEN pushes form 9, EDITORS_MAIN_MENU pops; with game tools model-backed those are the screen
     // stack's (iced_ui::nav), and form 9 is never created
     let mut rec = Rec::default();
     let menus = std::sync::Mutex::new(crate::screens::menus::Menus::default());
-    crate::screens::menus::dispatch(&mut rec, &menus, crate::screens::menus::EE_SCREENS_EDITORS_OPEN);
+    crate::screens::menus::dispatch(&mut rec, &menus, crate::screens::menus::EE_SCREENS_EDITORS_OPEN, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("push 9"), "{:?}", rec.calls);
-    crate::screens::menus::dispatch(&mut rec, &menus, EE_SCREENS_EDITORS_MAIN_MENU);
+    crate::screens::menus::dispatch(&mut rec, &menus, EE_SCREENS_EDITORS_MAIN_MENU, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("pop"));
     assert_eq!(crate::iced_ui::nav::model_backed(9), Some(crate::iced_ui::ScreenId::GameTools));
     assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_GAME_TOOLS));

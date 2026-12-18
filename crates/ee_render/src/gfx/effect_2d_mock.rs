@@ -26,7 +26,6 @@ pub struct Host {
     pub names: Vec<&'static str>,
     pub place: EeGfxGlowPlace,
     pub area: EeGfxGlowArea,
-    pub rows: u32,
     pub tick: EeGfxParticleTick,
 }
 
@@ -100,9 +99,6 @@ impl Effect2DHost for Host {
     }
     fn glow_area(&mut self) -> EeGfxGlowArea {
         self.area
-    }
-    fn glow_rows(&mut self) -> u32 {
-        self.rows
     }
     fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick

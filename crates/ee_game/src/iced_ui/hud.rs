@@ -1208,7 +1208,7 @@ pub trait HudHost {
     fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
         None
     }
-    fn improvement_help(&mut self, _ctl: &ControlDef) -> Option<String> {
+    fn improvement_help(&mut self, _ctl: &ControlDef, _sim_world: &mut ee_sim::World) -> Option<String> {
         None
     }
     /// Dynamic help override. Zero keeps the database string.
@@ -1311,7 +1311,7 @@ fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -> [f32; 4] 
 
 impl Snapshot {
     /// Reads the current live HUD state from `host` using form 11's `db` definitions.
-    pub fn read_with_db(host: &mut impl HudHost, db: &Form11Db) -> Snapshot {
+    pub fn read_with_db(host: &mut impl HudHost, db: &Form11Db, sim_world: &mut ee_sim::World) -> Snapshot {
         let (fw, fh) = host.form_size();
         let mut backgrounds = Vec::with_capacity(db.backgrounds.len());
         for bg in &db.backgrounds {
@@ -1374,7 +1374,7 @@ impl Snapshot {
                 0 => ctl.help_id,
                 id => id,
             };
-            let help = host.improvement_help(ctl).unwrap_or_else(|| {
+            let help = host.improvement_help(ctl, sim_world).unwrap_or_else(|| {
                 if help_id != 0 {
                     host.string(help_id)
                 } else {
@@ -1426,8 +1426,8 @@ impl Snapshot {
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
-    pub fn read(host: &mut impl HudHost) -> Snapshot {
-        Self::read_with_db(host, &Form11Db::builtin())
+    pub fn read(host: &mut impl HudHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        Self::read_with_db(host, &Form11Db::builtin(), sim_world)
     }
 }
 

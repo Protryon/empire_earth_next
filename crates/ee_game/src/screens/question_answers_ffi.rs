@@ -17,12 +17,16 @@ pub(crate) static SAVE: SaveSlot = SaveSlot::new();
 
 /// Each queue takes the producer's reference before the save screen advances.
 #[cfg(not(test))]
-pub(crate) fn submit_save(save: PendingSave) {
+pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
     match save {
         PendingSave::Message(message) => super::es_direct::save_send_wait(message),
         PendingSave::Action(action) => super::actions_ffi::post_owned(action),
     }
-    super::save_load_ffi::dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), EE_SCREENS_SL_SAVED);
+    super::save_load_ffi::dispatch(
+        &mut Form(core::ptr::null_mut(), core::ptr::null_mut()),
+        EE_SCREENS_SL_SAVED,
+        sim_world,
+    );
 }
 
 /// Each table stores event ids only. Campaign deletion deliberately has no negative action.
@@ -56,19 +60,22 @@ pub(crate) fn scenario_exit() -> [Option<Question>; 2] {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch(answer: Question) {
+pub(crate) fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
     match answer {
         Question::Options(event) => {
-            let _ =
-                super::main_game_options_ffi::dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), event);
+            let _ = super::main_game_options_ffi::dispatch(
+                &mut Form(core::ptr::null_mut(), core::ptr::null_mut()),
+                event,
+                sim_world,
+            );
         }
         Question::Campaign(event) => {
-            let _ = super::campaign_editor_ffi::dispatch(event);
+            let _ = super::campaign_editor_ffi::dispatch(event, sim_world);
         }
         Question::Scenario(event) => {
-            let _ = super::scenario_editor_ffi::dispatch(0, event);
+            let _ = super::scenario_editor_ffi::dispatch(0, event, sim_world);
         }
-        Question::Civilization { which, form } => super::civ_whole_ffi::ee_screens_cb_answer(which, form),
+        Question::Civilization { which, form } => super::civ_whole_ffi::ee_screens_cb_answer(which, form, sim_world),
     }
 }
 

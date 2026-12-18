@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{
-    complex_of_in, try_with_class, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
+    complex_of_in, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
 };
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -30,36 +30,38 @@ pub(crate) fn host(
     mut t: Option<&mut GeTransformation>,
     i: &[i32],
     f: &mut [f32],
+    sim_world: &mut ee_sim::World,
 ) -> isize {
     #[cfg(not(test))]
     let owner = owner.or_else(|| crate::screens::editor_form_ffi::editor_owner(0));
-    if let Some(r) = record(owner, op, p, i[0]) {
+    if let Some(r) = record(owner, op, p, i[0], sim_world) {
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f) {
+    if let Some(r) = crate::screens::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f, sim_world) {
         return r;
     }
-    if let Some(r) = crate::screens::editor_tech::seax(owner, op, p) {
+    if let Some(r) = crate::screens::editor_tech::seax(owner, op, p, sim_world) {
         return r;
     }
-    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f)
+    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f, sim_world)
 }
 
 /// Resolve class handles through the registered class table. An expired ghost
 /// or class has no attributes.
-fn class_value(owner: Option<&crate::sim_world::WorldCell>, op: u32, handle: u64) -> isize {
+fn class_value(sim_world: &ee_sim::World, op: u32, handle: u64) -> isize {
     let read = |class: &ee_sim::world::UnitClass| class_member(op, class);
-    match owner {
-        Some(owner) => try_with_class_in(owner, handle as usize, read),
-        None => try_with_class(handle as usize, read),
-    }
-    .flatten()
-    .unwrap_or(0)
+    try_with_class_in(sim_world, handle as usize, read).flatten().unwrap_or(0)
 }
 
 /// Record statements use unit handles and do not keep borrows across callbacks.
-fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i32) -> Option<isize> {
+fn record(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: usize,
+    i0: i32,
+    sim_world: &mut ee_sim::World,
+) -> Option<isize> {
     const IN_EDITOR: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_IN_EDITOR;
     const MAP_SIZE: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAP_SIZE;
     const MAX_PLAYERS: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAX_PLAYERS;
@@ -71,16 +73,15 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    let cell = match owner {
-        Some(owner) => owner,
-        None => crate::sim_world::cell(),
+
+    let linked = |part, sim_world: &mut ee_sim::World| unit_handle_opt_in(part, sim_world) as isize;
+    let read_u = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<isize>, sim_world: &mut ee_sim::World| {
+        try_with_unit_in(u, f, sim_world).flatten()
     };
-    let linked = |part| unit_handle_opt_in(cell, part) as isize;
-    let read_u = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<isize>| try_with_unit_in(cell, u, f).flatten();
-    let read_part = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<ee_sim::ids::UnitId>| {
-        try_with_unit_in(cell, u, f).flatten()
-    };
-    let complex_handle = |u: usize| complex_of_in(cell, u);
+    let read_part = |u: usize,
+                     f: fn(&ee_sim::world::unit::Unit) -> Option<ee_sim::ids::UnitId>,
+                     sim_world: &mut ee_sim::World| { try_with_unit_in(u, f, sim_world).flatten() };
+    let complex_handle = |u: usize, sim_world: &mut ee_sim::World| complex_of_in(u, sim_world);
     Some(match op {
         // the actions' and events' references (UReferenceCounter's: Rust's)
         #[cfg(not(test))]
@@ -95,50 +96,50 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
         }
         #[cfg(not(test))]
         DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION => {
-            crate::gamecpp::game_actions_cpp_host::release(p);
+            crate::gamecpp::game_actions_cpp_host::release(p, sim_world);
             0
         }
         IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
-        MAP_SIZE => crate::screens::uit_direct::map_dimensions().size as isize,
-        MAX_PLAYERS => crate::gamecpp::records::world_fields().mMaxPlayers as i32 as isize,
+        MAP_SIZE => crate::screens::uit_direct::map_dimensions(sim_world).size as isize,
+        MAX_PLAYERS => crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers as i32 as isize,
         SET_MAX_PLAYERS => {
-            crate::gamecpp::records::with_world_fields_mut(|r| r.mMaxPlayers = i0 as i32);
+            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mMaxPlayers = i0 as i32);
             0
         }
         IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => {
-            read_u(p, |u| Some(u.rts.mIsEditorSelected as isize)).unwrap_or(0)
+            read_u(p, |u| Some(u.rts.mIsEditorSelected as isize), sim_world).unwrap_or(0)
         }
-        NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => linked(read_part(p, |u| u.complex.mNextPart)),
-        CONTAINER => linked(read_part(p, |u| u.complex.mContainer)),
+        NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => linked(read_part(p, |u| u.complex.mNextPart, sim_world), sim_world),
+        CONTAINER => linked(read_part(p, |u| u.complex.mContainer, sim_world), sim_world),
         EE_SCREENS_SEAX_UNIT_PREVIOUS_PART => {
-            let complex = complex_handle(p);
-            linked(read_part(complex, |u| u.complex.mPreviousPart))
+            let complex = complex_handle(p, sim_world);
+            linked(read_part(complex, |u| u.complex.mPreviousPart, sim_world), sim_world)
         }
         #[cfg(not(test))]
         EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
-        EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p) as isize,
-        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => crate::screens::editor_tech::owner_id(p) as isize,
+        EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p, sim_world) as isize,
+        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => crate::screens::editor_tech::owner_id(p, sim_world) as isize,
         EE_SCREENS_SEAX_ATC_REMOVE => {
-            let atc = crate::screens::hud_views::unit_owner_in(
-                cell,
+            let atc = crate::screens::hud_views::unit_owner(
                 crate::gamecpp::records::UnitKey::Handle(p),
                 |world, unit, player| {
                     let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
                     player.objects().get().mAirTraffic.get(kind.checked_sub(1)?).copied().flatten()
                 },
+                sim_world,
             );
             if let Some(atc) = atc {
-                ee_sim::units::atc::ee_units_atc_remove_airport(cell, atc, p as *mut c_void);
+                ee_sim::units::atc::ee_units_atc_remove_airport(owner?, atc, p as *mut c_void, sim_world);
             }
             0
         }
-        EE_SCREENS_SEAX_UNIT_COMPLEX => complex_handle(p) as isize,
+        EE_SCREENS_SEAX_UNIT_COMPLEX => complex_handle(p, sim_world) as isize,
         EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
-            try_with_unit_in(cell, p, |u| unit_member(op, u)).flatten().unwrap_or(0)
+            try_with_unit_in(p, |u| unit_member(op, u), sim_world).flatten().unwrap_or(0)
         }
-        EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(owner, op, p as u64),
+        EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(sim_world, op, p as u64),
         EE_SCREENS_SEAX_SET_FACING => {
-            with_unit_mut_in(owner.expect("placing editor airport"), p, |u| set_facing(u, i0));
+            with_unit_mut_in(p, |u| set_facing(u, i0), sim_world);
             0
         }
         _ => return None,
@@ -149,23 +150,24 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
 pub(crate) struct Seax<'a>(pub Option<&'a crate::sim_world::WorldCell>);
 
 impl SeaxHost for Seax<'_> {
-    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
-        self.0
-            .expect("loading editor units")
-            .inspect(std::panic::Location::caller(), |world| {
-                ee_sim::units::player_units::pending_unit(world, player as u64, index)
-            })
-            .map(|unit| unit as usize)
+    fn pending_unit(&mut self, player: usize, index: usize, sim_world: &ee_sim::World) -> Option<usize> {
+        ({
+            let world = &*sim_world;
+            ee_sim::units::player_units::pending_unit(world, player as u64, index)
+        })
+        .map(|unit| unit as usize)
     }
-    fn queue_pending(&mut self, player: usize, index: usize) {
-        self.0.expect("placing editor units").update(std::panic::Location::caller(), |world| {
+    fn queue_pending(&mut self, player: usize, index: usize, sim_world: &mut ee_sim::World) {
+        ({
+            let world = &mut *sim_world;
             ee_sim::units::player_units::EditorPending { player: player as u64, index }.queue_in(world)
         });
     }
-    fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation, sim_world: &mut ee_sim::World) {
         let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-        let map = crate::gamecpp::records::world_rts().mMap as u64;
-        self.0.expect("placing editor camera").update(std::panic::Location::caller(), |world| {
+        let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as u64;
+        ({
+            let world = &mut *sim_world;
             ee_sim::units::player_units::place_editor_camera(world, unit as u64, map, point)
         });
     }
@@ -173,7 +175,13 @@ impl SeaxHost for Seax<'_> {
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         #[cfg(not(test))]
         {
-            crate::gamecpp::map::editor_tile_at(x, y, |tile| tile.unit_snapshot()).unwrap_or_default()
+            crate::gamecpp::map::editor_tile_at(
+                crate::gamecpp::records::world_rts(&self.0.expect("editor session").shared()).mMap as usize,
+                x,
+                y,
+                |tile| tile.unit_snapshot(),
+            )
+            .unwrap_or_default()
         }
         #[cfg(test)]
         {
@@ -213,29 +221,34 @@ impl SeaxHost for Seax<'_> {
         crate::screens::fs_direct::spec_delete(spec);
     }
 
-    fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
+    fn x(&mut self, op: u32, a: &mut SeaxArgs, sim_world: &mut ee_sim::World) -> isize {
         use ee_sim::app::ghosts;
-        use std::panic::Location;
+
         match op {
             #[cfg(not(test))]
             EE_SCREENS_SEAX_BUILD_GATE => {
                 let owner = self.0.expect("queued gate placement");
-                ee_sim::units::ucb_gate::game::build(owner, [a.i[0], a.i[1]], a.i[2], a.i[3], a.i[4]);
+                ee_sim::units::ucb_gate::game::build(owner, [a.i[0], a.i[1]], a.i[2], a.i[3], a.i[4], sim_world);
                 return 0;
             }
             #[cfg(not(test))]
             EE_SCREENS_SEAX_WORLD_RESET => {
                 let owner = self.0.expect("queued editor reset");
-                crate::gamecpp::world::ee_gamecpp_world_reset(owner, crate::gamecpp::records::g_world() as *mut c_void);
+                crate::gamecpp::world::ee_gamecpp_world_reset(
+                    owner,
+                    crate::gamecpp::records::world_handle(&sim_world.shared) as *mut c_void,
+                    sim_world,
+                );
                 return 0;
             }
-            EE_SCREENS_SEAX_GHOST_COUNT => {
-                return self.0.map_or(0, |p| p.inspect(Location::caller(), ghosts::count_in) as u32 as isize)
-            }
+            EE_SCREENS_SEAX_GHOST_COUNT => return self.0.map_or(0, |_p| ghosts::count_in(sim_world) as u32 as isize),
             EE_SCREENS_SEAX_GHOST => {
                 return self
                     .0
-                    .and_then(|p| p.inspect(Location::caller(), |w| ghosts::at_in(w, a.i[0] as usize)))
+                    .and_then(|_p| {
+                        let w = &*sim_world;
+                        ghosts::at_in(w, a.i[0] as usize)
+                    })
                     .map_or(0, |id| id.to_raw() as isize)
             }
             EE_SCREENS_SEAX_GHOST_TYPE
@@ -245,10 +258,9 @@ impl SeaxHost for Seax<'_> {
             | EE_SCREENS_SEAX_GHOST_ANIMATION
             | EE_SCREENS_SEAX_GHOST_CAN_PLACE
             | EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
-                let Some(ghost) = self.0.and_then(|p| {
-                    p.inspect(Location::caller(), |w| {
-                        ee_sim::units::obj_fields::GhostKey::Handle(a.p as u64).snapshot_in(w)
-                    })
+                let Some(ghost) = self.0.and_then(|_p| {
+                    let w = &*sim_world;
+                    ee_sim::units::obj_fields::GhostKey::Handle(a.p as u64).snapshot_in(w)
                 }) else {
                     return 0;
                 };
@@ -267,6 +279,6 @@ impl SeaxHost for Seax<'_> {
             }
             _ => {}
         }
-        host(self.0, op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f)
+        host(self.0, op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f, sim_world)
     }
 }

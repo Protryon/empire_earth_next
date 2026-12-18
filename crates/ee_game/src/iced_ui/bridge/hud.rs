@@ -113,7 +113,7 @@ impl hud::HudHost for LiveHudHost<'_> {
         (line.expires > ee_base::plat_core::time::milliseconds64()).then(|| line.clone())
     }
 
-    fn improvement_help(&mut self, ctl: &hud::ControlDef) -> Option<String> {
+    fn improvement_help(&mut self, ctl: &hud::ControlDef, sim_world: &mut ee_sim::World) -> Option<String> {
         let improvement = self.model.improvement(ctl.index);
         let command = self.model.command_input(ctl.index);
         if improvement.is_none() && command.is_none() {
@@ -125,9 +125,9 @@ impl hud::HudHost for LiveHudHost<'_> {
             return None;
         }
         if let Some((target, _)) = command {
-            return Some(crate::screens::status_button::hud_command_help(target));
+            return Some(crate::screens::status_button::hud_command_help(target, sim_world));
         }
-        crate::screens::upgrade::hud_help(improvement?)
+        crate::screens::upgrade::hud_help(improvement?, sim_world)
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -172,16 +172,16 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
+pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
     let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.clone()));
     let size = super::super::hud_model::form_size();
-    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db)
+    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db, sim_world)
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_hud_action(action: hud::Action) {
+pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::World) {
     match action {
         hud::Action::MainGameEvent(event) => {
             use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
@@ -193,18 +193,18 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
                 }
                 _ => Form::model(),
             };
-            crate::screens::main_game_ffi::dispatch(&mut host, event);
+            crate::screens::main_game_ffi::dispatch(&mut host, event, sim_world);
         }
         hud::Action::OptionsEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form::model();
-            crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+            crate::screens::main_game_options_ffi::dispatch(&mut host, event, sim_world);
         }
         hud::Action::Command { control, right_button, shift } => {
-            super::super::hud_model::dispatch_command(control, right_button, shift);
+            super::super::hud_model::dispatch_command(control, right_button, shift, sim_world);
         }
         hud::Action::SelectIdle { unit, shift } => {
             let Some(manager) = crate::screens::ui_objects::manager() else { return };
-            crate::screens::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.session.camera);
+            crate::screens::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.session.camera, sim_world);
         }
         hud::Action::SavedGroup { group, click } => {
             let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
@@ -214,18 +214,20 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
                 click,
                 saved.occupied,
                 super::super::hud_model::record_saved_group,
+                sim_world,
             );
         }
         hud::Action::CancelPortrait { top } => {
             let Some(manager) = crate::screens::ui_objects::manager() else { return };
             if let Some(id) = mailbox(|m| m.hud.portrait.unit_id) {
-                crate::screens::portrait_ffi::cancel_hud(manager.owner, id, top);
+                crate::screens::portrait_ffi::cancel_hud(manager.owner, id, top, sim_world);
             }
         }
         hud::Action::Upgrade { control, right_button } => {
             let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };
             let last = improvement.last_message;
-            crate::screens::upgrade::dispatch_hud(&mut improvement, right_button);
+            let Some(manager) = crate::screens::ui_objects::manager() else { return };
+            crate::screens::upgrade::dispatch_hud(manager.owner, &mut improvement, right_button, sim_world);
             if improvement.last_message != last {
                 mailbox(|m| m.hud.record_refusal(control, improvement.last_message));
             }
@@ -233,9 +235,14 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
         hud::Action::Minimap { event, size_fraction, border } => {
             use crate::screens::mini_map_calls::{hud_target, HudTarget};
             let Some(manager) = crate::screens::ui_objects::manager() else { return };
-            let Some(target) =
-                hud_target(&mut crate::screens::game_cpp::Ffi, &manager.session.minimap, event, size_fraction, border)
-            else {
+            let Some(target) = hud_target(
+                &mut crate::screens::game_cpp::Ffi,
+                &manager.session.minimap,
+                event,
+                size_fraction,
+                border,
+                crate::gamecpp::records::world_rts(&manager.session).mMap as usize,
+            ) else {
                 return;
             };
             match target {
@@ -243,7 +250,11 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
                 HudTarget::Flare { x, y } => {
                     crate::screens::ui14a_direct::mm_send_flare(x, y);
                     crate::screens::uit_direct::mm_pointer_clear();
-                    crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), 0);
+                    crate::screens::main_form_ffi::set_ui_state_of(
+                        crate::screens::ui_objects::main_game_form(),
+                        0,
+                        sim_world,
+                    );
                 }
             }
         }
@@ -251,7 +262,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
             // Game sends can re-enter the UI. Only collecting a mark mutates this input state.
             let (mut selection, count) = mailbox(|m| (m.hud.icon_selection.clone(), m.hud.icon_count));
             let before = selection.select_ids.len();
-            selection.hud_click(&mut crate::screens::icon_bar::HudInput, count, click);
+            selection.hud_click(&mut crate::screens::icon_bar::HudInput, count, click, sim_world);
             if selection.select_ids.len() != before {
                 mailbox(|m| m.hud.icon_selection = selection);
             }
@@ -272,17 +283,17 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
 
 /// Execute one in-game action under the frame and world locks.
 #[cfg(not(test))]
-pub(super) fn run_in_game_action(action: InGameAction) {
+pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::World) {
     match action {
         InGameAction::PauseMenuEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form::model();
-            crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+            crate::screens::main_game_options_ffi::dispatch(&mut host, event, sim_world);
         }
         InGameAction::ChatEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form::model();
-            crate::screens::chat_ffi::dispatch(&mut host, event);
+            crate::screens::chat_ffi::dispatch(&mut host, event, sim_world);
         }
-        InGameAction::Hud(act) => dispatch_hud_action(act),
+        InGameAction::Hud(act) => dispatch_hud_action(act, sim_world),
         InGameAction::Diplomacy(act) => match act {
             // the box set on the screen's model, which fires the event its open hung on the check or uncheck
             diplomacy::Action::ToggleCheckbox { control, checked } => {
@@ -292,11 +303,11 @@ pub(super) fn run_in_game_action(action: InGameAction) {
             diplomacy::Action::TributeClick { control, event } => {
                 diplomacy::with_model(|m| m.set_entity(control));
                 let mut host = crate::screens::menus_ffi::Form::model();
-                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, event, sim_world);
             }
             diplomacy::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form::model();
-                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, event, sim_world);
             }
             // port: the changed computers sent (their AI and difficulty), then OK's event
             diplomacy::Action::Ok { computers } => {
@@ -304,12 +315,19 @@ pub(super) fn run_in_game_action(action: InGameAction) {
                 let mut host = crate::screens::menus_ffi::Form::model();
                 for (player, c) in computers {
                     let Some(difficulty) = c.difficulty else { continue };
-                    host.call(EE_SCREENS_GAME_DS_COMPUTER, player, u32::from(c.engine), u32::from(difficulty), 0);
+                    host.call(
+                        EE_SCREENS_GAME_DS_COMPUTER,
+                        player,
+                        u32::from(c.engine),
+                        u32::from(difficulty),
+                        0,
+                        sim_world,
+                    );
                 }
-                crate::screens::diplomacy_ffi::dispatch(&mut host, EE_SCREENS_DS_OK);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, EE_SCREENS_DS_OK, sim_world);
             }
         },
-        InGameAction::DebugSound(message) => crate::screens::debug_sound_ffi::run(message),
+        InGameAction::DebugSound(message) => crate::screens::debug_sound_ffi::run(message, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::screens::menus::MenuHost;
@@ -320,11 +338,11 @@ pub(super) fn run_in_game_action(action: InGameAction) {
             // (the recipients' chat type), as the toolkit's radio did
             chat_input::Action::SelectRecipient(control) => {
                 let mut host = crate::screens::menus_ffi::Form::model();
-                host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
+                host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0, sim_world);
             }
             chat_input::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form::model();
-                crate::screens::chat_ffi::dispatch(&mut host, event);
+                crate::screens::chat_ffi::dispatch(&mut host, event, sim_world);
             }
         },
     }

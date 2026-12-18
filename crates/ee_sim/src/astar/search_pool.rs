@@ -95,18 +95,19 @@ pub(super) trait Machine: Sized {
     /// finished a host call. Keep the machine detached only for a subsequent
     /// callback (or destruction). Otherwise publish it in the same edit.
     fn phase<R>(
-        owner: &dyn GameWorld,
+        _owner: &dyn GameWorld,
         start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
         edit: impl FnOnce(&mut World, u64, Self) -> (Option<Self>, R),
+        sim_world: &mut crate::World,
     ) -> Option<R> {
-        owner.update(|world| {
+        (|world: &mut crate::World| {
             let (h, machine) = start(world)?;
             let (machine, result) = edit(world, h, machine);
             if let Some(machine) = machine {
                 Self::pool(world).restore(h, machine);
             }
             Some(result)
-        })
+        })(sim_world)
     }
 
     const CAPTURE_TAG: u32;
@@ -117,18 +118,24 @@ pub(super) trait Machine: Sized {
         owner: &dyn GameWorld,
         start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
         expand: impl FnOnce(&World, &mut Self) -> (R, CaptureRun),
+        sim_world: &mut crate::World,
     ) -> Option<R> {
-        let (answer, pending) = Self::phase(owner, start, |world, h, mut machine| {
-            let (answer, capture) = expand(world, &mut machine);
-            if capture.on() {
-                (None, (answer, Some((h, machine, capture, ArenaOrigin::of(world)))))
-            } else {
-                (Some(machine), (answer, None))
-            }
-        })?;
+        let (answer, pending) = Self::phase(
+            owner,
+            start,
+            |world, h, mut machine| {
+                let (answer, capture) = expand(world, &mut machine);
+                if capture.on() {
+                    (None, (answer, Some((h, machine, capture, ArenaOrigin::of(world)))))
+                } else {
+                    (Some(machine), (answer, None))
+                }
+            },
+            sim_world,
+        )?;
         if let Some((h, machine, capture, origin)) = pending {
-            capture.commit(Self::CAPTURE_TAG);
-            machine.publish(owner, origin, Some(h), |_, _| ())?;
+            capture.commit_in(Self::CAPTURE_TAG, sim_world);
+            machine.publish(owner, origin, Some(h), |_, _| (), sim_world)?;
         }
         Some(answer)
     }
@@ -141,6 +148,7 @@ pub(super) trait Machine: Sized {
         origin: ArenaOrigin,
         handle: Option<u64>,
         finish: impl FnOnce(&mut World, &mut Self),
+        sim_world: &mut crate::World,
     ) -> Option<u64> {
         Self::phase(
             owner,
@@ -156,6 +164,7 @@ pub(super) trait Machine: Sized {
                 finish(world, &mut machine);
                 (Some(machine), h)
             },
+            sim_world,
         )
     }
 }

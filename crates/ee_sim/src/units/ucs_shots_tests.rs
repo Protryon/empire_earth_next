@@ -5,8 +5,9 @@ use crate::units::uc_mock::Mock;
 
 #[test]
 fn a_projectile_starts_at_full_speed_advancing() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_physical([1.0, 2.0, 3.0]);
-    projectile_created(&mut h, 1, 2);
+    projectile_created(&mut h, 1, 2, sim_world);
     assert!(h.edited(2, UnitEdit::Contact(Ge3DPoint { x: 1., y: 2., z: 3. })));
     let tail = &h.ops()[h.edit_at(UnitEdit::FullSpeed)..];
     assert!(tail.is_empty());
@@ -18,18 +19,20 @@ fn a_projectile_starts_at_full_speed_advancing() {
 
 #[test]
 fn an_icbm_waits_stopped() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
-    missile_created(&mut h, 1, 2);
+    missile_created(&mut h, 1, 2, sim_world);
     assert!(h.edited(2, UnitEdit::Velocity(0.)));
     assert_eq!(h.start_actions, [(2, ACTION_IDLE)]);
 }
 
 #[test]
 fn a_projectile_launches_at_the_ballistic_pitch() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let input = crate::combat::EeCombatBallisticIn { speed: 10., to_x: 5., to_y: 5., ..Default::default() };
     let launch = Launch::Projectile { transform: GeTransformation::IDENTITY, arc: Some((input, Default::default())) };
-    assert!(launch.apply(&mut h, 2));
+    assert!(launch.apply(&mut h, 2, sim_world));
     assert!(h.edited(2, UnitEdit::FlightTime(0)));
     assert!(h.shots.events.contains(&Event::Pitch([5., 5., 0.])));
     // the identity faces y: yaw 0; the pitch 0 (the host wrote none): full launch speed
@@ -39,9 +42,10 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
 
 #[test]
 fn a_projectile_without_an_arc_still_moves_after_resetting_flight_state() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let launch = Launch::Projectile { transform: GeTransformation::IDENTITY, arc: None };
-    assert!(!launch.apply(&mut h, 2));
+    assert!(!launch.apply(&mut h, 2, sim_world));
     assert!(h.shots.events.is_empty());
     assert!(h.edited(2, UnitEdit::FlightTime(0)));
     assert!(h.edited(2, UnitEdit::Velocity(0.)));
@@ -50,10 +54,11 @@ fn a_projectile_without_an_arc_still_moves_after_resetting_flight_state() {
 
 #[test]
 fn a_bomb_drops_pitched_down_by_its_tilt() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: 0 };
     let launch = Launch::Bomb(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher });
-    assert!(launch.apply(&mut h, 2));
+    assert!(launch.apply(&mut h, 2, sim_world));
     let pitch = h.orientation(2).pitch;
     assert_eq!(pitch, um_arccos(-0.0) - HALF_PI - 0.25);
     assert!(h.edited(2, UnitEdit::Velocity(um_cos(pitch) * 4.)));
@@ -61,10 +66,11 @@ fn a_bomb_drops_pitched_down_by_its_tilt() {
 
 #[test]
 fn a_missile_waits_its_launch_delay() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let launch =
         Launch::Missile(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher: Default::default() });
-    assert!(launch.apply(&mut h, 2));
+    assert!(launch.apply(&mut h, 2, sim_world));
     assert!(h.edited(2, UnitEdit::LaunchTimers));
     assert_eq!(h.edits, [(h.log.len(), 2, UnitEdit::LaunchTimers), (h.log.len(), 2, UnitEdit::Velocity(0.))]);
     assert_eq!(h.tile_updates, [(2, 0, [0.; 3])]);
@@ -72,6 +78,7 @@ fn a_missile_waits_its_launch_delay() {
 
 #[test]
 fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() {
+    let sim_world = &mut crate::World::new();
     use crate::world::unit_class_fields::GraphicEffectHandle;
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
@@ -86,7 +93,7 @@ fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() 
     let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
     assert!(step.trail.is_none());
     let mut h = Mock::default();
-    step.emit(&mut h, 1, 2);
+    step.emit(&mut h, 1, 2, sim_world);
     assert!(h.trail_reads.is_empty());
 }
 
@@ -136,10 +143,11 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
 
 #[test]
 fn a_carrier_drops_its_first_bomb() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_passengers(2);
     h.shots.drop_target = 30;
     h.shots.cargo = 40;
-    launch_stored(&mut h, 1, 2);
+    launch_stored(&mut h, 1, 2, sim_world);
     assert_eq!(h.shots.events, [Event::Unload(40), Event::Launch(30, 40)]);
     assert_eq!(h.start_actions, [(40, ACTION_ADVANCE)]);
     assert_eq!(h.changed_actions, [40]);
@@ -147,19 +155,20 @@ fn a_carrier_drops_its_first_bomb() {
 
 #[test]
 fn a_unit_on_a_large_targets_footprint_is_on_it() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(50).with_tiles(&[1, 2, 7]);
     h.shots.tiles = vec![7];
     h.shots.size = 2;
-    assert!(on_target_tiles(&mut h, 2, 3));
+    assert!(on_target_tiles(&mut h, 2, 3, sim_world));
     assert_eq!(h.tile_queries.len(), 3);
     let mut h = Mock::default().with_complex(50);
     h.shots.tiles = vec![7, 7];
     h.shots.size = 1;
-    assert!(on_target_tiles(&mut h, 2, 3));
+    assert!(on_target_tiles(&mut h, 2, 3, sim_world));
     assert!(h.tile_queries.is_empty());
     let mut h = Mock::default();
     h.shots.tiles = vec![7, 8];
-    assert!(!on_target_tiles(&mut h, 2, 3));
+    assert!(!on_target_tiles(&mut h, 2, 3, sim_world));
 }
 
 #[test]
@@ -181,6 +190,7 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
 
 #[test]
 fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
+    let sim_world = &mut crate::World::new();
     use crate::world::graphic_effects::EffectRow;
     use crate::world::unit_class_fields::GraphicEffectHandle;
     let world = crate::World::new();
@@ -197,11 +207,11 @@ fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
     class.links.mTrailEffect = GraphicEffectHandle::from_raw(effects.get(0));
     let mut h = Mock::default();
     effects.set_detail(1);
-    ProjectileEffects::read(&world, &unit, &class).unwrap().emit(&mut h, 1, 2);
+    ProjectileEffects::read(&world, &unit, &class).unwrap().emit(&mut h, 1, 2, sim_world);
     assert!(h.trail_reads.is_empty());
     let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
     effects.set_detail(2);
-    step.emit(&mut h, 1, 2);
+    step.emit(&mut h, 1, 2, sim_world);
     assert_eq!(h.trail_reads, [2]);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
 }
@@ -228,6 +238,7 @@ fn projectile_uses_its_owners_high_arc_even_without_an_upgrade() {
 
 #[test]
 fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
+    let sim_world = &mut crate::World::new();
     use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -241,7 +252,7 @@ fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
     assert!(matches!(plan(12), Some(Launch::Missile(_))));
     assert!(matches!(plan(20), Some(Launch::Missile(_))));
     let mut h = Mock::default();
-    assert!(!plan(9).unwrap().apply(&mut h, unit));
+    assert!(!plan(9).unwrap().apply(&mut h, unit, sim_world));
     assert!(h.edited(unit, UnitEdit::Velocity(0.)));
     assert!(plan(1).is_none());
 }

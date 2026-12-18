@@ -16,11 +16,15 @@ use crate::lobby::types::LanTab;
 
 /// Drive the lobby with the event the game's pump read, if any. Return true for a game-window event the main UI
 /// still needs to handle.
-pub fn drive_lobby(event: Option<&Platform>) -> bool {
+pub fn drive_lobby(
+    event: Option<&Platform>,
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> bool {
     if let Some(e) = event {
         shell::observe_input(e);
     }
-    super::super::pump_begin();
+    super::super::pump_begin(sim_world);
     let protocol = super::protocol_live::active();
     if protocol {
         super::protocol_live::poll();
@@ -30,7 +34,7 @@ pub fn drive_lobby(event: Option<&Platform>) -> bool {
         super::lan_protocol_live::poll();
     }
     super::lan_protocol_live::watch_page();
-    super::lobby_launch::pump();
+    super::lobby_launch::pump(sim_world, world_cell);
     let dialog = shell::has_dialog()
         || (protocol && super::protocol_live::with(|l| l.dialog().is_some()))
         || (lan && super::lan_protocol_live::has_dialog());
@@ -163,18 +167,18 @@ pub(in super::super) fn read_lobby_dialogs_snapshot() -> Option<lobby_dialogs::S
     None
 }
 
-pub(in super::super) fn dispatch_lobby_dialogs_action(action: lobby_dialogs::Action) {
+pub(in super::super) fn dispatch_lobby_dialogs_action(action: lobby_dialogs::Action, sim_world: &ee_sim::World) {
     if shell::has_dialog() {
         return shell_dialog_action(action);
     }
     if super::protocol_live::active() {
         return super::protocol_live::with(|l| {
             let command = l.dialogs_action(action);
-            super::protocol_live::carry_out_dialog(l, command);
+            super::protocol_live::carry_out_dialog(l, command, sim_world);
         });
     }
     if super::lan_protocol_live::active() && super::lan_protocol_live::has_dialog() {
-        super::lan_protocol_live::dialogs_action(action);
+        super::lan_protocol_live::dialogs_action(action, sim_world);
     }
 }
 

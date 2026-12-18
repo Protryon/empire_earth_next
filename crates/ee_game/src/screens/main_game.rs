@@ -147,53 +147,53 @@ const IDS_NORMAL_ZOOM_MODE: u32 = 8615;
 /// The toolkit's and the game's calls of the main game form's events, on the event's form.
 pub trait MainGameHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32;
     /// A text into the game.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]);
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World);
     /// A resource string.
-    fn string(&mut self, id: u32) -> Vec<u8>;
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
 }
 
-fn op<H: MainGameHost + ?Sized>(h: &mut H, op: u32) -> u32 {
-    h.call(op, 0, 0)
+fn op<H: MainGameHost + ?Sized>(h: &mut H, op: u32, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(op, 0, 0, sim_world)
 }
-fn chat_log<H: MainGameHost + ?Sized>(h: &mut H, id: u32) {
-    let text = h.string(id);
-    h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text);
+fn chat_log<H: MainGameHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) {
+    let text = h.string(id, sim_world);
+    h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
 }
 fn f32_of(bits: u32) -> f32 {
     f32::from_bits(bits)
 }
 
 /// `EEUIEMGDisplayOptions`: the in-game options menu with its open event.
-fn display_options<H: MainGameHost + ?Sized>(h: &mut H) {
-    h.call(EE_SCREENS_OP_OPEN_EVENT, MG_FORM_OPTIONS, EE_SCREENS_GO_OPEN);
-    h.call(EE_SCREENS_OP_SWITCH, MG_FORM_OPTIONS, 0);
+fn display_options<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_OP_OPEN_EVENT, MG_FORM_OPTIONS, EE_SCREENS_GO_OPEN, sim_world);
+    h.call(EE_SCREENS_OP_SWITCH, MG_FORM_OPTIONS, 0, sim_world);
 }
 
 /// The ghost units cleared, the mode, the pointer and the cursor lock reset (the cancel's and Escape's common part).
-fn reset_mode<H: MainGameHost + ?Sized>(h: &mut H) {
-    h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, 0, 0);
-    h.call(EE_SCREENS_GAME_MG_POINTER, 0, 0);
-    h.call(EE_SCREENS_GAME_MG_CURSOR_LOCK, 0, 0);
+fn reset_mode<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, 0, 0, sim_world);
+    h.call(EE_SCREENS_GAME_MG_POINTER, 0, 0, sim_world);
+    h.call(EE_SCREENS_GAME_MG_CURSOR_LOCK, 0, 0, sim_world);
 }
 
 /// `EEUIEMGChangeGameSpeed`: one step up or down within the world table's range (none past it), unless locked.
-fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool) {
-    if op(h, EE_SCREENS_GAME_MG_LOCK_SPEED) != 0 {
+fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool, sim_world: &mut ee_sim::World) {
+    if op(h, EE_SCREENS_GAME_MG_LOCK_SPEED, sim_world) != 0 {
         return;
     }
-    let speed = f32_of(op(h, EE_SCREENS_GAME_MG_GAME_SPEED));
-    let step = f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 0, 0));
+    let speed = f32_of(op(h, EE_SCREENS_GAME_MG_GAME_SPEED, sim_world));
+    let step = f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 0, 0, sim_world));
     let mut delta = 0.0f32;
     if faster {
-        if speed + step <= f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 2, 0)) {
+        if speed + step <= f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 2, 0, sim_world)) {
             delta = step;
         }
-    } else if speed - step >= f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 1, 0)) {
+    } else if speed - step >= f32_of(h.call(EE_SCREENS_GAME_MG_SPEED_TABLE, 1, 0, sim_world)) {
         delta = -step;
     }
-    h.call(EE_SCREENS_GAME_MG_SEND_SPEED, (speed + delta).to_bits(), 0);
+    h.call(EE_SCREENS_GAME_MG_SEND_SPEED, (speed + delta).to_bits(), 0, sim_world);
     if delta != 0.0 {
         let text = format!("Game speed: {:.1}x", speed + delta);
         crate::gamecpp::wstr::add_chat_text(text.as_bytes());
@@ -202,14 +202,14 @@ fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool) {
 
 /// `EEUIEMGUnitBehavior`: the behaviour sent, the menu closed, the chosen behaviour's bitmaps on the selected unit's
 /// first behaviour command button.
-fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: u32) {
+fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: u32, sim_world: &mut ee_sim::World) {
     // (the unit's commands as the original read them: before the message)
     let mut commands = [0u32; 9];
     for (i, c) in commands.iter_mut().enumerate() {
-        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0);
+        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0, sim_world);
     }
-    h.call(EE_SCREENS_GAME_MG_BEHAVIOR, behavior, 0);
-    op(h, EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS);
+    h.call(EE_SCREENS_GAME_MG_BEHAVIOR, behavior, 0, sim_world);
+    op(h, EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS, sim_world);
     let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_BEHAVIOR) else {
         return;
     };
@@ -219,43 +219,49 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: u32) {
         2 => MG_BEHAVIOR_GUARD,
         _ => MG_BEHAVIOR_AGGRESSIVE,
     };
-    h.call(EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + i as u32, from);
+    h.call(EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + i as u32, from, sim_world);
 }
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
 /// selected unit's first formation command button.
-fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32) {
+fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_world: &mut ee_sim::World) {
     // (the unit as the original took it: before the formation; its class's commands do not change)
     let mut commands = [0u32; 9];
     for (i, c) in commands.iter_mut().enumerate() {
-        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0);
+        *c = h.call(EE_SCREENS_GAME_MG_SELECTED_COMMAND, i as u32, 0, sim_world);
     }
-    h.call(EE_SCREENS_GAME_MG_SET_FORMATION, formation, 0);
+    h.call(EE_SCREENS_GAME_MG_SET_FORMATION, formation, 0, sim_world);
     if let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_FORMATION) {
-        h.call(EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + i as u32, MG_FORMATION_BUTTONS + formation);
+        h.call(
+            EE_SCREENS_GAME_MG_COPY_BITMAPS,
+            MG_COMMAND_BUTTONS + i as u32,
+            MG_FORMATION_BUTTONS + formation,
+            sim_world,
+        );
     }
 }
 
 /// `EEUIEMGInGameLoadAndSave`: the host's quick save or load of a running game (the loads in single player only); a
 /// client is told they are the host's.
-fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, mode: u32) {
-    if op(h, EE_SCREENS_GAME_IS_SERVER) != 0 && op(h, EE_SCREENS_GAME_CTS_PROCESSED) > 0 {
+fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, mode: u32, sim_world: &mut ee_sim::World) {
+    if op(h, EE_SCREENS_GAME_IS_SERVER, sim_world) != 0 && op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0 {
         if mode == 0 {
-            op(h, EE_SCREENS_GAME_MG_QUICK_SAVE);
-        } else if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION) == 0 {
+            op(h, EE_SCREENS_GAME_MG_QUICK_SAVE, sim_world);
+        } else if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, sim_world) == 0 {
             // (the not-found message goes with the load: the host shows it before the file goes)
-            let text = h.string(IDS_FILE_NAME_NOT_FOUND);
-            h.put_text(EE_SCREENS_TEXT_MG_QUICK_LOAD, (mode == 2) as u32, &text);
+            let text = h.string(IDS_FILE_NAME_NOT_FOUND, sim_world);
+            h.put_text(EE_SCREENS_TEXT_MG_QUICK_LOAD, (mode == 2) as u32, &text, sim_world);
         } else {
-            chat_log(h, IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER);
+            chat_log(h, IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER, sim_world);
         }
-    } else if op(h, EE_SCREENS_GAME_LE_IS_CLIENT) != 0 && op(h, EE_SCREENS_GAME_CTS_PROCESSED) > 0 {
-        chat_log(h, IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY);
+    } else if op(h, EE_SCREENS_GAME_LE_IS_CLIENT, sim_world) != 0 && op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0
+    {
+        chat_log(h, IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY, sim_world);
     }
 }
 
 /// One of the main game form's events; `None` for another form's, else its `ProcessEvent` result.
-pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
+pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !is_main_game_event(event) {
         return None;
     }
@@ -263,128 +269,136 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> 
     let signed = |v: u32| v as i32;
     match event {
         EE_SCREENS_MG_CANCEL_UI_MODE => {
-            if op(h, EE_SCREENS_GAME_MG_UI_STATE) != MG_UI_STATE_GATE {
-                if op(h, EE_SCREENS_GAME_MG_GHOSTS) > 0 {
-                    op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS);
+            if op(h, EE_SCREENS_GAME_MG_UI_STATE, sim_world) != MG_UI_STATE_GATE {
+                if op(h, EE_SCREENS_GAME_MG_GHOSTS, sim_world) > 0 {
+                    op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, sim_world);
                 }
             } else {
-                op(h, EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS);
+                op(h, EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, sim_world);
             }
-            reset_mode(h);
-            h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_HIDDEN);
-            op(h, EE_SCREENS_GAME_MG_REFRESH_GROUP);
+            reset_mode(h, sim_world);
+            h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_HIDDEN, sim_world);
+            op(h, EE_SCREENS_GAME_MG_REFRESH_GROUP, sim_world);
         }
         EE_SCREENS_MG_DUMP_MEDIA..=EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL => {
             let n = event - EE_SCREENS_MG_DUMP_MEDIA;
-            result = signed(h.call(EE_SCREENS_GAME_MG_DUMP_MEDIA, n & 1, (n < 2) as u32));
+            result = signed(h.call(EE_SCREENS_GAME_MG_DUMP_MEDIA, n & 1, (n < 2) as u32, sim_world));
         }
-        EE_SCREENS_MG_END_SCENARIO_DIALOG => result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG)),
+        EE_SCREENS_MG_END_SCENARIO_DIALOG => result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG, sim_world)),
         EE_SCREENS_MG_DISPLAY_STATISTICS => {
-            h.call(EE_SCREENS_GAME_MG_CURRENT_GROUP, 1, 0);
-            h.call(EE_SCREENS_GAME_MG_ENTITY_GROUP, 2, 0);
-            op(h, EE_SCREENS_GAME_MG_REFRESH_FORM);
+            h.call(EE_SCREENS_GAME_MG_CURRENT_GROUP, 1, 0, sim_world);
+            h.call(EE_SCREENS_GAME_MG_ENTITY_GROUP, 2, 0, sim_world);
+            op(h, EE_SCREENS_GAME_MG_REFRESH_FORM, sim_world);
         }
-        EE_SCREENS_MG_DISPLAY_CIV_BUILDER => result = signed(op(h, EE_SCREENS_GAME_MG_CIV_BUILDER)),
+        EE_SCREENS_MG_DISPLAY_CIV_BUILDER => result = signed(op(h, EE_SCREENS_GAME_MG_CIV_BUILDER, sim_world)),
         EE_SCREENS_MG_DISPLAY_CHAT | EE_SCREENS_MG_DISPLAY_DIPLOMACY => {
-            if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER) != 0 {
+            if op(h, EE_SCREENS_GAME_MG_HAS_PLAYER, sim_world) != 0 {
                 let form = if event == EE_SCREENS_MG_DISPLAY_CHAT { MG_FORM_CHAT } else { MG_FORM_DIPLOMACY };
-                h.call(EE_SCREENS_OP_SWITCH, form, 0);
+                h.call(EE_SCREENS_OP_SWITCH, form, 0, sim_world);
             }
         }
-        EE_SCREENS_MG_DISPLAY_OPTIONS => display_options(h),
+        EE_SCREENS_MG_DISPLAY_OPTIONS => display_options(h, sim_world),
         EE_SCREENS_MG_ENTER_SHIFT | EE_SCREENS_MG_EXIT_SHIFT => {
-            h.call(EE_SCREENS_GAME_MG_SHIFT, (event == EE_SCREENS_MG_ENTER_SHIFT) as u32, 0);
+            h.call(EE_SCREENS_GAME_MG_SHIFT, (event == EE_SCREENS_MG_ENTER_SHIFT) as u32, 0, sim_world);
         }
         EE_SCREENS_MG_FLARE => {
-            h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, MG_UI_STATE_FLARE, 0);
-            h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_SHOWN);
-            op(h, EE_SCREENS_GAME_MG_REFRESH_GROUP);
+            h.call(EE_SCREENS_GAME_MG_SET_UI_STATE, MG_UI_STATE_FLARE, 0, sim_world);
+            h.call(EE_SCREENS_OP_SHOW, MG_CANCEL_UI_MODE, MG_SHOWN, sim_world);
+            op(h, EE_SCREENS_GAME_MG_REFRESH_GROUP, sim_world);
         }
         EE_SCREENS_MG_RALLY_FIGHTER..=EE_SCREENS_MG_RALLY_ATOMIC => {
-            if op(h, EE_SCREENS_GAME_MG_AIRPORT_SELECTED) != 0 {
-                h.call(EE_SCREENS_GAME_MG_RALLY, event - EE_SCREENS_MG_RALLY_FIGHTER + 1, 0);
+            if op(h, EE_SCREENS_GAME_MG_AIRPORT_SELECTED, sim_world) != 0 {
+                h.call(EE_SCREENS_GAME_MG_RALLY, event - EE_SCREENS_MG_RALLY_FIGHTER + 1, 0, sim_world);
             }
         }
         EE_SCREENS_MG_ENTER_EDITOR => {
-            if op(h, EE_SCREENS_GAME_IS_SERVER) != 0
-                && op(h, EE_SCREENS_GAME_CTS_PROCESSED) > 0
-                && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION) == 0
-                && (op(h, EE_SCREENS_GAME_IN_EDITOR) != 0 || op(h, EE_SCREENS_GAME_MG_HOT_KEY_MODE) > 0)
+            if op(h, EE_SCREENS_GAME_IS_SERVER, sim_world) != 0
+                && op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0
+                && op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, sim_world) == 0
+                && (op(h, EE_SCREENS_GAME_IN_EDITOR, sim_world) != 0
+                    || op(h, EE_SCREENS_GAME_MG_HOT_KEY_MODE, sim_world) > 0)
             {
-                result = signed(op(h, EE_SCREENS_GAME_MG_TO_EDITOR));
+                result = signed(op(h, EE_SCREENS_GAME_MG_TO_EDITOR, sim_world));
             }
         }
-        EE_SCREENS_MG_QUICK_SAVE..=EE_SCREENS_MG_AUTO_LOAD => load_and_save(h, event - EE_SCREENS_MG_QUICK_SAVE),
+        EE_SCREENS_MG_QUICK_SAVE..=EE_SCREENS_MG_AUTO_LOAD => {
+            load_and_save(h, event - EE_SCREENS_MG_QUICK_SAVE, sim_world)
+        }
         EE_SCREENS_MG_PAUSE => {
-            if op(h, EE_SCREENS_GAME_CTS_PROCESSED) > 0 && op(h, EE_SCREENS_GAME_IS_SERVER) != 0 {
+            if op(h, EE_SCREENS_GAME_CTS_PROCESSED, sim_world) > 0 && op(h, EE_SCREENS_GAME_IS_SERVER, sim_world) != 0 {
                 // (1: the action's reference dropped, as this event's original did)
-                h.call(EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0);
+                h.call(EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, sim_world);
             }
         }
         EE_SCREENS_MG_CANCEL_UPDATE_STATE => {
-            if op(h, EE_SCREENS_GAME_MG_UI_STATE) != 0 {
-                op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS);
-                reset_mode(h);
-            } else if op(h, EE_SCREENS_GAME_MG_DIALOG_SHOWN) != 0 {
-                result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG));
+            if op(h, EE_SCREENS_GAME_MG_UI_STATE, sim_world) != 0 {
+                op(h, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, sim_world);
+                reset_mode(h, sim_world);
+            } else if op(h, EE_SCREENS_GAME_MG_DIALOG_SHOWN, sim_world) != 0 {
+                result = signed(op(h, EE_SCREENS_GAME_MG_SHOW_DIALOG, sim_world));
             } else {
                 // divergence (the original's): Escape with no mode and no message opens the in-game menu
-                display_options(h);
+                display_options(h, sim_world);
             }
         }
         EE_SCREENS_MG_TOGGLE_CLOCK => {
-            let next = match op(h, EE_SCREENS_GAME_MG_CLOCK) {
+            let next = match op(h, EE_SCREENS_GAME_MG_CLOCK, sim_world) {
                 1 => 2,
                 2 => 0,
                 _ => 1,
             };
-            h.call(EE_SCREENS_GAME_MG_SET_CLOCK, next, 0);
+            h.call(EE_SCREENS_GAME_MG_SET_CLOCK, next, 0, sim_world);
         }
         EE_SCREENS_MG_KILL | EE_SCREENS_MG_KILL_ALL => {
-            result = signed(h.call(EE_SCREENS_GAME_MG_KILL, (event == EE_SCREENS_MG_KILL_ALL) as u32, 0));
+            result = signed(h.call(EE_SCREENS_GAME_MG_KILL, (event == EE_SCREENS_MG_KILL_ALL) as u32, 0, sim_world));
         }
         EE_SCREENS_MG_ATTACK | EE_SCREENS_MG_ATTACK_ALLIES => {
-            if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION) == 0 {
-                result = signed(h.call(EE_SCREENS_GAME_MG_ATTACK, (event == EE_SCREENS_MG_ATTACK_ALLIES) as u32, 0));
+            if op(h, EE_SCREENS_GAME_MULTIPLAYER_SESSION, sim_world) == 0 {
+                result = signed(h.call(
+                    EE_SCREENS_GAME_MG_ATTACK,
+                    (event == EE_SCREENS_MG_ATTACK_ALLIES) as u32,
+                    0,
+                    sim_world,
+                ));
             }
         }
         EE_SCREENS_MG_TOGGLE_HIDDEN => {
-            let (next, id) = match op(h, EE_SCREENS_GAME_MG_HIDDEN_MODE) {
+            let (next, id) = match op(h, EE_SCREENS_GAME_MG_HIDDEN_MODE, sim_world) {
                 0 => (1, IDS_NORMAL_HIDDEN_UNITS_MODE),
                 1 => (2, IDS_BUILDINGS_ALWAYS_TRANSPARENT),
                 _ => (0, IDS_BUILDINGS_ALWAYS_OPAQUE),
             };
-            h.call(EE_SCREENS_GAME_MG_SET_HIDDEN_MODE, next, 0);
-            let text = h.string(id);
+            h.call(EE_SCREENS_GAME_MG_SET_HIDDEN_MODE, next, 0, sim_world);
+            let text = h.string(id, sim_world);
             if next == 1 {
-                op(h, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED);
+                op(h, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, sim_world);
             }
-            h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text);
+            h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
         }
         EE_SCREENS_MG_FOLLOW => {
-            h.call(EE_SCREENS_GAME_MG_FOLLOW_LEAD, 0, 0);
+            h.call(EE_SCREENS_GAME_MG_FOLLOW_LEAD, 0, 0, sim_world);
         }
         EE_SCREENS_MG_PERSPECTIVE => {
-            let (next, id) = match op(h, EE_SCREENS_GAME_MG_CAMERA_MODE) {
+            let (next, id) = match op(h, EE_SCREENS_GAME_MG_CAMERA_MODE, sim_world) {
                 0 => (1, IDS_EPIC_ZOOM_MODE),
                 1 => (2, IDS_ISOMETRIC_ZOOM_MODE),
                 _ => (0, IDS_NORMAL_ZOOM_MODE),
             };
-            h.call(EE_SCREENS_GAME_MG_SET_CAMERA_MODE, next, 0);
-            let text = h.string(id);
-            op(h, EE_SCREENS_GAME_MG_ZOOM_STYLE);
-            h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text);
+            h.call(EE_SCREENS_GAME_MG_SET_CAMERA_MODE, next, 0, sim_world);
+            let text = h.string(id, sim_world);
+            op(h, EE_SCREENS_GAME_MG_ZOOM_STYLE, sim_world);
+            h.put_text(EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text, sim_world);
         }
-        EE_SCREENS_MG_FASTER | EE_SCREENS_MG_SLOWER => change_speed(h, event == EE_SCREENS_MG_FASTER),
-        EE_SCREENS_MG_BEHAVIOR_SCOUT => unit_behavior(h, 0),
-        EE_SCREENS_MG_BEHAVIOR_STAND_GROUND => unit_behavior(h, 1),
-        EE_SCREENS_MG_BEHAVIOR_GUARD => unit_behavior(h, 2),
-        EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE => unit_behavior(h, 5),
+        EE_SCREENS_MG_FASTER | EE_SCREENS_MG_SLOWER => change_speed(h, event == EE_SCREENS_MG_FASTER, sim_world),
+        EE_SCREENS_MG_BEHAVIOR_SCOUT => unit_behavior(h, 0, sim_world),
+        EE_SCREENS_MG_BEHAVIOR_STAND_GROUND => unit_behavior(h, 1, sim_world),
+        EE_SCREENS_MG_BEHAVIOR_GUARD => unit_behavior(h, 2, sim_world),
+        EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE => unit_behavior(h, 5, sim_world),
         EE_SCREENS_MG_PREVIOUS_MESSAGES => {
-            h.call(EE_SCREENS_OP_SWITCH, MG_FORM_CHAT_LOG, 0);
+            h.call(EE_SCREENS_OP_SWITCH, MG_FORM_CHAT_LOG, 0, sim_world);
         }
         _ if (EE_SCREENS_MG_FORMATION..EE_SCREENS_MG_FORMATION + 8).contains(&event) => {
-            formation_change(h, event - EE_SCREENS_MG_FORMATION)
+            formation_change(h, event - EE_SCREENS_MG_FORMATION, sim_world)
         }
         _ => return None,
     }
@@ -409,9 +423,10 @@ mod tests {
 
     #[test]
     fn speed_steps_stay_in_range() {
+        let sim_world = &mut ee_sim::World::new();
         struct H(Vec<(u32, u32)>, [f32; 4], bool);
         impl MainGameHost for H {
-            fn call(&mut self, op: u32, a: u32, _b: u32) -> u32 {
+            fn call(&mut self, op: u32, a: u32, _b: u32, _sim_world: &mut ee_sim::World) -> u32 {
                 match op {
                     EE_SCREENS_GAME_MG_LOCK_SPEED => self.2 as u32,
                     EE_SCREENS_GAME_MG_GAME_SPEED => self.1[0].to_bits(),
@@ -422,18 +437,18 @@ mod tests {
                     }
                 }
             }
-            fn put_text(&mut self, _: u32, _: u32, _: &[u8]) {}
-            fn string(&mut self, _: u32) -> Vec<u8> {
+            fn put_text(&mut self, _: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {}
+            fn string(&mut self, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
                 Vec::new()
             }
         }
         let mut h = H(Vec::new(), [1.0, 0.5, 0.5, 1.5], false);
-        dispatch(&mut h, EE_SCREENS_MG_FASTER);
-        dispatch(&mut h, EE_SCREENS_MG_SLOWER);
+        dispatch(&mut h, EE_SCREENS_MG_FASTER, sim_world);
+        dispatch(&mut h, EE_SCREENS_MG_SLOWER, sim_world);
         h.1[0] = 1.25;
-        dispatch(&mut h, EE_SCREENS_MG_FASTER);
+        dispatch(&mut h, EE_SCREENS_MG_FASTER, sim_world);
         h.2 = true;
-        dispatch(&mut h, EE_SCREENS_MG_FASTER);
+        dispatch(&mut h, EE_SCREENS_MG_FASTER, sim_world);
         let sent: Vec<f32> = h.0.iter().map(|&(_, a)| f32::from_bits(a)).collect();
         assert_eq!(sent, vec![1.5, 0.5, 1.25]);
     }

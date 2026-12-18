@@ -355,7 +355,7 @@ pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool) {
+pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool, sim_world: &mut ee_sim::World) {
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
     crate::screens::status_button::dispatch_live_click(
@@ -364,6 +364,7 @@ pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool) {
         &mut last,
         right_button,
         shift,
+        sim_world,
     );
     if last != previous {
         super::mailbox::mailbox(|m| m.hud.command_refused(control, last));
@@ -394,7 +395,7 @@ pub(super) fn form_size() -> (f32, f32) {
 /// The panel group and posted icon-update message share this path. Read the
 /// world outside the mailbox lock and publish only the resolved visual data.
 #[cfg(not(test))]
-pub(crate) fn refresh_icons() -> bool {
+pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     use super::mailbox::mailbox;
     use crate::screens::icon_bar::{Bar, IconBar};
     let size = form_size();
@@ -408,7 +409,7 @@ pub(crate) fn refresh_icons() -> bool {
         return false;
     };
     let mut bar = IconBar::new(right - left, bottom - top);
-    bar.update(&mut Bar::Refresh(right - left));
+    bar.update(&mut Bar::Refresh(right - left), sim_world);
     let snapshot = bar.snapshot(|button| crate::screens::uit_direct::mg_object_id(button as usize) as i32);
     mailbox(|m| {
         m.hud.icon_count = bar.buttons.len();

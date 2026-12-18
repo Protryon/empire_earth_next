@@ -9,7 +9,7 @@ struct Rec {
 }
 
 impl CivHost for Rec {
-    fn step(&mut self, op: u32, player: i32) -> i32 {
+    fn step(&mut self, op: u32, player: i32, _sim_world: &mut ee_sim::World) -> i32 {
         match op {
             EE_SCREENS_SEPX_FILES_COUNT => self.stems.len() as i32,
             EE_SCREENS_SEPX_FILES_CLEAR | EE_SCREENS_SEPX_FILES_LIST => 0,
@@ -25,12 +25,12 @@ impl CivHost for Rec {
         self.stems[index].clone()
     }
 
-    fn file(&self, player: i32) -> Vec<u8> {
+    fn file(&self, player: i32, _sim_world: &ee_sim::World) -> Vec<u8> {
         assert_eq!(player, 2);
         self.file.clone()
     }
 
-    fn set_file(&mut self, player: i32, file: &[u8]) {
+    fn set_file(&mut self, player: i32, file: &[u8], _sim_world: &mut ee_sim::World) {
         self.file = file.to_vec();
         self.writes.push((player, self.file.clone()));
     }
@@ -38,6 +38,7 @@ impl CivHost for Rec {
 
 #[test]
 fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
+    let sim_world = &mut ee_sim::World::new();
     let mut r = Rec { stems: vec![b"My Civilization".to_vec()], ..Rec::default() };
     let premade = [b"a.civ", b"b.civ"].map(|name| {
         let mut entry = ee_sim::tech::civ::EeTechCivEntry::default();
@@ -45,7 +46,7 @@ fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
         entry.mFileName[6] = 1; // Bytes after the terminator are outside the filename.
         entry
     });
-    let catalog = civ_catalog(&mut r, &premade);
+    let catalog = civ_catalog(&mut r, &premade, sim_world);
     assert_eq!(catalog.entries.len(), 4);
     assert_eq!(catalog.entries[3].0, "My Civilization");
     let mut row = civs::Civilization::default();
@@ -78,24 +79,26 @@ fn civ_select_preserves_missing_files_until_an_explicit_choice() {
 
 #[test]
 fn civ_apply_sets_clears_or_keeps() {
+    let sim_world = &mut ee_sim::World::new();
     let mut r = Rec { file: b"a.civ".to_vec(), ..Rec::default() };
-    assert!(!civ_apply(&mut r, 2, None));
-    assert!(!civ_apply(&mut r, 2, Some(b"a.civ")));
+    assert!(!civ_apply(&mut r, 2, None, sim_world));
+    assert!(!civ_apply(&mut r, 2, Some(b"a.civ"), sim_world));
     assert!(r.writes.is_empty());
-    assert!(civ_apply(&mut r, 2, Some(b"b.civ")));
+    assert!(civ_apply(&mut r, 2, Some(b"b.civ"), sim_world));
     assert_eq!(r.writes, [(2, b"b.civ".to_vec())]);
-    assert!(civ_apply(&mut r, 2, Some(b"")));
+    assert!(civ_apply(&mut r, 2, Some(b""), sim_world));
     assert_eq!(r.writes.last(), Some(&(2, vec![])));
     assert_eq!(r.applied, [(2, b"b.civ".to_vec())]);
 }
 
 #[test]
 fn long_non_utf8_file_stem_survives_catalog_and_apply() {
+    let sim_world = &mut ee_sim::World::new();
     let name = vec![0xff; 777];
     let mut r = Rec { stems: vec![name.clone()], ..Rec::default() };
-    let catalog = civ_catalog(&mut r, &[]);
+    let catalog = civ_catalog(&mut r, &[], sim_world);
     assert_eq!(catalog.entries[1].1, name);
-    assert!(civ_apply(&mut r, 2, Some(&catalog.entries[1].1)));
+    assert!(civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
     assert_eq!(r.applied, [(2, name)]);
-    assert!(!civ_apply(&mut r, 2, Some(&catalog.entries[1].1)));
+    assert!(!civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
 }

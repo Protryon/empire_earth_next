@@ -80,6 +80,7 @@ impl UhHost for Mock {
         &mut self,
         player: u64,
         technology: i32,
+        _sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
         let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
         if node == 0 {
@@ -93,49 +94,63 @@ impl UhHost for Mock {
             ..Default::default()
         })
     }
-    fn create_on_ground(&mut self, unit_type: i32, player: i32, [x, y]: [f32; 2]) -> u64 {
+    fn create_on_ground(
+        &mut self,
+        unit_type: i32,
+        player: i32,
+        [x, y]: [f32; 2],
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         self.log.push((Trace::GroundPoint, 0, 0, 0, 0));
         self.created = Some(ground_transform([x + 1., y + 2., 7.]));
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new_with_point(&mut self, player: u64, _: [i32; 2]) -> u64 {
+    fn pg_new_with_point(&mut self, player: u64, _: [i32; 2], _sim_world: &mut crate::World) -> u64 {
         self.rust.push("new");
         self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
         self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
         70
     }
-    fn pg_goal_point(&mut self, player: u64, goal: u64, _: [i32; 2]) {
+    fn pg_goal_point(&mut self, player: u64, goal: u64, _: [i32; 2], _sim_world: &mut crate::World) {
         self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0);
         self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
         let group = self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64;
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
-    fn pg_dereference(&mut self, _group: u64) {
+    fn pg_dereference(&mut self, _group: u64, _sim_world: &mut crate::World) {
         self.rust.push("deref");
     }
-    fn new_load(&mut self, kind: u8, carrier: u32, passengers: &[u32], arg: bool) -> u64 {
+    fn new_load(
+        &mut self,
+        kind: u8,
+        carrier: u32,
+        passengers: &[u32],
+        arg: bool,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         let container = self.record(Trace::Complex, carrier as u64, 0, 0, 0) as u64;
         self.loads.push((kind, container, passengers.iter().copied().map(u64::from).collect(), arg));
         *self.answers.get(&(Trace::NewLoad, container, 0, 0)).unwrap_or(&0) as u64
     }
-    fn placed_building(&mut self, unit: u64) -> Option<u64> {
+    fn placed_building(&mut self, unit: u64, _sim_world: &crate::World) -> Option<u64> {
         (self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0).then_some(unit)
     }
 }
 
 #[test]
 fn orders_run_their_statements_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    unit_order_repair(&mut h, 1, 2);
+    unit_order_repair(&mut h, 1, 2, sim_world);
     assert_eq!(h.ops(), vec![Trace::OrderRepair, Trace::StartAction, Trace::ActionChanged]);
     assert_eq!(h.log[1].3, 5000);
     let mut h = Mock::default();
-    unit_add_build_target(&mut h, 1, 2);
+    unit_add_build_target(&mut h, 1, 2, sim_world);
     assert_eq!(h.ops(), vec![Trace::AddBuildTarget, Trace::SetShiftQueued]);
     let mut h = Mock::default();
-    patrol_new_lone(&mut h, 9, 1.0, 2.0);
+    patrol_new_lone(&mut h, 9, 1.0, 2.0, sim_world);
     assert_eq!(h.rust, vec!["new", "add", "deref"]);
     assert_eq!(h.asked(Trace::AddPatrolGroup), vec![(Trace::AddPatrolGroup, 9, 70, 0, 0)]);
 }
@@ -251,8 +266,9 @@ fn the_farm_orders_are_the_comparators() {
 
 #[test]
 fn the_garrison_rally_load() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Complex, 6, 0, 0, 66).answer(Trace::NewLoad, 66, 0, 0, 60);
-    assert_eq!(garrison_rally_load(&mut h, 6), 0);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 0);
     assert_eq!(*h.ops().last().unwrap(), Trace::DeleteGoal);
     assert_eq!(h.loads, vec![(GOAL_LOAD_GARRISON, 66, vec![], true)]);
     let mut h = Mock::default()
@@ -260,10 +276,10 @@ fn the_garrison_rally_load() {
         .answer(Trace::NewLoad, 66, 0, 0, 60)
         .answer(Trace::LoadValid, 0, 60, 0, 1)
         .answer(Trace::GoalClone, 0, 60, 0, 61);
-    assert_eq!(garrison_rally_load(&mut h, 6), 61);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 61);
     assert_eq!(h.asked(Trace::CStartAction)[0].3, ACTION_PICKED_UP_LOADABLE_UNITS);
     let mut h = h.float(Trace::MaxVelocity, 1.);
-    assert_eq!(garrison_rally_load(&mut h, 6), 61);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 61);
     assert_eq!(h.asked(Trace::CStartAction)[1].3, ACTION_PREPARE_TO_MOVE);
 }
 
@@ -281,12 +297,13 @@ fn research_reports_epoch_bits() {
 
 #[test]
 fn the_cheats_units() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::CreateAt, 0, 0, 7, 40)
         .answer(Trace::HasTileNode, 0, 40, 0, 1)
         .answer(Trace::UpgradeCreationSound, 0, 0, 7, 41)
         .answer(Trace::CurrentPlayerId, 0, 0, 0, 2);
-    hack_create_unit(&mut h, 7, 1.0, 2.0, 2);
+    hack_create_unit(&mut h, 7, 1.0, 2.0, 2, sim_world);
     let mut expected = ee_base::math::types::GeTransformation::default();
     expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
     expected.m[0][3] = 2.;
@@ -307,25 +324,27 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(Trace::CurrentPlayerId, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, 2, |_| panic!("unplaced building completed"));
+    hack_create_building(&mut h, 7, 3, 4, 2, |_, _sim_world| panic!("unplaced building completed"), sim_world);
     assert_eq!(h.asked(Trace::CreateBuilding), vec![(Trace::CreateBuilding, 7, 2, 3, 4)]);
     assert!(h.asked(Trace::StatsCreationSound).is_empty());
 }
 
 #[test]
 fn cheat_completes_the_placed_building() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::CreateBuilding, 7, 2, 3, 42).answer(Trace::HasTileNode, 0, 42, 0, 1);
     let mut completed = None;
-    hack_create_building(&mut h, 7, 3, 4, 2, |unit| completed = Some(unit));
+    hack_create_building(&mut h, 7, 3, 4, 2, |unit, _sim_world| completed = Some(unit), sim_world);
     assert_eq!(completed, Some(42));
 }
 
 #[test]
 fn calamities_and_ghosts() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 3, 50);
-    assert_eq!(calamity_of(&mut h, 9, 4), (0, 0, false));
+    assert_eq!(calamity_of(&mut h, 9, 4, sim_world), (0, 0, false));
     assert!(h.rust.is_empty());
-    assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, true));
+    assert_eq!(calamity_of(&mut h, 9, 3, sim_world), (51, 6, true));
     assert_eq!(h.rust, ["node_calamity"]);
 }
 
@@ -367,7 +386,7 @@ impl ResearchQueries for Mock {
 }
 
 impl UnitOrders for Mock {
-    fn start_unit_action(&mut self, id: u32, action: OrderAction) {
+    fn start_unit_action(&mut self, id: u32, action: OrderAction, _sim_world: &mut crate::World) {
         if let OrderAction::Linked(value) = action {
             self.record(Trace::StartAction, id as u64, 0, value, 0);
             self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
@@ -380,26 +399,26 @@ impl UnitOrders for Mock {
         self.record(Trace::CStartAction, id as u64, 0, action, 0);
         self.record(Trace::CActionChanged, id as u64, 0, 0, 0);
     }
-    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
+    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], _sim_world: &mut crate::World) -> u64 {
         self.record(Trace::CreateBuilding, kind as u64, player as u64, i64::from(tile[0]), i64::from(tile[1])) as u64
     }
-    fn add_build_target(&mut self, id: u32, target: u32) {
+    fn add_build_target(&mut self, id: u32, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::AddBuildTarget, id as u64, target as u64, 0, 0);
         self.record(Trace::SetShiftQueued, id as u64, 0, 0, 0);
     }
-    fn order_repair(&mut self, id: u32, target: u32) {
+    fn order_repair(&mut self, id: u32, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::OrderRepair, id as u64, target as u64, 0, 0);
     }
-    fn set_goal(&mut self, id: u32, goal: u64) {
+    fn set_goal(&mut self, id: u32, goal: u64, _sim_world: &mut crate::World) {
         self.record(Trace::SetGoal, id as u64, goal, 0, 0);
     }
-    fn load_valid(&mut self, goal: u64) -> bool {
+    fn load_valid(&mut self, goal: u64, _sim_world: &crate::World) -> bool {
         self.record(Trace::LoadValid, 0, goal, 0, 0) != 0
     }
-    fn delete_goal(&mut self, goal: u64) {
+    fn delete_goal(&mut self, goal: u64, _sim_world: &mut crate::World) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);
     }
-    fn goal_clone(&mut self, goal: u64) -> u64 {
+    fn goal_clone(&mut self, goal: u64, _sim_world: &mut crate::World) -> u64 {
         self.record(Trace::GoalClone, 0, goal, 0, 0) as u64
     }
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
@@ -420,7 +439,7 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn finish_placement(&mut self, source: Creation, player: i64) {
+    fn finish_placement(&mut self, source: Creation, player: i64, _sim_world: &mut crate::World) {
         let upgrade = match source {
             Creation::Unit { kind, handle } => {
                 if self.record(Trace::HasTileNode, 0, handle, 0, 0) != 0 {

@@ -88,8 +88,33 @@ pub(crate) fn effect_graphic(graphics: &GraphicLibrary, row: Arc<GraphicRow>, lo
     graphic_request(graphics, row, load);
 }
 
+// Legacy media callbacks only carry a row handle. Resolve the library that
+// published that row, even if a different session has loaded its own table.
+// Hold neither the index lock nor a world borrow during a media callback.
+#[derive(Clone)]
+struct MediaRows {
+    graphics: std::sync::Weak<GraphicLibrary>,
+    effects: std::sync::Weak<ee_sim::world::graphic_effects::GraphicEffects>,
+}
+
+static MEDIA_ROWS: Mutex<BTreeMap<usize, MediaRows>> = Mutex::new(BTreeMap::new());
+
+fn register_rows(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl Iterator<Item = usize>) {
+    let owner =
+        MediaRows { graphics: Arc::downgrade(&session.graphics), effects: Arc::downgrade(&session.graphic_effects) };
+    let mut rows = MEDIA_ROWS.lock().unwrap();
+    rows.retain(|_, entry| entry.graphics.strong_count() != 0 || entry.effects.strong_count() != 0);
+    for handle in handles.filter(|&h| h != 0) {
+        rows.insert(handle, owner.clone());
+    }
+}
+
+fn media_rows(handle: usize) -> Option<MediaRows> {
+    MEDIA_ROWS.lock().unwrap().get(&handle).cloned()
+}
+
 fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    crate::sim_world::shared().graphics.lookup(handle)
+    media_rows(handle)?.graphics.upgrade()?.lookup(handle)
 }
 
 fn replace_graphics(
@@ -102,6 +127,7 @@ fn replace_graphics(
     };
     let Some(table) = table else { return result };
     let old = session.graphics.replace(table, |next| {
+        register_rows(session, next.indices().iter().map(|(&handle, _)| handle));
         media().resize(0);
         media().resize(next.row_count());
         for (&handle, &index) in next.indices() {
@@ -990,7 +1016,9 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             }));
         },
     );
+    let count = rows.len() as u32;
     session.graphic_effects.replace(rows);
+    register_rows(session, (0..count).map(|index| session.graphic_effects.get(index)));
     result
 }
 
@@ -1113,26 +1141,27 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if handle == 0 {
         return 0;
     }
-    let graphic = media().contains(handle as u64);
-    if !graphic {
-        if let Some(row) = sound_obj(handle) {
-            if load {
-                return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
-            }
-            row.unload_with(unload_sample);
-            return 0;
+    if let Some(row) = sound_obj(handle) {
+        if load {
+            return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
         }
-        let song = catalog().songs.get(&handle).cloned();
-        if let Some(song) = song {
-            return result_code(if load { song.load() } else { song.unload() });
+        row.unload_with(unload_sample);
+        return 0;
+    }
+    let song = catalog().songs.get(&handle).cloned();
+    if let Some(song) = song {
+        return result_code(if load { song.load() } else { song.unload() });
+    }
+    let Some(rows) = media_rows(handle) else { return 0 };
+    let Some(graphics) = rows.graphics.upgrade() else { return 0 };
+    if let Some(row) = graphics.lookup(handle) {
+        return graphic_request(&graphics, row, load);
+    }
+    if let Some(effects) = rows.effects.upgrade() {
+        for row in effects.media_rows(&graphics, handle, load, false) {
+            effect_graphic(&graphics, row, load);
         }
     }
-    let environment = crate::sim_world::shared().environment.clone();
-    if graphic {
-        let graphics = environment.graphics();
-        return graphics.lookup(handle).map_or(0, |row| graphic_request(graphics, row, load));
-    }
-    effect_media(&environment, handle, load);
     0
 }
 
@@ -1332,6 +1361,39 @@ mod tests {
     }
 
     #[test]
+    fn legacy_media_handles_keep_their_own_catalog_without_retaining_the_match() {
+        fn install() -> (ee_sim::World, usize, usize) {
+            use ee_sim::world::graphic_effects::EffectRow;
+            let world = ee_sim::World::new();
+            let session = &world.shared;
+            let mut table = GraphicTable::with_media(Arc::new(Loader(Default::default())));
+            let object = table.push(graphic_new(Box::new(Default::default())), &session.collision);
+            drop(session.graphics.replace(table, |_| {}));
+            session.graphics.lookup(object).unwrap().usage.set_count(1);
+            session
+                .graphic_effects
+                .replace(vec![None, Some(EffectRow { fields: Default::default(), object, linked: [0; 3] })]);
+            let effect = session.graphic_effects.get(1);
+            register_rows(session, [object, effect].into_iter());
+            (world, object, effect)
+        }
+
+        let (a, first, effect) = install();
+        let (b, second, _) = install();
+        let released = Arc::downgrade(&a.shared.graphics);
+        media_load_inner(effect, true);
+        assert_eq!(graphic_row(first).unwrap().usage.count(), 2);
+        assert_eq!(graphic_row(second).unwrap().usage.count(), 1);
+        media_load_inner(first, false);
+        assert_eq!(graphic_row(first).unwrap().usage.count(), 1);
+        drop(a);
+        assert!(released.upgrade().is_none());
+        assert!(graphic_row(first).is_none());
+        media_load_inner(effect, false);
+        assert_eq!(b.shared.graphics.lookup(second).unwrap().usage.count(), 1);
+    }
+
+    #[test]
     fn stale_media_handles_do_not_read_unallocated_kind_words() {
         for handle in [0, 1, usize::MAX] {
             assert_eq!(media_load_inner(handle, true), 0);
@@ -1398,11 +1460,12 @@ mod tests {
 
     #[test]
     fn absent_graphic_has_no_model_tags_or_parts() {
-        let part = crate::sim_world::shared().graphics.part(0, 0, Tags::WeaponWithTurrets);
+        let graphics = GraphicLibrary::new();
+        let part = graphics.part(0, 0, Tags::WeaponWithTurrets);
         assert!(part.model.is_none());
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
-        assert!(crate::sim_world::shared().graphics.turret(0, 0).is_none());
+        assert!(graphics.turret(0, 0).is_none());
     }
 
     #[test]

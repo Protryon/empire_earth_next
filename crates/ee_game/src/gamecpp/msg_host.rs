@@ -2,7 +2,6 @@
 use super::mrecord::Framing;
 use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
-use std::panic::Location;
 
 use super::message::*;
 use super::P;
@@ -47,13 +46,16 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 }
 
 pub struct Network<'a> {
-    pub(super) owner: &'a crate::sim_world::WorldCell,
+    pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
 }
 impl MsgHost for Network<'_> {
     type Server = P;
-    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
-        self.owner.inspect(Location::caller(), |world| read(&mut View(world)))
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R, sim_world: &ee_sim::World) -> R {
+        {
+            let world = &*sim_world;
+            read(&mut View(world))
+        }
     }
     fn decision(&mut self, kind: ee_sim::netmsg::decisions::DecisionKind, values: &[i64]) {
         ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind, values);
@@ -93,17 +95,17 @@ impl MsgHost for Network<'_> {
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
-    fn sender(&mut self, message: u64) -> u64 {
-        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P))) as u64
+    fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> u64 {
+        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world) as u64
     }
     fn player(&mut self, index: i64) -> u64 {
-        crate::gamecpp::records::g_player(index as usize) as u64
+        crate::gamecpp::records::player_at(self.shared, index as usize) as u64
     }
-    fn current(&mut self) -> u64 {
-        crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64
+    fn current(&mut self, sim_world: &ee_sim::World) -> u64 {
+        crate::gamecpp::map::local_player(sim_world) as u64
     }
-    fn group(&mut self, player: u64) -> u64 {
-        super::records::with_player(player as P, |p| p.objects.mActiveGroup).raw() as u64
+    fn group(&mut self, player: u64, sim_world: &ee_sim::World) -> u64 {
+        super::records::with_player(player as P, |p| p.objects.mActiveGroup, sim_world).raw() as u64
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -111,21 +113,21 @@ impl MsgHost for Network<'_> {
     fn sound(&mut self, sound: MessageSound) {
         msg_sound(sound);
     }
-    fn game_message(&mut self, message: u64, body: GameMessage) {
-        msg_body(self.owner, body, message as P, self.shared);
+    fn game_message(&mut self, message: u64, body: GameMessage, sim_world: &mut ee_sim::World) {
+        msg_body(self.owner, body, message as P, self.shared, sim_world);
     }
-    fn player_command(&mut self, player: u64, command: PlayerCommand) {
-        msg_player_act(self.owner, command, player as P);
+    fn player_command(&mut self, player: u64, command: PlayerCommand, sim_world: &mut ee_sim::World) {
+        msg_player_act(self.owner, command, player as P, sim_world);
     }
-    fn world_command(&mut self, message: u64, command: WorldCommand) {
-        msg_world_act(message as P, command, self.shared, self.owner);
+    fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
+        msg_world_act(message as P, command, self.shared, self.owner, sim_world);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {
-            let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
+            let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
             super::wstr::assign(map_type, &super::mrecord::string(message as P));
         } else {
-            super::records::edit_lobby_options(|o| option(o, key, value));
+            super::records::edit_lobby_options(self.shared, |o| option(o, key, value));
         }
     }
 }
@@ -140,18 +142,18 @@ pub(super) struct Frame<'a> {
 }
 
 impl Network<'_> {
-    pub(super) fn execute(&mut self, frame: Frame<'_>, framing: Framing) {
+    pub(super) fn execute(&mut self, frame: Frame<'_>, framing: Framing, sim_world: &mut ee_sim::World) {
         if framing == Framing::Raw {
-            return self.apply(frame);
+            return self.apply(frame, sim_world);
         }
-        let sender = self.sender(frame.message);
+        let sender = self.sender(frame.message, sim_world);
         if sender == 0 {
             return;
         }
         let server = self.is_server();
         let local = framing == Framing::Selection && {
-            let current = self.current();
-            self.inspect(|v| v.player_id(sender) == v.player_id(current))
+            let current = self.current(sim_world);
+            self.inspect(|v| v.player_id(sender) == v.player_id(current), sim_world)
         };
         let mut sequence = FastSelection::new(framing, frame.kind, frame.fast, server, local);
         let mut frame = Some(frame);
@@ -162,29 +164,34 @@ impl Network<'_> {
                 SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
                 SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
                 SelectionStep::LastId => {
-                    let index = super::records::player_id(sender as P) as u8 as usize;
+                    let index = super::records::player_id(sender as P, sim_world) as u8 as usize;
                     sequence.provide_id(with_selection_ids(|_, ids| ids[index]));
                 }
                 SelectionStep::Remember(id) => {
-                    let index = super::records::player_id(sender as P) as u8 as usize;
+                    let index = super::records::player_id(sender as P, sim_world) as u8 as usize;
                     with_selection_ids(|_, ids| ids[index] = id);
                 }
                 SelectionStep::Run { mark_local } => {
                     let frame = frame.take().expect("one execution per frame");
                     if mark_local {
                         let mut groups = ee_sim::units::group_host::GameGroups::for_owner(self.owner);
-                        ee_sim::units::player_body::LocalSelection::Client.execute(&mut groups, || self.apply(frame));
+                        ee_sim::units::player_body::LocalSelection::Client.execute(
+                            &mut groups,
+                            |sim_world| self.apply(frame, sim_world),
+                            sim_world,
+                        );
                     } else {
-                        self.apply(frame);
+                        self.apply(frame, sim_world);
                     }
                 }
-                SelectionStep::Copy => FastSelection::copy_local(self.owner, sender),
-                SelectionStep::Reset => FastSelection::reset(self.owner, sender),
+                SelectionStep::Copy => FastSelection::copy_local(self.owner, sender, sim_world),
+                SelectionStep::Reset => FastSelection::reset(self.owner, sender, sim_world),
                 SelectionStep::DisableJit => {
-                    if let Some(notice) =
-                        self.owner.update(Location::caller(), |world| FastSelection::disable_jit(world, sender))
-                    {
-                        notice.deliver(self);
+                    if let Some(notice) = {
+                        let world = &mut *sim_world;
+                        FastSelection::disable_jit(world, sender)
+                    } {
+                        notice.deliver(self, sim_world);
                     }
                 }
             }
@@ -193,43 +200,56 @@ impl Network<'_> {
 
     /// Stay inside both selection scopes through the player edit and its
     /// notifications, releasing the simulation before resolving chat recipients.
-    fn apply(&mut self, frame: Frame<'_>) {
+    fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
         let owner = self.owner;
-        match execute(owner, self, message, kind, slot, fields, list) {
+        match execute(owner, self, message, kind, slot, fields, list, sim_world) {
             Some(AcceptedEdit::Player(edit)) => {
-                let next = self.owner.update(Location::caller(), |world| edit.apply_in(world));
+                let next = {
+                    let world = &mut *sim_world;
+                    edit.apply_in(world)
+                };
                 match next {
-                    Some(PlayerStep::Notice(notice)) => notice.deliver(self),
+                    Some(PlayerStep::Notice(notice)) => notice.deliver(self, sim_world),
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
-                        order.finish(self.owner, |_| super::minimap::ee_gamecpp_minimap_redraw());
-                        announce_stance(sender as P, message as P);
+                        order.finish(
+                            self.owner,
+                            |_, world| super::minimap::ee_gamecpp_minimap_redraw(world),
+                            sim_world,
+                        );
+                        announce_stance(sender as P, message as P, sim_world);
                     }
-                    Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner),
+                    Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}
                 }
             }
-            Some(AcceptedEdit::Unload(input)) => input.apply(self.owner),
-            Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
-            Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
+            Some(AcceptedEdit::Unload(input)) => input.apply(self.owner, sim_world),
+            Some(AcceptedEdit::Replant(input)) => input.apply(self.owner, sim_world),
+            Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared, sim_world),
             Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
-            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, input),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, input, sim_world),
             Some(AcceptedEdit::Cheat(input)) => {
-                if let Some(plan) = self.owner.inspect(Location::caller(), |world| input.resolve(world, false)) {
-                    super::cheats::apply(self.owner, plan, &self.shared.recording);
+                if let Some(plan) = {
+                    let world = &*sim_world;
+                    input.resolve(world, false)
+                } {
+                    super::cheats::apply(self.owner, plan, &self.shared.recording, sim_world);
                 }
             }
-            Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner),
+            Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner, sim_world),
             Some(AcceptedEdit::Resign(input)) => {
-                if let Some(result) = self.owner.update(Location::caller(), |world| input.begin(world)) {
+                if let Some(result) = {
+                    let world = &mut *sim_world;
+                    input.begin(world)
+                } {
                     if let Some((id, player)) = result.departed {
-                        super::world::publish_departure(owner, id, player);
+                        super::world::publish_departure(owner, id, player, sim_world);
                     }
                     let (player, loss) = result.result();
-                    super::world::finish_result(self.owner, loss);
-                    if player != self.current() {
-                        self.world_command(message, WorldCommand::ResignText { player });
+                    super::world::finish_result(self.owner, loss, sim_world);
+                    if player != self.current(sim_world) {
+                        self.world_command(message, WorldCommand::ResignText { player }, sim_world);
                     }
                 }
             }

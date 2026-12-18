@@ -72,9 +72,10 @@ fn source() -> WorldStore {
 
 #[test]
 fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
+    let sim_world = &mut crate::World::new();
     let src = source();
     let checkpoint = src.inspect(CalamityCheckpoint::capture).unwrap();
-    let checkpoint = CalamityCheckpoint::decode(&checkpoint.encode().unwrap()).unwrap();
+    let checkpoint = CalamityCheckpoint::decode(&checkpoint.encode(sim_world).unwrap()).unwrap();
     let storm = &checkpoint.orders[0];
     assert_eq!(storm.fields.mTargetUnitID, u32::MAX);
     assert_eq!(storm.target, Some(SavedUnitId::new(82)));
@@ -172,8 +173,9 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
 
 #[test]
 fn portable_cast_stream_requires_complete_well_formed_records() {
+    let sim_world = &mut crate::World::new();
     let checkpoint = source().inspect(CalamityCheckpoint::capture).unwrap();
-    let bytes = checkpoint.encode().unwrap();
+    let bytes = checkpoint.encode(sim_world).unwrap();
     assert_eq!(CalamityCheckpoint::decode(&bytes).unwrap(), checkpoint);
     for len in 0..bytes.len() {
         assert!(CalamityCheckpoint::decode(&bytes[..len]).is_err(), "accepted prefix {len}");
@@ -191,7 +193,7 @@ fn portable_cast_stream_requires_complete_well_formed_records() {
     let mut one = checkpoint;
     one.orders.truncate(1);
     one.helpers.clear();
-    let mut bytes = one.encode().unwrap();
+    let mut bytes = one.encode(sim_world).unwrap();
     // Last order flag, followed by zero helpers and the next helper ID.
     let flag = bytes.len() - 9;
     bytes[flag] = 2;

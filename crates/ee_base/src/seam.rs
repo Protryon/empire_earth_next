@@ -113,26 +113,26 @@ pub struct Live;
 /// resolved where the macro is invoked) with the same arguments, and on [`Fake`] (`#[cfg(test)]`), which records it.
 #[macro_export]
 macro_rules! seam {
-    (trait $trait:ident; $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($path:ident)::+ ; )*) => {
+    (trait $trait:ident; $( $(@ $world:ident : $borrow:ty ;)? fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($path:ident)::+ ; )*) => {
         /// The calls a moved body makes.
         #[allow(clippy::too_many_arguments, dead_code)]
         pub trait $trait {
-            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
+            $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)?) $(-> $ret)?; )*
         }
 
         #[cfg(not(test))]
         #[allow(clippy::too_many_arguments)]
         impl $trait for $crate::seam::Live {
-            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                $($path)::+($($arg),*)
+            $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)?) $(-> $ret)? {
+                $($path)::+($($arg),* $(, $world)?)
             } )*
         }
 
         #[cfg(test)]
         #[allow(clippy::too_many_arguments, clippy::unused_unit)]
         impl $trait for $crate::seam::Fake {
-            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
+            $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)?) $(-> $ret)? {
+                $(let _ = $world;)? let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
                 $( $crate::seam::FakeArg::fake($arg, stringify!($name), self); )*
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
                 let v = self.next(stringify!($name));

@@ -232,9 +232,16 @@ impl ElevationRow {
     }
 }
 
-fn call<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], i: [i32; 4], f: [f32; 4]) -> (i32, [f32; 4]) {
+fn call<H: SeplHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: [usize; 3],
+    i: [i32; 4],
+    f: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> (i32, [f32; 4]) {
     let (mut i, mut f) = (i, f);
-    let r = h.op(op, p, &mut i, &mut f);
+    let r = h.op(op, p, &mut i, &mut f, sim_world);
     (r, f)
 }
 
@@ -257,16 +264,16 @@ impl ElevationTab {
     }
 
     /// `Update`: the highlight follows the mouse while the editor is the current form.
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let (current, f) = call(h, EE_SCREENS_SEEL_OP_MOUSE, [self.form, 0, 0], [0; 4], [0.0; 4]);
+    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let (current, f) = call(h, EE_SCREENS_SEEL_OP_MOUSE, [self.form, 0, 0], [0; 4], [0.0; 4], sim_world);
         if current != 0 {
-            self.mouse_move(h, [f[0], f[1]]);
+            self.mouse_move(h, [f[0], f[1]], sim_world);
         }
     }
 
     /// `MouseMove(location)`: the brush highlight on the tile under it inside the game view, else hidden.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, at: [f32; 2]) {
-        call(h, EE_SCREENS_SEEL_OP_HIGHLIGHT, [self.form, 0, 0], [0; 4], [at[0], at[1], 0.0, 0.0]);
+    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, at: [f32; 2], sim_world: &mut ee_sim::World) {
+        call(h, EE_SCREENS_SEEL_OP_HIGHLIGHT, [self.form, 0, 0], [0; 4], [at[0], at[1], 0.0, 0.0], sim_world);
     }
 }
 

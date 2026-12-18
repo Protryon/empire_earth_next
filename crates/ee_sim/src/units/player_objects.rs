@@ -213,8 +213,8 @@ pub struct CivRefusal {
 impl CivRefusal {
     /// Draw once after both chat messages. Only the requesting owner can
     /// complete this synchronization step. The integer result was discarded.
-    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let _ = self.draw.finish(owner);
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let _ = self.draw.finish(owner, sim_world);
     }
 
     pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
@@ -365,13 +365,13 @@ mod tests {
         assert_eq!(owner.inspect(crate::World::gameplay_seed), 43);
         // Delivery can publish another store and draw on the original one.
         assert!(owner.update(|w| w.try_gameplay_draw().is_ok()));
-        snapshot.finish(&owner);
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| snapshot.finish(&owner, world));
         let mut expected = ee_base::random::URandom::new(43);
         expected.next_in_series();
         let seed = expected.next_in_series();
         assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
         let stale = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
-        stale.finish(&replacement);
+        (&replacement as &dyn crate::world::game_hooks::GameWorld).update(|world| stale.finish(&replacement, world));
         assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
         assert_eq!(replacement.inspect(crate::World::gameplay_seed), 72);
     }

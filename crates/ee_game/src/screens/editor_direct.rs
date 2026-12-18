@@ -16,37 +16,35 @@ fn string(id: i32) -> Vec<u8> {
 
 /// Read scenario data and localized strings shared by both trigger screens.
 pub fn seet(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     condition: bool,
     op: u32,
     call: &mut Statement<'_>,
     i: &[i32; 4],
+    sim_world: &ee_sim::World,
 ) -> Option<i32> {
     let p = call.args;
     Some(match op {
         // class i2's name string (`gUnitClassTable[i2]`'s record)
         EE_SCREENS_SEET_OP_UNIT_NAME => {
-            #[cfg(not(test))]
-            let c = crate::gamecpp::records::uc_at_in(owner, i[2] as usize);
-            #[cfg(test)]
-            let c = crate::gamecpp::records::uc_at(i[2] as usize);
+            let c = crate::gamecpp::records::uc_at_in(sim_world, i[2] as usize);
             if c == 0 {
                 return Some(0);
             }
-            crate::gamecpp::records::with_class(c, |rec| rec.fields.mNameStringID) as i32
+            crate::gamecpp::records::with_class(c, |rec| rec.fields.mNameStringID, sim_world) as i32
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT | EE_SCREENS_SEET_OP_OBJECT if !condition => {
             ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
                 .and_then(|id| {
-                    owner.inspect(std::panic::Location::caller(), |world| {
+                    (|world: &ee_sim::World| {
                         let ids = &world.scenario().element(id)?.as_effect()?.mObjects.items;
                         Some(if op == EE_SCREENS_SEET_OP_OBJECT_COUNT {
                             ids.len() as i32
                         } else {
                             ids[i[2] as usize] as i32
                         })
-                    })
+                    })(sim_world)
                 })
                 .unwrap_or(0)
         }
@@ -63,38 +61,39 @@ pub(crate) fn sepl(
     q: [usize; 3],
     i: &mut [i32; 4],
     f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_MAX_PLAYERS {
-        return crate::gamecpp::records::world_fields().mMaxPlayers as i32;
+        return crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers as i32;
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        if let Some(r) =
-            crate::screens::editor_seplx::record(owner, op, i).or_else(|| crate::screens::editor_seplx::counted(op, p))
+        if let Some(r) = crate::screens::editor_seplx::record(sim_world, op, i)
+            .or_else(|| crate::screens::editor_seplx::counted(op, p, sim_world))
         {
             return r;
         }
-        if let Some(r) = crate::screens::editor_seplx::lists(op, p, i) {
+        if let Some(r) = crate::screens::editor_seplx::lists(op, p, i, sim_world) {
             return r;
         }
-        if let Some(r) = crate::screens::editor_sefmx_direct::sepx(op, p)
-            .or_else(|| crate::screens::editor_seunx_direct::sepx(op, i))
+        if let Some(r) = crate::screens::editor_sefmx_direct::sepx(op, p, sim_world)
+            .or_else(|| crate::screens::editor_seunx_direct::sepx(op, i, sim_world))
         {
             return r;
         }
-        if let Some(r) = crate::screens::editor_tech::sepx(owner, op, i, f) {
+        if let Some(r) = crate::screens::editor_tech::sepx(owner, op, i, f, sim_world) {
             return r;
         }
-        crate::screens::editor_more_direct::sepx(op, i).unwrap_or(0)
+        crate::screens::editor_more_direct::sepx(op, i, sim_world).unwrap_or(0)
     };
     if let Some(r) = crate::screens::editor_sepl::compose(&mut x, op, q, i, f) {
         return r;
     }
-    if let Some(r) = crate::screens::editor_tech::sepl(op, i) {
+    if let Some(r) = crate::screens::editor_tech::sepl(owner, op, i, sim_world) {
         return r;
     }
     // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
-    crate::screens::editor_more_direct::sepl(op, i).unwrap_or(0)
+    crate::screens::editor_more_direct::sepl(op, i, sim_world).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host

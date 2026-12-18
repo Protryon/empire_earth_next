@@ -7,28 +7,38 @@ const MANAGER: usize = 0x30;
 
 #[test]
 fn not_moved_ops_go_to_the_host() {
-    assert_eq!(ManagerCall::new(MANAGER).dispatch(&mut Fake::default(), EE_SCREENS_UM_OP_CITIZENS, 0), None);
+    let sim_world = &mut ee_sim::World::new();
+    assert_eq!(
+        ManagerCall::new(MANAGER, crate::sim_world::cell()).dispatch(
+            &mut Fake::default(),
+            EE_SCREENS_UM_OP_CITIZENS,
+            0,
+            sim_world
+        ),
+        None
+    );
 }
 
 #[test]
 fn the_editor_start_cases() {
-    let mut call = ManagerCall::new(MANAGER);
+    let sim_world = &mut ee_sim::World::new();
+    let mut call = ManagerCall::new(MANAGER, crate::sim_world::cell());
     let mut f = Fake::default();
     f.answer("comms_present", &[1, 0]);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_NEW_SERVER, 0);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_NEW_SERVER, 0);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_NEW_SERVER, 0, sim_world);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_NEW_SERVER, 0, sim_world);
     assert_eq!(
         f.calls(),
         "comms_present()\ncomms_delete()\num_new_server()\nserver_start_threads()\nserver_clear_load_responses()\n\
          comms_present()\num_new_server()\nserver_start_threads()\nserver_clear_load_responses()"
     );
     let mut f = Fake::default();
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_LOCK, 1);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_LOCK, 0);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_LOCK, 1, sim_world);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_LOCK, 0, sim_world);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, sim_world);
     f.text("um_player_name", b"Computer");
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 1);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_SERVER_LOAD, 0);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 1, sim_world);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_SERVER_LOAD, 0, sim_world);
     assert_eq!(
         f.calls(),
         "lobby_options_write_lock()\nlobby_options_write_unlock()\nlobby_set_map_size(1)\nlobby_set_load_type(3)\n\
@@ -37,7 +47,7 @@ fn the_editor_start_cases() {
     );
     let p = EditorPlayer { slot: 3, color: 4, kind: 0, starting_citizens: 5, is_local: false, is_ready: true, name: 1 };
     let mut f = Fake::default();
-    call.install_player(&mut f, p);
+    call.install_player(&mut f, p, sim_world);
     assert_eq!(
         f.calls(),
         "lobby_player_reset(3)\nlobby_player_set_type(3, 0)\nlobby_player_set_name(3, \"Computer\")\n\
@@ -48,23 +58,25 @@ fn the_editor_start_cases() {
 
 #[test]
 fn manager_names_are_local_to_one_editor_start() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    let mut call = ManagerCall::new(MANAGER);
+    let mut call = ManagerCall::new(MANAGER, crate::sim_world::cell());
     f.text("um_player_name", b"Human").text("um_player_name", b"AI");
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 0);
-    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 1);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 0, sim_world);
+    call.dispatch(&mut f, EE_SCREENS_UM_OP_NAME, 1, sim_world);
     assert_eq!(call.names, [b"Human".to_vec(), b"AI".to_vec()]);
-    let fresh = ManagerCall::new(MANAGER);
+    let fresh = ManagerCall::new(MANAGER, crate::sim_world::cell());
     assert!(fresh.names.iter().all(Vec::is_empty));
 }
 
 #[test]
 fn the_editor_shell_is_created_on_demand_outside_the_database() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("um_editor_form", &[0, 8]);
-    create_editor(&mut f, 1);
-    create_editor(&mut f, 1);
-    delete_editor(&mut f, 1);
+    create_editor(&mut f, 1, sim_world);
+    create_editor(&mut f, 1, sim_world);
+    delete_editor(&mut f, 1, sim_world);
     assert_eq!(
         f.calls(),
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"

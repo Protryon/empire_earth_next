@@ -63,19 +63,26 @@ enum Resume {
 }
 
 impl TimerAction {
-    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Resume {
+    fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        sim_world: &mut crate::World,
+    ) -> Resume {
         match self {
             Self::Apply { key, improvement } => {
                 #[cfg(not(test))]
                 if let Some(refs) = super::player::refs_of(owner, player) {
-                    refs.apply_improvement(key as i32, improvement as i32, false);
+                    refs.apply_improvement(key as i32, improvement as i32, false, sim_world);
                 }
                 #[cfg(test)]
                 let _ = improvement;
                 Resume::Applied(key)
             }
             Self::Advance(key) => Resume::Flushed(key),
-            Self::RefreshGroup(notice) => Resume::Advanced { key: notice.deliver(owner, player), remove: false },
+            Self::RefreshGroup(notice) => {
+                Resume::Advanced { key: notice.deliver(owner, player, sim_world), remove: false }
+            }
             Self::Refresh { notice, unit, heal } => {
                 notice.deliver();
                 Resume::Refreshed { unit, heal }
@@ -430,44 +437,50 @@ impl PlayerTick {
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
         action: PlayerAction,
+        sim_world: &mut crate::World,
     ) -> PlayerResume {
         use super::group_host::GameGroups;
         match action {
             PlayerAction::Unview => {
-                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, 0, true);
+                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, 0, true, sim_world);
                 PlayerResume::Unviewed(player)
             }
             PlayerAction::Unselect => {
-                super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0);
+                super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0, sim_world);
                 PlayerResume::Validate(player)
             }
             PlayerAction::Group(action) => {
-                action.deliver(&mut GameGroups::for_owner(owner));
+                action.deliver(&mut GameGroups::for_owner(owner), sim_world);
                 PlayerResume::Validate(player)
             }
             PlayerAction::ReleaseGrowth { index, herd, release } => {
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 PlayerResume::Growing { player, index, herd }
             }
             PlayerAction::UpdateHerd { index, herd } => {
-                let write = crate::cp::herd_game::update(owner, *herd, self.game_time);
+                let write = crate::cp::herd_game::update(owner, *herd, self.game_time, sim_world);
                 PlayerResume::HerdUpdated { player, index, write }
             }
             PlayerAction::KillHerd { index, members } => {
-                super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
+                super::player_rest::kill_herd_units(
+                    &mut super::player_rest::game::Game(owner),
+                    &members,
+                    false,
+                    sim_world,
+                );
                 PlayerResume::HerdKilled { player, index }
             }
             PlayerAction::Traffic(pending) => {
                 if let Some(traffic) = pending {
-                    traffic.finish(owner);
+                    traffic.finish(owner, sim_world);
                 }
                 PlayerResume::Events(player)
             }
             PlayerAction::Event(boundary) => {
-                boundary.deliver(owner);
+                boundary.deliver(owner, sim_world);
                 PlayerResume::Events(player)
             }
-            PlayerAction::Timer(timer) => PlayerResume::Timers(player, timer.deliver(owner, player)),
+            PlayerAction::Timer(timer) => PlayerResume::Timers(player, timer.deliver(owner, player, sim_world)),
         }
     }
 }
@@ -591,25 +604,25 @@ mod sweep {
 
         /// Release the arena before every callback, including between a
         /// condition and the next evaluation of the live script.
-        pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
+        pub fn run(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
-                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action)),
+                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action, sim_world)),
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
                         trace.set_unit(if unit == 0 { 0 } else { id });
                     }
                     match turn {
                         UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
-                        UnitTurn::Class(class) => self.start_class(owner, id, class)?,
+                        UnitTurn::Class(class) => self.start_class(owner, id, class, sim_world)?,
                     }
                 }
                 Work::Effect(active, effect) => {
-                    let answer = effect.deliver(owner, active.unit);
+                    let answer = effect.deliver(owner, active.unit, sim_world);
                     Resume::Ai(active, answer)
                 }
-                Work::Class(id, class) => self.start_class(owner, id, class)?,
-                Work::Sequence(id, sequence, action) => match sequence.run(owner, action) {
+                Work::Class(id, class) => self.start_class(owner, id, class, sim_world)?,
+                Work::Sequence(id, sequence, action) => match sequence.run(owner, action, sim_world) {
                     Some(read) => Resume::Sequence(id, sequence, read),
                     None => self.commit_unit(id)?,
                 },
@@ -617,8 +630,14 @@ mod sweep {
             Some(UnitPhase { sweep: self, resume })
         }
 
-        fn start_class(&self, owner: &dyn GameWorld, id: u32, class: Option<uck_kinds::ClassUpdate>) -> Option<Resume> {
-            if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update)) {
+        fn start_class(
+            &self,
+            owner: &dyn GameWorld,
+            id: u32,
+            class: Option<uck_kinds::ClassUpdate>,
+            sim_world: &mut crate::World,
+        ) -> Option<Resume> {
+            if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update, sim_world)) {
                 return Some(Resume::Sequence(id, sequence, Read::Begin));
             }
             self.commit_unit(id)

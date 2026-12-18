@@ -129,24 +129,30 @@ pub trait UnitChanges {
     fn register(&mut self, unit: u64, keep: bool);
     #[cfg(test)]
     fn activate(&mut self, unit: u64);
-    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
     fn reset_deaths(&mut self, unit: u64);
-    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
-    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
-    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
-    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World);
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World);
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World);
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
     fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     #[cfg(test)]
     fn lost(&mut self, unit: u64);
-    fn pulse(&mut self, unit: u64);
-    fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
+    fn pulse(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn wall(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        remove: bool,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn recompute(&mut self);
     #[cfg(test)]
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
-    fn camouflage(&mut self, on: bool);
+    fn camouflage(&mut self, on: bool, sim_world: &mut crate::World);
     #[cfg(test)]
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     #[cfg(test)]
@@ -161,37 +167,46 @@ pub trait UnitChanges {
 
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
-    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        super::player_kind::unit_placed(owner, self.player as u64, unit);
+    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        super::player_kind::unit_placed(owner, self.player as u64, unit, sim_world);
     }
-    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_town(unit);
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_town(unit, sim_world);
     }
-    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_herd(unit);
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_herd(unit, sim_world);
     }
-    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_town(unit);
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }
+            .remove_unit_from_town(unit, sim_world);
     }
-    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_herd(unit);
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }
+            .remove_unit_from_herd(unit, sim_world);
     }
-    fn pulse(&mut self, unit: u64) {
+    fn pulse(&mut self, unit: u64, sim_world: &mut crate::World) {
         super::player_body::PulseTargets::Exploration { player: self.player as u64, unit }
-            .run(&super::group_host::GameGroups::for_owner(self.owner));
+            .run(&super::group_host::GameGroups::for_owner(self.owner), sim_world);
     }
-    fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
-        crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
+    fn wall(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        remove: bool,
+        sim_world: &mut crate::World,
+    ) {
+        crate::astar::cm_unit::update_wall_unit(owner, unit, remove, sim_world);
     }
-    fn camouflage(&mut self, on: bool) {
+    fn camouflage(&mut self, on: bool, sim_world: &mut crate::World) {
         super::player_body::camouflage(
             &mut super::group_host::GameGroups::for_owner(self.owner),
             self.player as u64,
             on,
+            sim_world,
         );
     }
 }
@@ -377,8 +392,13 @@ impl PlayerStartup {
     }
 
     /// Replay research after pending units, map restrictions and fog.
-    pub fn apply_saved(self, owner: &dyn crate::world::game_hooks::GameWorld, loading_saved_game: bool) {
-        self.tree.walk_in(owner).apply_saved_state(loading_saved_game, true);
+    pub fn apply_saved(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        loading_saved_game: bool,
+        sim_world: &mut crate::World,
+    ) {
+        self.tree.walk_in(owner).apply_saved_state(loading_saved_game, true, sim_world);
     }
 }
 
@@ -465,8 +485,14 @@ pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool 
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
-pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    RosterEdit::Kill(force).run(owner, player, unit);
+pub fn kill_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: impl Into<Roster>,
+    unit: u64,
+    force: bool,
+    sim_world: &mut crate::World,
+) {
+    RosterEdit::Kill(force).run(owner, player, unit, sim_world);
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
@@ -597,13 +623,28 @@ impl PendingCursor {
 }
 
 #[cfg(not(test))]
-pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, keep_id: bool, release: bool) {
-    super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Add { release }, keep_id));
+pub fn add_pending_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    keep_id: bool,
+    release: bool,
+    sim_world: &mut crate::World,
+) {
+    super::player_roster::pending_units(
+        owner,
+        player,
+        PendingCursor::new(PendingPass::Add { release }, keep_id),
+        sim_world,
+    );
 }
 
 #[cfg(not(test))]
-pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Release, false));
+pub fn release_pending_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
+    super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Release, false), sim_world);
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
@@ -1358,6 +1399,7 @@ impl RosterEdit {
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: impl Into<Roster>,
         unit: u64,
+        sim_world: &mut crate::World,
     ) -> Option<RosterCall> {
         let player = player.into();
         let mut walk = RosterWalk {
@@ -1367,22 +1409,22 @@ impl RosterEdit {
             clearance: Default::default(),
         };
         loop {
-            match owner.update(|world| walk.advance(world, player, unit)) {
+            match walk.advance(sim_world, player, unit) {
                 #[cfg(not(test))]
                 RosterResult::Pulse { player, camouflage } => {
                     let mut changes = super::player::refs_of(owner, player).expect("completion owner");
                     if camouflage {
-                        changes.camouflage(true);
+                        changes.camouflage(true, sim_world);
                     }
-                    changes.pulse(unit);
+                    changes.pulse(unit, sim_world);
                 }
                 #[cfg(not(test))]
-                RosterResult::Move(movement) => movement.run(owner),
+                RosterResult::Move(movement) => movement.run(owner, sim_world),
                 #[cfg(not(test))]
-                RosterResult::Release(last) => last.finish(owner),
+                RosterResult::Release(last) => last.finish(owner, sim_world),
                 RosterResult::Next(next) => return next,
                 RosterResult::Wonder(call) => {
-                    walk.pending = Some(call.resume(owner));
+                    walk.pending = Some(call.resume(owner, sim_world));
                     if matches!(walk.edit, Self::Remove(_)) {
                         walk.edit = Self::Remove(Removal::Vital);
                     }
@@ -1392,7 +1434,7 @@ impl RosterEdit {
                     panic!("site release for {} needs a game host", release.unit);
                     #[cfg(not(test))]
                     {
-                        release.finish(owner);
+                        release.finish(owner, sim_world);
                         walk.edit = Self::Account(CapitolChange::Taken);
                     }
                 }
@@ -1507,7 +1549,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     #[cfg(test)]
-    fn exploration_pulse(&mut self, unit: u64, unit_type: u32) {
+    fn exploration_pulse(&mut self, unit: u64, unit_type: u32, sim_world: &mut crate::World) {
         if unit_type != TYPE_TOWN_CENTER && unit_type != TYPE_CAPITOL {
             return;
         }
@@ -1515,20 +1557,20 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !self.h.civ_power(POWER_EXPLORATION) {
             return;
         }
-        self.h.changes().pulse(unit);
+        self.h.changes().pulse(unit, sim_world);
     }
     #[cfg(test)]
     fn is_wonder_node(&mut self, node: u64) -> bool {
         node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
-    fn account_unit(&mut self, unit: u64, change: CapitolChange) {
+    fn account_unit(&mut self, unit: u64, change: CapitolChange, sim_world: &mut crate::World) {
         use super::player::PlayerBacking;
         match &self.backing {
             PlayerBacking::World(player) => {
                 // The live removal pass handles its own accounting after site release.
                 debug_assert!(change == CapitolChange::Placed);
-                let _ = RosterEdit::Account(change).run(self.h.live().owner, *player, unit);
+                let _ = RosterEdit::Account(change).run(self.h.live().owner, *player, unit, sim_world);
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
@@ -1557,11 +1599,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::AddUnit`: the population, `RTSPlayer::AddUnit`, the activation, the unit's technology made
     /// available for a moment (researched when the unit is built), `UnitPlaced`, the vital units, the capitols (the
     /// first one allows the settlement or town center and no further capitol) and the dead units' statistic.
-    pub fn add_unit(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, keep_id: bool) {
+    pub fn add_unit(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        x: u64,
+        keep_id: bool,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(not(test))]
         {
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
-            super::player_roster::add_unit(owner, *player, x, keep_id);
+            super::player_roster::add_unit(owner, *player, x, keep_id, sim_world);
         }
         #[cfg(test)]
         let complex = {
@@ -1574,16 +1622,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if complex != 0 && self.unit(complex).starts_active() {
             self.h.changes().activate(complex);
         }
-        self.finish_registration(owner, x);
+        self.finish_registration(owner, x, sim_world);
     }
 
     /// Registration, activation and the temporary technology grant are
     /// complete before placement accounting begins.
-    pub(super) fn finish_registration(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+    pub(super) fn finish_registration(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        x: u64,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(test)]
         self.h.unit_technology(owner, x);
-        self.h.changes().placed(owner, x);
-        self.account_unit(x, CapitolChange::Placed);
+        self.h.changes().placed(owner, x, sim_world);
+        self.account_unit(x, CapitolChange::Placed, sim_world);
         #[cfg(test)]
         if self.h.counts_death(x) {
             self.h.changes().reset_deaths(x);
@@ -1592,12 +1645,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
-    pub fn unit_placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+    pub fn unit_placed(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        x: u64,
+        sim_world: &mut crate::World,
+    ) {
         use super::player::PlayerBacking;
         let (complex, foundation) = match &self.backing {
             PlayerBacking::World(player) => {
                 let Some(RosterCall::Admit { complex, foundation }) =
-                    RosterEdit::Place.run(self.h.live().owner, *player, x)
+                    RosterEdit::Place.run(self.h.live().owner, *player, x, sim_world)
                 else {
                     return;
                 };
@@ -1620,24 +1678,24 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         if complex != 0 {
             if !foundation {
-                self.h.changes().join_town(owner, complex);
+                self.h.changes().join_town(owner, complex, sim_world);
             }
-            self.h.changes().join_herd(owner, complex);
+            self.h.changes().join_herd(owner, complex, sim_world);
             #[cfg(not(test))]
-            self.h.changes().pulse(x);
+            self.h.changes().pulse(x, sim_world);
             #[cfg(test)]
             {
                 let unit_type = self.unit(x).unit_type;
-                self.exploration_pulse(x, unit_type);
+                self.exploration_pulse(x, unit_type, sim_world);
             }
         }
         #[cfg(not(test))]
-        crate::astar::cm_unit::update_wall(owner, x, WallUpdate::Placed);
+        crate::astar::cm_unit::update_wall(owner, x, WallUpdate::Placed, sim_world);
         #[cfg(test)]
         if !self.h.foundation(x) {
             let u = self.unit(x);
             if u.blocks_tile || u.category == CATEGORY_GATE {
-                self.h.changes().wall(owner, x, false);
+                self.h.changes().wall(owner, x, false, sim_world);
             }
         }
     }
@@ -1645,12 +1703,18 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitTaken`: the game log (unless swapped), the population, the vital units, the wonder, the vital
     /// buildings, the town, the herd, the heroes and teleporters, the construction site, the capitols (the last one
     /// allows a capitol again), the houses' area effects, the walls and the forest.
-    pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
+    pub fn unit_taken(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        x: u64,
+        swapped: bool,
+        sim_world: &mut crate::World,
+    ) {
         use super::player::PlayerBacking;
         let mut edit = RosterEdit::Remove(Removal::Population { swapped });
         loop {
             let call = match &self.backing {
-                PlayerBacking::World(player) => edit.run(owner, *player, x),
+                PlayerBacking::World(player) => edit.run(owner, *player, x, sim_world),
                 #[cfg(test)]
                 PlayerBacking::Test { saved, fields, .. } => {
                     let RosterEdit::Remove(step) = edit else { unreachable!() };
@@ -1678,21 +1742,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 RosterCall::Admit { .. } => unreachable!("placement while removing a unit"),
                 #[cfg(test)]
                 RosterCall::Wonder(complex) => {
-                    self.remove_wonder(owner, complex);
+                    self.remove_wonder(owner, complex, sim_world);
                     Removal::Vital
                 }
                 #[cfg(not(test))]
                 RosterCall::Wonder(_) => unreachable!("wonder transitions are handled by the roster"),
                 RosterCall::Camouflage => {
-                    self.h.changes().camouflage(false);
+                    self.h.changes().camouflage(false, sim_world);
                     Removal::Town
                 }
                 RosterCall::Town(complex) => {
-                    self.h.changes().leave_town(owner, complex);
+                    self.h.changes().leave_town(owner, complex, sim_world);
                     Removal::Herd
                 }
                 RosterCall::Herd(complex) => {
-                    self.h.changes().leave_herd(owner, complex);
+                    self.h.changes().leave_herd(owner, complex, sim_world);
                     Removal::Counts
                 }
                 #[cfg(not(test))]
@@ -1702,7 +1766,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     if let Some(site) = site {
                         self.h.changes().remove_site(owner, site);
                     }
-                    self.account_unit(x, CapitolChange::Taken);
+                    self.account_unit(x, CapitolChange::Taken, sim_world);
                     Removal::AreaEffects
                 }
                 #[cfg(test)]
@@ -1711,7 +1775,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     Removal::Wall
                 }
                 RosterCall::Wall => {
-                    self.h.changes().wall(owner, x, true);
+                    self.h.changes().wall(owner, x, true, sim_world);
                     Removal::Forest
                 }
                 RosterCall::Forest => {
@@ -1726,7 +1790,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital
     /// units and buildings, the exploration pulse, the footprint, the houses' area effects, a wall's construction
     /// site, then (outside a load, on the game screen) the town and the walls.
-    pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
+    pub fn unit_completed(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        c: u64,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(test)]
         let work = {
             let tech = self.unit(c).technology;
@@ -1736,12 +1805,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             let u = self.unit(c);
             let current = if self.saved_mut(|saved| completed_vital(saved, u)) {
-                self.h.changes().camouflage(true);
+                self.h.changes().camouflage(true, sim_world);
                 self.unit(c).unit_type
             } else {
                 u.unit_type
             };
-            self.exploration_pulse(c, current);
+            self.exploration_pulse(c, current, sim_world);
             self.h.changes().clear_footprint(owner, c);
             if self.unit(c).unit_type == TYPE_HOUSE {
                 self.h.changes().recompute();
@@ -1759,7 +1828,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(not(test))]
         let work = {
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
-            match RosterEdit::Register.run(owner, *player, c) {
+            match RosterEdit::Register.run(owner, *player, c, sim_world) {
                 Some(RosterCall::Admit { complex: 0, .. }) => PlacementWork::WallsOnly,
                 Some(RosterCall::Admit { .. }) => PlacementWork::Roster,
                 _ => PlacementWork::Skip,
@@ -1767,16 +1836,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         match work {
             PlacementWork::Skip => return,
-            PlacementWork::Roster => self.h.changes().join_town(owner, c),
+            PlacementWork::Roster => self.h.changes().join_town(owner, c, sim_world),
             PlacementWork::WallsOnly => {}
         }
         #[cfg(not(test))]
-        crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
+        crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed, sim_world);
         #[cfg(test)]
         {
             let u = self.unit(c);
             if u.blocks_tile || u.category == CATEGORY_GATE {
-                self.h.changes().wall(owner, c, u.category == CATEGORY_GATE);
+                self.h.changes().wall(owner, c, u.category == CATEGORY_GATE, sim_world);
             }
         }
     }
@@ -1833,10 +1902,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.improved_units(unit_type)
     }
     #[cfg(test)]
-    fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit_type: u32, on: bool) {
+    fn complex_sight(
+        &mut self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        unit_type: u32,
+        on: bool,
+        sim_world: &mut crate::World,
+    ) {
         for (_, u) in self.units_of(unit_type) {
             if u.complex != 0 {
-                self.h.complex_sight(session, u.complex, on);
+                self.h.complex_sight(session, u.complex, on, sim_world);
             }
         }
     }
@@ -1849,10 +1924,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         unit_type: i32,
         improvement: i32,
         lower: bool,
+        sim_world: &mut crate::World,
     ) {
         match &self.backing {
             super::player::PlayerBacking::World(player) => {
-                self.apply_level(session, *player, (unit_type, improvement), lower)
+                self.apply_level(session, *player, (unit_type, improvement), lower, sim_world)
             }
             #[cfg(not(test))]
             super::player::PlayerBacking::_Marker(_) => unreachable!(),
@@ -1863,7 +1939,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     if self.h.upgrade_values(unit_type).is_none() {
                         return;
                     }
-                    self.complex_sight(session, ty, false);
+                    self.complex_sight(session, ty, false, sim_world);
                 }
                 if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 })
                 {
@@ -1874,7 +1950,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     }
                 }
                 if improvement == 11 {
-                    self.complex_sight(session, ty, true);
+                    self.complex_sight(session, ty, true, sim_world);
                 }
             }
         }
@@ -1953,28 +2029,37 @@ impl FreeUnitPower {
 }
 
 #[cfg(not(test))]
-pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+pub(super) fn update_free_unit_power(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
     if player == 0 {
         return;
     }
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
-    while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
-        let mut current = phase;
-        loop {
-            let cursor = match current.advance(edit.world, edit.player)? {
-                Break(action) => return Some(Break(action)),
-                Continue(cursor) => cursor,
-            };
-            match edit.world.try_gameplay_draw() {
-                Ok(draw) => current = FreeUnitPower::Drawn(cursor, draw),
-                Err(wait) => return Some(Continue((cursor, wait))),
+    while let Some(action) = super::player::PlayerEdit::run(
+        owner,
+        player,
+        |edit| {
+            let mut current = phase;
+            loop {
+                let cursor = match current.advance(edit.world, edit.player)? {
+                    Break(action) => return Some(Break(action)),
+                    Continue(cursor) => cursor,
+                };
+                match edit.world.try_gameplay_draw() {
+                    Ok(draw) => current = FreeUnitPower::Drawn(cursor, draw),
+                    Err(wait) => return Some(Continue((cursor, wait))),
+                }
             }
-        }
-    }) {
+        },
+        sim_world,
+    ) {
         phase = match action {
             Continue((cursor, wait)) => {
-                let Some(draw) = wait.finish(owner) else { return };
+                let Some(draw) = wait.finish(owner, sim_world) else { return };
                 FreeUnitPower::Drawn(cursor, draw)
             }
             Break(FreeUnitAction::Produce(cursor, order)) => {
@@ -1984,6 +2069,7 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
                     order.producer,
                     order.product_class,
                     false,
+                    sim_world,
                 ) {
                     FreeUnitPower::Created
                 } else {
@@ -1992,7 +2078,7 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
             }
             Break(FreeUnitAction::Announce(sounds)) => {
                 let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-                sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
+                sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]), sim_world);
                 FreeUnitPower::Extend
             }
         };

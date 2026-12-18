@@ -71,20 +71,20 @@ impl FastSelection {
     /// Copy the active selection before remembering its ID. Selection changes
     /// can reenter, so use the viewed unit captured with the old selection.
     #[cfg(not(test))]
-    pub fn copy_local(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) {
+    pub fn copy_local(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64, sim_world: &mut crate::World) {
         use crate::units::{group_host::GameGroups, group_obj, player_body};
         let mut groups = GameGroups::for_owner(owner);
-        let viewed = group_obj::copy_player_selection(&mut groups, sender);
-        player_body::set_selected_viewed_unit(&mut groups, sender, viewed);
+        let viewed = group_obj::copy_player_selection(&mut groups, sender, sim_world);
+        player_body::set_selected_viewed_unit(&mut groups, sender, viewed, sim_world);
     }
 
     /// A rejected command clears the live group before copying it back.
     #[cfg(not(test))]
-    pub fn reset(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) {
+    pub fn reset(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64, sim_world: &mut crate::World) {
         use crate::units::{group_host::GameGroups, group_obj, player_body};
         let mut groups = GameGroups::for_owner(owner);
-        player_body::unselect_all_units(&mut groups, sender);
-        group_obj::copy_player_selection(&mut groups, sender);
+        player_body::unselect_all_units(&mut groups, sender, sim_world);
+        group_obj::copy_player_selection(&mut groups, sender, sim_world);
     }
 
     /// Finish a selection after unlocking. Keep the original sender even if

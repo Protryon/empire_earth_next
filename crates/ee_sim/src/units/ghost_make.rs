@@ -25,67 +25,96 @@ enum Piece {
     GateOrWall,
 }
 
-fn new_ghost<H: GhostHost + ?Sized>(h: &mut H, class: Class, player: u64, piece: Piece, rotation: f32) -> u64 {
+fn new_ghost<H: GhostHost + ?Sized>(
+    h: &mut H,
+    class: Class,
+    player: u64,
+    piece: Piece,
+    rotation: f32,
+    sim_world: &mut crate::World,
+) -> u64 {
     let no_media = matches!(piece, Piece::GateOrWall);
-    let g = h.create(class, player, no_media);
+    let g = h.create(class, player, no_media, sim_world);
     // Special pieces still need their part-dependent pose before publication.
     let target = match piece {
         Piece::Ordinary => GhostEdit::Publish(g),
         Piece::GateOrWall | Piece::RoboticFarm => GhostEdit::Update(g),
     };
-    h.edit_ghosts(|r| {
-        r.edit(target, |o| {
-            o.fields.mNoMedia = no_media;
-            o.yaw(if class.fixed { 0. } else { rotation });
-        })
-    });
+    h.edit_ghosts(
+        |r| {
+            r.edit(target, |o| {
+                o.fields.mNoMedia = no_media;
+                o.yaw(if class.fixed { 0. } else { rotation });
+            })
+        },
+        sim_world,
+    );
     g
 }
 
-pub fn create<H: GhostHost + ?Sized>(h: &mut H, kind: i64, player: u64, rotation: f32, is_move: bool) {
-    let [class, runway] = h.read_ghosts(|r| r.classes([kind, UNIT_TYPE_AIRPORT_RUNWAY]));
+pub fn create<H: GhostHost + ?Sized>(
+    h: &mut H,
+    kind: i64,
+    player: u64,
+    rotation: f32,
+    is_move: bool,
+    sim_world: &mut crate::World,
+) {
+    let [class, runway] = h.read_ghosts(|r| r.classes([kind, UNIT_TYPE_AIRPORT_RUNWAY]), sim_world);
     let _lock = h.lock();
-    h.clear();
-    let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation);
+    h.clear(sim_world);
+    let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation, sim_world);
     if kind == UNIT_TYPE_AIRPORT {
         for _ in 0..3 {
-            g = new_ghost(h, runway, player, Piece::Ordinary, rotation);
+            g = new_ghost(h, runway, player, Piece::Ordinary, rotation, sim_world);
         }
     }
     if matches!(class.kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) && !is_move {
-        let piece = h.read_ghosts(|r| r.class(r.farm_type(player)));
+        let piece = h.read_ghosts(|r| r.class(r.farm_type(player)), sim_world);
         let side = (class.size as i32).max(3);
         for i in 0..side * side - 1 {
             if piece.kind == UNIT_TYPE_ROBOTIC_FARM {
-                g = new_ghost(h, piece, player, Piece::RoboticFarm, rotation);
+                g = new_ghost(h, piece, player, Piece::RoboticFarm, rotation, sim_world);
                 let (part, corner) = h.wall_piece(if i >= 4 { i + 1 } else { i });
-                h.edit_ghosts(|h| {
-                    if corner {
-                        h.animate(g, ANIMATION_CORNER as i32);
-                    }
-                    h.edit(GhostEdit::Publish(g), |o| o.yaw(WALL_ROTATIONS[part]));
-                });
+                h.edit_ghosts(
+                    |h| {
+                        if corner {
+                            h.animate(g, ANIMATION_CORNER as i32);
+                        }
+                        h.edit(GhostEdit::Publish(g), |o| o.yaw(WALL_ROTATIONS[part]));
+                    },
+                    sim_world,
+                );
             } else {
-                g = new_ghost(h, piece, player, Piece::Ordinary, rotation);
+                g = new_ghost(h, piece, player, Piece::Ordinary, rotation, sim_world);
             }
         }
     }
     if class.category == CATEGORY_MINING_BUILDING {
-        h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap));
+        h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap), sim_world);
     }
     h.changed(false);
 }
 
-pub fn create_gate<H: GhostHost + ?Sized>(h: &mut H, rotation: f32, class: u64, player: u64) {
-    let class = h.read_ghosts(|r| r.gate_class(class));
+pub fn create_gate<H: GhostHost + ?Sized>(
+    h: &mut H,
+    rotation: f32,
+    class: u64,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
+    let class = h.read_ghosts(|r| r.gate_class(class), sim_world);
     let _lock = h.lock();
-    h.clear();
+    h.clear(sim_world);
     for part in GATE_PARTS {
-        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation);
-        h.edit_ghosts(|r| {
-            r.turn_gate(g, GATE_DIRECTION as i32, part as i32);
-            r.add(g);
-        });
+        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world);
+        h.edit_ghosts(
+            |r| {
+                r.turn_gate(g, GATE_DIRECTION as i32, part as i32);
+                r.add(g);
+            },
+            sim_world,
+        );
     }
     h.changed(false);
 }
@@ -97,36 +126,43 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     technology: i64,
     player: u64,
     rotation: f32,
+    sim_world: &mut crate::World,
 ) {
     assert_eq!(tiles.len(), corners.len());
-    let class = h.read_ghosts(|r| r.wall_class(player, technology));
+    let class = h.read_ghosts(|r| r.wall_class(player, technology), sim_world);
     let _lock = h.lock();
-    h.clear();
+    h.clear(sim_world);
     for (&[x, y], &corner) in tiles.iter().zip(corners) {
-        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation);
-        let on_map = h.edit_ghosts(|r| {
-            let on_map = r.terrain(x.into(), y.into()).is_some();
-            r.orient_wall(g, corner);
-            r.edit(GhostEdit::Publish(g), |o| {
-                o.tile(x, y);
-                if !on_map {
-                    o.fields.mCanPlace = false;
-                }
-            });
-            on_map
-        });
+        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world);
+        let on_map = h.edit_ghosts(
+            |r| {
+                let on_map = r.terrain(x.into(), y.into()).is_some();
+                r.orient_wall(g, corner);
+                r.edit(GhostEdit::Publish(g), |o| {
+                    o.tile(x, y);
+                    if !on_map {
+                        o.fields.mCanPlace = false;
+                    }
+                });
+                on_map
+            },
+            sim_world,
+        );
         if on_map {
-            fill_square(h, g);
+            fill_square(h, g, sim_world);
         }
         let cx = x as f32 + 0.5;
         let cy = y as f32 + 0.5;
-        h.edit_ghosts(|r| {
-            let mut z = if on_map { r.mesh_height(cx, cy) } else { 0. };
-            if z < 0. {
-                z = 0.;
-            }
-            r.edit(g, |o| o.position([cx, cy, z]));
-        });
+        h.edit_ghosts(
+            |r| {
+                let mut z = if on_map { r.mesh_height(cx, cy) } else { 0. };
+                if z < 0. {
+                    z = 0.;
+                }
+                r.edit(g, |o| o.position([cx, cy, z]));
+            },
+            sim_world,
+        );
     }
     h.changed(true);
 }

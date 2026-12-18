@@ -72,7 +72,7 @@ impl World {
 }
 
 impl MainGameHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_MG_UI_STATE => return self.ui as u32,
             EE_SCREENS_GAME_MG_GHOSTS => return self.ghosts,
@@ -129,7 +129,7 @@ impl MainGameHost for World {
             }
             EE_SCREENS_GAME_MG_HOT_KEY_MODE => return self.hot_keys,
             EE_SCREENS_GAME_MG_TO_EDITOR => {
-                self.call(EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, 0);
+                self.call(EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, 0, sim_world);
                 self.line("  getprotocol 0".into());
                 self.line("  localaddress 3".into());
                 self.line(format!("  moveplayer 254 {} 1 '10.0.0.7' 0", self.slot));
@@ -226,7 +226,7 @@ impl MainGameHost for World {
         }
         0
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         let t = String::from_utf8_lossy(text).into_owned();
         match which {
             EE_SCREENS_TEXT_MG_CHAT_LOG => self.line(format!("  chatlog '{t}' 0")),
@@ -245,7 +245,7 @@ impl MainGameHost for World {
             _ => panic!("put {which:#x}"),
         }
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -370,6 +370,7 @@ fn read_state(w: &mut World, line: &str) {
 
 #[test]
 fn golden_main_game() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -386,7 +387,7 @@ fn golden_main_game() {
         kinds.insert(kind.clone());
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, event_of(&kind)).unwrap();
+        let result = dispatch(&mut w, event_of(&kind), sim_world).unwrap();
         w.line(format!("  result {result}"));
         let bitmaps: Vec<String> = w.bitmaps.iter().map(|(a, b)| format!("{a}/{b}")).collect();
         let after = format!(

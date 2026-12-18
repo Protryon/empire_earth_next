@@ -69,20 +69,20 @@ impl SaveIo for World {
     }
 }
 impl WorldHost for World {
-    fn after_load(&mut self, pending: Pending) {
+    fn after_load(&mut self, pending: Pending, _sim_world: &mut crate::World) {
         self.after.push(pending);
     }
     fn has(&self, feature: SaveFeature) -> bool {
         Some(feature) <= self.has_upto
     }
-    fn load_part(&mut self, part: WorldPart, _areas: bool) -> i32 {
+    fn load_part(&mut self, part: WorldPart, _areas: bool, _sim_world: &mut crate::World) -> i32 {
         self.parts.push((true, part));
         0
     }
-    fn save_part(&mut self, part: WorldPart) {
+    fn save_part(&mut self, part: WorldPart, _sim_world: &mut crate::World) {
         self.parts.push((false, part));
     }
-    fn order(&self, section: OrderSection) -> SavedOrder {
+    fn order(&self, section: OrderSection, _sim_world: &crate::World) -> SavedOrder {
         match section {
             OrderSection::Units => SavedOrder::Units {
                 chain: self.chain.iter().map(|&u| self.unit_id(u)).collect(),
@@ -98,7 +98,7 @@ impl WorldHost for World {
             ),
         }
     }
-    fn timers(&self) -> SavedTimers {
+    fn timers(&self, _sim_world: &crate::World) -> SavedTimers {
         SavedTimers {
             forests: self
                 .forests
@@ -109,13 +109,13 @@ impl WorldHost for World {
             schedule: self.ai,
         }
     }
-    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule, _sim_world: &mut crate::World) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
-    fn ghosts(&self) -> (Vec<u64>, usize) {
+    fn ghosts(&self, _sim_world: &crate::World) -> (Vec<u64>, usize) {
         (self.ghosts.clone(), 1)
     }
-    fn ghost_fields(&self, u: u64, complex: bool) -> EeUnitsWorldGhost {
+    fn ghost_fields(&self, u: u64, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
             unit_type: 7,
@@ -131,7 +131,7 @@ impl WorldHost for World {
             model_scale: complex.then_some(1.228_499_3),
         }
     }
-    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>, _sim_world: &mut crate::World) {
         install_ghost_records(&mut self.destination, records);
         assert!(self.ghost_cleanup_at.replace(self.after.len()).is_none());
     }
@@ -166,8 +166,9 @@ fn sample() -> World {
 
 #[test]
 fn the_save_writes_every_part_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     let words: Vec<i64> = w.file.iter().copied().collect();
     const NONE: i64 = u32::MAX as i64;
     let f15 = 1.5f32.to_bits() as i64;
@@ -194,10 +195,11 @@ fn the_save_writes_every_part_in_order() {
 
 #[test]
 fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
     let pending = &l.after;
@@ -221,12 +223,13 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
 
 #[test]
 fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_records() {
+    let sim_world = &mut crate::World::new();
     for feature in [SaveFeature::TileTypes, SaveFeature::GhostScale] {
         let mut saved = sample();
         saved.has_upto = Some(feature);
-        save_live(&mut saved);
+        save_live(&mut saved, sim_world);
         let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
-        load_live(&mut loaded);
+        load_live(&mut loaded, sim_world);
         assert!(loaded.file.is_empty());
         let ghost = loaded.ghost_find(40).unwrap();
         assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
@@ -241,27 +244,28 @@ fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_r
 
 #[test]
 fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
+    let sim_world = &mut crate::World::new();
     let mut old = World::default();
     let mut other = World::default();
     let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
     install_ghost_records(&mut old.destination, vec![ghost]);
     old.file = VecDeque::from([1, 79]);
-    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
     // The last field of the first complex ghost is its scale from 0.285.
     let mut saved = sample();
     saved.has_upto = Some(SaveFeature::GhostScale);
     saved.ghosts.truncate(1);
-    save_ghosts(&mut saved);
+    save_ghosts(&mut saved, sim_world);
     saved.file.pop_back();
     old.file = saved.file;
     old.has_upto = saved.has_upto;
-    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
     other.file.push_back(0);
-    assert_eq!(load_ghosts(&mut other, true, true), OK);
+    assert_eq!(load_ghosts(&mut other, true, true, sim_world), OK);
     assert_eq!(other.ghost_cleanup_at, Some(0));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(other.ghost_find(34).is_none());
@@ -269,38 +273,40 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
 
 #[test]
 fn the_tech_flags_follow_the_graph_searches_from_0_282_only() {
+    let sim_world = &mut crate::World::new();
     // a 0.281 save (the predicates up to the graph searches): no tech flags part either way
     let mut w = sample();
     w.has_upto = Some(SaveFeature::GraphSearches);
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::GraphSearches), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     // 0.282: the tech flags last, after the graph searches
     let mut n = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut n);
+    load_live(&mut n, sim_world);
     assert_eq!(n.parts.len(), 10);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TechAllowed)));
 }
 
 #[test]
 fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
+    let sim_world = &mut crate::World::new();
     // a 0.282 save (the predicates up to the tech flags): no tile types part either way
     let mut w = sample();
     w.has_upto = Some(SaveFeature::TechAllowed);
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     // 0.283: the tile types last, after the tech flags
     let mut s = sample();
     s.has_upto = Some(SaveFeature::TileTypes);
-    save_live(&mut s);
+    save_live(&mut s, sim_world);
     assert_eq!(s.parts.last(), Some(&(false, WorldPart::TileTypes)));
     let mut n = World { file: s.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut n);
+    load_live(&mut n, sim_world);
     assert_eq!(n.parts.len(), 11);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TileTypes)));
 }
@@ -319,15 +325,17 @@ fn schedule_restore_validates_the_loaded_roster_before_changing_the_deadline() {
 
 #[test]
 fn partial_schedule_is_not_queued() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { file: VecDeque::from([1, 4500]), fail_read: Some(2), ..Default::default() };
-    assert_ne!(load_ai_schedule(&mut w), OK);
+    assert_ne!(load_ai_schedule(&mut w, sim_world), OK);
     assert!(w.ai_restore.is_none());
 }
 
 #[test]
 fn a_failed_read_stops_the_parts_after_it() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     // the first forest's last tile read (the 17th) fails: no forests' restore, no later part
     let mut l = World {
         file: w.file.clone(),
@@ -335,28 +343,29 @@ fn a_failed_read_stops_the_parts_after_it() {
         fail_read: Some(17),
         ..Default::default()
     };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.after.len(), 1);
     assert!(l.parts.is_empty());
     // a save without the running state: the order and the forests only
     let mut v = sample();
     v.has_upto = None;
-    save_live(&mut v);
+    save_live(&mut v, sim_world);
     assert_eq!(v.file.len(), 21);
     let mut l = World { file: v.file.clone(), has_upto: None, ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.after.len(), 2);
 }
 
 #[test]
 fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids() {
+    let sim_world = &mut crate::World::new();
     use OrderSection::*;
     for section in [Units, Tiles, Regions, Players] {
         let mut stream = sample();
-        assert_eq!(stream.order(section).write(&mut stream), OK);
+        assert_eq!(stream.order(section, sim_world).write(&mut stream), OK);
         for fail_at in 1..=stream.file.len() {
             let mut read = World { file: stream.file.clone(), fail_read: Some(fail_at), ..Default::default() };
-            assert_eq!(section.load(&mut read), 2);
+            assert_eq!(section.load(&mut read, sim_world), 2);
             assert_eq!(read.reads, fail_at);
             assert!(read.after.is_empty());
         }

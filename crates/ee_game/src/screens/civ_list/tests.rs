@@ -66,10 +66,11 @@ fn line_order_puts_the_special_powers_first() {
 
 #[test]
 fn add_and_delete_keep_one_header_per_category() {
+    let sim_world = &mut ee_sim::World::new();
     let (mut h, l) = fake_with(&[]);
-    add_line(&mut h, l, b"Cav/Attack/1/65537/3/3/ 1%");
-    add_line(&mut h, l, b"Arch/Attack/1/1/2/2/ 1%");
-    add_line(&mut h, l, b"Cav/Armor/1/65539/3/3/ 1%");
+    add_line(&mut h, l, b"Cav/Attack/1/65537/3/3/ 1%", sim_world);
+    add_line(&mut h, l, b"Arch/Attack/1/1/2/2/ 1%", sim_world);
+    add_line(&mut h, l, b"Cav/Armor/1/65539/3/3/ 1%", sim_world);
     assert_eq!(
         lines_of(&h, l),
         [
@@ -80,61 +81,63 @@ fn add_and_delete_keep_one_header_per_category() {
             "Cav/Attack/1/65537/3/3/ 1%"
         ]
     );
-    assert_eq!(find_category(&mut h, l, b"Cav"), Some(2));
-    assert_eq!(find_upgrade(&mut h, l, 65537), Some(4));
-    delete_line(&mut h, l, 4);
+    assert_eq!(find_category(&mut h, l, b"Cav", sim_world), Some(2));
+    assert_eq!(find_upgrade(&mut h, l, 65537, sim_world), Some(4));
+    delete_line(&mut h, l, 4, sim_world);
     assert_eq!(lines_of(&h, l).len(), 4, "the header stays while an armor line is left");
-    delete_line(&mut h, l, 3);
+    delete_line(&mut h, l, 3, sim_world);
     assert_eq!(lines_of(&h, l), ["Arch/2/Category", "Arch/Attack/1/1/2/2/ 1%"]);
-    delete_line(&mut h, l, 9);
+    delete_line(&mut h, l, 9, sim_world);
     assert_eq!(lines_of(&h, l).len(), 2);
     // unsorted: appended in order, the header after its first line
     h.lists.get_mut(&l).unwrap().flags[2] = false;
-    add_line(&mut h, l, b"Zed/X/1/131073/9/9/ 1%");
+    add_line(&mut h, l, b"Zed/X/1/131073/9/9/ 1%", sim_world);
     assert_eq!(lines_of(&h, l)[2..], ["Zed/X/1/131073/9/9/ 1%".to_string(), "Zed/9/Category".to_string()]);
 }
 
 #[test]
 fn selection_moves_off_headers() {
+    let sim_world = &mut ee_sim::World::new();
     let (mut h, l) = fake_with(&["A/0/Category", "A/x/ / / / / ", "A/y/ / / / / ", "B/0/Category", "B/z/ / / / / "]);
     // auto select: a header is refused
     h.lists.get_mut(&l).unwrap().auto = true;
-    change_selection(&mut h, l, 0, false, false);
+    change_selection(&mut h, l, 0, false, false, sim_world);
     assert!(!h.lists[&l].has);
     h.lists.get_mut(&l).unwrap().auto = false;
     // no selection (0): a header after it goes forward
-    change_selection(&mut h, l, 3, true, false);
+    change_selection(&mut h, l, 3, true, false, sim_world);
     assert_eq!(h.lists[&l].selection, 4);
     // from 4, the header 3 goes backward
-    change_selection(&mut h, l, 3, false, false);
+    change_selection(&mut h, l, 3, false, false, sim_world);
     assert_eq!(h.lists[&l].selection, 2);
     // from 2, header 0: backward finds none, forward the first line
-    change_selection(&mut h, l, 0, false, false);
+    change_selection(&mut h, l, 0, false, false, sim_world);
     assert_eq!(h.lists[&l].selection, 1);
-    change_selection(&mut h, l, 2, false, false);
+    change_selection(&mut h, l, 2, false, false, sim_world);
     assert_eq!(h.lists[&l].selection, 2);
     // upgrade-only off: the selection reset to 0
     h.lists.get_mut(&l).unwrap().flags[0] = false;
-    change_selection(&mut h, l, 4, false, false);
+    change_selection(&mut h, l, 4, false, false, sim_world);
     assert_eq!(h.lists[&l].selection, 0);
 }
 
 #[test]
 fn the_selected_upgrade_reads_as_the_original() {
+    let sim_world = &mut ee_sim::World::new();
     let (mut h, l) = fake_with(&["A/2/Category", "A/x/25/7/2/2/ 1%", "A/y/ / / / / ", "A/z/9/8"]);
-    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0)), Err(0xd));
+    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0), sim_world), Err(0xd));
     {
         let list = h.lists.get_mut(&l).unwrap();
         list.has = true;
         list.selection = 0;
     }
-    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0)), Err(3));
+    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0), sim_world), Err(3));
     h.lists.get_mut(&l).unwrap().selection = 1;
-    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0)), Ok((7, 25, 2)));
+    assert_eq!(selected_upgrade(&mut h, l, (0, 0, 0), sim_world), Ok((7, 25, 2)));
     // a blank upgrade token: Ok with nothing written
     h.lists.get_mut(&l).unwrap().selection = 2;
-    assert_eq!(selected_upgrade(&mut h, l, (5, 6, 7)), Ok((5, 6, 7)));
+    assert_eq!(selected_upgrade(&mut h, l, (5, 6, 7), sim_world), Ok((5, 6, 7)));
     // no cost token: 0 written for it
     h.lists.get_mut(&l).unwrap().selection = 3;
-    assert_eq!(selected_upgrade(&mut h, l, (5, 6, 7)), Ok((8, 9, 0)));
+    assert_eq!(selected_upgrade(&mut h, l, (5, 6, 7), sim_world), Ok((8, 9, 0)));
 }

@@ -115,10 +115,10 @@ impl NativeSetup {
         candidate.native_restore = true;
         let store = WorldStore::new(candidate);
         if let Some(reveal) = reveal {
-            reveal.run(&store);
+            store.update(|world| reveal.run(&store, world));
         }
         for (sight, location) in sights {
-            sight.run(&store, location, true);
+            store.update(|world| sight.run(&store, location, true, world));
         }
         self.world = store.into_world();
         self.world.native_restore = false;
@@ -150,9 +150,9 @@ impl NativeSetup {
                 let store = WorldStore::new(std::mem::take(&mut self.world));
                 let mut groups = GameGroups::for_owner(&store);
                 if pass == PlayerList::Repatrol {
-                    player_body::restore_patrols(&mut groups, handle);
+                    store.update(|world| player_body::restore_patrols(&mut groups, handle, world));
                 } else {
-                    player_body::kill_stranded_units(&mut groups, handle);
+                    store.update(|world| player_body::kill_stranded_units(&mut groups, handle, world));
                 }
                 self.world = store.into_world();
                 if self.world.has_outputs() {

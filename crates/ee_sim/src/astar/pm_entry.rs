@@ -106,15 +106,17 @@ mod game {
         revs: i32,
         modifier: Option<crate::astar::modifier_obj::TilePlan>,
         visited: bool,
+        sim_world: &mut crate::World,
     ) -> (Vec<TilePoint>, Vec<TilePoint>) {
         let search = WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited };
-        find_path_with_map(owner, search, |_| (map, ())).1
+        find_path_with_map(owner, search, |_| (map, ()), sim_world).1
     }
 
     pub(crate) fn find_path_with_map<I>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         search: WindowSearch,
         select_map: impl FnOnce(&crate::World) -> (u64, I),
+        sim_world: &mut crate::World,
     ) -> (I, (Vec<TilePoint>, Vec<TilePoint>)) {
         let WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited } = search;
         let (input, result) = bounded(
@@ -126,8 +128,8 @@ mod game {
             |id, record| {
                 put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier.is_some(), visited));
             },
-            |host, route, capture| {
-                let (path, seen) = crate::astar::pm_bounded::find_path(host, route, search);
+            |host, route, capture, sim_world| {
+                let (path, seen) = crate::astar::pm_bounded::find_path(host, route, search, sim_world);
                 if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.tiles(&path);
@@ -138,6 +140,7 @@ mod game {
                 }
                 (path, seen)
             },
+            sim_world,
         );
         (input, result.unwrap_or_default())
     }
@@ -157,9 +160,10 @@ mod game {
         kind: i32,
         revs: i32,
         modifier: Option<crate::astar::modifier_obj::TilePlan>,
+        sim_world: &mut crate::World,
     ) -> Vec<TilePoint> {
         // SAFETY: the caller's contract
-        find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false).0
+        find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false, sim_world).0
     }
 
     /// `FindBoundedPath(unit, map, kind, from, to, path, margin)`: whether it reached `to`, and the path (start first).
@@ -174,6 +178,7 @@ mod game {
         from: (i32, i32),
         to: (i32, i32),
         margin: i32,
+        sim_world: &mut crate::World,
     ) -> (bool, Vec<EePathPoint>) {
         bounded(
             owner,
@@ -184,9 +189,9 @@ mod game {
             |id, record| {
                 put(record, &bounded_inputs(id, kind, from, to, margin));
             },
-            |host, route, capture| {
+            |host, route, capture, sim_world| {
                 let (reached, path) =
-                    crate::astar::pm_bounded::find_bounded_path(host, unit, route, i64::from(kind), margin);
+                    crate::astar::pm_bounded::find_bounded_path(host, unit, route, i64::from(kind), margin, sim_world);
                 if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.i(reached as i32).points(&path);
@@ -194,6 +199,7 @@ mod game {
                 }
                 (reached, path)
             },
+            sim_world,
         )
         .1
         .unwrap_or_default()

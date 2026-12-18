@@ -77,9 +77,9 @@ pub(crate) fn ground(view: &GeViewport, at: Ge2DPoint, height: f32, ortho: bool)
     ray.solve_for_z_point(height).map(|(_, p)| p)
 }
 
-pub(crate) fn point_at(c: &mut impl Cpp, f: &mut [f32]) -> bool {
+pub(crate) fn point_at(c: &mut impl Cpp, f: &mut [f32], sim_world: &ee_sim::World) -> bool {
     c.cu_point_set(f[2], f[3], f[4]);
-    let hit = c.cu_point_at(f[0], f[1]);
+    let hit = c.cu_point_at(f[0], f[1], sim_world);
     f[2] = c.cu_target_x();
     f[3] = c.cu_target_y();
     f[4] = c.cu_target_z();
@@ -90,9 +90,17 @@ pub(crate) fn point_at(c: &mut impl Cpp, f: &mut [f32]) -> bool {
 #[cfg(test)]
 /// The command control's op `op` on `ctl` (its `EEUIRustControl*`) with the op's floats `f`; `None` for another
 /// host's.
-fn op(c: &mut crate::screens::game_cpp::Fake, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32]) -> Option<i64> {
+fn op(
+    c: &mut crate::screens::game_cpp::Fake,
+    ctl: usize,
+    op: u32,
+    a: i64,
+    b: i64,
+    f: &mut [f32],
+    sim_world: &ee_sim::World,
+) -> Option<i64> {
     match op {
-        EE_SCREENS_CU_POINT_AT => return Some(point_at(c, f) as i64),
+        EE_SCREENS_CU_POINT_AT => return Some(point_at(c, f, sim_world) as i64),
         EE_SCREENS_CU_GROUP_CENTER => {
             c.cu_bounds_reset();
             c.cu_group_bounds();
@@ -155,11 +163,12 @@ mod tests {
 
     #[test]
     fn the_click_unpacks_its_flags() {
+        let world = ee_sim::World::new();
         let mut fake = Fake::default();
         let mut f = [1.0, 2.0, 3.0];
         let flags = EE_SCREENS_CU_EXECUTE_HIT | EE_SCREENS_CU_EXECUTE_DRAGGED;
-        op(&mut fake, 9, EE_SCREENS_CU_EXECUTE, 4, flags, &mut f);
+        op(&mut fake, 9, EE_SCREENS_CU_EXECUTE, 4, flags, &mut f, &world);
         assert_eq!(fake.calls(), "cu_execute(9, 1.0, 2.0, true, 4, false, 3.0, true)");
-        assert_eq!(op(&mut fake, 9, EE_SCREENS_CU_ROTATE, 0, 0, &mut f), None);
+        assert_eq!(op(&mut fake, 9, EE_SCREENS_CU_ROTATE, 0, 0, &mut f, &world), None);
     }
 }

@@ -151,7 +151,15 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
     if let Some(database) = catalog {
         let catalog = &database.objects;
         let load = |data: &[u8], engines: &[manifest::Entry]| {
-            world_save::NativePlayers::read(data, directory, catalog, &database.tech, roster, engines)
+            world_save::NativePlayers::read(
+                data,
+                directory,
+                catalog,
+                &database.tech,
+                roster,
+                engines,
+                &mut ee_sim::World::new(),
+            )
         };
         let chunk = chunks.players.as_slice();
         let all = load(chunk, &database.engines).unwrap();
@@ -173,6 +181,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 &database.tech,
                 owner,
                 roster,
+                &mut ee_sim::World::new(),
             )
             .unwrap();
             assert_eq!(state.staged.player.player, decoded.staged.player.player);
@@ -235,14 +244,17 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 catalog,
                 &database.tech,
                 owner,
-                roster
+                roster,
+                &mut ee_sim::World::new()
             )
             .is_err());
             assert_eq!(short.len(), len);
             if player.computer {
                 let before = players;
                 let ai = computer.as_ref().unwrap();
-                let decoded = world_save::NativeComputer::read(&mut players, directory.version).unwrap();
+                let decoded =
+                    world_save::NativeComputer::read(&mut players, directory.version, &mut ee_sim::World::new())
+                        .unwrap();
                 assert_eq!(decoded.engine, ai.engine);
                 assert!(ai.resolve_engine(&database.engines).unwrap().is_some());
                 assert!(ai.running.running && ai.running.favorites_ok);
@@ -250,7 +262,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert!(!ai.centers.is_empty());
                 let mut short = &before[..before.len() - players.len() - 1];
                 let len = short.len();
-                assert!(world_save::NativeComputer::read(&mut short, directory.version).is_err());
+                assert!(
+                    world_save::NativeComputer::read(&mut short, directory.version, &mut ee_sim::World::new()).is_err()
+                );
                 assert_eq!(short.len(), len);
             }
         }
@@ -882,20 +896,22 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let source = WorldStore::new(source);
     let target = WorldStore::new(target);
     // These oracle saves use the normal cap, with no active weather effects.
-    let mut schedule = StormSchedule::restore_native(&source, 1, true, 3, &weather, &[]).unwrap();
+    let mut schedule = source
+        .update(|sim_world| StormSchedule::restore_native(&source, 1, true, 3, &weather, &[], sim_world).unwrap());
     assert_eq!(header.paths.updating_regions, repairs > 0);
     let deadline = header.paths.next_region_time;
     source.update(|world| header.paths.restore_native(world)).unwrap();
     let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
     let pending = schedule.checkpoint_with_routes(&source, 1, &[(9, request)]).unwrap();
-    let (mut restored, requests) =
-        StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending).unwrap();
+    let (mut restored, requests) = target.update(|sim_world| {
+        StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending, sim_world).unwrap()
+    });
     assert_eq!(restored.checkpoint_with_routes(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
     for _ in 0..32 {
         for store in [&source, &target] {
-            let mut tick = pm::PathUpdate::begin(store).unwrap();
-            assert!(tick.run().is_none());
+            let mut tick = store.update(|sim_world| pm::PathUpdate::begin(store, sim_world).unwrap());
+            assert!(store.update(|sim_world| tick.run(sim_world).is_none()));
         }
         let live = source.update(|w| take_completed(w, request));
         let replayed = target.update(|w| take_completed(w, requests[&9]));
@@ -907,15 +923,16 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
             let before = source.shared().random.seed();
             for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
                 let shared = store.shared();
-                assert!(ee_sim::world::environment::Storms::advance_storms(
+                assert!(store.update(|sim_world| ee_sim::world::environment::Storms::advance_storms(
                     store,
                     manager,
                     now,
                     &shared.recording,
                     &shared.random,
-                    sweep
+                    sweep,
+                    sim_world
                 )
-                .is_empty());
+                .is_empty()));
             }
             assert_eq!(schedule, restored);
             assert_ne!(source.shared().random.seed(), before);
@@ -958,20 +975,23 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize, dead
 fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> u64 {
     let mut flags = [true; 17];
     flags[14] = permit_gates;
-    pm::call(
-        store,
-        pm::PathCall::RequestPath {
-            from,
-            to,
-            player: 1,
-            flags: EePathAsgFlags { player: 1, flags },
-            kind: 1,
-            revs: 2000,
-            modifier: None,
-            unlimited: false,
-        },
-    )
-    .request()
+    store.update(|sim_world| {
+        pm::call(
+            store,
+            pm::PathCall::RequestPath {
+                from,
+                to,
+                player: 1,
+                flags: EePathAsgFlags { player: 1, flags },
+                kind: 1,
+                revs: 2000,
+                modifier: None,
+                unlimited: false,
+            },
+            sim_world,
+        )
+        .request()
+    })
 }
 
 #[test]

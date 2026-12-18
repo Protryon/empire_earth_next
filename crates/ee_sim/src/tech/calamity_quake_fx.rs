@@ -12,12 +12,12 @@ use crate::{
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use std::f32::consts::{PI, TAU};
 
-fn set_area(step: &mut DisasterStep<'_>) {
+fn set_area(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
     let at = step.links.mTargetLocation;
     let radius = step.class.radius;
     step.links.mRectangle =
         GeRectangle { bottom: at.y + radius, left: at.x - radius, right: at.x + radius, top: at.y - radius };
-    step.commit();
+    step.commit(sim_world);
 }
 
 /// A point-pair effect always admits a zero result, including detail
@@ -40,22 +40,26 @@ pub(super) fn launch(
 
 /// The source graphic may retire the caster. Use the sampled point even
 /// then, and only publish the travel time after delivery.
-pub(super) fn travel(step: &mut DisasterStep<'_>, from: Option<Ge3DPoint>) {
+pub(super) fn travel(step: &mut DisasterStep<'_>, from: Option<Ge3DPoint>, sim_world: &mut crate::World) {
     if step.links.mCasterUnit == 0 {
         step.fields.mFloatPlaceHolder2 = 0.;
         return;
     }
-    set_area(step);
+    set_area(step, sim_world);
     if let Some(from) = from {
         step.fields.mFloatPlaceHolder2 = from.distance_to(step.links.mTargetLocation) / step.class.quake_source_speed;
     }
 }
 
-pub(super) fn cracks(step: &mut DisasterStep<'_>, random: &ee_base::random::RandomStream) {
+pub(super) fn cracks(
+    step: &mut DisasterStep<'_>,
+    random: &ee_base::random::RandomStream,
+    sim_world: &mut crate::World,
+) {
     if step.capture {
-        OrderObservation::Cracks.emit(step.owner);
+        OrderObservation::Cracks.emit(step.owner, sim_world);
     }
-    set_area(step);
+    set_area(step, sim_world);
     let from = step.links.mTargetLocation;
     let count = step.class.crack_count;
     let spacing = TAU / count as f32;
@@ -71,12 +75,17 @@ pub(super) fn cracks(step: &mut DisasterStep<'_>, random: &ee_base::random::Rand
         let to = Ge3DPoint::new(from.x + offset.x, offset.y + from.y, 0.);
         if graphic_effect != 0 {
             MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } })
-                .submit(step.owner);
+                .submit(step.owner, sim_world);
         }
     }
 }
 
-pub(super) fn camera(step: &mut DisasterStep<'_>, seconds: f32, random: &ee_base::random::RandomStream) {
+pub(super) fn camera(
+    step: &mut DisasterStep<'_>,
+    seconds: f32,
+    random: &ee_base::random::RandomStream,
+    sim_world: &mut crate::World,
+) {
     let class = step.class;
     let (volume, minimum) = if step.fields.mBoolPlaceHolder1 {
         (class.quake_quake_volume, class.quake_quake_minimum_factor)
@@ -90,14 +99,14 @@ pub(super) fn camera(step: &mut DisasterStep<'_>, seconds: f32, random: &ee_base
         timer -= class.quake_shake_interval;
         let value = random.generate();
         if step.capture {
-            OrderObservation::RandomGenerate(value).emit(step.owner);
+            OrderObservation::RandomGenerate(value).emit(step.owner, sim_world);
         }
         Some([value * TAU - PI, class.quake_shake as f32 * seconds])
     } else {
         None
     };
     OrderMedia::QuakeCamera { handle: step.handle, volume, minimum, falloff: class.quake_falloff, shake }
-        .emit(step.owner);
+        .emit(step.owner, sim_world);
     step.fields.mFloatPlaceHolder1 = timer;
 }
 
@@ -133,9 +142,9 @@ mod tests {
         }
     }
 
-    fn source(step: &mut DisasterStep<'_>) {
+    fn source(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
         let from = step.owner.update(|world| launch(world, &step.links, step.class.effects[1]));
-        travel(step, from);
+        travel(step, from, sim_world);
     }
 
     fn beam(graphic_effect: u64, from: Ge3DPoint, to: Ge3DPoint) -> Output {
@@ -147,6 +156,7 @@ mod tests {
 
     #[test]
     fn standalone_source_uses_complex_part_and_three_dimensional_distance() {
+        let sim_world = &mut crate::World::new();
         let mut world = World::new();
         let mut head = Box::new(Unit::new(true));
         head.physical_model.location.m[0][3] = 4.;
@@ -163,18 +173,19 @@ mod tests {
         let to = Ge3DPoint::new(7., 5., 2.);
         links.mTargetLocation = to;
         let mut step = DisasterStep::fixture(&store, &class, links);
-        source(&mut step);
+        source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 2.5);
         assert_eq!(step.links.mRectangle, GeRectangle { left: 4., right: 10., top: 2., bottom: 8. });
         assert_eq!(store.update(World::take_outputs).unwrap(), [beam(12, Ge3DPoint::new(4., 5., 6.), to)]);
         step.links.mCasterUnit = 0;
-        source(&mut step);
+        source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 0.);
         assert!(store.update(World::take_outputs).is_none());
     }
 
     #[test]
     fn source_graphic_can_remove_the_caster_before_travel_time_is_committed() {
+        let sim_world = &mut crate::World::new();
         struct Retire {
             store: WorldStore,
             key: crate::ids::UnitId,
@@ -186,10 +197,16 @@ mod tests {
         }
         impl OutputSink for Retire {
             fn deliver(&self, batch: OutputBatch<'_>) {
+                self.store.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
                 assert_eq!(batch.into_records(), [beam(12, Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]);
-                self.store.update(|world| {
-                    world.units_mut().remove(self.key).unwrap();
-                });
+                {
+                    let world = &mut *sim_world;
+                    {
+                        world.units_mut().remove(self.key).unwrap();
+                    }
+                };
             }
         }
         let mut world = World::new();
@@ -203,13 +220,14 @@ mod tests {
         links.mCasterUnit = caster as usize;
         links.mTargetLocation = Ge3DPoint::new(0., 6., 8.);
         let mut step = DisasterStep::fixture(&scene, &class, links);
-        source(&mut step);
+        source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 5.);
         assert!(scene.store.inspect(|world| world.units().get(key).is_none()));
     }
 
     #[test]
     fn absent_graphics_and_camera_do_not_suppress_draws() {
+        let sim_world = &mut crate::World::new();
         let store = WorldStore::new(World::new());
         let class = ClassSnapshot { crack_count: 3, quake_shake_interval: 0.5, ..Default::default() };
         let stream = ee_base::random::RandomStream::default();
@@ -217,8 +235,8 @@ mod tests {
         let random = ee_base::random::RandomStream::default();
         random.set_seed(17);
         stream.set_seed(17);
-        cracks(&mut step, &stream);
-        camera(&mut step, 1., &stream);
+        cracks(&mut step, &stream, sim_world);
+        camera(&mut step, 1., &stream, sim_world);
         for _ in 0..7 {
             random.generate();
         }
@@ -228,6 +246,7 @@ mod tests {
 
     #[test]
     fn cracks_consume_two_draws_each_then_shake_crosses_only_one_interval() {
+        let sim_world = &mut crate::World::new();
         let scene = Scene { store: WorldStore::new(World::new()), outputs: Default::default() };
         let class = ClassSnapshot {
             effects: [15, 0, 0, 0],
@@ -251,11 +270,11 @@ mod tests {
         stream.set_seed(361);
         let random = ee_base::random::RandomStream::default();
         random.set_seed(361);
-        camera(&mut step, 0.5, &stream);
+        camera(&mut step, 0.5, &stream, sim_world);
         assert_eq!(stream.seed(), 361);
-        cracks(&mut step, &stream);
+        cracks(&mut step, &stream, sim_world);
         step.fields.mBoolPlaceHolder1 = true;
-        camera(&mut step, 1., &stream);
+        camera(&mut step, 1., &stream, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder1, 1.);
         let mut rotation = GeTransformation::IDENTITY;
         let mut crack = || {

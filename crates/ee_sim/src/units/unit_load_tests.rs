@@ -59,7 +59,7 @@ impl crate::units::save_prim::SaveIo for File {
     }
 }
 impl crate::units::dop_load::Restore for File {
-    fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
+    fn edit(&mut self, edit: crate::units::dop_records::UnitEdit, _sim_world: &mut crate::World) {
         edit.apply(self.loaded.get_or_insert_with(|| Box::new(crate::world::Unit::new(true))));
     }
 }
@@ -70,23 +70,23 @@ impl File {
     }
 }
 impl Loader for File {
-    fn restore_pose(&mut self, pose: SavedPose) {
+    fn restore_pose(&mut self, pose: SavedPose, _sim_world: &mut crate::World) {
         self.update(|u| {
             u.physical_model.scale = pose.scale;
             pose.install(u);
         })
     }
-    fn release_attacker(&mut self) {
+    fn release_attacker(&mut self, _sim_world: &mut crate::World) {
         self.update(|u| u.complex.mLastAttacker = None)
     }
-    fn release_owner(&mut self) {
+    fn release_owner(&mut self, _sim_world: &mut crate::World) {
         self.update(|u| u.complex.mOwner = None)
     }
     fn waypoints(&mut self, _: &mut crate::units::waypoints::EeUnitsWaypoints) -> i32 {
         self.sections.push("waypoints");
         0
     }
-    fn goal_queues(&mut self) -> i32 {
+    fn goal_queues(&mut self, _sim_world: &mut crate::World) -> i32 {
         self.sections.push("goals");
         0
     }
@@ -99,7 +99,7 @@ impl Loader for File {
         *v = self.projectile;
         0
     }
-    fn location(&mut self) -> i32 {
+    fn location(&mut self, _sim_world: &mut crate::World) -> i32 {
         0
     }
     fn orientation(&mut self, v: &mut GeOrientation) -> i32 {
@@ -114,7 +114,7 @@ impl Loader for File {
         *v = self.color;
         0
     }
-    fn path(&mut self) -> i32 {
+    fn path(&mut self, _sim_world: &mut crate::World) -> i32 {
         0
     }
 }
@@ -290,6 +290,7 @@ fn saved(inp: &EeUnitsUnitSaveIn) -> File {
 
 #[test]
 fn a_load_reads_back_what_the_save_wrote() {
+    let sim_world = &mut crate::World::new();
     let mut f = saved(&NOW);
     let (rts, _, cx) = records();
     let mut r2 = EeUnitsRtsUnitFields { mIsEditorSelected: true, ..Default::default() };
@@ -297,7 +298,7 @@ fn a_load_reads_back_what_the_save_wrote() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world), 0);
     assert_eq!(r2, EeUnitsRtsUnitFields { mIsEditorSelected: false, ..rts });
     assert_eq!((u2.mResourceType, u2.mResourceAmount), (2, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
@@ -323,6 +324,7 @@ fn a_load_reads_back_what_the_save_wrote() {
 
 #[test]
 fn a_failed_read_goes_on_at_the_original_labels() {
+    let sim_world = &mut crate::World::new();
     // the height fails: on at LoadFlags (the conversion start time is the next read), whose reads then run dry
     let full = saved(&NOW);
     // the reads before the height: the base unit's 6 and the unit's 4, the three queues' counts, the firing flag, the scale, the frame, the
@@ -333,7 +335,7 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut u2 = EeUnitsUnitFields::default();
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
-    complex_load_rest(&mut f, &mut c2, &NOW, base, None);
+    complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world);
     // On height failure, the flags tail starts with conversion time.
     assert_eq!(f.log[height_at], "u32");
     assert_eq!(c2.mVelocity, 0.0);
@@ -341,13 +343,14 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut f = File::default();
     let mut c3 = EeUnitsComplexUnitFields { mIsSpecialAttack: true, mSight: 2.0, ..Default::default() };
     let old = EeUnitsUnitSaveIn { major: 0, minor: 0xe0, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7, None), 7);
+    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7, None, sim_world), 7);
     assert!(f.log.is_empty());
     assert!(!c3.mIsSpecialAttack && c3.mSight == 0.0 && c3.mPlanetID == 0);
 }
 
 #[test]
 fn old_saves_take_their_eras_reads() {
+    let sim_world = &mut crate::World::new();
     // 0x1b: the legacy flags instead of the opacity and the cloak; none of the late versions' reads
     let old = EeUnitsUnitSaveIn { major: 0, minor: 0x1b, ..Default::default() };
     let mut f = File::default();
@@ -355,7 +358,7 @@ fn old_saves_take_their_eras_reads() {
         f.data.push_back((1, 0, 1));
     }
     let mut c = EeUnitsComplexUnitFields { mOpacity: 0.5, mFormationRank: 9, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0, None), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0, None, sim_world), 0);
     assert_eq!(c.mOpacity, 0.5);
     assert_eq!(c.mFormationRank, 9);
     assert!(!c.mIsCloaked && !c.mIsFoundation);
@@ -436,7 +439,7 @@ fn rts_load_normalizes_noncanonical_flag_bytes_before_views_read_them() {
 
 /// Supply a hand-edited save to the real loader before passing the flag to
 /// view fixtures. Writing a noncanonical byte into a Rust bool is invalid.
-pub(crate) fn loaded_built_flag(true_byte: u8) -> bool {
+pub(crate) fn loaded_built_flag(true_byte: u8, sim_world: &mut crate::World) -> bool {
     let mut file = saved(&NOW);
     for (_, _, byte) in &mut file.data {
         if *byte == 1 {
@@ -448,7 +451,7 @@ pub(crate) fn loaded_built_flag(true_byte: u8) -> bool {
     let mut complex = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut file, &mut rts, &mut unit);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base, None), 0);
+    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base, None, sim_world), 0);
     complex.mIsBuilt
 }
 
@@ -474,11 +477,12 @@ fn queue_load_stops_before_overflow_after_failure() {
     let mut steps = Vec::new();
     let status = load_queues(
         &mut f,
-        |_, step| {
+        &mut world,
+        |_, step, world| {
             steps.push(step.next);
-            step.apply(&mut world, unit)
+            step.apply(world, unit)
         },
-        |_, queue| {
+        |_, queue, _sim_world| {
             let q = queue.expect("no overflow reads after failure");
             q.goals.push(9);
             if q.goals[0] == 1 {
@@ -511,9 +515,10 @@ fn unit_at_depth(depth: u8) -> Box<Unit> {
 
 #[test]
 fn arena_load_preserves_fields_across_complex_callbacks() {
+    let sim_world = &mut crate::World::new();
     let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW), 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW, sim_world), 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -537,12 +542,13 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
 
 #[test]
 fn base_fields_share_one_edit_and_stop_at_each_short_read() {
+    let sim_world = &mut crate::World::new();
     struct Header {
         world: crate::World,
         visits: usize,
     }
     impl crate::units::eu_more::UnitRecords for Header {
-        fn records<R>(&mut self, load: impl FnOnce(&mut crate::World) -> R) -> R {
+        fn records<R>(&mut self, load: impl FnOnce(&mut crate::World) -> R, _sim_world: &mut crate::World) -> R {
             self.visits += 1;
             load(&mut self.world)
         }
@@ -557,7 +563,7 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
         unit.unit.mHitPoints = 91;
         unit.unit.mResourceAmount = 43;
         let (id, handle) = arena.world.units_mut().insert(unit, false);
-        let status = load_with(&mut stream, &mut arena, handle, &NOW);
+        let status = load_with(&mut stream, &mut arena, handle, &NOW, sim_world);
         assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
         assert!(arena.world.fixups.is_empty());
         let unit = arena.world.units().get(id).unwrap();
@@ -574,13 +580,14 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
 
 #[test]
 fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
+    let sim_world = &mut crate::World::new();
     for depth in 0..=2 {
         let mut world = crate::World::new();
         let (id, handle) = world.units_mut().insert(unit_at_depth(depth), false);
         let before = world.units().get(id).unwrap();
         let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
         let mut file = saved(&NOW);
-        assert_eq!(load_with(&mut file, &mut world, handle, &NOW), 0);
+        assert_eq!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
         let after = world.units().get(id).unwrap();
         assert_eq!(after.rts.mTileX, 40);
         assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
@@ -590,6 +597,7 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
 
 #[test]
 fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
+    let sim_world = &mut crate::World::new();
     let mut file = saved(&NOW);
     let floats: Vec<_> = file.data.iter().map(|&(_, bits, _)| bits).collect();
     let contact = [1.25_f32, -2.5, 3.75].map(f32::to_bits);
@@ -600,13 +608,14 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
     let mut unit = unit_at_depth(2);
     unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
     let (id, handle) = world.units_mut().insert(unit, false);
-    assert_ne!(load_with(&mut file, &mut world, handle, &NOW), 0);
+    assert_ne!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
     let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
     assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
 }
 
 #[test]
 fn live_contacts_are_staged_only_after_the_last_id_is_read() {
+    let sim_world = &mut crate::World::new();
     for complete in [false, true] {
         let mut world = crate::World::new();
         let (_, handle) = world.units_mut().insert(unit_at_depth(2), false);
@@ -618,7 +627,7 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
             file.data.push_back((72, 0, 0));
         }
         let input = EeUnitsUnitSaveIn { live_state: 1, running_state: 1, ..NOW };
-        let status = load_with(&mut file, &mut world, handle, &input);
+        let status = load_with(&mut file, &mut world, handle, &input, sim_world);
         assert_eq!(status == 0, complete);
         assert!(file.data.is_empty());
         if complete {
@@ -648,6 +657,7 @@ fn turret_load_keeps_decoded_angles_and_zeroes_unread_slots() {
 
 #[test]
 fn short_effect_read_seeds_from_the_record_after_reentry() {
+    let sim_world = &mut crate::World::new();
     struct Reader {
         unit: u64,
         first: bool,
@@ -670,17 +680,18 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
     let handle = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(true)), false).1);
     let mut records = crate::units::eu_more::Game;
     let mut cx = ArenaUnit { records: &mut records, handle };
-    assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx), 4);
+    assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx, sim_world), 4);
     assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.mHealEffect.mValue), Some(0xabcd_0013));
 }
 
 #[test]
 fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
-    fn read(words: &[i64]) -> SavedPose {
+    let sim_world = &mut crate::World::new();
+    fn read(words: &[i64], sim_world: &mut crate::World) -> SavedPose {
         let mut f = File::default();
         f.data.extend(words.iter().map(|&word| (word, 0, 0)));
         let mut rd = R { host: &mut f, value: 13, fraction: 0., flag: 0, state: 0, minor: NOW.minor };
-        let (status, pose) = read_pose(&mut rd, &mut EeUnitsComplexUnitFields::default(), 2.);
+        let (status, pose) = read_pose(&mut rd, &mut EeUnitsComplexUnitFields::default(), 2., sim_world);
         assert_eq!(status, 1);
         pose
     }
@@ -688,7 +699,7 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     u.pending_load_refs_mut().next_part = 555;
-    let pose = read(&[7, -2, 3, 0, 42]);
+    let pose = read(&[7, -2, 3, 0, 42], sim_world);
     assert_eq!(pose.action, None);
     assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
     let u = world.units().get_by_handle(unit).unwrap();
@@ -697,8 +708,8 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
     let links = u.pending_load_refs().unwrap();
     assert_eq!((links.patrol_group, links.previous_part, links.next_part), (42, 42, 555));
 
-    assert_eq!(read(&[7, -2, 3, 0, 42, 43, 44, 45, 46]).action, Some(0));
-    let failed_frame = read(&[]);
+    assert_eq!(read(&[7, -2, 3, 0, 42, 43, 44, 45, 46], sim_world).action, Some(0));
+    let failed_frame = read(&[], sim_world);
     assert_eq!(failed_frame.frame, 13);
     assert_eq!(failed_frame.collision, None);
 }

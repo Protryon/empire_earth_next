@@ -17,22 +17,23 @@ pub(crate) enum Table {
 }
 
 pub(crate) fn load(
-    mut find: impl FnMut(&CStr, &mut FileHandle) -> i64,
-    mut install: impl FnMut(Table, FileHandle) -> i32,
+    mut find: impl FnMut(&CStr, &mut FileHandle, &mut ee_sim::World) -> i64,
+    mut install: impl FnMut(Table, FileHandle, &mut ee_sim::World) -> i32,
     mut release: impl FnMut(FileHandle),
     mut verify: impl FnMut(u32, &[u8]),
+    sim_world: &mut ee_sim::World,
 ) {
     for (table, name, line) in [(Table::Hud, c"DB\\dbuiforms.dat", 1089), (Table::Hotkeys, c"DB\\dbuihotkey.dat", 1127)]
     {
         let mut file = FileHandle::NULL;
-        if find(name, &mut file) != 0 {
+        if find(name, &mut file, sim_world) != 0 {
             verify(line, b"theResult == keseOK");
         }
         if file.is_null() {
             verify(line + 1, b"theDbFile != NULL");
             continue;
         }
-        if install(table, file) != 0 && table == Table::Hud {
+        if install(table, file, sim_world) != 0 && table == Table::Hud {
             verify(1092, b"theResult == keseOK");
         }
         release(file);
@@ -116,21 +117,23 @@ mod tests {
 
     #[test]
     fn loads_only_the_hud_and_hotkeys_in_that_order() {
+        let sim_world = &mut ee_sim::World::new();
         let mut names = Vec::new();
         let mut installed = Vec::new();
         let mut released = Vec::new();
         load(
-            |name, file| {
+            |name, file, _| {
                 names.push(name.to_owned());
                 *file = FileHandle::from_raw(names.len());
                 0
             },
-            |table, file| {
+            |table, file, _| {
                 installed.push((table, file.raw()));
                 0
             },
             |file| released.push(file.raw()),
             |_, _| panic!("unexpected verification"),
+            sim_world,
         );
         assert_eq!(
             names.iter().map(|s| s.as_c_str()).collect::<Vec<_>>(),
@@ -142,23 +145,26 @@ mod tests {
 
     #[test]
     fn missing_files_are_verified_without_touching_an_invalid_handle() {
+        let sim_world = &mut ee_sim::World::new();
         let mut lines = Vec::new();
-        load(|_, _| 5, |_, _| panic!("no file"), |_| panic!("no file"), |line, _| lines.push(line));
+        load(|_, _, _| 5, |_, _, _| panic!("no file"), |_| panic!("no file"), |line, _| lines.push(line), sim_world);
         assert_eq!(lines, [1089, 1090, 1127, 1128]);
     }
 
     #[test]
     fn failed_hud_load_verifies_and_releases_the_file() {
+        let sim_world = &mut ee_sim::World::new();
         let mut lines = Vec::new();
         let mut released = Vec::new();
         load(
-            |_, file| {
+            |_, file, _| {
                 *file = FileHandle::from_raw(96);
                 0
             },
-            |table, _| i32::from(table == Table::Hud),
+            |table, _, _| i32::from(table == Table::Hud),
             |file| released.push(file.raw()),
             |line, _| lines.push(line),
+            sim_world,
         );
         assert_eq!(lines, [1092]);
         assert_eq!(released, [96, 96]);

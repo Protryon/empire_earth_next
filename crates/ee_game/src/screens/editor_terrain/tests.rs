@@ -14,7 +14,14 @@ impl Rec {
 }
 
 impl SeplHost for Rec {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(
+        &mut self,
+        op: u32,
+        p: [usize; 3],
+        i: &mut [i32; 4],
+        f: &mut [f32; 4],
+        _sim_world: &mut ee_sim::World,
+    ) -> i32 {
         match op {
             EE_SCREENS_SEEL_OP_MOUSE => {
                 *f = [5.0, 6.0, 0.0, 0.0];
@@ -70,20 +77,21 @@ fn palette_rows_keep_the_canvas_and_script_positions() {
 
 #[test]
 fn palette_publishes_tinted_selection_and_keeps_the_preview_on_leave() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let mut tab = tab(&mut h);
     tab.load_palette(|_| Default::default(), |index| vec![[(index * 16) as f32 / 48.; 3]; 8]);
     tab.load_previews(|_| Some(ee_iced::Rgba { width: 1, height: 1, pixels: vec![255; 4] }));
     assert!(tab.model.lock().terrain_preview.is_none());
-    tab.enter(&mut h);
+    tab.enter(&mut h, sim_world);
     let initial = tab.model.lock().terrain_preview.clone().unwrap();
     assert_eq!(initial.corners, [[32. / 48.; 3]; 4]);
-    tab.pick_type(&mut h, 2);
+    tab.pick_type(&mut h, 2, sim_world);
     assert_eq!(tab.model.lock().terrain_preview.as_ref().unwrap().corners, [[16. / 48.; 3]; 4]);
     tab.pick_colour(2);
     let last = tab.model.lock().terrain_preview.clone().unwrap();
     assert_eq!(last.corners, [[1.; 3]; 4]);
-    tab.leave(&mut h);
+    tab.leave(&mut h, sim_world);
     let model = tab.model.lock();
     assert!(!model.terrain_active);
     assert_eq!(model.terrain_preview.as_ref(), Some(&last));
@@ -93,19 +101,20 @@ fn palette_publishes_tinted_selection_and_keeps_the_preview_on_leave() {
 /// colour type, else the terrain's own type as a line (id 0 past the list), centred; none without a type.
 #[test]
 fn paint_action_follows_the_radios_and_lists() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let t = tab(&mut h);
     t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
     assert_eq!(t.paint_action(), (PaintAction::Bulldozer, Some(false)));
     t.model.lock().terrain = TerrainSelection::default();
     assert_eq!(t.paint_action(), (PaintAction::None, None));
-    t.pick_type(&mut h, 0);
+    t.pick_type(&mut h, 0, sim_world);
     t.pick_colour(2);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(7, 3), Some(true)));
-    t.select_terrain(&mut h, 1);
+    t.select_terrain(&mut h, 1, sim_world);
     t.model.lock().terrain.colour = None;
     assert_eq!(t.paint_action(), (PaintAction::Terrain(8, 0), Some(true)));
-    t.select_terrain(&mut h, 2);
+    t.select_terrain(&mut h, 2, sim_world);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 2), Some(true)));
     h.log.clear();
     assert_eq!(t.begin_paint(), PaintAction::Terrain(9, 2));
@@ -121,16 +130,17 @@ fn paint_action_follows_the_radios_and_lists() {
 /// `Check` shows or hides the five controls.
 #[test]
 fn mouse_and_check() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let t = tab(&mut h);
     h.log.clear();
-    t.update(&mut h);
+    t.update(&mut h, sim_world);
     assert_eq!(h.log[0], "906 0x50 0x0 [1, 1, 0, 0] [5.0, 6.0, 0.0, 0.0]");
     t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
-    t.mouse_move(&mut h, [1.0, 2.0]);
+    t.mouse_move(&mut h, [1.0, 2.0], sim_world);
     assert_eq!(h.log[1], "906 0x50 0x0 [1, 0, 0, 0] [1.0, 2.0, 0.0, 0.0]");
     h.current = false;
-    t.update(&mut h);
+    t.update(&mut h, sim_world);
     assert_eq!(h.log.len(), 2);
     let hidden = TerrainRow::ALL
         .into_iter()
@@ -143,17 +153,18 @@ fn mouse_and_check() {
 
 #[test]
 fn model_picks_publish_terrain_and_colour_without_reading_controls() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let form = crate::screens::editor_form::EditorForm::new(0x50, Default::default());
     let t = TerrainTab::from_tables(tables(), 0x50, form.model.clone());
     h.log.clear();
-    t.pick_type(&mut h, 2);
+    t.pick_type(&mut h, 2, sim_world);
     let selection = form.snapshot().terrain;
     assert_eq!(selection.kind, Some(2));
     assert_eq!(selection.colour, Some(0));
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 1), Some(true)));
     t.pick_colour(2);
-    t.pick_type(&mut h, u32::MAX);
+    t.pick_type(&mut h, u32::MAX, sim_world);
     t.pick_colour(u32::MAX);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 3), Some(true)));
     assert_eq!(h.log.len(), 2);
@@ -165,11 +176,12 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
 
 #[test]
 fn palette_follows_the_paint_tables_instead_of_control_handles() {
+    let sim_world = &mut ee_sim::World::new();
     let mut t = tab(&mut Rec::new());
     t.load_palette(|table| (format!("{table:x}"), String::new()), |index| vec![[(index * 16) as f32; 3]]);
     assert_eq!(t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["100", "200", "300"]);
     assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
-    t.pick_type(&mut Rec::new(), 0);
+    t.pick_type(&mut Rec::new(), 0, sim_world);
     let selection = t.model.lock().terrain;
     assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "100");
     assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
@@ -177,6 +189,7 @@ fn palette_follows_the_paint_tables_instead_of_control_handles() {
 
 #[test]
 fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let mut index = 20;
     let t = TerrainTab::from_tables(tables(), 0x50, SharedEditorModel::default());
@@ -184,8 +197,8 @@ fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls()
     assert_eq!(index, 28);
     assert_eq!(t.sets, [1, 0, 0]);
     assert_eq!(t.model.lock().terrain.colour, Some(1));
-    t.enter(&mut h);
-    t.leave(&mut h);
+    t.enter(&mut h, sim_world);
+    t.leave(&mut h, sim_world);
     assert_eq!(h.log.len(), 2);
     assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{LOAD}, 7,")));
     assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{UNLOAD}, 7,")));

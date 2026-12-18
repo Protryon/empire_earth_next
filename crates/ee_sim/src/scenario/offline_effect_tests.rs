@@ -40,10 +40,16 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
     let mut day = 0.;
     let random = &owner.shared().random;
     random.set_seed(73);
-    assert_eq!(apply_offline(&owner, &mut rules, id, false, &mut day), Err(EffectError::UnsupportedAttribute(8)));
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut day, sim_world)),
+        Err(EffectError::UnsupportedAttribute(8))
+    );
     assert_eq!(random.seed(), 73);
     owner.update(|w| w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mPlayerAttribute = 0);
-    apply_offline(&owner, &mut rules, id, false, &mut day).unwrap();
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut day, sim_world))
+        .unwrap();
     let mut draws = ee_base::random::URandom::new(73);
     let selected = if draws.generate_int(0, 1) == 0 { 5 } else { 1 };
     let resource = [4, 5, 3, 2, 6][draws.generate_int(2, 6) as usize - 2];
@@ -71,7 +77,9 @@ fn all_resources_use_each_recipients_installed_seat_and_wrapping_arithmetic() {
         ..Default::default()
     });
     owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().saved.mResourceCaps[4] = i32::MIN);
-    apply_offline(&owner, &mut rules, id, false, &mut 0.).unwrap();
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
+        .unwrap();
     owner.inspect(|world| {
         for (slot, p) in world.players() {
             let stone = if slot.raw() == 5 { i32::MAX } else { -1 };
@@ -95,8 +103,14 @@ fn resetting_a_trigger_uses_only_the_manager_that_owns_the_effect() {
     });
     let mut other = rules;
     other.manager = owner.update(|w| w.scenario_mut().new_manager());
-    assert_eq!(apply_offline(&owner, &mut other, id, false, &mut 0.), Err(EffectError::MissingEffect));
-    apply_offline(&owner, &mut rules, id, false, &mut 0.).unwrap();
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| apply_offline(&owner, &mut other, id, false, &mut 0., sim_world)),
+        Err(EffectError::MissingEffect)
+    );
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
+        .unwrap();
     owner.inspect(|world| {
         let fields = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields;
         assert!(fields.mIsOn);
@@ -117,18 +131,23 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
         ..Default::default()
     });
     let owner = Arc::new(owner);
-    let weak = Arc::downgrade(&owner);
+
     let slot = PlayerId::new(1).unwrap();
     let random = &owner.shared().random;
-    random.set_trace(Some(Arc::new(move |_, _| {
-        weak.upgrade().unwrap().update(|w| {
-            let mut replacement = Box::new(Player::new());
-            replacement.rts.mPlayerID = 1;
-            replacement.saved.mResourceCaps.fill(80);
-            w.set_player(slot, replacement);
-        });
-    })));
-    apply_offline(owner.as_ref(), &mut rules, id, false, &mut 0.).unwrap();
+    random.set_trace_in(move |_, _, world: &mut crate::World| {
+        {
+            let w = &mut *world;
+            {
+                let mut replacement = Box::new(Player::new());
+                replacement.rts.mPlayerID = 1;
+                replacement.saved.mResourceCaps.fill(80);
+                w.set_player(slot, replacement);
+            }
+        };
+    });
+    (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(owner.as_ref(), &mut rules, id, false, &mut 0., sim_world))
+        .unwrap();
     random.set_trace(None);
     owner.inspect(|w| {
         let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
@@ -154,7 +173,9 @@ fn population_updates_copy_the_source_for_each_seat_and_use_the_installed_limit(
         world.player_mut(PlayerId::new(5).unwrap()).unwrap().fields.mShareBonus = 7;
         world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mObjects.push(42);
     });
-    apply_offline(&owner, &mut victory, id, false, &mut 0.).unwrap();
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut 0., sim_world))
+        .unwrap();
     owner.inspect(|world| {
         let store = world.scenario();
         let pending = store.manager(victory.manager).unwrap().lists.list(Pending);
@@ -192,7 +213,9 @@ fn tribute_and_statistics_share_the_session_timeline() {
             e.mPlayerAttributeMode = mode;
             e.mPlayerAttributeAmount = amount;
         });
-        apply_offline(&owner, &mut victory, id, false, &mut 0.).unwrap();
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut 0., sim_world))
+            .unwrap();
     }
     owner.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -218,7 +241,9 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
         owner.update(|world| {
             world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mCycleTime = cycle
         });
-        apply_offline(&owner, &mut victory, id, false, &mut phase).unwrap();
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut phase, sim_world))
+            .unwrap();
         let clock = owner.shared().clock.saved();
         assert_eq!(clock.mTimeOfDayRuns, cycle > 0);
         assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
@@ -227,6 +252,7 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
 
 #[test]
 fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_by_seat() {
+    let sim_world = &mut crate::World::new();
     let (owner, mut victory, id) =
         fixture(EeScenarioEffectFields { mType: 2, mPlayer: 3, mPlayerAction: 9, ..Default::default() });
     let mut day = 0.;
@@ -247,7 +273,7 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
     let mut rng = ee_base::random::URandom::new(41);
     for slot in [1, 5] {
         let resource = [4, 5, 3, 2, 6][rng.generate_int(2, 6) as usize - 2];
-        let effect = call.run(&owner, &owner.shared(), inputs).unwrap();
+        let effect = call.run(&owner, &owner.shared(), inputs, sim_world).unwrap();
         assert_eq!(random.seed(), rng.seed);
         let next = owner.update(|world| {
             let next = effect.advance(world, &mut victory, &mut day, inputs, None).unwrap();
@@ -267,10 +293,11 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
 
 #[test]
 fn a_weak_script_link_cannot_admit_an_independent_effect() {
+    let sim_world = &mut crate::World::new();
     let (owner, mut rules, id) = fixture(Default::default());
     let store = std::sync::Arc::new(owner);
     let weak = std::sync::Arc::downgrade(&store);
     let seed = store.shared().random.seed();
-    assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0.), Err(EffectError::MissingSession));
+    assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0., sim_world), Err(EffectError::MissingSession));
     assert_eq!(store.shared().random.seed(), seed);
 }

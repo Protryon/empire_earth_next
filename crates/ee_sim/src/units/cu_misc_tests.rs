@@ -45,7 +45,16 @@ impl CuHost for Mock {
         change.apply(&mut self.record);
     }
 
-    fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, _c: i64, f: &mut [f32; 4]) -> i64 {
+    fn record(
+        &mut self,
+        op: Trace,
+        unit: u64,
+        a: u64,
+        b: i64,
+        _c: i64,
+        f: &mut [f32; 4],
+        _sim_world: &crate::World,
+    ) -> i64 {
         assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b));
         if op == Trace::RandomPointAhead {
@@ -64,20 +73,21 @@ impl CuHost for Mock {
 }
 
 impl CuCargoHost for Mock {
-    fn find_placement(&mut self, _p: &Placement, _m: &mut [[f32; 4]; 4]) -> bool {
+    fn find_placement(&mut self, _p: &Placement, _m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
         unreachable!()
     }
 }
 
 #[test]
 fn taking_off_the_map_walks_the_parts_and_the_viewers() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::NextPart), 1, 2)
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::IdleOffMap), 0, 1);
-    take_off_map(&mut h, 1);
+    take_off_map(&mut h, 1, sim_world);
     assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts
     assert_eq!(h.count(Trace::PlayerViews), 4);
@@ -88,12 +98,13 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
 
 #[test]
 fn refresh_rechecks_selection_before_advancing_the_player_scan() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 1, 1)
         .answer(Trace::PlayerSelectedViews, 1, 1);
-    take_off_map(&mut h, 1);
+    take_off_map(&mut h, 1, sim_world);
     let changes: Vec<_> = h
         .log
         .into_iter()
@@ -158,6 +169,7 @@ fn the_water_state_by_level_or_kind() {
 
 #[test]
 fn load_media_copies_the_models_orbitals_and_wheels() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Model, 0, 30).answer(Trace::IsLandBuilding, 0, 1);
     h.components = Some(GraphicComponents {
         turrets: 2,
@@ -167,18 +179,18 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mTurretAngles = vec![3.0];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
-    finish_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false, sim_world);
     assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
     assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
     h.components = Some(GraphicComponents::default());
-    finish_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false, sim_world);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
-    finish_media(&mut h, 1, true);
+    finish_media(&mut h, 1, true, sim_world);
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
 }
 
@@ -198,15 +210,16 @@ fn repeating_a_disable_preserves_the_original_reason() {
 
 #[test]
 fn disabling_an_air_base_and_the_time_warp() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::IsAirBase, 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
-    set_disabled(&mut h, 1, true, 0x1a);
+    set_disabled(&mut h, 1, true, 0x1a, sim_world);
     assert!(h.log.contains(&(Trace::AtcRemoveAirport, 0, 2)));
     assert_eq!(h.count(Trace::SetTimeWarp), 1);
     let mut h = Mock::default();
-    set_disabled(&mut h, 1, false, 0);
+    set_disabled(&mut h, 1, false, 0, sim_world);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
 }
 
@@ -227,6 +240,7 @@ fn revealing_a_unit_clears_both_cloak_flags_and_clocks() {
 
 #[test]
 fn the_camouflage_clock() {
+    let sim_world = &mut crate::World::new();
     let base = || {
         Mock::default()
             .answer(Trace::HasCamouflage, 0, 1)
@@ -236,7 +250,7 @@ fn the_camouflage_clock() {
             .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.count(Trace::CamouflageSet), 1);
     assert_eq!(h.count(Trace::CamouflageTiming), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
@@ -246,33 +260,34 @@ fn the_camouflage_clock() {
         0,
         42,
     );
-    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77));
+    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77), sim_world);
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 1);
     assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert!(h.log.contains(&(Trace::SetU32C, 0, 42)));
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Current);
+    update_camouflage(&mut h, 1, CamouflageCommand::Current, sim_world);
     assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
 #[test]
 fn a_released_resource_calls_its_waiting_gatherer() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Gathered), 0, 9)
         .answer(Trace::Read(Query::GatheredValid), 0, 1)
         .answer(Trace::Read(Query::HasCommand), 0, 1)
         .answer(Trace::WaitingGatherer, 0, 8);
-    set_gathered_resource(&mut h, 1, 7);
+    set_gathered_resource(&mut h, 1, 7, sim_world);
     assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert!(h.ops().ends_with(&[Trace::Link(Link::GatheredResource), Trace::ReferenceOther, Trace::SetGathering]));
@@ -280,9 +295,10 @@ fn a_released_resource_calls_its_waiting_gatherer() {
 
 #[test]
 fn play_effect_switches_the_research_media() {
+    let sim_world = &mut crate::World::new();
     let mut h =
         Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
-    play_effect(&mut h, 1, 100000);
+    play_effect(&mut h, 1, 100000, sim_world);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));
@@ -290,20 +306,21 @@ fn play_effect_switches_the_research_media() {
 
 #[test]
 fn halt_flee_link_and_clear() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
-    halt(&mut h, 1);
+    halt(&mut h, 1, sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
     let mut h = Mock::default().answer(Trace::RandomPointAhead, 0, 1);
-    flee_after_calamity(&mut h, 1, 0);
+    flee_after_calamity(&mut h, 1, 0, sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
     let mut h =
         Mock::default().answer(Trace::Read(Query::PreviousPart), 0, 4).answer(Trace::Read(Query::PreviousNext), 0, 1);
-    link_part(&mut h, 1, 6);
+    link_part(&mut h, 1, 6, sim_world);
     assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
     let mut h =
         Mock::default().sequence(Trace::FirstQueueLen, 0, &[2, 2, 2]).answer(Trace::Read(Query::HasClass), 0, 1);
-    clear_goal_queue(&mut h, 1, 0);
+    clear_goal_queue(&mut h, 1, 0, sim_world);
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
 }

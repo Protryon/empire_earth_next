@@ -9,18 +9,29 @@ pub(super) fn building(category: u32) -> bool {
     crate::units::cls_dispatch::is_building(category as usize)
 }
 
-pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
+pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    crate::units::cu_misc::clear_goal_queue(
+        &mut crate::units::cu_body::game::Game::for_owner(owner),
+        unit,
+        0,
+        sim_world,
+    );
 }
 /// StartAction can replace the unit's class. Resolve it after the action,
 /// then release the read before notifying the class.
-pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, action: i64) {
+pub(crate) fn start_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    action: i64,
+    sim_world: &mut crate::World,
+) {
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         unit,
         action as i32 as i64,
+        sim_world,
     );
-    crate::units::uck_kinds::game::current_action(owner, unit, false);
+    crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
 }
 
 use super::Owner;

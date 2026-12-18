@@ -29,32 +29,35 @@ fn shot(category: u32, height: f32) -> (crate::World, u64, u64) {
 
 #[test]
 fn a_projectile_above_the_ground_has_not_hit() {
+    let sim_world = &mut crate::World::new();
     let (world, class, unit) = shot(9, 3.);
     let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
     assert_eq!(result.input.tile_height, 1.);
     let mut h = Mock::default();
-    assert!(!result.apply(&mut h));
+    assert!(!result.apply(&mut h, sim_world));
     assert_eq!(h.shots.events, [Event::Capture(false)]);
 }
 
 #[test]
 fn a_projectile_on_the_ground_attacks_after_capture() {
+    let sim_world = &mut crate::World::new();
     let (world, class, unit) = shot(9, 0.5);
     let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
     let mut h = Mock::default();
-    assert!(result.apply(&mut h));
+    assert!(result.apply(&mut h, sim_world));
     assert_eq!(h.shots.events, [Event::Capture(false), Event::Attack([4.5, 5.5, 1.])]);
 }
 
 #[test]
 fn water_tests_capture_cbwi_and_skip_torpedoes() {
+    let sim_world = &mut crate::World::new();
     for category in [9, 11, 12] {
         let (world, class, unit) = shot(category, 1.);
         let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, true) else { panic!() };
         assert_eq!(result.input.bomb, i32::from(category == 11));
         assert_eq!(result.input.flight_time, if category == 12 { 0 } else { 2000 });
         let mut h = Mock::default();
-        assert!(!result.apply(&mut h));
+        assert!(!result.apply(&mut h, sim_world));
         assert_eq!(h.shots.events, [Event::Capture(true)]);
     }
     let (world, class, unit) = shot(0x14, 1.);

@@ -78,19 +78,17 @@ fn number(owner: &dyn GameWorld, unit: u64) -> u32 {
 }
 
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
-    pub(in crate::tech) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
-        let unit = number(self.owner, unit);
+    pub(in crate::tech) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64, sim_world: &mut crate::World) {
+        let unit = unit_in(sim_world, unit).id / 0x11;
         self.io.log().push(format!("infect {unit}"));
     }
-    pub(super) fn cure(&mut self, _helper: &EeContagionHelper, unit: u64, flags: u32) {
-        let unit = self.owner.update(|world| {
-            mark(world.units_mut(), unit, flags, false);
-            unit_in(world, unit).id / 0x11
-        });
+    pub(super) fn cure(&mut self, _helper: &EeContagionHelper, unit: u64, flags: u32, sim_world: &mut crate::World) {
+        mark(sim_world.units_mut(), unit, flags, false);
+        let unit = unit_in(sim_world, unit).id / 0x11;
         self.io.log().push(format!("cure {unit}"));
     }
-    pub(super) fn apply(&mut self, _functor: u64, unit: u64, _calamity: u64, elapsed: f32) {
-        let unit = number(self.owner, unit);
+    pub(super) fn apply(&mut self, _functor: u64, unit: u64, _calamity: u64, elapsed: f32, world: &crate::World) {
+        let unit = unit_in(world, unit).id / 0x11;
         self.io.log().push(format!("apply {unit} {elapsed}"));
     }
     pub(super) fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
@@ -117,10 +115,10 @@ impl ContagionIo for Log {
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         calamity + 100
     }
-    fn calamity_dump(&mut self, calamity: u64, _file: FileHandle) {
+    fn calamity_dump(&mut self, calamity: u64, _file: FileHandle, _sim_world: &mut crate::World) {
         self.text += &format!("[calamity {calamity}]\n");
     }
-    fn text(&mut self, _file: FileHandle, text: &str) {
+    fn text(&mut self, _file: FileHandle, text: &str, _sim_world: &mut crate::World) {
         self.text += text;
     }
     fn number(&mut self, _file: FileHandle, number: ContagionNumber<'_>) -> i32 {
@@ -186,19 +184,19 @@ fn a_helper_holds_live_units_once_and_releases_them_with_a_cure() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    let id = m.create(&mut w, 50, 9, u[0]);
+    let id = arena.update(|sim_world| m.create(&mut w, 50, 9, u[0], sim_world));
     assert_eq!(id, 1);
     let h = m.helper_mut(1).unwrap();
-    assert!(h.add_unit(&mut w, u[1], true));
-    assert!(!h.add_unit(&mut w, u[1], true), "held already");
-    assert!(!h.add_unit(&mut w, u[2], true), "dead");
-    assert!(h.add_unit(&mut w, u[3], false));
+    assert!(arena.update(|sim_world| h.add_unit(&mut w, u[1], true, sim_world)));
+    assert!(!arena.update(|sim_world| h.add_unit(&mut w, u[1], true, sim_world)), "held already");
+    assert!(!arena.update(|sim_world| h.add_unit(&mut w, u[2], true, sim_world)), "dead");
+    assert!(arena.update(|sim_world| h.add_unit(&mut w, u[3], false, sim_world)));
     assert_eq!(h.units, vec![u[0], u[1], u[3]]);
     assert_eq!(held(&arena, u[0]), (2, 0x20));
     assert_eq!(w.io.log, ["infect 1", "infect 2"]);
     assert_eq!(held(&arena, u[3]), (2, 0x20));
     w.io.log.clear();
-    assert!(m.destroy(&mut w, id));
+    assert!(arena.update(|sim_world| m.destroy(&mut w, id, sim_world)));
     assert!(m.helpers.is_empty());
     assert_eq!(w.io.log, ["cure 1", "cure 2", "cure 4"]);
     for unit in [u[0], u[1], u[3]] {
@@ -211,12 +209,18 @@ fn ids_go_on_from_the_last_and_a_loaded_game_keeps_its_helpers() {
     let arena = WorldStore::default();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    assert_eq!((m.create(&mut w, 0, 9, 0), m.create(&mut w, 0, 9, 0)), (1, 2));
+    assert_eq!(
+        (
+            arena.update(|sim_world| m.create(&mut w, 0, 9, 0, sim_world)),
+            arena.update(|sim_world| m.create(&mut w, 0, 9, 0, sim_world))
+        ),
+        (1, 2)
+    );
     m.calamity_indexes.push(0);
-    assert!(m.destroy(&mut w, 1));
+    assert!(arena.update(|sim_world| m.destroy(&mut w, 1, sim_world)));
     assert_eq!(m.helpers.len(), 2, "nothing is destroyed while the loaded game awaits its pointers");
     m.calamity_indexes.clear();
-    m.destroy(&mut w, 1);
+    arena.update(|sim_world| m.destroy(&mut w, 1, sim_world));
     assert_eq!(m.helper(1).map(|h| h.fields.mHelperID), None);
     assert!(m.helper(2).is_some());
 }
@@ -286,7 +290,7 @@ fn helper_callbacks_can_reenter_their_world_without_redirecting_other_sessions()
         assert_eq!(list, [9, 10]);
         assert_eq!(world.contagions.helper(id).unwrap().units, [u[0], u[1]]);
     });
-    assert!(destroy(&mut w, id));
+    assert!(a.update(|sim_world| destroy(&mut w, id, sim_world)));
     assert_eq!(w.io.log, ["infect 1", "infect 2", "cure 1", "cure 2"]);
     assert_eq!(b.inspect(|world| world.contagions.helper(id).unwrap().calamity), 8);
 }
@@ -339,8 +343,8 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    m.create(&mut w, 50, 2, u[0]);
-    m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false);
+    arena.update(|sim_world| m.create(&mut w, 50, 2, u[0], sim_world));
+    arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
     m.helper_mut(1).unwrap().fields.mTimeSinceLastSpread = 1.5;
     let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
     let archive = arena.inspect(|world| m.archive(world.units()));
@@ -350,11 +354,12 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
 
 #[test]
 fn the_dump_writes_the_helpers_their_units_and_calamities() {
+    let sim_world = &mut crate::World::new();
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    m.create(&mut w, 50, 9, u[1]);
-    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, FileHandle::NULL);
+    arena.update(|sim_world| m.create(&mut w, 50, 9, u[1], sim_world));
+    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, FileHandle::NULL, sim_world);
     assert_eq!(
         w.io.text,
         "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size 1\n\
@@ -369,17 +374,17 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    m.create(&mut w, 50, 40, u[0]);
-    m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false);
+    arena.update(|sim_world| m.create(&mut w, 50, 40, u[0], sim_world));
+    arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
     m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
-    m.create(&mut w, 50, 30, 0);
+    arena.update(|sim_world| m.create(&mut w, 50, 30, 0, sim_world));
     assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, FileHandle::NULL, true, &[30, 40]), 0);
     let words: Vec<u32> = w.io.file.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     assert_eq!(words[..7], [2, 1, 2, 0x11, 0x22, 1, 0], "count, the calamity index, the unit ids, the id, ...");
 
     let mut loaded = EeContagionManager::default();
     w.io.at = 0;
-    assert_eq!(loaded.load(&mut w, FileHandle::NULL, 0, 0x111, true), 0);
+    assert_eq!(arena.update(|sim_world| loaded.load(&mut w, FileHandle::NULL, 0, 0x111, true, sim_world)), 0);
     assert_eq!((loaded.next_id, loaded.calamity_indexes.clone()), (2, vec![1, 0]));
     assert_eq!(loaded.helper_mut(1).unwrap().unit_ids, vec![0x11, 0x22]);
     assert_eq!(loaded.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate, 2.5);
@@ -394,7 +399,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)) as *mut _;
     let records = crate::world::WorldView::fixture(&record).fixture_records();
     arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
-    loaded.restore(&mut w, &[0, 40]);
+    arena.update(|sim_world| loaded.restore(&mut w, &[0, 40], sim_world));
     assert_eq!(held(&arena, u[0]), (3, 0x20));
     assert_eq!(held(&arena, u[1]), (2, 0x20));
     assert_eq!(loaded.helpers.len(), 1);
@@ -408,7 +413,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
     let arena = WorldStore::default();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
-    m.create(&mut w, 50, 40, 0);
+    arena.update(|sim_world| m.create(&mut w, 50, 40, 0, sim_world));
     assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, FileHandle::NULL, false, &[]), 9);
 }
 
@@ -433,8 +438,8 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
-    h.add_unit(&mut w, u[0], false);
-    h.add_unit(&mut w, u[1], false);
+    arena.update(|sim_world| h.add_unit(&mut w, u[0], false, sim_world));
+    arena.update(|sim_world| h.add_unit(&mut w, u[1], false, sim_world));
     arena.update(|world| {
         let id = world.units().id_of_handle(u[1]).unwrap();
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
@@ -443,7 +448,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
-    h.update(&mut w, &skip, 10.0, &random);
+    arena.update(|sim_world| h.update(&mut w, &skip, 10.0, &random, sim_world));
     assert_eq!(random.seed(), 42);
     assert_eq!(w.io.log, ["event 10 0 0", "update 10", "event 5 17 0", "apply 1 10", "event 6 34 0", "cure 2"]);
     assert_eq!(h.units, vec![u[0]]);
@@ -453,7 +458,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     w.io.log.clear();
     let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, flags: 0 };
     w.nearby = vec![u[3], 0];
-    h.update(&mut w, &spread, 10.0, &random);
+    arena.update(|sim_world| h.update(&mut w, &spread, 10.0, &random, sim_world));
     let mut expected = ee_base::random::LcgRandom { seed: 42, ..Default::default() };
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
@@ -473,12 +478,14 @@ fn dead_part_removal_records_the_part_and_clears_only_its_complex_owners_helper_
         w.units_mut().get_mut(complex).unwrap().complex.mCalamityFlags = 0x80;
         w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mComplexUnit = Some(complex);
     });
-    assert!(helper.add_unit(&mut session, u[0], false));
+    assert!(arena.update(|sim_world| helper.add_unit(&mut session, u[0], false, sim_world)));
     assert_eq!(held(&arena, u[1]).1, 0xa0);
     arena.update(|w| w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mHitPoints = 0);
     session.io.log.clear();
     let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
-    helper.update(&mut session, &skip, 10., &ee_base::random::RandomStream::default());
+    arena.update(|sim_world| {
+        helper.update(&mut session, &skip, 10., &ee_base::random::RandomStream::default(), sim_world)
+    });
     assert_eq!(session.io.log, ["event 10 0 0", "update 10", "event 6 17 0", "cure 1"]);
     assert!(helper.units.is_empty());
     assert_eq!(held(&arena, u[0]), (1, 0));
@@ -553,14 +560,14 @@ fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
     for index in [0, 1, 3] {
-        assert!(h.add_unit(&mut w, u[index], false));
+        assert!(arena.update(|sim_world| h.add_unit(&mut w, u[index], false, sim_world)));
     }
     arena.update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().unit.mHitPoints = 0);
     let mut p = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
     let random = ee_base::random::RandomStream::default();
     h.fields.mTimeSinceLastSpread = 950.;
     h.fields.mTimeSinceLastUpdate = 50.;
-    h.update(&mut w, &p, 50., &random);
+    arena.update(|sim_world| h.update(&mut w, &p, 50., &random, sim_world));
     assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1000., 100.));
     assert_eq!(
         w.io.log,
@@ -576,12 +583,12 @@ fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next
         ]
     );
     w.io.log.clear();
-    h.update(&mut w, &p, 1., &random);
+    arena.update(|sim_world| h.update(&mut w, &p, 1., &random, sim_world));
     assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1., 0.));
     assert_eq!(w.io.log[0], "event 2 0 0");
     p.spread_time = 0;
     w.io.log.clear();
-    h.update(&mut w, &p, 0., &random);
+    arena.update(|sim_world| h.update(&mut w, &p, 0., &random, sim_world));
     assert_eq!(w.io.log[0], "event 2 0 0");
 }
 
@@ -590,7 +597,7 @@ fn candidates_are_recorded_in_order_before_any_new_infection() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
-    assert!(h.add_unit(&mut w, u[0], false));
+    assert!(arena.update(|sim_world| h.add_unit(&mut w, u[0], false, sim_world)));
     h.fields.mTimeSinceLastSpread = 100.;
     h.fields.mTimeSinceLastUpdate = 400.;
     arena.update(|world| {
@@ -605,7 +612,7 @@ fn candidates_are_recorded_in_order_before_any_new_infection() {
     };
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
-    h.update(&mut w, &p, 1., &random);
+    arena.update(|sim_world| h.update(&mut w, &p, 1., &random, sim_world));
     let mut expected = ee_base::random::LcgRandom { seed: 42, ..Default::default() };
     expected.generate();
     expected.generate();
@@ -638,11 +645,11 @@ fn a_missing_functor_set_rejects_candidates_before_the_draw() {
     arena.update(crate::app::unit_sets::clear_in);
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
-    assert!(h.add_unit(&mut w, u[0], false));
+    assert!(arena.update(|sim_world| h.add_unit(&mut w, u[0], false, sim_world)));
     w.nearby = vec![u[1]];
     let random = ee_base::random::RandomStream::default();
     random.set_seed(73);
-    h.update(&mut w, &EeContagionParams::default(), 10., &random);
+    arena.update(|sim_world| h.update(&mut w, &EeContagionParams::default(), 10., &random, sim_world));
     assert_eq!(random.seed(), 73);
     assert_eq!(w.io.log[1], "event 3 34 0");
     assert_eq!(h.units, [u[0]]);
@@ -655,19 +662,21 @@ fn a_spread_observer_can_move_the_target_before_the_distance_check() {
     let arena = Arc::new(arena);
     let mut w = ContagionSession::new(arena.as_ref(), Log::default());
     let mut helper = EeContagionHelper::new(50, 9);
-    assert!(helper.add_unit(&mut w, u[0], false));
+    assert!(arena.update(|sim_world| helper.add_unit(&mut w, u[0], false, sim_world)));
     helper.fields.mTimeSinceLastUpdate = 1000.;
     w.nearby = vec![u[1]];
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
-    let observer = arena.clone();
-    random.set_trace(Some(Arc::new(move |stream, _| {
+
+    random.set_trace_in(move |stream, _, world: &mut crate::World| {
         stream.set_trace(None);
-        observer
-            .update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().physical_model.location.m[0][3] = 20.);
-    })));
+        {
+            let world = &mut *world;
+            world.units_mut().get_by_handle_mut(u[1]).unwrap().physical_model.location.m[0][3] = 20.
+        };
+    });
     let params = EeContagionParams { chance: 2., radius: 3., ..Default::default() };
-    helper.update(&mut w, &params, 1., &random);
+    arena.update(|sim_world| helper.update(&mut w, &params, 1., &random, sim_world));
     assert_eq!(helper.units, [u[0]]);
     assert_eq!(w.io.log[1], "event 3 34 3");
     assert_eq!(held(&arena, u[1]), (1, 0));
@@ -678,7 +687,7 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
-    assert!(h.add_unit(&mut w, u[0], false));
+    assert!(arena.update(|sim_world| h.add_unit(&mut w, u[0], false, sim_world)));
     w.nearby = vec![u[1], u[3]];
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
@@ -717,12 +726,16 @@ impl EeContagionHelper {
         w: &mut ContagionSession<'_, W>,
         unit: u64,
         notify: bool,
+        sim_world: &mut crate::World,
     ) -> bool {
-        if !w.owner.update(|world| self.add_in(world.units_mut(), unit)) {
+        if !{
+            let world = &mut *sim_world;
+            self.add_in(world.units_mut(), unit)
+        } {
             return false;
         }
         if notify {
-            w.infect(self.functor, unit, self.calamity);
+            w.infect(self.functor, unit, self.calamity, sim_world);
         }
         true
     }
@@ -730,21 +743,24 @@ impl EeContagionHelper {
 
 #[test]
 fn a_live_spell_needs_only_the_runtime_for_its_entire_lifetime() {
-    fn run(owner: &dyn GameWorld, runtime: impl ContagionRuntime, targets: [u64; 2]) {
+    let sim_world = &mut crate::World::new();
+    fn run(owner: &dyn GameWorld, runtime: impl ContagionRuntime, targets: [u64; 2], _sim_world: &mut crate::World) {
         let mut session = ContagionSession::new(owner, runtime);
         let id = create(&mut session, InfectionSource { functor: 50, calamity: 9 }, targets[0]);
         add_target(&mut session, id, targets[1]);
         let mut active = owner.update(|w| w.contagions.begin_update(id)).unwrap();
         let params = EeContagionParams { spread_time: 50, ..Default::default() };
-        active.helper.update(&mut session, &params, 2., &ee_base::random::RandomStream::default());
+        owner.update(|sim_world| {
+            active.helper.update(&mut session, &params, 2., &ee_base::random::RandomStream::default(), sim_world)
+        });
         assert_eq!(active.helper.units, targets);
         assert_eq!(active.helper.fields.mTimeSinceLastUpdate, 2.);
         owner.update(|w| active.finish(&mut w.contagions));
-        assert!(destroy(&mut session, id));
+        assert!(owner.update(|sim_world| destroy(&mut session, id, sim_world)));
     }
 
     let (arena, [a, b, ..]) = world();
-    run(&arena, Log::default(), [a, b]);
+    run(&arena, Log::default(), [a, b], sim_world);
     assert_eq!(held(&arena, a), (1, 0));
     assert_eq!(held(&arena, b), (1, 0));
     assert!(arena.inspect(|w| w.contagions.helpers().next().is_none()));

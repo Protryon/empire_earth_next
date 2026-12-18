@@ -27,21 +27,30 @@ pub(super) fn search(
 }
 
 #[cfg(not(test))]
-pub(super) fn find_placement(owner: &dyn GameWorld, request: &FindPlacement) -> Option<GeTransformation> {
+pub(super) fn find_placement(
+    owner: &dyn GameWorld,
+    request: &FindPlacement,
+    sim_world: &crate::World,
+) -> Option<GeTransformation> {
     let mut transform = GeTransformation::IDENTITY;
-    crate::units::uu_ffi::find_placement_of_in(owner, request, &mut transform.m).then_some(transform)
+    crate::units::uu_ffi::find_placement_of_in(owner, request, &mut transform.m, sim_world).then_some(transform)
 }
 
 #[cfg(not(test))]
-pub(super) fn set_transformation(owner: &dyn GameWorld, unit: u64, transform: &GeTransformation) {
-    crate::units::u12a_small::game::set_transformation_of(owner, unit, &transform.m, true);
+pub(super) fn set_transformation(
+    owner: &dyn GameWorld,
+    unit: u64,
+    transform: &GeTransformation,
+    sim_world: &mut crate::World,
+) {
+    crate::units::u12a_small::game::set_transformation_of(owner, unit, &transform.m, true, sim_world);
 }
 
 /// Suspending the parts runs selection and action callbacks. Resolve the
 /// player's off-map record only once those callbacks have finished.
-pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32) {
+pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    crate::units::cu_misc::suspend_for_spell(owner, unit, reason);
+    crate::units::cu_misc::suspend_for_spell(owner, unit, reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
         crate::units::player_lists::set_reason_in(world, unit, reason);
@@ -83,6 +92,7 @@ mod tests {
 
     #[test]
     fn departure_updates_only_the_reason_on_the_existing_record() {
+        let sim_world = &mut crate::World::new();
         let owner: &dyn GameWorld = &TestOwner::default();
         let player = PlayerId::from_index(1).unwrap();
         let unit = owner.update(|world| {
@@ -100,7 +110,7 @@ mod tests {
             unit
         });
         for reason in [3, 4] {
-            off_map(owner, unit, reason);
+            off_map(owner, unit, reason, sim_world);
             owner.inspect(|world| {
                 let rows = &world.player(player).unwrap().lists.as_ref().unwrap().off_map;
                 assert_eq!(rows.len(), 1);

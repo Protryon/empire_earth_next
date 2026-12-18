@@ -635,12 +635,20 @@ impl Sight {
 }
 
 impl SightCall {
-    fn deliver(self, session: &dyn GameWorld) {
+    fn deliver(self, session: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Some((tile, publication)) = self.source {
             use crate::units::tile_sight_host::{player_change, OwnedGame};
             let token = publication.read_for(session);
             let Sight { tile: coords, show } = self.sight;
-            player_change(&mut OwnedGame { owner: session, token: &token }, self.player, tile, coords, true, show);
+            player_change(
+                &mut OwnedGame { owner: session, token: &token },
+                self.player,
+                tile,
+                coords,
+                true,
+                show,
+                sim_world,
+            );
             #[cfg(not(test))]
             if let Some(display) = self.display {
                 crate::app::minimap::live::count_cell(&display, token.view(), coords[0], coords[1], show);
@@ -786,9 +794,12 @@ enum Effect {
 pub struct EventBoundary(Option<SightCall>);
 
 impl EventBoundary {
-    pub fn deliver(self, session: &dyn GameWorld) {
+    pub fn deliver(self, session: &dyn GameWorld, sim_world: &mut crate::World) {
+        session.flush_outputs_in(sim_world);
+        #[cfg(test)]
+        session.observe_phase(sim_world);
         if let Some(call) = self.0 {
-            call.deliver(session);
+            call.deliver(session, sim_world);
         }
     }
 }

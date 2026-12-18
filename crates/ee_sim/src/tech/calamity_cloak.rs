@@ -37,8 +37,12 @@ impl Cloak {
         Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
     }
 
-    pub(super) fn install(self, owner: &dyn GameWorld) -> Option<(Ge3DPoint, AreaEffectHandle)> {
-        self.records.install_at(owner, StepUnit::Retained(self.caster), self.variant)
+    pub(super) fn install(
+        self,
+        owner: &dyn GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<(Ge3DPoint, AreaEffectHandle)> {
+        self.records.install_at(owner, StepUnit::Retained(self.caster), self.variant, sim_world)
     }
 }
 
@@ -77,10 +81,10 @@ pub(super) enum Callback {
 }
 
 impl Callback {
-    pub(super) fn deliver(self, owner: &dyn GameWorld) {
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         match self {
-            Self::Release(records, effect) => records.release(owner, effect),
-            Self::Sound(handle) => OrderMedia::StopPrimary { handle }.emit(owner),
+            Self::Release(records, effect) => records.release(owner, effect, sim_world),
+            Self::Sound(handle) => OrderMedia::StopPrimary { handle }.emit(owner, sim_world),
         }
     }
 }
@@ -139,10 +143,10 @@ mod tests {
         world::{game_hooks::TestOwner, outputs::Output, Unit},
     };
 
-    fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
+    fn stop(owner: &dyn GameWorld, caster: u64, handle: usize, sim_world: &mut crate::World) {
         let mut stop = Stop::new(caster, handle);
-        while let Some(callback) = owner.update(|world| stop.advance(world)) {
-            callback.deliver(owner);
+        while let Some(callback) = stop.advance(sim_world) {
+            callback.deliver(owner, sim_world);
         }
     }
 
@@ -168,15 +172,21 @@ mod tests {
         }
         impl OutputSink for Session {
             fn deliver(&self, batch: OutputBatch<'_>) {
+                self.0.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
                 for output in batch.into_records() {
                     if matches!(output, Output::OrderMedia(OrderMedia::StopPrimary { handle: 7 })) {
                         assert!(!self.2.swap(true, std::sync::atomic::Ordering::Relaxed));
-                        self.0.update(|world| {
-                            let unit = &world.units().get(self.1).unwrap().complex;
-                            assert!(unit.mAreaEffects.items.is_empty());
-                            assert_eq!(unit.mCloaked, 1);
-                            assert_eq!(world.units().holders(self.1), Some(1));
-                        });
+                        {
+                            let world = &mut *sim_world;
+                            {
+                                let unit = &world.units().get(self.1).unwrap().complex;
+                                assert!(unit.mAreaEffects.items.is_empty());
+                                assert_eq!(unit.mCloaked, 1);
+                                assert_eq!(world.units().holders(self.1), Some(1));
+                            }
+                        };
                     }
                 }
             }
@@ -189,8 +199,10 @@ mod tests {
         add_template(&mut world);
         let launch = Cloak::prepare(&world, caster).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
-        launch.install(&owner).unwrap();
-        stop(&owner, caster, 7);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| launch.install(&owner, sim_world))
+            .unwrap();
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| stop(&owner, caster, 7, sim_world));
         assert!(owner.2.load(std::sync::atomic::Ordering::Relaxed));
         owner.0.update(|world| assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 0));
     }
@@ -206,7 +218,7 @@ mod tests {
             let (key, caster) = world.units_mut().insert(unit, false);
             (key, caster, world.shared.areas.clone())
         });
-        let install = || owner.inspect(|world| Cloak::prepare(world, caster))?.install(owner);
+        let install = || owner.update(|world| Cloak::prepare(world, caster)?.install(owner, world));
         assert!(install().is_none());
         owner.update(add_template);
         let (point, first) = install().unwrap();
@@ -254,16 +266,16 @@ mod tests {
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
             [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == caster
         ));
-        stop(owner, caster, 7);
+        owner.update(|sim_world| stop(owner, caster, 7, sim_world));
         assert_eq!(state(), (2, 0, vec![second]));
         owner.update(|world| world.area_effects.effects.retain(second.raw()));
-        stop(owner, caster, 8);
+        owner.update(|sim_world| stop(owner, caster, 8, sim_world));
         assert_eq!(state(), (2, 0, vec![]));
         assert_eq!(
             owner.inspect(|world| world.area_effects.effects.read(second.raw(), |e| e.count.mReferenceCount)),
             1
         );
-        records.release(owner, second);
+        owner.update(|sim_world| records.release(owner, second, sim_world));
         assert_eq!(state(), (1, 0, vec![]));
     }
 }

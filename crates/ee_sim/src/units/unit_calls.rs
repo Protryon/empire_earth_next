@@ -118,8 +118,9 @@ pub mod game {
 
     use crate::world::game_hooks::GameWorld;
 
-    fn is_complex(owner: &dyn GameWorld, unit: u64) -> bool {
-        rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
+    fn is_complex(owner: &dyn GameWorld, unit: u64, sim_world: &crate::World) -> bool {
+        rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, sim_world)
+            .unwrap_or(false)
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
@@ -128,59 +129,91 @@ pub mod game {
         owner: &dyn GameWorld,
         unit: u64,
         source: u64,
-        transfer: impl FnOnce(u64, cu_life::PassengerTransfer),
+        transfer: impl FnOnce(u64, cu_life::PassengerTransfer, &mut crate::World),
+        sim_world: &mut crate::World,
     ) {
-        cu_life::copy_from(&mut Complex::for_owner(owner), unit, source, |_, other, owners| transfer(other, owners));
+        cu_life::copy_from(
+            &mut Complex::for_owner(owner),
+            unit,
+            source,
+            |_, other, owners, sim_world| transfer(other, owners, sim_world),
+            sim_world,
+        );
     }
 
     impl LifecycleUnit {
-        pub(crate) fn invalidate(self, owner: &dyn GameWorld) {
+        pub(crate) fn invalidate(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
             if self.complex {
-                cu_body::invalidate(&mut Complex::for_owner(owner), self.handle)
+                cu_body::invalidate(&mut Complex::for_owner(owner), self.handle, sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
             }
         }
 
-        pub(crate) fn kill(self, owner: &dyn GameWorld, killed: bool, keep_research: bool, other: bool) {
+        pub(crate) fn kill(
+            self,
+            owner: &dyn GameWorld,
+            killed: bool,
+            keep_research: bool,
+            other: bool,
+            sim_world: &mut crate::World,
+        ) {
             if self.complex {
-                cu_body::kill(&mut Complex::for_owner(owner), self.handle, killed, keep_research, other)
+                cu_body::kill(&mut Complex::for_owner(owner), self.handle, killed, keep_research, other, sim_world)
             } else {
-                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other)
+                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other, sim_world)
             }
         }
     }
-    pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool) {
-        crate::units::sight_host::complex_sight(owner, unit, None, on);
+    pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool, sim_world: &mut crate::World) {
+        crate::units::sight_host::complex_sight(owner, unit, None, on, sim_world);
     }
-    pub fn clear(owner: &dyn GameWorld, unit: u64) {
-        cu_life::UnitReset::clear(owner, unit);
+    pub fn clear(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+        cu_life::UnitReset::clear(owner, unit, sim_world);
     }
-    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {
-        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other)).unwrap_or(false)
+    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64, sim_world: &crate::World) -> bool {
+        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other), sim_world)
+            .unwrap_or(false)
     }
     pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
     }
-    pub fn kill_for(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
-        LifecycleUnit { handle: unit, complex: is_complex(owner, unit) }.kill(owner, killed, keep_research, other);
+    pub fn kill_for(
+        owner: &dyn GameWorld,
+        unit: u64,
+        killed: bool,
+        keep_research: bool,
+        other: bool,
+        sim_world: &mut crate::World,
+    ) {
+        LifecycleUnit { handle: unit, complex: is_complex(owner, unit, sim_world) }.kill(
+            owner,
+            killed,
+            keep_research,
+            other,
+            sim_world,
+        );
     }
-    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool) {
+    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
         use crate::units::{tech_cases::UnitPreload, upgrade_media};
         let source = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-        let (complex, background) = source.inspect_link_for(owner, |world, row| {
-            (
-                row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
-                foundation.then(|| UnitPreload::class(world, unit, true)),
-            )
-        });
+        let (complex, background) = source.inspect_link_for(
+            owner,
+            |world, row| {
+                (
+                    row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
+                    foundation.then(|| UnitPreload::class(world, unit, true)),
+                )
+            },
+            sim_world,
+        );
         if let Some(post) = background {
             post.post();
         } else if !foundation {
-            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
         }
         if complex {
-            cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation);
+            cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation, sim_world);
         }
     }
 }

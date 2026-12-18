@@ -221,7 +221,9 @@ impl PendingAi {
         for (id, cp, units) in players {
             let mut strategy = Vec::new();
             let mut engine = Vec::new();
-            if !next_game::save_strategy(store, cp, &mut strategy, Some(&mut engine)) || strategy.is_empty() {
+            if !store.inspect(|world| next_game::save_strategy(store, cp, &mut strategy, Some(&mut engine), world))
+                || strategy.is_empty()
+            {
                 return Err("AI strategy save failed");
             }
             out.push(id.raw());

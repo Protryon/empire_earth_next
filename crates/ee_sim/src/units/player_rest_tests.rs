@@ -55,17 +55,17 @@ impl World {
 }
 
 impl ReloadHost for World {
-    fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool) {
+    fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool, _sim_world: &mut crate::World) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
-    fn unload_player_class(&mut self, _: u64, class: i32) {
+    fn unload_player_class(&mut self, _: u64, class: i32, _sim_world: &mut crate::World) {
         self.observe(UnloadClassMedia, 0, class as i64, 0);
     }
-    fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
+    fn copy_database(&mut self, tree: crate::ids::TechTreeId, _sim_world: &mut crate::World) {
         self.copied_tree = Some(tree);
         self.refs.push(('t', 0));
     }
-    fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
+    fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction, _sim_world: &mut crate::World) {
         let crate::units::selection::UpgradeAction::Media(handle, _) = action else { panic!("expected class media") };
         self.refs.push(('u', handle.raw_u64()));
     }
@@ -141,7 +141,7 @@ impl TownSearch for World {
 }
 
 impl RestHost for World {
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool, _sim_world: &mut crate::World) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
 }
@@ -470,6 +470,7 @@ fn clearance_rechecks_occupancy_after_each_move_without_restarting_the_ring() {
 
 #[test]
 fn the_tech_tree_reloads_through_a_memory_file() {
+    let sim_world = &mut crate::World::new();
     use crate::world::game_hooks::{GameWorld, TestOwner};
     for status in [0, 5] {
         let mut world = crate::World::new();
@@ -512,7 +513,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         let mut refreshed = false;
         loop {
             let work = owner.update(|world| reload.advance(world));
-            match reload.apply_with(&mut host, work) {
+            match reload.apply_with(&mut host, work, sim_world) {
                 ReloadProgress::Continue => {
                     if matches!(reload.step, ReloadStep::Refresh) {
                         owner.update(|w| {
@@ -625,8 +626,9 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 
 #[test]
 fn a_herd_dies_from_its_last_unit() {
+    let sim_world = &mut crate::World::new();
     let mut w = World::default();
-    kill_herd_units(&mut w, &[0x41, 0x42], false);
+    kill_herd_units(&mut w, &[0x41, 0x42], false, sim_world);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
 }

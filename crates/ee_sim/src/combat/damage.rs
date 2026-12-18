@@ -197,9 +197,15 @@ impl Strike {
 
 pub(super) trait DamageHost: WorldHost {
     #[cfg(test)]
-    fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
+    fn sample_damage(
+        &mut self,
+        unit: u64,
+        target: u64,
+        call: &EeCombatDamageCall,
+        sim_world: &crate::World,
+    ) -> DamageSample;
     fn record_factors(&self, sample: &DamageSample);
-    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep;
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase, sim_world: &mut crate::World) -> HitStep;
 }
 
 #[cfg(not(test))]
@@ -209,7 +215,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             sample.record(trace);
         }
     }
-    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep {
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase, sim_world: &mut crate::World) -> HitStep {
         let class = self.combat_class();
         let owner = self.host.action_session();
         let (unit, target) = (plan.unit, plan.target);
@@ -218,19 +224,22 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             HitPhase::Finish(direct) => (false, direct),
         };
         if let Some(strike) = &strike {
-            strike.hit.deliver(owner);
+            strike.hit.deliver(owner, sim_world);
         }
 
         let mut roll = None;
         let mut sample = HitCapture::default();
         let next = loop {
-            let result = owner.update(|world| {
+            let result = {
+                let world = &mut *sim_world;
                 sample.advance(world, plan, &mut self.trace, class, (scan, strike.as_ref()), roll.take())
-            });
+            };
             match result {
                 Ok(next) => break next,
                 Err(recoil) => {
-                    let Some(drawn) = recoil.finish(owner) else { return HitStep::Done(HitResult::Complete) };
+                    let Some(drawn) = recoil.finish(owner, sim_world) else {
+                        return HitStep::Done(HitResult::Complete);
+                    };
                     roll = Some(drawn);
                 }
             }
@@ -339,8 +348,14 @@ impl HitPlan {
 }
 
 #[cfg(test)]
-fn resolve<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDamageCall) -> Option<Hit> {
-    let sample = h.sample_damage(unit, target, call);
+fn resolve<H: DamageHost>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    call: &EeCombatDamageCall,
+    sim_world: &crate::World,
+) -> Option<Hit> {
+    let sample = h.sample_damage(unit, target, call, sim_world);
     resolve_sample(h, unit, target, sample)
 }
 
@@ -352,8 +367,14 @@ fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: Damag
 }
 
 #[cfg(test)]
-fn compute_damage<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDamageCall) -> Option<i32> {
-    resolve(h, unit, target, call).map(|h| h.amount)
+fn compute_damage<H: DamageHost>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    call: &EeCombatDamageCall,
+    sim_world: &crate::World,
+) -> Option<i32> {
+    resolve(h, unit, target, call, sim_world).map(|h| h.amount)
 }
 
 /// The weapon and splash properties sampled before applying a hit.
@@ -517,13 +538,14 @@ impl Hunt {
 }
 impl Hit {
     #[cfg(not(test))]
-    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         crate::units::eu_hit::game::run_take_hit(
             owner,
             (self.target, self.source),
             i64::from(self.amount),
             self.player,
             1,
+            sim_world,
         );
     }
 
@@ -582,11 +604,17 @@ impl AreaRead for AreaMap<'_> {
 /// `EEUnitClass::ApplyHit(unit, target)` (the class: the host's): the volcano projectile only plays the target's
 /// effect; else the splash (an area effect), then the direct damage, the target's reaction (`UnitDamaged`, unless
 /// the class has a shot effect), the kill count and a hunted animal's food.
-pub(super) fn apply_hit(h: &mut impl DamageHost, unit: u64, target: u64, kind: HitKind) -> HitResult {
+pub(super) fn apply_hit(
+    h: &mut impl DamageHost,
+    unit: u64,
+    target: u64,
+    kind: HitKind,
+    sim_world: &mut crate::World,
+) -> HitResult {
     let mut plan = HitPlan::new(unit, target, kind);
     let mut phase = HitPhase::Scan(None);
     loop {
-        let (victim, splash) = match h.advance_hit(&mut plan, phase) {
+        let (victim, splash) = match h.advance_hit(&mut plan, phase, sim_world) {
             HitStep::Done(result) => return result,
             HitStep::Direct => (target, false),
             HitStep::Splash(victim) => (victim, true),

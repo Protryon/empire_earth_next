@@ -76,25 +76,26 @@ struct Host {
 }
 
 impl DebugSoundHost for Host {
-    fn select_sound(&mut self, _: u32) -> bool {
+    fn select_sound(&mut self, _: u32, _sim_world: &mut ee_sim::World) -> bool {
         self.selected
     }
     fn slider_value(&mut self) -> Option<i32> {
         self.range
     }
-    fn set_volume(&mut self, volume: f32) {
+    fn set_volume(&mut self, volume: f32, _sim_world: &mut ee_sim::World) {
         self.volume = Some(volume);
     }
     fn show_value(&mut self, id: u32, value: i32) {
         self.values.set(id, value);
     }
-    fn close(&mut self) {
+    fn close(&mut self, _sim_world: &mut ee_sim::World) {
         unreachable!()
     }
 }
 
 #[test]
 fn only_selected_sounds_change_their_value_labels() {
+    let sim_world = &mut ee_sim::World::new();
     let mut panel = panel(&UiDb::repo());
     let mut host = Host::default();
     for slot in 0..10 {
@@ -103,11 +104,11 @@ fn only_selected_sounds_change_their_value_labels() {
         host.range = value;
         host.selected = false;
         let before = host.values;
-        assert_eq!(debug_sound::dispatch(&mut host, event), Some(3));
+        assert_eq!(debug_sound::dispatch(&mut host, event, sim_world), Some(3));
         assert_eq!(host.values, before);
         assert_eq!(panel.ranges[slot], range);
         host.selected = true;
-        assert_eq!(debug_sound::dispatch(&mut host, event), Some(0));
+        assert_eq!(debug_sound::dispatch(&mut host, event, sim_world), Some(0));
         assert_eq!(host.volume, Some((100 - range) as f32 * 0.01));
         panel.show_values(host.values);
         assert_eq!(panel.values.0[slot], Some((100 - range) as u8));

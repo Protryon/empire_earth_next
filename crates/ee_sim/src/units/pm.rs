@@ -690,53 +690,57 @@ pub trait PmHost {
     fn noting(&mut self) -> bool;
     fn note(&mut self, kind: u32, id: u32, words: &[u32]);
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit;
-    fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields));
-    fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
+    fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields), sim_world: &crate::World);
+    fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields), sim_world: &mut crate::World);
     /// `(mUnitID, mTileX, mTileY)` from `RTSUnit`.
-    fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32);
-    fn class(&mut self, obj: u64) -> EeUnitsPmClass;
-    fn stats(&mut self, obj: u64) -> EeUnitsPmStats;
+    fn rts_summary(&mut self, obj: u64, sim_world: &crate::World) -> (u32, i32, i32);
+    fn class(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsPmClass;
+    fn stats(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsPmStats;
     /// `mPhysicalModel.GetLocation()`
-    fn location(&mut self, obj: u64) -> GeTransformation;
+    fn location(&mut self, obj: u64, sim_world: &crate::World) -> GeTransformation;
     /// `SetTransformation(t, true)`
-    fn set_transformation(&mut self, obj: u64, t: &GeTransformation);
+    fn set_transformation(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
     /// `SetTransformation(mPhysicalModel.GetLocation(), true)`
-    fn refresh_transformation(&mut self, obj: u64);
+    fn refresh_transformation(&mut self, obj: u64, sim_world: &mut crate::World);
     /// `mPhysicalModel.SetLocation(t)`
-    fn set_location(&mut self, obj: u64, t: &GeTransformation);
+    fn set_location(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
     /// `SetLocation(point, true)`
-    fn set_location_point(&mut self, obj: u64, p: Ge3DPoint);
+    fn set_location_point(&mut self, obj: u64, p: Ge3DPoint, sim_world: &mut crate::World);
     /// Move past tile/contact callbacks, then update the pose and collision state together.
-    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult;
+    fn push_to(&mut self, obj: u64, push: PushMove, sim_world: &mut crate::World) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
-    fn update_tile(&mut self, obj: u64, t: &GeTransformation);
+    fn update_tile(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
     /// Read the pose after any deck movement and scale from its altitude.
-    fn aircraft_start(&mut self, obj: u64, follow: bool) -> AircraftStart;
-    fn motion(&mut self, obj: u64) -> MotionSample;
-    fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
-        let stats = self.stats(obj);
+    fn aircraft_start(&mut self, obj: u64, follow: bool, sim_world: &mut crate::World) -> AircraftStart;
+    fn motion(&mut self, obj: u64, sim_world: &crate::World) -> MotionSample;
+    fn steady_turn_inputs(&mut self, obj: u64, sim_world: &crate::World) -> SteadyTurnInputs {
+        let stats = self.stats(obj, sim_world);
         let mut rate = 0.;
         let mut order = 0;
-        self.with_cx(obj, &mut |cx| {
-            rate = cx.mAngularVelocity.yaw;
-            order = cx.mCurrentPhysicsOrder;
-        });
+        self.with_cx(
+            obj,
+            &mut |cx| {
+                rate = cx.mAngularVelocity.yaw;
+                order = cx.mCurrentPhysicsOrder;
+            },
+            sim_world,
+        );
         SteadyTurnInputs {
             accel: stats.angular_acceleration,
             max: stats.max_angular_velocity,
             rate,
             order,
-            command: self.command_type(obj),
-            location: self.location(obj),
+            command: self.command_type(obj, sim_world),
+            location: self.location(obj, sim_world),
         }
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
-    fn turn_input(&mut self, obj: u64, source: TurnSource) -> TurnSample {
+    fn turn_input(&mut self, obj: u64, source: TurnSource, sim_world: &crate::World) -> TurnSample {
         let facing = source.facing();
-        let sample = self.motion(obj);
+        let sample = self.motion(obj, sim_world);
         let Rates { accel, max, inverse_accel } = sample.angular;
         let rate = sample.angular_velocity.yaw;
-        let class = self.class(obj);
+        let class = self.class(obj, sim_world);
         let input = EeUnitsTurnIn {
             accel,
             max,
@@ -747,12 +751,12 @@ pub trait PmHost {
             facing_offset: if facing { class.facing_offset } else { 0. },
             ..Default::default()
         };
-        TurnSample { input, location: self.location(obj), has_parts: false }
+        TurnSample { input, location: self.location(obj, sim_world), has_parts: false }
     }
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
-    fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
-        let motion = self.motion(obj);
-        let leg = self.waypoint_leg(obj);
+    fn speed_input(&mut self, obj: u64, helicopter: bool, sim_world: &crate::World) -> EeUnitsSpeedIn {
+        let motion = self.motion(obj, sim_world);
+        let leg = self.waypoint_leg(obj, sim_world);
         let mut i = EeUnitsSpeedIn {
             speed: motion.speed,
             max_speed: motion.linear.max,
@@ -768,54 +772,55 @@ pub trait PmHost {
         }
         i
     }
-    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
+    fn waypoint_leg(&mut self, obj: u64, sim_world: &crate::World) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
-    fn command_type(&mut self, obj: u64) -> u32;
-    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
-    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal;
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
-        self.sample_goal(obj, MotionAim::Inspect)
+    fn command_type(&mut self, obj: u64, sim_world: &crate::World) -> u32;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64;
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
+    fn motion_goal(&mut self, obj: u64, sim_world: &mut crate::World) -> MotionGoal {
+        self.sample_goal(obj, MotionAim::Inspect, sim_world)
     }
-    fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
-    fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
-    fn movement_end(&mut self, obj: u64, end: MovementEnd);
-    fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
-    fn blocked(&mut self, obj: u64, reason: Blocked);
+    fn collision_candidate(&mut self, unit: u64, sim_world: &crate::World) -> Option<CollisionCandidate>;
+    fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint, sim_world: &mut crate::World);
+    fn movement_end(&mut self, obj: u64, end: MovementEnd, sim_world: &mut crate::World);
+    fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World);
+    fn blocked(&mut self, obj: u64, reason: Blocked, sim_world: &mut crate::World);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
-    fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool;
-    fn resolve_contact(&mut self, pair: Contact, stage: ContactStage) -> ContactResult;
+    fn can_stand_on(&mut self, obj: u64, x: i32, y: i32, sim_world: &crate::World) -> bool;
+    fn resolve_contact(&mut self, pair: Contact, stage: ContactStage, sim_world: &mut crate::World) -> ContactResult;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
-    fn trample(&mut self, obj: u64, other: u64);
-    fn idle_shuffle(&mut self, obj: u64) -> bool {
+    fn trample(&mut self, obj: u64, other: u64, sim_world: &mut crate::World);
+    fn idle_shuffle(&mut self, obj: u64, sim_world: &crate::World) -> bool {
         let mut shuffle = false;
-        if self.command_type(obj) == ACTION_IDLE {
-            self.with_cx(obj, &mut |cx| shuffle = cx.mAnimation == 0xd);
+        if self.command_type(obj, sim_world) == ACTION_IDLE {
+            self.with_cx(obj, &mut |cx| shuffle = cx.mAnimation == 0xd, sim_world);
         }
         shuffle
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
-    fn contact_snapshot(&mut self, obj: u64) -> (f32, Vec<u64>);
-    fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
+    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn step_tile(&mut self, obj: u64, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
-    fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`
-    fn passable_by(&mut self, unit: u64, obj: u64) -> bool;
-    fn unbuilt_land_building(&mut self, unit: u64) -> bool;
+    fn passable_by(&mut self, unit: u64, obj: u64, sim_world: &crate::World) -> bool;
+    fn unbuilt_land_building(&mut self, unit: u64, sim_world: &crate::World) -> bool;
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
-    fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface) -> Ge3DPoint;
-    fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
-    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool;
+    fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface, sim_world: &crate::World) -> Ge3DPoint;
+    fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool, sim_world: &crate::World)
+        -> (f32, f32);
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint, sim_world: &crate::World) -> bool;
     /// `EEAdjustDiveDepth(unit, io)`
-    fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
+    fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint, sim_world: &crate::World);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
-    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact);
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact, sim_world: &mut crate::World);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
-    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
-    fn air_route(&mut self, obj: u64) -> AirRoute;
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>, sim_world: &mut crate::World);
+    fn air_route(&mut self, obj: u64, sim_world: &crate::World) -> AirRoute;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
-    fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
-    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
+    fn carrier_deck(&mut self, carrier: u64, sim_world: &crate::World) -> Option<CarrierDeck>;
+    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation, sim_world: &mut crate::World);
 }
 
 // ---- the records, read and written via PmHost
@@ -824,37 +829,43 @@ pub(crate) fn read_cx<R: Default>(
     c: &mut Ctx,
     u: EeUnitsPmUnit,
     mut f: impl FnMut(&EeUnitsComplexUnitFields) -> R,
+    sim_world: &crate::World,
 ) -> R {
     let mut out = R::default();
-    c.h.with_cx(u.obj, &mut |cx| out = f(cx));
+    c.h.with_cx(u.obj, &mut |cx| out = f(cx), sim_world);
     out
 }
 
-pub(crate) fn write_cx(c: &mut Ctx, u: EeUnitsPmUnit, mut f: impl FnMut(&mut EeUnitsComplexUnitFields)) {
-    c.h.with_cx_mut(u.obj, &mut f);
+pub(crate) fn write_cx(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    mut f: impl FnMut(&mut EeUnitsComplexUnitFields),
+    sim_world: &mut crate::World,
+) {
+    c.h.with_cx_mut(u.obj, &mut f, sim_world);
 }
 
 macro_rules! rd {
-    ($c:expr, $u:expr, $f:ident) => {
-        crate::units::pm::read_cx($c, $u, |cx| cx.$f)
+    ($world:expr, $c:expr, $u:expr, $f:ident) => {
+        crate::units::pm::read_cx($c, $u, |cx| cx.$f, $world)
     };
 }
 macro_rules! wr {
-    ($c:expr, $u:expr, $f:ident, $v:expr) => {{
+    ($world:expr, $c:expr, $u:expr, $f:ident, $v:expr) => {{
         let value = $v;
-        crate::units::pm::write_cx($c, $u, |cx| cx.$f = value);
+        crate::units::pm::write_cx($c, $u, |cx| cx.$f = value, $world);
     }};
 }
 /// a `bool` member read as its byte (a byte other than 0 or 1 is a C++ `true`)
 macro_rules! rb {
-    ($c:expr, $u:expr, $f:ident) => {
-        crate::units::pm::read_cx($c, $u, |cx| cx.$f)
+    ($world:expr, $c:expr, $u:expr, $f:ident) => {
+        crate::units::pm::read_cx($c, $u, |cx| cx.$f, $world)
     };
 }
 pub(crate) use {rb, rd, wr};
 
-pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit) -> u32 {
-    c.h.rts_summary(u.obj).0
+pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::World) -> u32 {
+    c.h.rts_summary(u.obj, sim_world).0
 }
 
 /// The rest threshold uses the base class speed, independent of group travel speed.
@@ -886,8 +897,8 @@ fn nudge_stationary(cx: &mut EeUnitsComplexUnitFields) {
 }
 
 /// `SetVelocity` (written only when it differs: the same value either way)
-pub(crate) fn set_velocity(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) {
-    write_cx(c, u, |cx| apply_velocity(cx, v));
+pub(crate) fn set_velocity(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, sim_world: &mut crate::World) {
+    write_cx(c, u, |cx| apply_velocity(cx, v), sim_world);
 }
 
 pub(super) fn apply_velocity(cx: &mut EeUnitsComplexUnitFields, v: f32) {
@@ -1017,30 +1028,56 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    pub(crate) fn note(&mut self, kind: u32, u: EeUnitsPmUnit, words: &[u32]) {
+    pub(crate) fn note(&mut self, kind: u32, u: EeUnitsPmUnit, words: &[u32], sim_world: &crate::World) {
         if self.h.noting() {
-            let id = unit_id(self, u);
+            let id = unit_id(self, u, sim_world);
             self.h.note(kind, id, words);
         }
     }
 
-    pub(crate) fn set_has_arrived(&mut self, u: EeUnitsPmUnit, distance: f32) {
-        self.finish_motion(u, distance, None);
+    pub(crate) fn set_has_arrived(&mut self, u: EeUnitsPmUnit, distance: f32, sim_world: &mut crate::World) {
+        self.finish_motion(u, distance, None, sim_world);
     }
 
-    pub(crate) fn finish_motion(&mut self, u: EeUnitsPmUnit, distance: f32, ripple: Option<Ge3DPoint>) {
-        self.h.record_arrival(u.obj, distance, ripple);
+    pub(crate) fn finish_motion(
+        &mut self,
+        u: EeUnitsPmUnit,
+        distance: f32,
+        ripple: Option<Ge3DPoint>,
+        sim_world: &mut crate::World,
+    ) {
+        self.h.record_arrival(u.obj, distance, ripple, sim_world);
     }
 
-    pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
-        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll });
+    pub(crate) fn set_angular(
+        &mut self,
+        u: EeUnitsPmUnit,
+        yaw: f32,
+        pitch: f32,
+        roll: f32,
+        sim_world: &mut crate::World,
+    ) {
+        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll }, sim_world);
     }
 
-    pub(crate) fn set_heading(&mut self, u: EeUnitsPmUnit, yaw_rate: f32, pitch_rate: f32, yaw: f32, pitch: f32) {
-        write_cx(self, u, |cx| {
-            cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
-            cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
-        });
+    pub(crate) fn set_heading(
+        &mut self,
+        u: EeUnitsPmUnit,
+        yaw_rate: f32,
+        pitch_rate: f32,
+        yaw: f32,
+        pitch: f32,
+        sim_world: &mut crate::World,
+    ) {
+        write_cx(
+            self,
+            u,
+            |cx| {
+                cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+                cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
+            },
+            sim_world,
+        );
     }
 }
 
@@ -1093,81 +1130,81 @@ impl StepInputs {
 
 /// `EEPhysicsModel::Step`: work that can run callbacks. A fall never
 /// performs the after-step collision pass.
-pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWork) {
+pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWork, sim_world: &mut crate::World) {
     match work {
-        ModelWork::Advance => step0(c, k, u),
-        ModelWork::Turn => step1(c, k, u),
-        ModelWork::Fall => step2(c, k, u),
+        ModelWork::Advance => step0(c, k, u, sim_world),
+        ModelWork::Turn => step1(c, k, u, sim_world),
+        ModelWork::Fall => step2(c, k, u, sim_world),
         ModelWork::Bob => {
-            remove_bob(c, k, u);
-            apply_bob(c, k, u);
+            remove_bob(c, k, u, sim_world);
+            apply_bob(c, k, u, sim_world);
         }
-        ModelWork::Brake => step4(c, k, u),
-        ModelWork::Face => step5(c, k, u),
+        ModelWork::Brake => step4(c, k, u, sim_world),
+        ModelWork::Face => step5(c, k, u, sim_world),
         ModelWork::Contacts => {}
         ModelWork::Stop | ModelWork::Done => unreachable!("finished in the opening borrow"),
     }
 }
 
-pub(super) fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(super) fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step0(c, k, u),
-        Kind::Naval => crate::units::pm_ground::naval_step0(c, k, u),
-        Kind::SubmergedNaval => crate::units::pm_ground::sub_step0(c, k, u),
-        Kind::SeaAnimal => crate::units::pm_ground::sea_animal_step0(c, k, u),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_step0(c, k, u),
-        Kind::Airplane => crate::units::pm_air::airplane_step0(c, k, u),
-        Kind::AirAnimal => crate::units::pm_air::air_animal_step0(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_step0(c, k, u),
+        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step0(c, k, u, sim_world),
+        Kind::Naval => crate::units::pm_ground::naval_step0(c, k, u, sim_world),
+        Kind::SubmergedNaval => crate::units::pm_ground::sub_step0(c, k, u, sim_world),
+        Kind::SeaAnimal => crate::units::pm_ground::sea_animal_step0(c, k, u, sim_world),
+        Kind::Spaceship => crate::units::pm_ground::spaceship_step0(c, k, u, sim_world),
+        Kind::Airplane => crate::units::pm_air::airplane_step0(c, k, u, sim_world),
+        Kind::AirAnimal => crate::units::pm_air::air_animal_step0(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_step0(c, k, u, sim_world),
         Kind::Projectile | Kind::Missile => unreachable!("flight launches are prepared by StepStart"),
         Kind::Building => {}
     }
 }
 
-pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step1(c, k, u),
-        Kind::Naval => crate::units::pm_ground::naval_step1(c, k, u),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step1(c, k, u),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_step1(c, k, u),
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step1(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_step1(c, k, u),
+        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step1(c, k, u, sim_world),
+        Kind::Naval => crate::units::pm_ground::naval_step1(c, k, u, sim_world),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step1(c, k, u, sim_world),
+        Kind::Spaceship => crate::units::pm_ground::spaceship_step1(c, k, u, sim_world),
+        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step1(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_step1(c, k, u, sim_world),
         Kind::Projectile | Kind::Missile | Kind::Building => {}
     }
 }
 
-fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
         Kind::Land | Kind::Hovercraft => unreachable!("already stopped in the opening borrow"),
-        Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
+        Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u, sim_world),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u, sim_world),
         Kind::Building => unreachable!("collapse is prepared by StepStart"),
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step2(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_step2(c, k, u),
+        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step2(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_step2(c, k, u, sim_world),
         Kind::Projectile => unreachable!("projectile motion is prepared by StepStart"),
         Kind::Missile | Kind::Spaceship => {}
     }
 }
 
-pub(crate) fn step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step4(c, k, u),
-        Kind::Naval => crate::units::pm_ground::naval_step4(c, k, u),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step4(c, k, u),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_step4(c, k, u),
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step4(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_step4(c, k, u),
+        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step4(c, k, u, sim_world),
+        Kind::Naval => crate::units::pm_ground::naval_step4(c, k, u, sim_world),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step4(c, k, u, sim_world),
+        Kind::Spaceship => crate::units::pm_ground::spaceship_step4(c, k, u, sim_world),
+        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step4(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_step4(c, k, u, sim_world),
         Kind::Projectile | Kind::Missile | Kind::Building => {}
     }
 }
 
-pub(crate) fn step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step5(c, k, u),
-        Kind::Naval => crate::units::pm_ground::naval_step5(c, k, u),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step5(c, k, u),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_step5(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_step5(c, k, u),
+        Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step5(c, k, u, sim_world),
+        Kind::Naval => crate::units::pm_ground::naval_step5(c, k, u, sim_world),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step5(c, k, u, sim_world),
+        Kind::Spaceship => crate::units::pm_ground::spaceship_step5(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_step5(c, k, u, sim_world),
         Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile | Kind::Building => {}
     }
 }
@@ -1229,42 +1266,44 @@ impl MovementEnd {
     }
 }
 
-pub(crate) fn apply_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn apply_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let end = match k {
         Kind::Naval => MovementEnd::Naval(c.t.tick_time),
         Kind::Helicopter => MovementEnd::Hover(c.t.tick_time),
         _ => return,
     };
-    c.h.movement_end(u.obj, end);
+    c.h.movement_end(u.obj, end, sim_world);
 }
 
-pub(crate) fn remove_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn remove_bob(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Naval => crate::units::pm_ground::naval_remove_bob(c, u),
-        Kind::Spaceship => crate::units::pm_ground::spaceship_remove_bob(c, u),
-        Kind::Helicopter => crate::units::pm_air::heli_remove_bob(c, u),
+        Kind::Naval => crate::units::pm_ground::naval_remove_bob(c, u, sim_world),
+        Kind::Spaceship => crate::units::pm_ground::spaceship_remove_bob(c, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_remove_bob(c, u, sim_world),
         _ => {}
     }
 }
 
-pub(crate) fn move_unit(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, push: PushMotion) {
-    let p = push_step(c, u, push);
+pub(crate) fn move_unit(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, push: PushMotion, sim_world: &mut crate::World) {
+    let p = push_step(c, u, push, sim_world);
     match k {
-        Kind::Land | Kind::Hovercraft => move_by_push(c, u, true, p),
-        Kind::Naval | Kind::Spaceship => move_by_push(c, u, false, p),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_move(c, u, p),
-        Kind::Helicopter => crate::units::pm_air::heli_move(c, u, p),
+        Kind::Land | Kind::Hovercraft => move_by_push(c, u, true, p, sim_world),
+        Kind::Naval | Kind::Spaceship => move_by_push(c, u, false, p, sim_world),
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_move(c, u, p, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_move(c, u, p, sim_world),
         _ => unreachable!("model has no push phase"),
     }
     #[cfg(test)]
-    c.h.with_cx_mut(u.obj, &mut clear_push);
+    c.h.with_cx_mut(u.obj, &mut clear_push, sim_world);
 }
 
-pub(crate) fn collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(crate) fn collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     match k {
-        Kind::Land | Kind::Hovercraft | Kind::Naval | Kind::Building | Kind::Spaceship => collide_base(c, k, u),
-        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_collide(c, k, u),
-        Kind::Helicopter => crate::units::pm_air::heli_collide(c, k, u),
+        Kind::Land | Kind::Hovercraft | Kind::Naval | Kind::Building | Kind::Spaceship => {
+            collide_base(c, k, u, sim_world)
+        }
+        Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_collide(c, k, u, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_collide(c, k, u, sim_world),
         Kind::Airplane | Kind::AirAnimal | Kind::Projectile | Kind::Missile => {}
     }
 }
@@ -1276,24 +1315,37 @@ impl ModelWork {
     }
 }
 
-pub(crate) fn push_moving(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    Contact::run(c, u.obj, o.obj, ContactStage::Moving(k))
+pub(crate) fn push_moving(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    o: EeUnitsPmUnit,
+    sim_world: &mut crate::World,
+) -> bool {
+    Contact::run(c, u.obj, o.obj, ContactStage::Moving(k), sim_world)
 }
 
 /// `ClipStep(unit, move, io, out)`: whether the step stands (`io` moved back or slid when it does not).
-pub(crate) fn clip_step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+pub(crate) fn clip_step(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    mv: GeVector,
+    io: &mut Ge3DPoint,
+    sim_world: &mut crate::World,
+) -> bool {
     let (moved, retried) = match k {
         Kind::Land | Kind::Hovercraft | Kind::Naval | Kind::SubmergedNaval | Kind::SeaAnimal => {
-            super::pm_ground::terrain_clip(c, k, u, mv, io)
+            super::pm_ground::terrain_clip(c, k, u, mv, io, sim_world)
         }
-        Kind::Spaceship => super::pm_ground::spaceship_clip_step(c, u, mv, io),
-        Kind::Helicopter => return super::pm_air::air_clip_step(c, u, mv, io),
-        Kind::Airplane | Kind::AirAnimal => return super::pm_air::airplane_clip_step(c, u, mv, io),
-        Kind::Projectile | Kind::Missile | Kind::Building => return clip_step_base(c, mv, io),
+        Kind::Spaceship => super::pm_ground::spaceship_clip_step(c, u, mv, io, sim_world),
+        Kind::Helicopter => return super::pm_air::air_clip_step(c, u, mv, io, sim_world),
+        Kind::Airplane | Kind::AirAnimal => return super::pm_air::airplane_clip_step(c, u, mv, io, sim_world),
+        Kind::Projectile | Kind::Missile | Kind::Building => return clip_step_base(c, mv, io, sim_world),
     };
     if retried {
         let elapsed = if matches!(k, Kind::Naval | Kind::Spaceship) { c.t.tick_time * 0.33 } else { c.t.tick_time };
-        write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed);
+        write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed, sim_world);
     }
     moved
 }
@@ -1306,74 +1358,107 @@ pub(crate) fn turn_toward(
     from: Ge3DPoint,
     to: Ge3DPoint,
     facing: bool,
+    sim_world: &crate::World,
 ) -> (f32, f32, f32) {
     match k {
         Kind::Airplane | Kind::Spaceship => {
-            if rd!(c, u, mCurrentPhysicsOrder) == 5 {
-                turn_toward_base(c, u, from, to, facing)
+            if rd!(sim_world, c, u, mCurrentPhysicsOrder) == 5 {
+                turn_toward_base(c, u, from, to, facing, sim_world)
             } else {
-                steady_turn(c, u)
+                steady_turn(c, u, sim_world)
             }
         }
-        Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_ground::circling_turn(c, u, from, to, facing),
-        _ => turn_toward_base(c, u, from, to, facing),
+        Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_ground::circling_turn(c, u, from, to, facing, sim_world),
+        _ => turn_toward_base(c, u, from, to, facing, sim_world),
     }
 }
 
-pub(crate) fn approach_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, current: f32, target: f32) -> (f32, f32) {
-    let rate = rd!(c, u, mAngularVelocity).pitch;
-    let mode = pitch_mode(c, k, u, rate, target - current);
+pub(crate) fn approach_pitch(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    current: f32,
+    target: f32,
+    sim_world: &crate::World,
+) -> (f32, f32) {
+    let rate = rd!(sim_world, c, u, mAngularVelocity).pitch;
+    let mode = pitch_mode(c, k, u, rate, target - current, sim_world);
     // EEPMNaval's own: the class's rates; every other kind's the base's over its PitchMode
-    approach_pitch_with(c, u, k == Kind::Naval, mode, current, target)
+    approach_pitch_with(c, u, k == Kind::Naval, mode, current, target, sim_world)
 }
 
-pub(crate) fn pitch_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, rate: f32, angle: f32) -> MotionMode {
-    pitch_mode_with(c, u, matches!(k, Kind::Naval | Kind::Spaceship), rate, angle)
+pub(crate) fn pitch_mode(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    rate: f32,
+    angle: f32,
+    sim_world: &crate::World,
+) -> MotionMode {
+    pitch_mode_with(c, u, matches!(k, Kind::Naval | Kind::Spaceship), rate, angle, sim_world)
 }
 
-pub(crate) fn accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> f32 {
+pub(crate) fn accelerate(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    distance: f32,
+    turn: f32,
+    sim_world: &crate::World,
+) -> f32 {
     if k == Kind::SeaAnimal {
-        return crate::units::pm_ground::sea_animal_accelerate(c, k, u, distance, turn);
+        return crate::units::pm_ground::sea_animal_accelerate(c, k, u, distance, turn, sim_world);
     }
     let (speed, max_speed, accel, mode) = if matches!(k, Kind::Airplane | Kind::AirAnimal) {
-        let sample = c.h.motion(u.obj);
-        (sample.speed, sample.linear.max, sample.linear.accel, speed_mode(c, k, u, distance, turn))
+        let sample = c.h.motion(u.obj, sim_world);
+        (sample.speed, sample.linear.max, sample.linear.accel, speed_mode(c, k, u, distance, turn, sim_world))
     } else {
         let helicopter = k == Kind::Helicopter;
-        let input = c.h.speed_input(u.obj, helicopter);
-        let mode = speed_mode_for(c, u, helicopter, distance, turn, input);
+        let input = c.h.speed_input(u.obj, helicopter, sim_world);
+        let mode = speed_mode_for(c, u, helicopter, distance, turn, input, sim_world);
         (input.speed, input.max_speed, input.accel, mode)
     };
-    accelerate_with(c, u, speed, max_speed, accel, distance, mode)
+    accelerate_with(c, u, speed, max_speed, accel, distance, mode, sim_world)
 }
 
-pub(crate) fn speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
+pub(crate) fn speed_mode(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    distance: f32,
+    turn: f32,
+    sim_world: &crate::World,
+) -> MotionMode {
     match k {
-        Kind::Helicopter => speed_mode_with(c, u, true, distance, turn),
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_speed_mode(c, k, u, distance, turn),
-        Kind::SeaAnimal => crate::units::pm_ground::sea_animal_speed_mode(c, u, distance, turn),
-        _ => speed_mode_with(c, u, false, distance, turn),
+        Kind::Helicopter => speed_mode_with(c, u, true, distance, turn, sim_world),
+        Kind::Airplane | Kind::AirAnimal => {
+            crate::units::pm_air::airplane_speed_mode(c, k, u, distance, turn, sim_world)
+        }
+        Kind::SeaAnimal => crate::units::pm_ground::sea_animal_speed_mode(c, u, distance, turn, sim_world),
+        _ => speed_mode_with(c, u, false, distance, turn, sim_world),
     }
 }
 
 /// `ComputePitch` (the airplanes', the helicopter's, the sea animal's; the others have none: the value).
-pub(crate) fn compute_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
+pub(crate) fn compute_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32, sim_world: &crate::World) -> f32 {
     match k {
-        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::displayed_dive(c, u, v, 0.261_799_4),
-        Kind::SeaAnimal => crate::units::pm_air::displayed_dive(c, u, v, 0.436_332_32),
-        Kind::Helicopter => crate::units::pm_air::heli_compute_pitch(c, u, v),
+        Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::displayed_dive(c, u, v, 0.261_799_4, sim_world),
+        Kind::SeaAnimal => crate::units::pm_air::displayed_dive(c, u, v, 0.436_332_32, sim_world),
+        Kind::Helicopter => crate::units::pm_air::heli_compute_pitch(c, u, v, sim_world),
         _ => v,
     }
 }
 
 /// `ComputeRoll` (the airplanes', the helicopter's, the sea animal's; the others have none: 0).
-pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
+pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32, sim_world: &crate::World) -> f32 {
     let h = &mut *c.h;
     match k {
-        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => {
-            crate::units::pm_air::bank_for_turn(v, h.stats(u.obj).max_angular_velocity, h.class(u.obj).max_roll)
-        }
-        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h.motion(u.obj), v),
+        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_air::bank_for_turn(
+            v,
+            h.stats(u.obj, sim_world).max_angular_velocity,
+            h.class(u.obj, sim_world).max_roll,
+        ),
+        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h.motion(u.obj, sim_world), v),
         _ => 0.0,
     }
 }
@@ -1387,12 +1472,20 @@ pub(crate) fn turn_toward_angle(
     current: f32,
     target: f32,
     flag: bool,
+    sim_world: &crate::World,
 ) -> (f32, f32, f32) {
-    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: flag });
-    turn_from_sample(c, u, current, target, sample.input)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: flag }, sim_world);
+    turn_from_sample(c, u, current, target, sample.input, sim_world)
 }
 
-fn turn_from_sample(c: &mut Ctx, u: EeUnitsPmUnit, current: f32, target: f32, mut i: EeUnitsTurnIn) -> (f32, f32, f32) {
+fn turn_from_sample(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    current: f32,
+    target: f32,
+    mut i: EeUnitsTurnIn,
+    sim_world: &crate::World,
+) -> (f32, f32, f32) {
     i.tick_seconds = c.t.tick_seconds;
     i.ticks_per_second = c.t.ticks_per_second;
     i.current = current;
@@ -1415,7 +1508,7 @@ fn turn_from_sample(c: &mut Ctx, u: EeUnitsPmUnit, current: f32, target: f32, mu
             bits(t.rate),
             bits(t.heading),
         ];
-        c.note(NOTE_TURN, u, &words);
+        c.note(NOTE_TURN, u, &words, sim_world);
     }
     (t.delta, t.rate, t.heading)
 }
@@ -1427,16 +1520,17 @@ pub(crate) fn turn_toward_base(
     from: Ge3DPoint,
     to: Ge3DPoint,
     facing: bool,
+    sim_world: &crate::World,
 ) -> (f32, f32, f32) {
     let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
-    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing });
-    turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing }, sim_world);
+    turn_from_sample(c, u, heading(&sample.location), bearing, sample.input, sim_world)
 }
 
 /// `SteadyTurn`: (0, the new rate, the new heading).
-pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
+pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::World) -> (f32, f32, f32) {
     let step = c.t.tick_seconds;
-    let SteadyTurnInputs { accel, max, rate, order, command, location } = c.h.steady_turn_inputs(u.obj);
+    let SteadyTurnInputs { accel, max, rate, order, command, location } = c.h.steady_turn_inputs(u.obj, sim_world);
     let current = heading(&location);
     let t = physics::steady_turn(rate, current, step, accel, max, order as i32, command);
     if c.h.noting() {
@@ -1451,20 +1545,25 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
             bits(t.rate),
             bits(t.heading),
         ];
-        c.note(NOTE_STEADY_TURN, u, &words);
+        c.note(NOTE_STEADY_TURN, u, &words, sim_world);
     }
     (0.0, t.rate, t.heading)
 }
 
 /// `SpinDown`: (the new rate, the new heading).
-pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32) {
-    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
-    spin_down_from(c, u, &sample.location, sample.input)
+pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::World) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false }, sim_world);
+    spin_down_from(c, u, &sample.location, sample.input, sim_world)
 }
 
-pub(crate) fn spin_down_at(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation) -> (f32, f32) {
-    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
-    spin_down_from(c, u, location, sample.input)
+pub(crate) fn spin_down_at(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    location: &GeTransformation,
+    sim_world: &crate::World,
+) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false }, sim_world);
+    spin_down_from(c, u, location, sample.input, sim_world)
 }
 
 /// Resolve the model only after target callbacks. Circling and steady
@@ -1476,39 +1575,46 @@ pub(super) fn braking_turn(
     from: Ge3DPoint,
     to: Ge3DPoint,
     air: bool,
+    sim_world: &crate::World,
 ) -> (f32, f32) {
-    let sample = c.h.turn_input(u.obj, TurnSource::Braking);
+    let sample = c.h.turn_input(u.obj, TurnSource::Braking, sim_world);
     if sample.has_parts || air {
-        return spin_down_from(c, u, &sample.location, sample.input);
+        return spin_down_from(c, u, &sample.location, sample.input, sim_world);
     }
     let (_, rate, yaw) = if matches!(k, Kind::SeaAnimal | Kind::Spaceship) {
-        turn_toward(c, k, u, from, to, true)
+        turn_toward(c, k, u, from, to, true, sim_world)
     } else {
         let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
-        turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
+        turn_from_sample(c, u, heading(&sample.location), bearing, sample.input, sim_world)
     };
     (rate, yaw)
 }
 
-fn spin_down_from(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation, input: EeUnitsTurnIn) -> (f32, f32) {
+fn spin_down_from(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    location: &GeTransformation,
+    input: EeUnitsTurnIn,
+    sim_world: &crate::World,
+) -> (f32, f32) {
     let step = c.t.tick_seconds;
     let current = heading(location);
     let EeUnitsTurnIn { rate, accel, max, .. } = input;
     let t = physics::spin_down(rate, current, step, accel, max);
     if c.h.noting() {
         let words = [bits(step), bits(accel), bits(max), bits(rate), bits(current), bits(t.rate), bits(t.heading)];
-        c.note(NOTE_SPIN_DOWN, u, &words);
+        c.note(NOTE_SPIN_DOWN, u, &words, sim_world);
     }
     (t.rate, t.heading)
 }
 
-fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
+fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, sim_world: &crate::World) -> EeUnitsPitchIn {
     let (Rates { accel, max, inverse_accel }, rate) = if naval {
-        let class = c.h.class(u.obj);
+        let class = c.h.class(u.obj, sim_world);
         let rates = Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. };
-        (rates, rd!(c, u, mAngularVelocity).pitch)
+        (rates, rd!(sim_world, c, u, mAngularVelocity).pitch)
     } else {
-        let sample = c.h.motion(u.obj);
+        let sample = c.h.motion(u.obj, sim_world);
         (sample.angular, sample.angular_velocity.pitch)
     };
     EeUnitsPitchIn {
@@ -1523,8 +1629,15 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
 }
 
 /// `EEPMPitchMode` (the base's or, `naval`, `EEPMNaval`'s).
-fn pitch_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, rate: f32, angle: f32) -> MotionMode {
-    let i = pitch_in(c, u, naval);
+fn pitch_mode_with(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    naval: bool,
+    rate: f32,
+    angle: f32,
+    sim_world: &crate::World,
+) -> MotionMode {
+    let i = pitch_in(c, u, naval, sim_world);
     let mode = physics::pitch_mode(&i, rate, angle);
     if c.h.noting() {
         let words = [
@@ -1537,7 +1650,7 @@ fn pitch_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, rate: f32, angle:
             bits(angle),
             mode as u32,
         ];
-        c.note(NOTE_PITCH_MODE, u, &words);
+        c.note(NOTE_PITCH_MODE, u, &words, sim_world);
     }
     mode
 }
@@ -1550,8 +1663,9 @@ fn approach_pitch_with(
     mode: MotionMode,
     current: f32,
     target: f32,
+    sim_world: &crate::World,
 ) -> (f32, f32) {
-    let i = pitch_in(c, u, naval);
+    let i = pitch_in(c, u, naval, sim_world);
     let t = physics::approach_pitch(&i, current, target, mode);
     if c.h.noting() {
         let words = [
@@ -1566,7 +1680,7 @@ fn approach_pitch_with(
             bits(t.rate),
             bits(t.heading),
         ];
-        c.note(NOTE_APPROACH_PITCH, u, &words);
+        c.note(NOTE_APPROACH_PITCH, u, &words, sim_world);
     }
     (t.rate, t.heading)
 }
@@ -1579,12 +1693,13 @@ pub(crate) fn pitch_toward_slope(
     from: Ge3DPoint,
     to: Ge3DPoint,
     distance: f32,
+    sim_world: &crate::World,
 ) -> (f32, f32) {
-    let location = c.h.location(u.obj);
+    let location = c.h.location(u.obj, sim_world);
     let angle = um_arccos(-forward(&location).z) - HALF_PI;
     if distance > 0.0 {
         let target = um_arccos(-((to.z - from.z) / distance)) - HALF_PI;
-        approach_pitch(c, k, u, angle, target)
+        approach_pitch(c, k, u, angle, target, sim_world)
     } else {
         (0.0, angle)
     }
@@ -1599,13 +1714,14 @@ pub(crate) fn accelerate_with(
     accel: f32,
     distance: f32,
     mode: MotionMode,
+    sim_world: &crate::World,
 ) -> f32 {
     let i = EeUnitsSpeedIn {
         tick_seconds: c.t.tick_seconds,
         speed,
         max_speed,
         accel,
-        waypoints: c.h.waypoint_leg(u.obj).map_or(0, |l| l.count),
+        waypoints: c.h.waypoint_leg(u.obj, sim_world).map_or(0, |l| l.count),
         ..Default::default()
     };
     let result = physics::accelerate(&i, distance, mode);
@@ -1620,15 +1736,22 @@ pub(crate) fn accelerate_with(
             mode as u32,
             bits(result),
         ];
-        c.note(NOTE_ACCELERATE, u, &words);
+        c.note(NOTE_ACCELERATE, u, &words, sim_world);
     }
     result
 }
 
 /// `EEPMSpeedMode` (`helicopter`: `EEPMHelicopter::SpeedMode`).
-pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, distance: f32, turn: f32) -> MotionMode {
-    let input = c.h.speed_input(u.obj, helicopter);
-    speed_mode_for(c, u, helicopter, distance, turn, input)
+pub(crate) fn speed_mode_with(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    helicopter: bool,
+    distance: f32,
+    turn: f32,
+    sim_world: &crate::World,
+) -> MotionMode {
+    let input = c.h.speed_input(u.obj, helicopter, sim_world);
+    speed_mode_for(c, u, helicopter, distance, turn, input, sim_world)
 }
 
 fn speed_mode_for(
@@ -1638,12 +1761,13 @@ fn speed_mode_for(
     distance: f32,
     turn: f32,
     mut i: EeUnitsSpeedIn,
+    sim_world: &crate::World,
 ) -> MotionMode {
     i.tick_seconds = c.t.tick_seconds;
     i.ticks_per_second = c.t.ticks_per_second;
     if !helicopter && i.slope_penalty < 1.0 {
-        let location = c.h.location(u.obj);
-        i.terrain_pitch = c.h.terrain_slopes(&location, true, false).0;
+        let location = c.h.location(u.obj, sim_world);
+        i.terrain_pitch = c.h.terrain_slopes(&location, true, false, sim_world).0;
     }
     let mode = physics::speed_mode(&i, distance, turn, helicopter);
     if c.h.noting() {
@@ -1664,7 +1788,7 @@ fn speed_mode_for(
             bits(turn),
             mode as u32,
         ];
-        c.note(NOTE_SPEED_MODE, u, &words);
+        c.note(NOTE_SPEED_MODE, u, &words, sim_world);
     }
     mode
 }
@@ -1718,7 +1842,12 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
-fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, (input, p): PushMotion) -> crate::units::motion::EeUnitsPush {
+fn push_step(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    (input, p): PushMotion,
+    sim_world: &crate::World,
+) -> crate::units::motion::EeUnitsPush {
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
@@ -1743,7 +1872,7 @@ fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, (input, p): PushMotion) -> crate::un
             words[11] = bits(p.x);
             words[12] = bits(p.y);
         }
-        c.note(NOTE_PUSH, u, &words);
+        c.note(NOTE_PUSH, u, &words, sim_world);
     }
     p
 }
@@ -1872,24 +2001,30 @@ impl super::step::UnitStep<'_> {
 
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
-fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool, p: crate::units::motion::EeUnitsPush) {
+fn move_by_push(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    on_ground: bool,
+    p: crate::units::motion::EeUnitsPush,
+    sim_world: &mut crate::World,
+) {
     let stopped;
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
-        let mut free = c.h.can_stand_on(u.obj, tx, ty);
-        let (_, ux, uy) = c.h.rts_summary(u.obj);
+        let mut free = c.h.can_stand_on(u.obj, tx, ty, sim_world);
+        let (_, ux, uy) = c.h.rts_summary(u.obj, sim_world);
         if free
             && (ux as i64 - tx as i64).abs() == 1
             && (uy as i64 - ty as i64).abs() == 1
-            && !c.h.can_stand_on(u.obj, tx, uy)
-            && !c.h.can_stand_on(u.obj, ux, ty)
+            && !c.h.can_stand_on(u.obj, tx, uy, sim_world)
+            && !c.h.can_stand_on(u.obj, ux, ty, sim_world)
         {
             free = false;
         }
         if free {
-            let (mut time, delay) = read_cx(c, u, |cx| (cx.mCollisionResolutionCount, cx.mF24C));
-            let (_, tile_x, tile_y) = c.h.rts_summary(u.obj);
+            let (mut time, delay) = read_cx(c, u, |cx| (cx.mCollisionResolutionCount, cx.mF24C), sim_world);
+            let (_, tile_x, tile_y) = c.h.rts_summary(u.obj, sim_world);
             if (tx != tile_x || ty != tile_y) && time == 0.0 && delay != 0.0 {
                 time = c.t.tick_time + delay;
             }
@@ -1900,20 +2035,21 @@ fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool, p: crate::units:
                     elapsed: c.t.tick_time,
                     kind: PushKind::Base { time, past_move: p.past_move != 0, on_ground },
                 },
+                sim_world,
             );
             stopped = result.stopped;
             if let Some(at) = result.point {
-                c.h.place_on_ground(u.obj, at);
+                c.h.place_on_ground(u.obj, at, sim_world);
             }
-            c.h.refresh_transformation(u.obj);
+            c.h.refresh_transformation(u.obj, sim_world);
         } else {
             stopped = true;
         }
     } else {
         stopped = true;
     }
-    if stopped && c.h.idle_shuffle(u.obj) {
-        c.h.set_animation(u.obj, 7, -1, true);
+    if stopped && c.h.idle_shuffle(u.obj, sim_world) {
+        c.h.set_animation(u.obj, 7, -1, true, sim_world);
     }
 }
 
@@ -2007,16 +2143,16 @@ pub(super) enum CollisionResume {
 impl AfterMotion {
     /// A roll note requires a new contact check. Collisions can change the
     /// moving unit, so sample the push only after those callbacks return.
-    pub(super) fn apply(self, c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) -> CollisionResume {
+    pub(super) fn apply(self, c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) -> CollisionResume {
         match self {
             Self::Roll { before, after } => {
-                c.note(NOTE_ROLL, u, &[bits(before), bits(c.t.tick_seconds), bits(after)]);
+                c.note(NOTE_ROLL, u, &[bits(before), bits(c.t.tick_seconds), bits(after)], sim_world);
                 return CollisionResume::Recheck;
             }
             Self::Done => {}
-            Self::StopShuffle => c.h.set_animation(u.obj, 7, -1, true),
+            Self::StopShuffle => c.h.set_animation(u.obj, 7, -1, true, sim_world),
             Self::Resolve => {
-                collide(c, k, u);
+                collide(c, k, u, sim_world);
                 return match k {
                     Kind::Helicopter => CollisionResume::Push(PushLimit::Current),
                     Kind::Land
@@ -2037,10 +2173,10 @@ impl AfterMotion {
 
 /// `EEPhysicsModel::Collide`: the unit pushed against each unit it touches (`PushMoving` for two large mobile units,
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
-pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let (radius, contacts) = c.h.contact_snapshot(u.obj);
+pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
+    let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
     for other in contacts {
-        if Contact::run(c, u.obj, other, ContactStage::Walk(k, radius)) {
+        if Contact::run(c, u.obj, other, ContactStage::Walk(k, radius), sim_world) {
             return;
         }
     }
@@ -2133,21 +2269,21 @@ impl CollisionUnits for crate::World {
 }
 
 impl Contact {
-    fn run(c: &mut Ctx, u: u64, o: u64, mut stage: ContactStage) -> bool {
+    fn run(c: &mut Ctx, u: u64, o: u64, mut stage: ContactStage, sim_world: &mut crate::World) -> bool {
         let pair = Self { u, o, tick: c.t };
         loop {
-            stage = match c.h.resolve_contact(pair, stage) {
+            stage = match c.h.resolve_contact(pair, stage, sim_world) {
                 ContactResult::Done(gave_up) => return gave_up,
                 ContactResult::Block(reason, next) => {
-                    c.h.blocked(u, reason);
+                    c.h.blocked(u, reason, sim_world);
                     ContactStage::Yield(next)
                 }
                 ContactResult::Aim(geometry) => {
-                    let goal = c.h.sample_goal(u, MotionAim::Melee);
+                    let goal = c.h.sample_goal(u, MotionAim::Melee, sim_world);
                     ContactStage::Melee(geometry, (goal.kind == GOAL_ATTACK_UNIT).then_some(goal.location))
                 }
                 ContactResult::Trample => {
-                    c.h.trample(u, o);
+                    c.h.trample(u, o, sim_world);
                     return false;
                 }
             };
@@ -2494,8 +2630,8 @@ impl BlockerChange {
 
 /// Push a smaller overlapping unit aside. A successful trample still
 /// permits further contacts.
-pub(crate) fn push(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
-    Contact::run(c, u.obj, o.obj, ContactStage::Direct)
+pub(crate) fn push(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, sim_world: &mut crate::World) -> bool {
+    Contact::run(c, u.obj, o.obj, ContactStage::Direct, sim_world)
 }
 
 impl Contact {
@@ -2648,11 +2784,11 @@ fn clip_edge(plane: &Ge3DPlane, move_line: &mut Ge3DLine, io: &mut Ge3DPoint, sx
 
 /// `EEPhysicsModel::ClipStep`: the new location kept on the map (a move off the map undone; one through the
 /// terrain's edge planes cut back and slid inside); false when the move was changed.
-pub(crate) fn clip_step_base(c: &mut Ctx, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+pub(crate) fn clip_step_base(c: &mut Ctx, mv: GeVector, io: &mut Ge3DPoint, sim_world: &crate::World) -> bool {
     if mv.x == 0. && mv.y == 0. && mv.z == 0. {
         return true;
     }
-    c.h.clip_to_map(mv, io)
+    c.h.clip_to_map(mv, io, sim_world)
 }
 
 pub(super) fn undo_step(mv: GeVector, io: &mut Ge3DPoint) -> bool {
@@ -2768,34 +2904,43 @@ impl StepStart {
         obj: u64,
         origin: StepOrigin,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
+        sim_world: &mut crate::World,
     ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording, aircraft: None, ending: None };
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
-            Self::Query(query) => return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj), origin }),
-            Self::Collapse(part) => return Some(PhysicsStep::Collapse { origin, part: part.draw(owner) }),
-            Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
-            Self::Flight(record) => record.publish(&mut host, obj),
+            Self::Query(query) => {
+                return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj, sim_world), origin })
+            }
+            Self::Collapse(part) => return Some(PhysicsStep::Collapse { origin, part: part.draw(owner, sim_world) }),
+            Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input, sim_world),
+            Self::Flight(record) => record.publish(&mut host, obj, sim_world),
             Self::Movement(t) if origin.aircraft().is_some() => {
                 let unit = host.view(obj);
                 let mut flight = AircraftStart::default();
                 if origin.aircraft().is_some_and(|a| a.follow) {
-                    flight = super::pm_air::follow_route(&mut Ctx { h: &mut host, t }, unit);
+                    flight = super::pm_air::follow_route(&mut Ctx { h: &mut host, t }, unit, sim_world);
                 }
                 return Some(PhysicsStep::Carrier { origin, tick: t, flight });
             }
             Self::Aircraft(t, flight) => {
                 host.aircraft = Some(flight);
                 let unit = host.view(obj);
-                step_action(&mut Ctx { h: &mut host, t }, kind, unit, origin.work.unwrap_or(ModelWork::Advance));
+                step_action(
+                    &mut Ctx { h: &mut host, t },
+                    kind,
+                    unit,
+                    origin.work.unwrap_or(ModelWork::Advance),
+                    sim_world,
+                );
             }
             Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
                 match origin.work {
-                    Some(input) => step_action(&mut context, kind, unit, input),
-                    None => step0(&mut context, kind, unit),
+                    Some(input) => step_action(&mut context, kind, unit, input, sim_world),
+                    None => step0(&mut context, kind, unit, sim_world),
                 }
                 if let Some(end) = host.ending {
                     return Some(PhysicsStep::Finish { origin, tick: t, end });
@@ -2806,7 +2951,7 @@ impl StepStart {
             }
             Self::Finish(t, pose) => {
                 if let Some(pose) = pose {
-                    host.set_transformation(obj, &pose);
+                    host.set_transformation(obj, &pose, sim_world);
                 }
                 if origin.work.is_some_and(|w| w.checks_contacts(kind)) {
                     return Some(PhysicsStep::After { origin, tick: t, roll: true });
@@ -2815,7 +2960,7 @@ impl StepStart {
             Self::Pushed => {}
             Self::Contacts(t, outcome) => {
                 let unit = host.view(obj);
-                match outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit) {
+                match outcome.apply(&mut Ctx { h: &mut host, t }, kind, unit, sim_world) {
                     CollisionResume::Recheck => return Some(PhysicsStep::After { origin, tick: t, roll: false }),
                     CollisionResume::Push(limit) => return Some(PhysicsStep::Push { origin, tick: t, limit }),
                     CollisionResume::Done => {}
@@ -2823,7 +2968,7 @@ impl StepStart {
             }
             Self::Push(t, push) => {
                 let unit = host.view(obj);
-                move_unit(&mut Ctx { h: &mut host, t }, kind, unit, push);
+                move_unit(&mut Ctx { h: &mut host, t }, kind, unit, push, sim_world);
                 return Some(PhysicsStep::Pushed(origin));
             }
         }
@@ -3014,11 +3159,11 @@ impl PhysicsStep {
     /// Share launch preparation with the missile sweep. Full steps record
     /// only the unit generation that began the operation. Quiet steps never
     /// leave the arena before sampling PMST, active steps return after callbacks.
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = owner.update(|world| self.advance(world, unit, &mut recording));
+            let next = self.advance(sim_world, unit, &mut recording);
             match next {
                 None => return,
                 Some(ControlFlow::Break(note)) => {
@@ -3026,7 +3171,7 @@ impl PhysicsStep {
                     return;
                 }
                 Some(ControlFlow::Continue((start, origin))) => {
-                    if let Some(resume) = start.run(owner, unit, origin, recording.as_ref()) {
+                    if let Some(resume) = start.run(owner, unit, origin, recording.as_ref(), sim_world) {
                         self = resume;
                         continue;
                     }
@@ -3042,9 +3187,14 @@ impl PhysicsStep {
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
-pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: i32, obj: *mut std::ffi::c_void) {
+pub fn ee_units_pm_step0(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: i32,
+    obj: *mut std::ffi::c_void,
+    sim_world: &mut crate::World,
+) {
     if let Some(kind) = Kind::from_index(kind) {
-        PhysicsStep::First(kind).run(owner, obj as u64);
+        PhysicsStep::First(kind).run(owner, obj as u64, sim_world);
     }
 }
 
@@ -3084,6 +3234,11 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
-pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    PhysicsStep::Class(class).run(owner, unit);
+pub(crate) fn step_of_class_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    PhysicsStep::Class(class).run(owner, unit, sim_world);
 }

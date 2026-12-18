@@ -225,8 +225,13 @@ pub(super) enum RecordEdit {
 pub(super) trait RecordUpdate<Target = u64>: Sized {
     type Output;
     fn apply(self, world: &mut World, target: Target) -> Self::Output;
-    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: Target) -> Self::Output {
-        owner.update(|world| self.apply(world, target))
+    fn commit_in(
+        self,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
+        target: Target,
+        sim_world: &mut crate::World,
+    ) -> Self::Output {
+        self.apply(sim_world, target)
     }
 }
 

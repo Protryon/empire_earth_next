@@ -103,8 +103,8 @@ pub(crate) struct Capture<'a> {
 }
 
 impl Capture<'_> {
-    pub(crate) fn push(&mut self, input: usize, target: u8, kind: u8) {
-        self.batch.inputs.push(Input::snapshot(input, target, kind));
+    pub(crate) fn push(&mut self, input: usize, target: u8, kind: u8, sim_world: &ee_sim::World) {
+        self.batch.inputs.push(Input::snapshot(input, target, kind, sim_world));
     }
 
     pub(crate) fn finish(self) {
@@ -148,10 +148,10 @@ struct Input {
 }
 
 impl Input {
-    fn snapshot(input: usize, target: u8, kind: u8) -> Self {
+    fn snapshot(input: usize, target: u8, kind: u8, sim_world: &ee_sim::World) -> Self {
         let (slot, fast, fields, list, extra) = if nemsg::is_game(input) {
             let mrecord::TapeFields { slot, fast, mut fields, list, text } = mrecord::tape_fields(input);
-            let extra = Extra::read(kind, &mut fields, text);
+            let extra = Extra::read(kind, &mut fields, text, sim_world);
             (slot, fast, fields, list, extra)
         } else {
             let mut fields = [0; mrecord::MR_RECORD_BYTES];
@@ -178,7 +178,7 @@ enum Extra {
 }
 
 impl Extra {
-    fn read(kind: u8, fields: &mut [u8], text: Option<Arc<[u8]>>) -> Self {
+    fn read(kind: u8, fields: &mut [u8], text: Option<Arc<[u8]>>, sim_world: &ee_sim::World) -> Self {
         if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
             Self::Chat(text.expect("chat string"))
         } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
@@ -194,8 +194,8 @@ impl Extra {
             Self::Civilization {
                 name,
                 resource,
-                can_buy: msg_direct::can_buy_civilization(),
-                allow_custom: crate::civilization::allow_custom(),
+                can_buy: msg_direct::can_buy_civilization(sim_world),
+                allow_custom: crate::civilization::allow_custom(sim_world),
             }
         } else {
             text.map_or(Self::None, Self::Text)
@@ -222,13 +222,14 @@ mod tests {
 
     #[test]
     fn local_record_supplements_and_ids_survive_packet_release() {
+        let sim_world = &ee_sim::World::new();
         use mrecord::{EeGamecppMrValue as V, Ids};
         let snapshot = |kind: Kind, values: &[V<'_>]| {
             let m = mrecord::new_record(kind as u8, values);
             nemsg::set_originating_slot(m, 8);
             nemsg::set_slot(m, false, 4);
             mrecord::set_fast_id(m, 0xf1);
-            let saved = Input::snapshot(m, nemsg::for_specific_slot(m), nemsg::message_type(m));
+            let saved = Input::snapshot(m, nemsg::for_specific_slot(m), nemsg::message_type(m), sim_world);
             mrecord::list_assign_slice(m, &[]);
             nemsg::release(m);
             saved

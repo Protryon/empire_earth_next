@@ -236,38 +236,42 @@ mod live {
         fn records<'a>(&'a self, world: &'a crate::World) -> &'a Self::Records {
             world
         }
-        fn remove_member(&mut self, group: G, source: go::RemovalSource<'_>) -> Option<usize> {
-            go::RemovePass::new(group, source).run(self)
+        fn remove_member(
+            &mut self,
+            group: G,
+            source: go::RemovalSource<'_>,
+            sim_world: &mut crate::World,
+        ) -> Option<usize> {
+            go::RemovePass::new(group, source).run(self, sim_world)
         }
-        fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
+        fn transfer_selection(&mut self, source: go::SelectionSource, sim_world: &mut crate::World) -> u64 {
             let mut pending = None;
             loop {
-                let release = self.world_owner().update(|world| {
+                let release = {
+                    let world = &mut *sim_world;
                     let (copy, _) = pending.get_or_insert_with(|| source.prepare(world, world));
                     copy.advance(world)
-                });
+                };
                 let Some(last) = release else {
                     return pending.expect("prepared selection").1;
                 };
                 #[cfg(not(test))]
-                last.finish(self.world_owner());
+                last.finish(self.world_owner(), sim_world);
                 #[cfg(test)]
                 let _ = last;
             }
         }
-        fn reference_unit(&mut self, unit: u64) {
+        fn reference_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
+            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit, sim_world);
             #[cfg(test)]
-            self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
+            crate::units::step::UnitStep::for_tick(sim_world, unit).retain();
         }
-        fn dereference_unit(&mut self, unit: u64) {
+        fn dereference_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit, sim_world);
             #[cfg(test)]
-            self.world_owner().update(|w| {
-                let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
-            });
+            let _ = crate::units::step::UnitStep::for_tick(sim_world, unit).release(|_, _| ());
         }
         fn request_cluster(
             &mut self,
@@ -275,6 +279,7 @@ mod live {
             cluster: go::ClusterRequest,
             to: (i64, i64),
             batch: &mut go::ClusterBatch,
+            sim_world: &mut crate::World,
         ) -> Option<go::PathDelivery> {
             let call = cluster.call(to);
             crate::astar::pm::call_then(
@@ -285,15 +290,16 @@ mod live {
                     let ready = cluster.reply(path).take(world, g);
                     go::next_path(world, world, g, ready, Some(batch))
                 },
+                sim_world,
             )
         }
-        fn cancel_and_release(&mut self, path: u64) {
-            request::cancel_and_release(self.world_owner(), path);
+        fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World) {
+            request::cancel_and_release(self.world_owner(), path, sim_world);
         }
-        fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
+        fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]], sim_world: &mut crate::World) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
             #[cfg(not(test))]
-            crate::units::waypoints::group_path_goals(self.world_owner(), unit, points);
+            crate::units::waypoints::group_path_goals(self.world_owner(), unit, points, sim_world);
             #[cfg(test)]
             let _ = (unit, points);
         }
@@ -302,36 +308,42 @@ mod live {
                 ui.icon_bar_once();
             }
         }
-        fn post_saved_group(&mut self, owner: &crate::world::ui_posts::UiTarget, index: i32) {
+        fn post_saved_group(
+            &mut self,
+            owner: &crate::world::ui_posts::UiTarget,
+            index: i32,
+            _sim_world: &mut crate::World,
+        ) {
             // (the C++ tests `gUserInterface != NULL` first)
             if let Some(ui) = owner.current() {
                 ui.saved_group(i64::from(index));
             }
         }
-        fn release_groups(&mut self, player: u64, which: go::GroupTeardown) {
+        fn release_groups(&mut self, player: u64, which: go::GroupTeardown, sim_world: &mut crate::World) {
             let mut release = None;
-            while let Some(callback) = self.world_owner().update(|world| {
+            while let Some(callback) = {
+                let world = &mut *sim_world;
                 let pass = release.get_or_insert_with(|| which.begin(world, player));
                 let callback = pass.advance(world);
                 if callback.is_none() && matches!(which, go::GroupTeardown::Running) {
                     lists_mut(world, player).running.clear();
                 }
                 callback
-            }) {
-                callback.deliver(self);
+            } {
+                callback.deliver(self, sim_world);
             }
         }
-        fn end_order(&mut self, group: u64, end: go::OrderEnd) {
+        fn end_order(&mut self, group: u64, end: go::OrderEnd, sim_world: &mut crate::World) {
             let mut released = None;
-            while let Some(pending) = self.world_owner().update(|world| end.retire(world, group, released)) {
-                released = Some(pending.release(self.world_owner()));
+            while let Some(pending) = end.retire(sim_world, group, released) {
+                released = Some(pending.release(self.world_owner(), sim_world));
             }
         }
-        fn goal_location(&mut self, target: go::PathTarget) -> [f32; 3] {
-            target.0.point_for_owner(self.world_owner(), [0.; 3])
+        fn goal_location(&mut self, target: go::PathTarget, sim_world: &mut crate::World) -> [f32; 3] {
+            target.0.point_for_owner(self.world_owner(), [0.; 3], sim_world)
         }
-        fn delete_goal(&mut self, goal: u64) {
-            crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
+        fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
+            crate::units::goal_obj::delete_goal_in(self.world_owner(), goal, sim_world);
         }
         fn goal_moves_together(world: &crate::World, goal: u64) -> bool {
             world.goals().get_raw(goal).is_some_and(|g| {
@@ -397,12 +409,12 @@ mod live {
 
     #[cfg(not(test))]
     impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
-        fn replace_view(&mut self, player: u64, unit: u64) -> G {
+        fn replace_view(&mut self, player: u64, unit: u64, sim_world: &mut crate::World) -> G {
             let mut change = crate::units::selection::ViewReplacement::new(player, unit);
             loop {
-                match self.world_owner().update(|world| change.advance(world)) {
+                match change.advance(sim_world) {
                     Ok(group) => return group,
-                    Err(last) => last.finish(self.world_owner()),
+                    Err(last) => last.finish(self.world_owner(), sim_world),
                 }
             }
         }
@@ -411,8 +423,9 @@ mod live {
             player: u64,
             speaker: crate::units::selection::Speaker,
             cue: crate::units::selection::Sound,
+            sim_world: &mut crate::World,
         ) {
-            self.world_owner().update(|world| speaker.queue(world, player, cue))
+            speaker.queue(sim_world, player, cue)
         }
     }
 
@@ -492,8 +505,9 @@ mod live {
         pub fn ee_units_groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
             file: ee_base::fs::FileHandle,
+            sim_world: &mut crate::World,
         ) {
-            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { file })
+            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { file }, sim_world)
         }
 
         /// Decode a complete active-group section before touching the destination.
@@ -579,9 +593,9 @@ mod tests {
         let mut groups = GameGroups::for_owner(owner);
         let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
         let start = accesses();
-        group_obj::select_saved_group(&mut groups, selection, slot, true);
+        owner.update(|sim_world| group_obj::select_saved_group(&mut groups, selection, slot, true, sim_world));
         // Clear and outline cleanup precede the batch of three additions.
-        assert_eq!(accesses() - start, 3);
+        assert_eq!(accesses() - start, 1);
         owner.inspect(|world| {
             assert_eq!(group_obj::units(world, selection), expected);
             assert_eq!(group_obj::saved_group_of(world, selection as u64), slot as u64);
@@ -603,15 +617,25 @@ mod tests {
         });
         let mut host = GameGroups::for_owner(owner);
         let slot = Formation::Slot { slot: 1, by_speed: true };
-        assert_eq!(group_obj::form_group(&mut host, player, selection, slot), None);
+        assert_eq!(
+            owner.update(|sim_world| group_obj::form_group(&mut host, player, selection, slot, sim_world)),
+            None
+        );
         owner.inspect(|w| assert_eq!(w.groups().len(), 1));
         let attack = Formation::Attack { slot: 1, queued: true };
-        assert_eq!(group_obj::form_group(&mut host, player, selection, attack), None);
+        assert_eq!(
+            owner.update(|sim_world| group_obj::form_group(&mut host, player, selection, attack, sim_world)),
+            None
+        );
         let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
         let start = accesses();
-        let (detached, _) = group_obj::form_group(&mut host, player, selection, Formation::Whole).unwrap();
+        let (detached, _) = owner
+            .update(|sim_world| group_obj::form_group(&mut host, player, selection, Formation::Whole, sim_world))
+            .unwrap();
         assert_eq!(accesses() - start, 1);
-        let (pending, _) = group_obj::form_group(&mut host, player, selection, Formation::Pending).unwrap();
+        let (pending, _) = owner
+            .update(|sim_world| group_obj::form_group(&mut host, player, selection, Formation::Pending, sim_world))
+            .unwrap();
         assert_eq!(accesses() - start, 2, "membership and publication share the allocation borrow");
         owner.inspect(|w| {
             let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
@@ -675,7 +699,7 @@ mod tests {
             assert_eq!(command_id(world, first_unit(world, group)), u32::MAX);
             (group, goal, pending)
         });
-        let released = pending.release(owner);
+        let released = owner.update(|sim_world| pending.release(owner, sim_world));
         owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 117;
@@ -703,7 +727,9 @@ mod tests {
             (player, group_obj::new_in(world, GroupKind::Active, player, 0))
         });
         let before = cell.1.load(Ordering::Relaxed);
-        GameGroups::for_owner(owner).end_order(group as u64, OrderEnd::FinishPending(player));
+        owner.update(|sim_world| {
+            GameGroups::for_owner(owner).end_order(group as u64, OrderEnd::FinishPending(player), sim_world)
+        });
         assert_eq!(cell.1.load(Ordering::Relaxed), before + 1);
         owner.inspect(|world| {
             let lists = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
@@ -731,7 +757,7 @@ mod tests {
             world.groups_mut().get_raw_mut(group as u64).unwrap().goal = goal;
             (player, group, goal)
         });
-        group_obj::finish(&mut GameGroups::for_owner(owner), group);
+        owner.update(|sim_world| group_obj::finish(&mut GameGroups::for_owner(owner), group, sim_world));
         owner.inspect(|w| {
             assert!(w.goals().get_raw(goal).is_none());
             assert_eq!(group_obj::goal_of(w, group as u64), 0);
@@ -762,7 +788,9 @@ mod tests {
         });
         let join = |split| {
             let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent as u64, split), unit));
-            group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending);
+            owner.update(|sim_world| {
+                group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending, sim_world)
+            });
             group
         };
         let split = join(0);
@@ -782,7 +810,9 @@ mod tests {
         });
         // Repeating AddMember appends and retains the unit, but must not
         // take another reference to a group it already belongs to.
-        group_obj::add_member(&mut GameGroups::for_owner(owner), split as group_obj::G, unit, false);
+        owner.update(|sim_world| {
+            group_obj::add_member(&mut GameGroups::for_owner(owner), split as group_obj::G, unit, false, sim_world)
+        });
         owner.inspect(|world| {
             let group = world.groups().get_raw(split).unwrap();
             assert_eq!(group.references, 2);
@@ -846,22 +876,26 @@ mod tests {
         let mut host_a = GameGroups::for_owner(owner_a);
         let mut host_b = GameGroups::for_owner(owner_b);
 
-        let sel_a = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
-        let sel_b = group_obj::new(&mut host_b, GroupKind::Selected, player_b, 0);
-        let act_a = group_obj::new(&mut host_a, GroupKind::Active, player_a, 0);
-        let act_b = group_obj::new(&mut host_b, GroupKind::Active, player_b, 0);
-        let saved_a = group_obj::new(&mut host_a, GroupKind::Saved, player_a, 1);
-        let saved_b = group_obj::new(&mut host_b, GroupKind::Saved, player_b, 1);
+        let sel_a =
+            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0, sim_world));
+        let sel_b =
+            owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Selected, player_b, 0, sim_world));
+        let act_a = owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Active, player_a, 0, sim_world));
+        let act_b = owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Active, player_b, 0, sim_world));
+        let saved_a = owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Saved, player_a, 1, sim_world));
+        let saved_b = owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Saved, player_b, 1, sim_world));
         assert_eq!(sel_a as usize, sel_b as usize);
         assert_eq!(act_a as usize, act_b as usize);
         assert_eq!(saved_a as usize, saved_b as usize);
 
-        group_obj::set_saved_group_in(&host_a, sel_a as usize as u64, saved_a as usize as u64);
-        group_obj::add(&mut host_a, sel_a, u1_a);
-        group_obj::add(&mut host_b, sel_b, u1_b);
-        group_obj::add(&mut host_b, sel_b, u2_b);
-        group_obj::add(&mut host_a, saved_a, u1_a);
-        group_obj::add(&mut host_b, saved_b, u2_b);
+        owner_a.update(|sim_world| {
+            group_obj::set_saved_group_in(&host_a, sel_a as usize as u64, saved_a as usize as u64, sim_world)
+        });
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, u1_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u1_b, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u2_b, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, saved_a, u1_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, saved_b, u2_b, sim_world));
 
         assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), vec![u1_a]);
         assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a as usize as u64)), 0);
@@ -873,20 +907,20 @@ mod tests {
 
         let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
         let before = holders();
-        let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
-        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        let copy = owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0, sim_world));
+        owner_a.update(|sim_world| group_obj::copy_selection(&mut host_a, copy, sel_a, sim_world));
         assert_eq!(holders(), before + 1);
         let accesses = || cell_a.1.load(std::sync::atomic::Ordering::Relaxed);
         let start = accesses();
-        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        owner_a.update(|sim_world| group_obj::copy_selection(&mut host_a, copy, sel_a, sim_world));
         assert_eq!(accesses() - start, 1, "retained units can be replaced in one world edit");
         assert_eq!(holders(), before + 1);
-        group_obj::dereference(&mut host_a, copy);
+        owner_a.update(|sim_world| group_obj::dereference(&mut host_a, copy, sim_world));
         assert_eq!(holders(), before);
 
-        group_obj::add(&mut host_a, act_a, u1_a);
-        group_obj::add(&mut host_a, act_a, u2_a);
-        group_obj::add(&mut host_b, act_b, u1_b);
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u1_a, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u2_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, u1_b, sim_world));
         assert_eq!(
             owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.mActiveGroup),
             GroupId::from_raw(act_a as usize as u64)
@@ -896,8 +930,8 @@ mod tests {
             GroupId::from_raw(act_b as usize as u64)
         );
 
-        group_obj::order_goal(&mut host_a, act_a, goal_a, true, Some(77));
-        group_obj::order_goal(&mut host_b, act_b, goal_b, false, Some(88));
+        owner_a.update(|sim_world| group_obj::order_goal(&mut host_a, act_a, goal_a, true, Some(77), sim_world));
+        owner_b.update(|sim_world| group_obj::order_goal(&mut host_b, act_b, goal_b, false, Some(88), sim_world));
         assert_eq!(
             owner_a.inspect(|w| {
                 let f = group_obj::active_group_fields(w, act_a as usize as u64);
@@ -913,14 +947,14 @@ mod tests {
             (goal_b, 88, false, false)
         );
 
-        group_obj::remove_unit(&mut host_a, act_a, u1_a);
+        owner_a.update(|sim_world| group_obj::remove_unit(&mut host_a, act_a, u1_a, sim_world));
         assert_eq!(owner_a.inspect(|w| group_obj::units(w, act_a)), vec![u2_a]);
         assert_eq!(owner_a.inspect(|w| w.units().get(id1_a).unwrap().complex.mActiveGroup), None);
         assert_eq!(owner_b.inspect(|w| group_obj::units(w, act_b)), vec![u1_b]);
 
-        group_obj::clear(&mut host_a, sel_a);
-        group_obj::clear(&mut host_a, act_a);
-        group_obj::clear(&mut host_a, saved_a);
+        owner_a.update(|sim_world| group_obj::clear(&mut host_a, sel_a, sim_world));
+        owner_a.update(|sim_world| group_obj::clear(&mut host_a, act_a, sim_world));
+        owner_a.update(|sim_world| group_obj::clear(&mut host_a, saved_a, sim_world));
         assert_eq!(owner_a.inspect(|w| group_obj::len(w, sel_a)), 0);
         assert_eq!(owner_a.inspect(|w| group_obj::len(w, act_a)), 0);
         assert_eq!(owner_a.inspect(|w| group_obj::len(w, saved_a)), 0);
@@ -928,14 +962,14 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| group_obj::len(w, act_b)), 1);
         assert_eq!(owner_b.inspect(|w| group_obj::len(w, saved_b)), 1);
 
-        group_obj::clear(&mut host_b, sel_b);
-        group_obj::clear(&mut host_b, act_b);
-        group_obj::clear(&mut host_b, saved_b);
+        owner_b.update(|sim_world| group_obj::clear(&mut host_b, sel_b, sim_world));
+        owner_b.update(|sim_world| group_obj::clear(&mut host_b, act_b, sim_world));
+        owner_b.update(|sim_world| group_obj::clear(&mut host_b, saved_b, sim_world));
         for g in [sel_a, act_a, saved_a] {
-            group_obj::dereference(&mut host_a, g);
+            owner_a.update(|sim_world| group_obj::dereference(&mut host_a, g, sim_world));
         }
         for g in [sel_b, act_b, saved_b] {
-            group_obj::dereference(&mut host_b, g);
+            owner_b.update(|sim_world| group_obj::dereference(&mut host_b, g, sim_world));
         }
         assert!(owner_a.inspect(|w| w.groups().is_empty()));
         assert!(owner_b.inspect(|w| w.groups().is_empty()));

@@ -50,8 +50,8 @@ fn capture<H: WorldHost, I: crate::combat::captured::CaptureBytes, O: crate::com
 }
 
 #[cfg(test)]
-fn hit_distance<H: WorldHost>(h: &mut H, target: EeCombatHandle) -> f32 {
-    h.hit_distance_squared(target)
+fn hit_distance<H: WorldHost>(h: &mut H, target: EeCombatHandle, sim_world: &mut crate::World) -> f32 {
+    h.hit_distance_squared(sim_world, target)
 }
 
 fn sphere(w: &crate::World, object: u64) -> f32 {
@@ -89,21 +89,26 @@ pub(crate) fn through_walls(w: &crate::World, unit: u64) -> bool {
 /// `EEIsInRangeToHit(unit, target)`: within range (a crusader's heal range; half a land building's inner sphere
 /// off), on the same continent, and (unless the unit shoots high or over walls) a clear line.
 #[cfg(test)]
-pub fn in_range_to_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
+pub fn in_range_to_hit<H: WorldHost>(
+    h: &mut H,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+    sim_world: &mut crate::World,
+) -> bool {
     let input = {
         let mut input = EeCombatRangeIn { range: h.range(unit), ..Default::default() };
         input.crusader = i32::from(h.is_crusader(unit));
         if input.crusader != 0 {
-            input.heal_range = h.heal_range(unit);
+            input.heal_range = h.heal_range(sim_world, unit);
         }
-        input.distance_squared = hit_distance(h, target);
+        input.distance_squared = hit_distance(h, target, sim_world);
         input.building = i32::from(h.land_building(target));
         if input.building != 0 {
-            input.inner_sphere = h.inner_sphere(target);
+            input.inner_sphere = h.inner_sphere(sim_world, target);
         }
         input
     };
-    finish_range(h, unit, target, input)
+    finish_range(h, unit, target, input, sim_world)
 }
 
 fn finish_range<H: WorldHost>(
@@ -112,24 +117,25 @@ fn finish_range<H: WorldHost>(
     unit: u64,
     target: u64,
     input: EeCombatRangeIn,
+    sim_world: &mut crate::World,
 ) -> bool {
     let out = range(&input);
     capture(h, TAG_RANGE, &input, &out);
     if out == 0 {
         return false;
     }
-    if h.other_continent(unit, target) {
+    if h.other_continent(unit, target, sim_world) {
         return false;
     }
     // Flight reachability can change the class. Check wall clearance
     // together with the line endpoints only after that call returns.
     #[cfg(not(test))]
     {
-        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target)
+        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target, sim_world)
     }
     #[cfg(test)]
     {
-        h.shoots_high(unit) || h.fire_over_walls(unit) || h.obstruction(unit, target).is_none()
+        h.shoots_high(sim_world, unit) || h.fire_over_walls(unit) || h.obstruction(unit, target, sim_world).is_none()
     }
 }
 
@@ -149,19 +155,25 @@ fn contact_input(w: &crate::World, unit: u64, target: u64, distance: f32, radius
 /// `EEIsInContactRange(unit, target, distance_squared)`: the two inner spheres (a wall's 1) reach across the
 /// distance (the hit distance when it is negative) with the contact margin.
 #[cfg(test)]
-pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: u64, target: u64, distance: f32) -> bool {
+pub fn in_contact_range<H: WorldHost>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    distance: f32,
+    sim_world: &mut crate::World,
+) -> bool {
     let input = {
         let mut d = distance;
-        let mut radius = h.inner_sphere(target);
+        let mut radius = h.inner_sphere(sim_world, target);
         if distance < 0.0 {
-            d = hit_distance(h, target);
+            d = hit_distance(h, target, sim_world);
         }
         if h.class_flags(target) & EE_COMBAT_CLASS_WALL != 0 {
             radius = 1.0;
         }
         EeCombatReachIn {
             distance_squared: d,
-            radius: h.inner_sphere(unit),
+            radius: h.inner_sphere(sim_world, unit),
             other_radius: radius,
             scale: CONTACT_MARGIN,
             flag_a: 0,
@@ -309,21 +321,27 @@ impl ReachKind {
         Self::Ballistic { radius, reach }
     }
     #[cfg(test)]
-    pub(super) fn recorded(h: &mut impl QueryHost, unit: u64, target: u64, purpose: ReachUse) -> Self {
-        let special = h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit);
-        let reach = if special { h.heal_range(unit) } else { h.range(unit) };
+    pub(super) fn recorded(
+        h: &mut impl QueryHost,
+        unit: u64,
+        target: u64,
+        purpose: ReachUse,
+        sim_world: &mut crate::World,
+    ) -> Self {
+        let special = h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit);
+        let reach = if special { h.heal_range(sim_world, unit) } else { h.range(unit) };
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;
         }
         if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
             return Self::Melee;
         }
-        if !matches!(h.projectile_category(unit) as i32, CATEGORY_PROJECTILE | CATEGORY_BOMB) {
+        if !matches!(h.projectile_category(sim_world, unit) as i32, CATEGORY_PROJECTILE | CATEGORY_BOMB) {
             return Self::Direct;
         }
         let radius = match purpose {
-            ReachUse::Check => h.collision_radius(unit),
-            ReachUse::FiringPosition => h.inner_sphere(unit),
+            ReachUse::Check => h.collision_radius(sim_world, unit),
+            ReachUse::FiringPosition => h.inner_sphere(sim_world, unit),
         };
         Self::Ballistic { radius, reach }
     }
@@ -339,8 +357,8 @@ impl RangeSample {
     }
 
     #[cfg(not(test))]
-    fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>) -> EeCombatRangeIn {
-        self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions);
+    fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>, sim_world: &mut crate::World) -> EeCombatRangeIn {
+        self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions, sim_world);
         // Only target zero can invoke a location goal. Its building
         // and sphere fields are always zero, even if the goal changed.
         self.input
@@ -383,24 +401,25 @@ impl ReachSample {
         unit: u64,
         target: u64,
         purpose: ReachUse,
+        sim_world: &mut crate::World,
     ) -> ReachResult {
         match self {
             Self::Unavailable => ReachResult::Direct(false),
             Self::Contact(mut input, positions) => {
                 // Melee always measures to the unit, never a reentrant drop goal.
-                input.distance_squared = hit_distance_squared(h, -10000., -10000., positions);
+                input.distance_squared = hit_distance_squared(h, -10000., -10000., positions, sim_world);
                 ReachResult::Contact(finish_contact(h, input))
             }
             Self::Direct(sample) => {
-                let input = sample.resolve(h);
-                ReachResult::Direct(finish_range(h, unit, target, input))
+                let input = sample.resolve(h, sim_world);
+                ReachResult::Direct(finish_range(h, unit, target, input, sim_world))
             }
             Self::Ballistic { radius, reach, positions } => {
-                let distance = hit_distance_squared(h, -10000., -10000., positions);
+                let distance = hit_distance_squared(h, -10000., -10000., positions, sim_world);
                 let second_radius = if purpose == ReachUse::FiringPosition
                     && matches!(positions.1, HitAim::Ranged(DropPlan::Goal(_)))
                 {
-                    h.read_records(|w| sphere(w, unit))
+                    h.read_records(|w| sphere(w, unit), sim_world)
                 } else {
                     radius
                 };
@@ -465,30 +484,31 @@ pub(super) fn firing_position<H: WorldHost>(
     target: EeCombatHandle,
     #[cfg(not(test))] (target_unit, sample): (u64, ReachSample),
     out: &mut Ge3DPoint,
+    sim_world: &mut crate::World,
 ) -> FiringPoint {
     #[cfg(not(test))]
     use super::query_views::QueryReads;
     #[cfg(not(test))]
-    let result = sample.resolve(h, attacker, target, ReachUse::FiringPosition);
+    let result = sample.resolve(h, attacker, target, ReachUse::FiringPosition, sim_world);
     #[cfg(test)]
-    let target_unit = h.complex_unit(target);
+    let target_unit = h.complex_unit(target, sim_world);
     #[cfg(test)]
-    let result = match ReachKind::recorded(h, attacker, target, ReachUse::FiringPosition) {
-        ReachKind::Melee => ReachResult::Contact(in_contact_range(h, attacker, target, -1.)),
-        ReachKind::Ballistic { radius, reach } => {
-            ReachResult::Ballistic(hit_distance(h, target) <= (radius + reach) * (h.inner_sphere(attacker) + reach))
-        }
-        _ => ReachResult::Direct(in_range_to_hit(h, attacker, target)),
+    let result = match ReachKind::recorded(h, attacker, target, ReachUse::FiringPosition, sim_world) {
+        ReachKind::Melee => ReachResult::Contact(in_contact_range(h, attacker, target, -1., sim_world)),
+        ReachKind::Ballistic { radius, reach } => ReachResult::Ballistic(
+            hit_distance(h, target, sim_world) <= (radius + reach) * (h.inner_sphere(sim_world, attacker) + reach),
+        ),
+        _ => ReachResult::Direct(in_range_to_hit(h, attacker, target, sim_world)),
     };
     match result {
         ReachResult::Contact(false) => {
-            if !h.wall_spot(attacker, target, out) {
-                h.retarget_nearby(attacker, target_unit);
+            if !h.wall_spot(attacker, target, out, sim_world) {
+                h.retarget_nearby(attacker, target_unit, sim_world);
             }
             return FiringPoint::Ready;
         }
         ReachResult::Direct(false) | ReachResult::Ballistic(false) => {}
-        ReachResult::Ballistic(true) if !h.ballistic_hit(target) => {}
+        ReachResult::Ballistic(true) if !h.ballistic_hit(sim_world, target) => {}
         _ => {
             #[cfg(not(test))]
             return FiringPoint::Model(attacker);
@@ -500,17 +520,17 @@ pub(super) fn firing_position<H: WorldHost>(
         }
     }
     #[cfg(not(test))]
-    if !super::cg_world::firing_ring(h.action_session(), attacker, target, out) {
+    if !super::cg_world::firing_ring(h.action_session(), attacker, target, out, sim_world) {
         return if target_unit == 0 { FiringPoint::Tile(target) } else { FiringPoint::Model(target_unit) };
     }
     #[cfg(test)]
     {
-        let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target)).max(0) / 2;
+        let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(sim_world, target)).max(0) / 2;
         if h.firing_ring(attacker, target, range, out) {
             return FiringPoint::Ready;
         }
         if target_unit != 0 {
-            *out = h.position(target_unit);
+            *out = h.position(target_unit, sim_world);
         } else {
             out.x = h.tile_x(target) as f32 + 0.5;
             out.y = h.tile_y(target) as f32 + 0.5;
@@ -616,10 +636,11 @@ pub fn host_is_seen_by(
     player: Option<u64>,
     explored: bool,
     host: &crate::combat::world::EeCombatWorldHost,
+    sim_world: &crate::World,
 ) -> bool {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    h.read_records(|w| seen_by_in(w, unit, player, explored))
+    h.read_records(|w| seen_by_in(w, unit, player, explored), sim_world)
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
@@ -721,9 +742,13 @@ impl DropPlan {
     /// A carrier with no cargo must neither evaluate its active goal nor
     /// emit a drop record. Resolve the goal and capture after the guard's
     /// arena borrow has ended, before unloading the first passenger.
-    pub(crate) fn stored_missile(h: &mut Stored<'_, impl WorldHost>, carrier: u64) -> Option<(u64, [f32; 3])> {
-        let (plan, _) = Self::predict(h, carrier, DropRequest::StoredMissile, |_| ())?;
-        let (target, at) = plan.resolve(h);
+    pub(crate) fn stored_missile(
+        h: &mut Stored<'_, impl WorldHost>,
+        carrier: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<(u64, [f32; 3])> {
+        let (plan, _) = Self::predict(h, carrier, DropRequest::StoredMissile, |_| (), sim_world)?;
+        let (target, at) = plan.resolve(h, sim_world);
         Some((target, [at.x, at.y, at.z]))
     }
 
@@ -753,24 +778,28 @@ impl DropPlan {
         unit: u64,
         request: DropRequest,
         source: impl FnOnce(&crate::World) -> R,
+        sim_world: &crate::World,
     ) -> Option<(Self, Option<R>)> {
-        h.read_records(|w| {
-            let target = match request {
-                DropRequest::Target(target) => target,
-                DropRequest::StoredMissile => {
-                    if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
-                        return None;
+        h.read_records(
+            |w| {
+                let target = match request {
+                    DropRequest::Target(target) => target,
+                    DropRequest::StoredMissile => {
+                        if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
+                            return None;
+                        }
+                        0
                     }
-                    0
-                }
-            };
-            let plan = Self::read(w, unit, target);
-            let sample = match plan {
-                Self::Target { .. } => Some(source(w)),
-                Self::Goal(_) => None,
-            };
-            Some((plan, sample))
-        })
+                };
+                let plan = Self::read(w, unit, target);
+                let sample = match plan {
+                    Self::Target { .. } => Some(source(w)),
+                    Self::Goal(_) => None,
+                };
+                Some((plan, sample))
+            },
+            sim_world,
+        )
     }
 
     pub(crate) fn aim<R>(
@@ -778,11 +807,12 @@ impl DropPlan {
         unit: u64,
         target: u64,
         source: impl Fn(&crate::World) -> R,
+        sim_world: &mut crate::World,
     ) -> (u64, [f32; 3], R) {
-        let (plan, sample) = Self::predict(h, unit, DropRequest::Target(target), &source)
+        let (plan, sample) = Self::predict(h, unit, DropRequest::Target(target), &source, sim_world)
             .expect("only an empty carrier skips prediction");
-        let (victim, point) = plan.resolve(h);
-        let sample = sample.unwrap_or_else(|| h.read_records(source));
+        let (victim, point) = plan.resolve(h, sim_world);
+        let sample = sample.unwrap_or_else(|| h.read_records(source, sim_world));
         (victim, [point.x, point.y, point.z], sample)
     }
 
@@ -808,10 +838,10 @@ impl DropPlan {
         (victim, point)
     }
 
-    fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
+    fn resolve(self, h: &mut impl WorldHost, sim_world: &mut crate::World) -> (u64, Ge3DPoint) {
         let (target, id, input, location) = match self {
             Self::Goal(goal) => {
-                (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal))
+                (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal, sim_world))
             }
             Self::Target { target, id, input } => {
                 let (victim, id, location) = Self::target_point(target, id, &input);
@@ -856,10 +886,16 @@ fn hit_positions(world: &crate::World, unit: u64, target: u64) -> (Ge3DPoint, Hi
 }
 
 /// Drop resolution can call into goals and must record CBDP before CBHD.
-fn hit_distance_squared(h: &mut impl WorldHost, x: f32, y: f32, (from, aim): (Ge3DPoint, HitAim)) -> f32 {
+fn hit_distance_squared(
+    h: &mut impl WorldHost,
+    x: f32,
+    y: f32,
+    (from, aim): (Ge3DPoint, HitAim),
+    sim_world: &mut crate::World,
+) -> f32 {
     let to = match aim {
         HitAim::Melee(to) => to,
-        HitAim::Ranged(plan) => plan.resolve(h).1,
+        HitAim::Ranged(plan) => plan.resolve(h, sim_world).1,
     };
     let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
     let distance = screen_hit_distance(&input);
@@ -873,12 +909,13 @@ pub fn host_find_drop_location(
     target: u64,
     host: &crate::combat::world::EeCombatWorldHost,
     point: &mut [f32; 3],
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    let (plan, _) = DropPlan::predict(h, unit, DropRequest::Target(target), |_| ())
+    let (plan, _) = DropPlan::predict(h, unit, DropRequest::Target(target), |_| (), sim_world)
         .expect("only an empty carrier skips prediction");
-    let (target, location) = plan.resolve(h);
+    let (target, location) = plan.resolve(h, sim_world);
     *point = [location.x, location.y, location.z];
     target
 }
@@ -890,11 +927,12 @@ pub fn host_hit_distance_squared(
     x: f32,
     y: f32,
     host: &crate::combat::world::EeCombatWorldHost,
+    sim_world: &mut crate::World,
 ) -> f32 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    let positions = h.read_records(|w| hit_positions(w, unit, target));
-    hit_distance_squared(h, x, y, positions)
+    let positions = h.read_records(|w| hit_positions(w, unit, target), sim_world);
+    hit_distance_squared(h, x, y, positions, sim_world)
 }
 
 /// Class and attacker facts resolved from a single world snapshot.

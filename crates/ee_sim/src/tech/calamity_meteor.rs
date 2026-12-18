@@ -53,11 +53,12 @@ pub(super) fn launch(
     class: &ClassSnapshot,
     links: &EeCalamityLinks,
     random: &RandomStream,
+    sim_world: &mut crate::World,
 ) {
     // Both draws precede class lookup, creation and all effect callbacks.
     let (start, goal) = trajectory(links.mTargetLocation, class.radius, random);
     #[cfg(not(test))]
-    spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal);
+    spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal, sim_world);
 }
 
 #[cfg(not(test))]
@@ -67,11 +68,13 @@ fn spawn(
     caster: u64,
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
+    sim_world: &mut crate::World,
 ) {
     use crate::units::uck_dispatch;
     use ee_base::math::um::floor;
 
-    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)])
+    let Some(created) =
+        uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)], sim_world)
     else {
         return;
     };
@@ -81,7 +84,7 @@ fn spawn(
         point: goal_at,
         retained: None,
     }
-    .run(owner, start);
+    .run(owner, start, sim_world);
 }
 
 #[cfg(test)]
@@ -124,11 +127,17 @@ mod tests {
         }
         impl OutputSink for Probe {
             fn deliver(&self, batch: OutputBatch<'_>) {
+                self.store.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
                 assert_eq!(batch.into_records().len(), 1);
-                self.store.update(|world| {
-                    assert!(world.units().get(self.parent).unwrap().complex.mLauncherClass.is_none());
-                    world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
-                });
+                {
+                    let world = &mut *sim_world;
+                    {
+                        assert!(world.units().get(self.parent).unwrap().complex.mLauncherClass.is_none());
+                        world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
+                    }
+                };
             }
         }
         for visual in [false, true] {
@@ -148,7 +157,9 @@ mod tests {
             let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
             use super::super::calamity_drop::{Launch, ProjectileOrder};
             let at = Ge3DPoint::new(0., 0., 0.);
-            let result = Launch::Meteor { part: handle, class, point: at, retained: None }.run(&probe, at);
+            let result = (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+                Launch::Meteor { part: handle, class, point: at, retained: None }.run(&probe, at, sim_world)
+            });
             assert!(matches!(result, Some(ProjectileOrder::Meteor { key, actor, .. }) if (key,actor)==(parent,meteor)));
             assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));
             probe.store.inspect(|world| {
@@ -195,8 +206,11 @@ mod tests {
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
         let point = Ge3DPoint::new(12., 15., 0.);
         let start = Ge3DPoint::new(12., 22., 7.);
-        super::super::calamity_drop::Launch::Install(ProjectileOrder::Meteor { key, actor, point })
-            .run(&probe, start)
+        (&probe as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| {
+                super::super::calamity_drop::Launch::Install(ProjectileOrder::Meteor { key, actor, point })
+                    .run(&probe, start, sim_world)
+            })
             .unwrap();
         assert_eq!(probe.edits.load(Ordering::SeqCst), 1);
         probe.store.inspect(|world| {

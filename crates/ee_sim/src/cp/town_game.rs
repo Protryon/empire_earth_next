@@ -12,6 +12,7 @@ fn edit_town_in<R>(
     owner: &dyn GameWorld,
     edit: AreaEdit<EeTownFields>,
     body: impl FnOnce(&mut TownPhase<'_>, &mut EeTownFields) -> R,
+    sim_world: &mut crate::World,
 ) -> (u64, R) {
     use std::ops::ControlFlow::{Break, Continue};
     AreaEdit::run_phase(
@@ -25,28 +26,36 @@ fn edit_town_in<R>(
                 None => Break(outcome),
             }
         },
-        |_, (outcome, action)| {
+        |_, (outcome, action), sim_world| {
             match action {
-                PatrolAction::Set { group, player, points } => game_set_points(owner, group.to_raw(), &points, player),
-                PatrolAction::Release(group) => game_dereference(owner, group.to_raw()),
+                PatrolAction::Set { group, player, points } => {
+                    game_set_points(owner, group.to_raw(), &points, player, sim_world)
+                }
+                PatrolAction::Release(group) => game_dereference(owner, group.to_raw(), sim_world),
             }
             outcome
         },
+        sim_world,
     )
 }
 
-fn with_town_in<R>(owner: &dyn GameWorld, town: u64, body: impl FnOnce(&mut Town<'_, TownPhase<'_>>) -> R) -> R {
-    edit_town_in(owner, AreaEdit::Update(town), |phase, fields| body(&mut Town::new(phase, fields))).1
+fn with_town_in<R>(
+    owner: &dyn GameWorld,
+    town: u64,
+    body: impl FnOnce(&mut Town<'_, TownPhase<'_>>) -> R,
+    sim_world: &mut crate::World,
+) -> R {
+    edit_town_in(owner, AreaEdit::Update(town), |phase, fields| body(&mut Town::new(phase, fields)), sim_world).1
 }
 
 /// `EETown::AddUnit`.
-pub fn add_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
-    with_town_in(owner, town, |t| t.add_unit(unit))
+pub fn add_unit_in(owner: &dyn GameWorld, town: u64, unit: u64, sim_world: &mut crate::World) -> bool {
+    with_town_in(owner, town, |t| t.add_unit(unit), sim_world)
 }
 
 /// `EETown::RemoveUnit`.
-pub fn remove_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
-    with_town_in(owner, town, |t| t.remove_unit(unit))
+pub fn remove_unit_in(owner: &dyn GameWorld, town: u64, unit: u64, sim_world: &mut crate::World) -> bool {
+    with_town_in(owner, town, |t| t.remove_unit(unit), sim_world)
 }
 
 /// Candidate checks never change counters or start a patrol.
@@ -57,28 +66,38 @@ pub(crate) fn can_take(world: &mut crate::World, town: u64, unit: u64) -> bool {
 }
 
 /// `EETown::Merge` snapshots both towns in `owner` before entering the simulation.
-pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64) {
-    edit_town_in(owner, AreaEdit::Update(town), |phase, fields| {
-        if let Some(source) = phase.world.towns().get(other).map(|obj| obj.town) {
-            Town::new(phase, fields).merge(other, &source);
-        }
-    });
+pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64, sim_world: &mut crate::World) {
+    edit_town_in(
+        owner,
+        AreaEdit::Update(town),
+        |phase, fields| {
+            if let Some(source) = phase.world.towns().get(other).map(|obj| obj.town) {
+                Town::new(phase, fields).merge(other, &source);
+            }
+        },
+        sim_world,
+    );
 }
 
 /// `new EETown(player, id)` in `owner`.
-pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
-    edit_town_in(owner, AreaEdit::Create(player), |phase, fields| {
-        let mut t = Town::new(phase, fields);
-        t.set_town_id(id);
-        t.reset();
-    })
+pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32, sim_world: &mut crate::World) -> u64 {
+    edit_town_in(
+        owner,
+        AreaEdit::Create(player),
+        |phase, fields| {
+            let mut t = Town::new(phase, fields);
+            t.set_town_id(id);
+            t.reset();
+        },
+        sim_world,
+    )
     .0
 }
 
 /// `delete` of a town in `owner` (0: nothing).
-pub fn delete_town_in(owner: &dyn GameWorld, h: u64) {
+pub fn delete_town_in(owner: &dyn GameWorld, h: u64, sim_world: &mut crate::World) {
     if h == 0 {
         return;
     }
-    edit_town_in(owner, AreaEdit::Delete(h), |phase, fields| Town::new(phase, fields).reset());
+    edit_town_in(owner, AreaEdit::Delete(h), |phase, fields| Town::new(phase, fields).reset(), sim_world);
 }

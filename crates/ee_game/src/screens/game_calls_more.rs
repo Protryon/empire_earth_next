@@ -39,26 +39,38 @@ pub(crate) fn center<C: Cpp + ?Sized>(
     c: &mut C,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     [x, y, z]: [f32; 3],
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
 ) {
-    c.camera_set_changed();
-    c.camera_set_location(x, y, z, false, true);
-    c.mini_map_refresh();
+    c.camera_set_changed(sim_world);
+    c.camera_set_location(x, y, z, false, true, sim_world, world_cell);
+    c.mini_map_refresh(sim_world);
     camera.set_following(false);
 }
 
 /// The case of `op`, `None` for an op that is not here.
-pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32, cc: u32, d: u32) -> Option<u32> {
+pub(crate) fn call<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    op: u32,
+    a: u32,
+    b: u32,
+    cc: u32,
+    d: u32,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) -> Option<u32> {
     Some(match op {
         // the hot keys' (hot_keys.rs)
         EE_SCREENS_GAME_HK_PLAYER_EVENT => {
             let action = c.player_event_new();
-            c.post_action(action);
-            c.action_dereference(action);
+            c.post_action(action, sim_world);
+            c.action_dereference(action, sim_world);
             0
         }
         // the main game form's (main_game.rs)
         EE_SCREENS_GAME_MG_CLEAR_GHOSTS => {
-            c.sc_mg_clear_ghosts(form);
+            c.sc_mg_clear_ghosts(form, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_DUMP_MEDIA => {
@@ -75,7 +87,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             let r = c.spec_fopen_append(file);
             if r.is_ok() {
                 c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
-                c.world_dump_media(file, b != 0);
+                c.world_dump_media(file, b != 0, sim_world, world_cell);
                 c.spec_close(file);
             }
             c.spec_delete(file);
@@ -93,9 +105,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
             // simulation stopped, the editor switch and the pause posted
             c.protocol_clear();
-            c.sc_mg_clear_ghosts(form);
+            c.sc_mg_clear_ghosts(form, sim_world);
             c.protocol_load();
-            c.world_move_player_to_editor();
+            c.world_move_player_to_editor(sim_world);
             c.physics_post(0x402);
             let r = c.post_enter_scenario_editor();
             c.post_pause_information(true);
@@ -127,20 +139,20 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_MG_FOLLOW_LEAD => {
-            let lead = c.current_lead_unit_id();
-            let unit = c.world_unit(lead);
-            c.camera_follow(unit, a != 0);
+            let lead = c.current_lead_unit_id(sim_world);
+            let unit = c.world_unit(lead, sim_world);
+            c.camera_follow(unit, a != 0, sim_world, world_cell);
             if a == 0 {
-                c.camera_set_changed();
+                c.camera_set_changed(sim_world);
             }
             0
         }
         EE_SCREENS_GAME_MG_SELECTED_COMMAND => {
-            let unit = c.main_group_selected_unit();
-            if unit == 0 || !c.unit_has_complex(unit) || !c.unit_has_class(unit) {
+            let unit = c.main_group_selected_unit(sim_world);
+            if unit == 0 || !c.unit_has_complex(unit, sim_world) || !c.unit_has_class(unit, sim_world) {
                 return Some(0);
             }
-            c.unit_class_command(unit, a)
+            c.unit_class_command(unit, a, sim_world)
         }
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             // the selected group's formation, posted; the formation menu closed
@@ -148,7 +160,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.send_change_formation(a as i32);
             c.main_form_group_disable(8);
             c.main_form_background_visible(0x98, false);
-            c.selected_group_take_formation(formation.expect("valid menu formation"));
+            c.selected_group_take_formation(formation.expect("valid menu formation"), sim_world);
             0
         }
         // the post-game summary's (post_game.rs)
@@ -174,19 +186,19 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         // the loading screen's (splash.rs)
         EE_SCREENS_GAME_SS_LOCK => {
             if a != 0 {
-                c.lobby_options_read_lock();
+                c.lobby_options_read_lock(sim_world);
             } else {
-                c.lobby_options_read_unlock();
+                c.lobby_options_read_unlock(sim_world);
             }
             0
         }
         // the civilization choice form's (civ_choice.rs)
         EE_SCREENS_GAME_PDCS_REQUEST => {
-            let request = c.civ_request_new();
+            let request = c.civ_request_new(sim_world);
             if c.comms_multiplayer() {
                 c.send_to_server(request);
             } else {
-                c.civ_request_execute(request);
+                c.civ_request_execute(request, sim_world, world_cell);
                 c.message_dereference(request);
             }
             0
@@ -194,14 +206,14 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         // the lobby's game type: the options copied (the assignment checks each value) with load type 0, and back
         EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS => {
             if !c.lobby_copy_exists() {
-                c.lobby_copy_new();
+                c.lobby_copy_new(sim_world);
             }
-            c.lobby_copy_from_options();
+            c.lobby_copy_from_options(sim_world);
             c.lobby_copy_clear_load_type();
-            c.options_from_lobby_copy();
+            c.options_from_lobby_copy(sim_world);
             0
         }
-        _ => return crate::screens::screens_calls::call(c, form, op, a, b, cc, d),
+        _ => return crate::screens::screens_calls::call(c, form, op, a, b, cc, d, sim_world, world_cell),
     })
 }
 

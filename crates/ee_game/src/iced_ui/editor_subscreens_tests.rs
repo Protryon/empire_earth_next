@@ -201,8 +201,9 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 
 #[test]
 fn snapshot_reads_host_and_maps_form_tabs() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.active_subscreen, SubscreenKind::Players);
     assert_eq!(snap.status_text, "Scenario: Marathon.scn");
     assert_eq!(snap.help_text, "Edit scenario sub-dialog settings");
@@ -218,7 +219,7 @@ fn snapshot_reads_host_and_maps_form_tabs() {
 
     // Empty host stays empty (no demo/placeholder data)
     let mut empty = FakeSubscreensHost::with_strings(0);
-    let snap_empty = Snapshot::read(&mut empty);
+    let snap_empty = Snapshot::read(&mut empty, sim_world);
     assert_eq!(snap_empty.active_subscreen, SubscreenKind::Map);
     assert!(snap_empty.players.is_empty());
     assert!(snap_empty.player_rows.is_empty());
@@ -241,12 +242,14 @@ fn snapshot_reads_host_and_maps_form_tabs() {
 #[test]
 #[should_panic(expected = "missing string table entry")]
 fn missing_string_table_entry_panics_in_tests() {
+    let sim_world = &ee_sim::World::new();
     let mut empty = FakeSubscreensHost::default();
-    let _ = Snapshot::read(&mut empty);
+    let _ = Snapshot::read(&mut empty, sim_world);
 }
 
 #[test]
 fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
+    let sim_world = &mut ee_sim::World::new();
     let mut h = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
     h.diplomacy.insert((0, 1), DiplomaticStance::Enemy);
     h.diplomacy.insert((1, 0), DiplomaticStance::Enemy);
@@ -269,7 +272,7 @@ fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
     h.strings.insert(EE_SCREENS_SEPL_IDS_SE_PLAYER, "Spieler".into());
     h.strings.insert(EE_SCREENS_SEPL_IDS_START_EPOCH, "Startepoche".into());
 
-    let snap = Snapshot::read(&mut h);
+    let snap = Snapshot::read(&mut h, sim_world);
     assert_eq!(snap.diplomacy[0][1], DiplomaticStance::Enemy);
     assert_eq!(snap.diplomacy[0][2], DiplomaticStance::Ally);
     assert_eq!(snap.player_rows[0].color_rgb, [12, 34, 56]);
@@ -288,8 +291,9 @@ fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
 
 #[test]
 fn map_subscreen_updates_mode_properties_and_create() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSubscreensHost::sample(TAB_MAP as usize);
-    let mut snap = Snapshot::read(&mut host);
+    let mut snap = Snapshot::read(&mut host, sim_world);
     snap.areas_tree = vec![TreeNode::branch(1, "Areas", true, vec![TreeNode::leaf(101, "Start Camp")])];
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snap);
 
@@ -311,8 +315,9 @@ fn map_subscreen_updates_mode_properties_and_create() {
 
 #[test]
 fn players_areas_instructions_groups_tech_dispatch_correctly() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSubscreensHost::sample(TAB_MAP as usize);
-    let mut snap = Snapshot::read(&mut host);
+    let mut snap = Snapshot::read(&mut host, sim_world);
     snap.areas_tree = vec![TreeNode::branch(1, "Areas", true, vec![TreeNode::leaf(101, "Start Camp")])];
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snap);
 
@@ -411,9 +416,10 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
 
 #[test]
 fn simulator_probes_and_clicks_subscreens() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
-    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
 
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
@@ -470,9 +476,10 @@ fn simulator_probes_and_clicks_subscreens() {
 
 #[test]
 fn golden_snapshots_for_editor_subscreens() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_MAP as usize);
-    let mut snap = Snapshot::read(&mut host);
+    let mut snap = Snapshot::read(&mut host, sim_world);
     snap.areas_tree = vec![TreeNode::branch(1, "Areas", true, vec![TreeNode::leaf(101, "Start Camp")])];
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snap);
 
@@ -515,8 +522,9 @@ fn golden_snapshots_for_editor_subscreens() {
 
 #[test]
 fn emitted_subscreen_events_are_valid_scenario_editor_events() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSubscreensHost::sample(0);
-    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let actions = screen.update(Message::SelectSubscreen(SubscreenKind::Areas));
     assert!(actions
         .iter()
@@ -527,8 +535,9 @@ fn emitted_subscreen_events_are_valid_scenario_editor_events() {
 
 #[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeSubscreensHost::sample(0);
-    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("editor_subscreens", |size| {
         screen.view::<Cpu>(size)
     });
@@ -586,7 +595,8 @@ fn players_host() -> FakeSubscreensHost {
 
 #[test]
 fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
-    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut players_host()));
+    let sim_world = &mut ee_sim::World::new();
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut players_host(), sim_world));
     for (shown, target) in [
         (PlayersPage::General, PlayerPage::Resources),
         (PlayersPage::Diplomacy, PlayerPage::Players),
@@ -648,16 +658,17 @@ impl EditorSubscreensHost for PlayersPageHost {
     }
 }
 
-fn players_screen(page: usize) -> EditorSubscreensScreen {
+fn players_screen(page: usize, sim_world: &ee_sim::World) -> EditorSubscreensScreen {
     let mut host = PlayersPageHost(players_host(), page);
-    EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host))
+    EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world))
 }
 
 const HUMAN_END_EPOCH: u32 = CTL_PLAYERS_ROW_BASE + ROW_END_EPOCH;
 
 #[test]
 fn snapshot_reads_the_shown_combo_boxes_lines() {
-    let screen = players_screen(0);
+    let sim_world = &mut ee_sim::World::new();
+    let screen = players_screen(0, sim_world);
     let s = screen.snapshot();
     assert_eq!(s.player_rows[0].control_base, CTL_PLAYERS_ROW_BASE);
     assert_eq!(s.player_rows[1].control_base, CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE);
@@ -667,7 +678,7 @@ fn snapshot_reads_the_shown_combo_boxes_lines() {
     assert!(s.combos.contains_key(&CTL_PLAYERS_ALL_CIV));
     // the Map tab reads none
     let mut host = FakeSubscreensHost::sample(TAB_MAP as usize);
-    assert!(Snapshot::read(&mut host).combos.is_empty());
+    assert!(Snapshot::read(&mut host, sim_world).combos.is_empty());
 }
 
 #[test]
@@ -702,7 +713,8 @@ fn cells_take_what_the_toolkit_edit_boxes_take() {
 
 #[test]
 fn combo_opens_picks_a_line_and_commits_it_on_the_toolkit() {
-    let mut screen = players_screen(0);
+    let sim_world = &mut ee_sim::World::new();
+    let mut screen = players_screen(0, sim_world);
     assert_eq!(screen.update(Message::ToggleCombo(HUMAN_END_EPOCH)), vec![]);
     assert_eq!(screen.open_combo(), Some(HUMAN_END_EPOCH));
     // a second click on it closes it
@@ -743,7 +755,8 @@ fn combo_opens_picks_a_line_and_commits_it_on_the_toolkit() {
 
 #[test]
 fn cells_send_the_filtered_text_to_the_toolkit() {
-    let mut screen = players_screen(0);
+    let sim_world = &mut ee_sim::World::new();
+    let mut screen = players_screen(0, sim_world);
     let food = CTL_PLAYERS_ROW_BASE + ROW_RESOURCES;
     let actions = screen.update(Message::EditCell { control: food, text: "2500x0".into() });
     assert_eq!(actions, vec![Action::SetEditText { control: food, text: "25000".into() }]);
@@ -761,7 +774,8 @@ fn cells_send_the_filtered_text_to_the_toolkit() {
 
 #[test]
 fn combo_rects_follow_the_shown_page() {
-    let mut screen = players_screen(0);
+    let sim_world = &mut ee_sim::World::new();
+    let mut screen = players_screen(0, sim_world);
     assert_eq!(screen.combo_rect(HUMAN_END_EPOCH), Some([620.0, 130.0, 175.0]));
     assert_eq!(
         screen.combo_rect(CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE + ROW_START_EPOCH),
@@ -784,8 +798,9 @@ fn click_at(ui: &mut Simulator<'_, Message, Theme, Cpu>, at: iced_core::Point) {
 
 #[test]
 fn simulator_opens_the_epoch_list_and_picks_a_line() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut screen = players_screen(0);
+    let mut screen = players_screen(0, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     // the exercise's point: the Human row's End Epoch box
@@ -819,8 +834,9 @@ fn simulator_opens_the_epoch_list_and_picks_a_line() {
 
 #[test]
 fn simulator_types_into_a_resource_cell() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let screen = players_screen(0);
+    let screen = players_screen(0, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     // the Human row's Food cell (145, 130, 55 x 24), clicked past its text (the caret at the end)
@@ -835,8 +851,9 @@ fn simulator_types_into_a_resource_cell() {
 
 #[test]
 fn simulator_opens_page2_and_instructions_combo_boxes() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut screen = players_screen(1);
+    let mut screen = players_screen(1, sim_world);
     assert_eq!(screen.snapshot().players_page, PlayersPage::Diplomacy);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -849,7 +866,7 @@ fn simulator_opens_page2_and_instructions_combo_boxes() {
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     host.lists.insert(CTL_INSTR_MAP_FILES, vec!["none".into(), "marathon.jpg".into()]);
     host.selections.insert(CTL_INSTR_MAP_FILES, 0);
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().combos[&CTL_INSTR_MAP_FILES].lines.len(), 2);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -866,9 +883,10 @@ fn simulator_opens_page2_and_instructions_combo_boxes() {
 
 #[test]
 fn golden_snapshots_for_open_combo_boxes() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut hashes = Vec::new();
-    let mut screen = players_screen(0);
+    let mut screen = players_screen(0, sim_world);
     screen.update(Message::ToggleCombo(HUMAN_END_EPOCH));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -879,7 +897,7 @@ fn golden_snapshots_for_open_combo_boxes() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     hashes.push(check_snapshot(&mut ui, "editor_subscreens_players_max_list"));
 
-    let mut screen = players_screen(1);
+    let mut screen = players_screen(1, sim_world);
     screen.update(Message::ToggleCombo(CTL_PLAYERS_ROW_BASE + ROW_CIV));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -890,10 +908,11 @@ fn golden_snapshots_for_open_combo_boxes() {
 
 #[test]
 fn wide_window_keeps_the_toolkit_places() {
+    let sim_world = &mut ee_sim::World::new();
     // 1226 x 768: the tabs' controls and the bottom strip stay at their 1024-pixel places, Scenfull stretches
     theme::load_test_fonts();
     let wide = Size::new(1226.0, 768.0);
-    let screen = players_screen(0);
+    let screen = players_screen(0, sim_world);
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(wide), wide, &mut renderer);
     let at = |key: &str| probed.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key}")).bounds;
@@ -944,13 +963,14 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     PlayersPageHost(h, page)
 }
 
-fn live_players_screen(page: usize) -> EditorSubscreensScreen {
-    EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut live_players_host(page)))
+fn live_players_screen(page: usize, sim_world: &ee_sim::World) -> EditorSubscreensScreen {
+    EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut live_players_host(page), sim_world))
 }
 
 #[test]
 fn snapshot_reads_the_checks_thumbs_grid_and_history() {
-    let s = live_players_screen(2).snapshot().clone();
+    let sim_world = &mut ee_sim::World::new();
+    let s = live_players_screen(2, sim_world).snapshot().clone();
     let p2 = &s.player_rows[1];
     assert_eq!(p2.ai_flags, [true, false, false, true, false, false, false, false]);
     assert_eq!(p2.ai_citizen_thumb, Some([600, 156, 619, 175]));
@@ -968,7 +988,7 @@ fn snapshot_reads_the_checks_thumbs_grid_and_history() {
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     host.labels.insert(CTL_INSTR_HINTS, "a hint".into());
     host.labels.insert(CTL_INSTR_HISTORY, "a history".into());
-    let s = Snapshot::read(&mut host);
+    let s = Snapshot::read(&mut host, sim_world);
     assert_eq!((s.instr_full.hints_text.as_str(), s.instr_full.history_text.as_str()), ("a hint", "a history"));
 }
 
@@ -984,7 +1004,8 @@ fn the_pairs_follow_the_toolkits_making_order() {
 
 #[test]
 fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
-    let mut screen = live_players_screen(2);
+    let sim_world = &mut ee_sim::World::new();
+    let mut screen = live_players_screen(2, sim_world);
     // a check box shows toggled and its ButtonUp toggles the toolkit's
     let flag = PLAYER2 + ROW_AI_FIRST + 3;
     assert_eq!(screen.update(Message::ToggleCheck(flag)), vec![Action::TriggerControl(flag)]);
@@ -1029,9 +1050,10 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
 
 #[test]
 fn instructions_edit_the_complete_draft_and_forward_lookup_requests() {
+    let sim_world = &mut ee_sim::World::new();
     let mut screen = EditorSubscreensScreen::new(
         synthetic_assets(),
-        Snapshot::read(&mut FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize)),
+        Snapshot::read(&mut FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize), sim_world),
     );
     assert_eq!(cell_limits(CTL_INSTR_HISTORY), Some((usize::MAX, false)));
     assert_eq!(cell_limits(CTL_INSTR_LOCALIZATION), Some((0x100, false)));
@@ -1047,8 +1069,9 @@ fn instructions_edit_the_complete_draft_and_forward_lookup_requests() {
 
 #[test]
 fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let screen = live_players_screen(2);
+    let screen = live_players_screen(2, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     // player 2's Defend box (182 + 3 * 50, 156), the All Players row's Gather box, Set All Players (5, 91)
@@ -1083,8 +1106,9 @@ fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
 
 #[test]
 fn simulator_transfers_one_or_all_in_both_directions() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut screen = live_players_screen(3);
+    let mut screen = live_players_screen(3, sim_world);
     assert_eq!(screen.snapshot().active_subscreen, SubscreenKind::Tech);
     for (k, arrow) in TechArrow::ALL.into_iter().enumerate() {
         let mut ui: Simulator<'_, Message, Theme, Cpu> =
@@ -1103,8 +1127,9 @@ fn simulator_transfers_one_or_all_in_both_directions() {
 
 #[test]
 fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let screen = live_players_screen(4);
+    let screen = live_players_screen(4, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, iced_core::Point::new(335.0, 160.0));
@@ -1117,7 +1142,7 @@ fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
 
     let screen = EditorSubscreensScreen::new(
         synthetic_assets(),
-        Snapshot::read(&mut FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize)),
+        Snapshot::read(&mut FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize), sim_world),
     );
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -1133,19 +1158,20 @@ fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
 
 #[test]
 fn golden_snapshots_for_checked_boxes_moved_sliders_and_the_grid() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let screen = live_players_screen(2);
+    let screen = live_players_screen(2, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     let ai = check_snapshot(&mut ui, "editor_subscreens_players_ai_checked");
-    let screen = live_players_screen(4);
+    let screen = live_players_screen(4, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     let grid = check_snapshot(&mut ui, "editor_subscreens_players_options_grid");
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     host.labels.insert(CTL_INSTR_TEXT, "Hold the river crossing until the reinforcements arrive.".into());
     host.labels.insert(CTL_INSTR_LOCALIZATION, "marathon.txt".into());
-    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     let instr = check_snapshot(&mut ui, "editor_subscreens_instructions_texts");
@@ -1157,8 +1183,9 @@ fn golden_snapshots_for_checked_boxes_moved_sliders_and_the_grid() {
 
 #[test]
 fn a_diplomacy_button_draws_its_sprite_once_clicked() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut screen = live_players_screen(4);
+    let mut screen = live_players_screen(4, sim_world);
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     let blank = check_snapshot(&mut ui, "editor_subscreens_players_options_grid");
@@ -1183,6 +1210,7 @@ fn a_diplomacy_button_draws_its_sprite_once_clicked() {
 
 #[test]
 fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
+    let sim_world = &mut ee_sim::World::new();
     struct Host(PlayersPageHost, Option<HelpPopup>);
     impl EditorSubscreensHost for Host {
         fn string(&mut self, id: u32) -> String {
@@ -1214,7 +1242,7 @@ fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
     }
     let help = HelpPopup::new([310, 168, 560, 183], "Players currently Allies.");
     let mut host = Host(live_players_host(3), help.clone());
-    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let s = screen.snapshot();
     assert_eq!(s.active_subscreen, SubscreenKind::Tech);
     assert_eq!(s.help_popup, help);
@@ -1225,6 +1253,7 @@ fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
 
 #[test]
 fn instructions_scroll_independently_without_truncating_the_edits() {
+    let sim_world = &mut ee_sim::World::new();
     use iced_core::{mouse, Event, Point};
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
@@ -1233,7 +1262,7 @@ fn instructions_scroll_independently_without_truncating_the_edits() {
         host.labels.insert(control, document.clone());
     }
     // Snapshot::read includes the text even while another tab is showing.
-    let mut snapshot = Snapshot::read(&mut host);
+    let mut snapshot = Snapshot::read(&mut host, sim_world);
     snapshot.active_subscreen = SubscreenKind::Players;
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snapshot);
     screen.update(Message::SelectSubscreen(SubscreenKind::Instructions));
@@ -1254,7 +1283,7 @@ fn instructions_scroll_independently_without_truncating_the_edits() {
             assert!(screen.update(msg).is_empty());
         }
     }
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     let tops = screen.instruction_windows.each_ref().map(|window| window.as_ref().unwrap().scroll.top);
     assert_eq!(tops, [1, 1, 0]);
     assert!(screen.instruction_windows[0].as_ref().unwrap().text.starts_with("Line 1\n"));
@@ -1264,13 +1293,14 @@ fn instructions_scroll_independently_without_truncating_the_edits() {
     assert_eq!(actions, vec![Action::SetEditText { control, text }]);
     assert!(screen.instruction_windows[2].as_ref().unwrap().text.ends_with("Last line"));
     host.labels.insert(control, "short".to_owned());
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert!(screen.instruction_windows[2].is_none());
     assert_eq!(screen.instruction_windows[1].as_ref().unwrap().scroll.top, 1);
 }
 
 #[test]
 fn instructions_publish_only_the_commit_at_the_composition_caret() {
+    let sim_world = &mut ee_sim::World::new();
     use iced_core::{
         input_method::Event::{Commit, Preedit},
         Event, Point,
@@ -1278,7 +1308,7 @@ fn instructions_publish_only_the_commit_at_the_composition_caret() {
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     host.labels.insert(CTL_INSTR_HINTS, "First\nSecond".into());
-    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, Point::new(23.0, 244.0));
@@ -1293,11 +1323,12 @@ fn instructions_publish_only_the_commit_at_the_composition_caret() {
 
 #[test]
 fn instructions_place_the_caret_at_a_clicked_line_and_resolve_lookup_on_enter() {
+    let sim_world = &mut ee_sim::World::new();
     use iced_core::{keyboard::key::Named, Point};
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     host.labels.insert(CTL_INSTR_HINTS, "First\nSecond\nThird".into());
-    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, Point::new(23.0, 244.0));
@@ -1323,12 +1354,13 @@ fn instructions_place_the_caret_at_a_clicked_line_and_resolve_lookup_on_enter() 
 
 #[test]
 fn instructions_end_and_home_stay_on_the_same_soft_wrapped_row() {
+    let sim_world = &mut ee_sim::World::new();
     use iced_core::{keyboard::key::Named, Point};
     theme::load_test_fonts();
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
     let document = "wide words ".repeat(30);
     host.labels.insert(CTL_INSTR_TEXT, document.clone());
-    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, Point::new(33.0, 85.0));

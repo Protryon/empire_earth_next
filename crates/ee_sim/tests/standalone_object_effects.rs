@@ -92,7 +92,7 @@ fn due_actions_evaluate_live_members_and_adjust_them_in_order() {
     s.schedule(EeScenarioEffectFields { mAttributeAmount: 4, mAttributeMode: 1, ..change });
     s.schedule(EeScenarioEffectFields { mAttribute: 0, mAttributeAmount: 2, mAttributeMode: 1, ..change });
     s.schedule(EeScenarioEffectFields { mObjectAction: 7, mStance: 2, ..change });
-    assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
     s.owner.inspect(|w| {
         let unit = w.units().get(s.key).unwrap();
         assert_eq!(unit.complex.mUnitVariables, [7, 2, 3]);
@@ -129,7 +129,14 @@ fn explicit_target_bypasses_the_unsupported_object_scan_and_unfreeze_resolves_th
     };
     let rejected = s.schedule(fields);
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, rejected, false, &mut s.round.time_of_day),
+        s.owner.update(|sim_world| apply_offline(
+            &s.owner,
+            &mut s.round.victory,
+            rejected,
+            false,
+            &mut s.round.time_of_day,
+            sim_world
+        )),
         Err(EffectError::UnsupportedObject(0))
     );
     s.owner.update(|w| {
@@ -138,7 +145,7 @@ fn explicit_target_bypasses_the_unsupported_object_scan_and_unfreeze_resolves_th
     });
     s.schedule(EeScenarioEffectFields { mAttributeUnit: s.saved, ..fields });
     s.schedule(EeScenarioEffectFields { mObjectAction: 2, ..fields });
-    assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
     s.owner.inspect(|w| {
         let root = &w.units().get(s.key).unwrap().complex;
         assert_eq!(root.mUnitVariables, [1, 9, 3]);
@@ -196,7 +203,7 @@ fn member_upgrades_deduplicate_classes_and_save_a_replayable_explicit_target() {
     let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
     s.owner
         .update(|w| w.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Lancer"));
-    assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
     assert_eq!(s.owner.update(World::take_outputs), Some(vec![ee_sim::world::outputs::Output::RefreshGroup]));
     let replay = s.owner.inspect(|w| {
         let u = w.upgrade(stats).unwrap();
@@ -218,7 +225,7 @@ fn member_upgrades_deduplicate_classes_and_save_a_replayable_explicit_target() {
         m.fields.mB234 = true;
     });
     restored.schedule(replay);
-    assert_eq!(restored.round.run(&restored.owner), Ok(0));
+    assert_eq!(restored.owner.update(|sim_world| restored.round.run(&restored.owner, sim_world)), Ok(0));
     restored.owner.inspect(|w| {
         assert_eq!(w.upgrade(restored_stats).unwrap().fields.mMaxHitPoints, 145);
         assert!(w.scenario().manager(restored.round.victory.manager).unwrap().lists.list(Pending).is_empty());
@@ -247,8 +254,11 @@ fn class_selection_validates_the_catalog_before_drawing_or_editing() {
     };
     let id = s.schedule(change);
     s.owner.shared().random.set_seed(11);
-    let apply =
-        |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    let apply = |s: &mut Session, id| {
+        s.owner.update(|sim_world| {
+            apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day, sim_world)
+        })
+    };
     let rejected = Err(EffectError::Unsupported { kind: 1, action: 8 });
     assert_eq!(apply(&mut s, id), rejected);
     let stats = install_upgrades(&s);
@@ -326,7 +336,11 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         mAttributeAmount: 7,
         ..Default::default()
     });
-    let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    let apply = |s: &mut Session| {
+        s.owner.update(|sim_world| {
+            apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day, sim_world)
+        })
+    };
     s.owner.shared().random.set_seed(123);
     assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 12 }));
     let stats = s.owner.update(|world| {
@@ -383,7 +397,7 @@ fn carrier_strike_unset_attribute_retains_one_pending_change_without_editing_hea
         mAttributeMode: 2,
         ..Default::default()
     });
-    assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
     let replay = s.owner.inspect(|w| {
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
         assert_eq!(w.units().get(s.key).unwrap().unit.mHitPoints, 42);
@@ -397,7 +411,7 @@ fn carrier_strike_unset_attribute_retains_one_pending_change_without_editing_hea
     });
     s.owner.update(|w| w.scenario_mut().manager_mut(s.round.victory.manager).unwrap().fields.mB234 = true);
     let id = s.schedule(replay);
-    apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world).unwrap());
     s.owner.inspect(|w| {
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
         assert_eq!(w.scenario().manager(s.round.victory.manager).unwrap().lists.list(Pending).len(), 1);
@@ -431,7 +445,7 @@ fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback()
         ..Default::default()
     };
     let id = s.schedule(change);
-    apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world).unwrap());
     let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
     s.owner.update(|world| {
         assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, 18.);
@@ -441,7 +455,7 @@ fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback()
         obj.mFields.mMinCount = 2;
         store.element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Parent guard");
     });
-    apply_offline(&s.owner, &mut s.round.victory, name, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, name, false, &mut 0., sim_world).unwrap());
     s.owner.inspect(|world| {
         assert!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items.is_empty());
         assert_eq!(world.upgrade(stats).unwrap().name().bytes_vec(), b"Parent guard");
@@ -503,8 +517,11 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
         ..Default::default()
     };
     let id = s.schedule(change);
-    let apply =
-        |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    let apply = |s: &mut Session, id| {
+        s.owner.update(|sim_world| {
+            apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day, sim_world)
+        })
+    };
     s.owner.shared().random.set_seed(123);
     let mut rng = ee_base::random::URandom::new(123);
     for (hp, x) in [(39, 3), (42, 2)] {
@@ -586,7 +603,14 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
     s.owner.update(|world| world.set_standalone_rate(2, 1.));
     let rejected = |s: &mut Session| {
         assert_eq!(
-            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+            s.owner.update(|sim_world| apply_offline(
+                &s.owner,
+                &mut s.round.victory,
+                effect,
+                false,
+                &mut 0.,
+                sim_world
+            )),
             Err(EffectError::Unsupported { kind: 1, action })
         );
         s.owner.inspect(|world| {
@@ -688,7 +712,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
     });
     s.owner.shared().random.set_seed(37);
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 1, action })
     );
     s.owner.update(|world| {
@@ -697,7 +721,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         world.initialize_player_groups(slot);
     });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 1, action })
     );
     s.owner.update(|world| {
@@ -717,7 +741,9 @@ fn location_spell_on_object_prepares_group_without_casting() {
     for kind in [None, Some(17)] {
         classes[20] = kind.map(|kind| ClassSnapshot { handle: 117, kind, ..Default::default() });
         s.owner.shared().environment.calamities.replace_classes(classes.clone());
-        let result = apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        let result = s
+            .owner
+            .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world));
         if kind.is_some() {
             result.unwrap();
         } else {
@@ -773,7 +799,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         pm::install_standalone(world, terrain);
     });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 1, action: 5 })
     );
     s.owner.update(|world| {
@@ -781,7 +807,8 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
         ee_sim::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(carrier).unwrap(), 1);
     });
-    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    s.owner
+        .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     s.owner.inspect(|world| {
         for id in [s.key, carrier] {
             let goal = world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("load order");
@@ -812,7 +839,14 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
                 EEUnitCategory::kUnitCategoryLandTransport as u32;
         });
         assert_eq!(
-            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+            s.owner.update(|sim_world| apply_offline(
+                &s.owner,
+                &mut s.round.victory,
+                effect,
+                false,
+                &mut 0.,
+                sim_world
+            )),
             Err(EffectError::Unsupported { kind: 1, action: 6 })
         );
         s.owner.update(|world| {
@@ -828,7 +862,9 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
             terrain.continent_ids = Some(ids.into());
             pm::install_standalone(world, terrain);
         });
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+        s.owner.update(|sim_world| {
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap()
+        });
         s.owner.inspect(|world| {
             let source = world.units().get(s.key).unwrap();
             assert_eq!(source.complex.mCargo, [Some(cargo)]);
@@ -854,7 +890,9 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
         if task == 1 {
             prepare_patrol_points(&mut s, effect, slot, action);
         }
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+        s.owner.update(|sim_world| {
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap()
+        });
         s.owner.inspect(|world| {
             assert!(WorldView::from_world(world).is_none());
             let source = world.units().get(s.key).unwrap();
@@ -924,7 +962,9 @@ fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
         mUsesPercent: true,
         ..Default::default()
     });
-    let turn = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let turn = |s: &mut Session| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world))
+    };
     let rejected = Err(EffectError::Unsupported { kind: 1, action: 11 });
     assert_eq!(turn(&mut s), rejected);
     s.owner.update(|world| {
@@ -972,7 +1012,7 @@ fn gradual_facing_queues_a_turn_at_the_current_position() {
     });
     let face =
         s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 11, mAttributeAmount: 90, ..Default::default() });
-    apply_offline(&s.owner, &mut s.round.victory, face, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, face, false, &mut 0., sim_world).unwrap());
     s.owner.inspect(|world| {
         let unit = world.units().get(s.key).unwrap();
         let goal = unit.owned_goal_queue(0).unwrap().goal(0).expect("turn");
@@ -984,7 +1024,7 @@ fn gradual_facing_queues_a_turn_at_the_current_position() {
         assert!((turn.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
     });
     let stop = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 7, mStance: 1, ..Default::default() });
-    apply_offline(&s.owner, &mut s.round.victory, stop, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, stop, false, &mut 0., sim_world).unwrap());
     s.owner.inspect(|world| {
         assert!(world.units().get(s.key).unwrap().owned_goal_queue(0).unwrap().is_empty());
     });
@@ -1094,7 +1134,9 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
             }
             world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
         });
-        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        let apply = |s: &mut Session| {
+            s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
+        };
         assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
             assert_eq!(world.shared.random.seed(), seed);
@@ -1200,7 +1242,9 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             f.mAttributeMax = 2001;
         });
         let seed = s.owner.shared().random.seed();
-        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        let apply = |s: &mut Session| {
+            s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
+        };
         assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
             assert_eq!(world.shared.random.seed(), seed);
@@ -1248,7 +1292,9 @@ fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
         obj.mUnits.items = vec![saved(4), saved(5), saved(6), saved(7)];
         world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
     });
-    let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+    let apply = |s: &mut Session| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
+    };
     // An unissued ID could otherwise resolve to the copy created just before it.
     assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
@@ -1306,7 +1352,7 @@ fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
                 mObject: object,
                 ..Default::default()
             });
-            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.)
+            s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
         };
         assert_eq!(apply(&mut s, 2), Err(EffectError::MissingObject(2)));
         apply(&mut s, 0).unwrap();
@@ -1373,7 +1419,9 @@ fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
             obj.mFields.mNearObject = 0; // self reference
             anchor
         });
-        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        let apply = |s: &mut Session| {
+            s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
+        };
         assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
             assert_eq!(world.shared.random.seed(), seed);
@@ -1430,14 +1478,17 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
         world.areas_mut().alloc(EeAStarCmTable::Continents).1
     });
     let apply = |s: &mut Session, continents: Option<&EeAStarCmRecord>| {
-        apply_offline_with_inputs(
-            &s.owner,
-            &mut s.round.victory,
-            effect,
-            false,
-            &mut 0.,
-            OfflineInputs { continents, ..Default::default() },
-        )
+        s.owner.update(|sim_world| {
+            apply_offline_with_inputs(
+                &s.owner,
+                &mut s.round.victory,
+                effect,
+                false,
+                &mut 0.,
+                OfflineInputs { continents, ..Default::default() },
+                sim_world,
+            )
+        })
     };
     let unsupported = Err(EffectError::Unsupported { kind: 1, action: 0 });
     assert_eq!(apply(&mut s, None), unsupported);
@@ -1494,7 +1545,7 @@ fn blocking_creation_preserves_an_installed_path_graph_and_the_next_unit_id() {
         pm::install_standalone(world, grid);
     });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 1, action: 0 })
     );
     s.owner.inspect(|world| {
@@ -1697,7 +1748,9 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     });
     let create = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
     s.owner.shared().random.set_seed(37);
-    let apply = |s: &mut Session, effect| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+    let apply = |s: &mut Session, effect| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
+    };
     assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
         assert_eq!(world.shared.random.seed(), 37);
@@ -1946,7 +1999,9 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
     let target = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(PlayerId::new(1).unwrap(), 6).raw();
     let convert = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 9, mNewOwner: 8, ..Default::default() });
-    let run = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, convert, false, &mut 0.);
+    let run = |s: &mut Session| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, convert, false, &mut 0., sim_world))
+    };
     assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
     let other = s.owner.update(|world| {
         let store = world.scenario_mut();
@@ -2065,7 +2120,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
     s.owner.inspect(|world| {
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
     });
-    ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager);
+    s.owner.update(|sim_world| ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager, sim_world));
     s.owner.inspect(|world| {
         let replacement = SavedUnitId::from_parts(target, 15).raw();
         assert_eq!(world.scenario().element(other).unwrap().as_object().unwrap().mUnits.items, [saved]);
@@ -2117,7 +2172,9 @@ fn chat_validates_tokens_before_drawing_then_publishes_only_local_lines_in_order
         object.mFields.mNearObject = 0;
         store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Scouts: /#OC0042.");
     });
-    let send = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, chat, false, &mut 0.);
+    let send = |s: &mut Session| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, chat, false, &mut 0., sim_world))
+    };
     let seed = s.owner.shared().random.seed();
     assert_eq!(send(&mut s), Err(EffectError::UnsupportedObject(0)));
     assert_eq!(s.owner.shared().random.seed(), seed);
@@ -2197,7 +2254,9 @@ fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_s
     let center = flare(7, true);
     let object = flare(7, false);
     let away = flare(8, true);
-    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let send = |s: &mut Session, id| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world))
+    };
     let seed = s.owner.shared().random.seed();
     assert_eq!(send(&mut s, any), Err(EffectError::Unsupported { kind: 2, action: 11 }));
     assert_eq!(s.owner.shared().random.seed(), seed);
@@ -2280,7 +2339,9 @@ fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
     let local = s.schedule(camera);
     let away = s.schedule(EeScenarioEffectFields { mPlayer: 8, ..camera });
     let path = s.schedule(EeScenarioEffectFields { mTargetObject: 1, mUsesTargetArea: false, ..camera });
-    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let send = |s: &mut Session, id| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world))
+    };
     let seed = s.owner.shared().random.seed();
     assert_eq!(send(&mut s, missing_map), Err(EffectError::Unsupported { kind: 2, action: 1 }));
     assert_eq!(s.owner.shared().random.seed(), seed);
@@ -2349,7 +2410,9 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     let place = s.schedule(graphic_effect(1, true));
     let weather = s.schedule(graphic_effect(2, true));
     let gap = s.schedule(graphic_effect(0, true));
-    let fire = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let fire = |s: &mut Session, id| {
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0., sim_world))
+    };
     s.owner.shared().random.set_seed(91);
     let missing = Err(EffectError::Unsupported { kind: 5, action: 3 });
     assert_eq!(fire(&mut s, place), missing);
@@ -2381,8 +2444,8 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     });
     s.owner.shared().random.set_seed(91);
     let sink = Graphics::new(&s.owner, s.object);
-    apply_offline(&sink, &mut s.round.victory, weather, false, &mut 0.).unwrap();
-    apply_offline(&sink, &mut s.round.victory, place, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&sink, &mut s.round.victory, weather, false, &mut 0., sim_world).unwrap());
+    s.owner.update(|sim_world| apply_offline(&sink, &mut s.round.victory, place, false, &mut 0., sim_world).unwrap());
     assert_eq!(s.owner.shared().random.seed(), expected.seed());
     use GraphicEvent::*;
     let [x, y] = tiles[0];
@@ -2421,7 +2484,7 @@ fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 42, ..world.shared.clock.saved() })
     });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 5, action: 3 })
     );
     // An unknown continent returns no points. The cache still records
@@ -2431,14 +2494,16 @@ fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
     terrain.height = 8;
     terrain.continent_ids = Some(vec![1; 64].into());
     let inputs = OfflineInputs { continents: Some(&terrain), ..Default::default() };
-    apply_offline_with_inputs(&s.owner, &mut s.round.victory, weather, false, &mut 0., inputs).unwrap();
+    s.owner.update(|sim_world| {
+        apply_offline_with_inputs(&s.owner, &mut s.round.victory, weather, false, &mut 0., inputs, sim_world).unwrap()
+    });
     s.owner.inspect(|world| {
         let cached = world.scenario().element(area).unwrap().as_area().unwrap();
         assert_eq!(cached.mFields.mTilesTime, 42);
         assert!(cached.mTiles.items.is_empty());
     });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 5, action: 3 })
     );
 }
@@ -2473,12 +2538,15 @@ impl ee_sim::world::game_hooks::GameWorld for Graphics<'_> {
 
 impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
     fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
+        self.store.update(|world| self.deliver_in(batch, world))
+    }
+    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
         use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
         for output in batch.into_records() {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
             use ee_sim::world::graphic_effects::GraphicEffectId;
             let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
-            let saved = |handle| self.store.inspect(|world| world.units().get_by_handle(handle).unwrap().rts.mUnitID);
+            let saved = |handle| world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             let event = match request {
                 Load(handle) => GraphicEvent::Load(index(handle)),
                 Unload(handle) => GraphicEvent::Unload(index(handle)),
@@ -2488,10 +2556,10 @@ impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
                 Between(handle, pair) => {
                     let ids = pair.map(saved);
                     // Reentry replaces the second member before it is visited again.
-                    self.store.update(|world| {
+                    {
                         let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
                         obj.mUnits.items[1] = ids[0];
-                    });
+                    }
                     GraphicEvent::Between(index(handle), ids)
                 }
             };
@@ -2525,14 +2593,14 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
     });
     let sink = Graphics::new(&s.owner, s.object);
     assert_eq!(
-        apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0., sim_world)),
         Err(EffectError::UnsupportedObject(0))
     );
     assert!(sink.seen.lock().unwrap().is_empty());
     s.owner.update(|world| {
         world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0
     });
-    apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.).unwrap();
+    s.owner.update(|sim_world| apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0., sim_world).unwrap());
     use GraphicEvent::{Between, Load, Unload};
     assert_eq!(
         *sink.seen.lock().unwrap(),
@@ -2596,7 +2664,14 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         });
         let reject = |s: &mut Session| {
             assert_eq!(
-                apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+                s.owner.update(|sim_world| apply_offline(
+                    &s.owner,
+                    &mut s.round.victory,
+                    effect,
+                    false,
+                    &mut 0.,
+                    sim_world
+                )),
                 Err(EffectError::Unsupported { kind: 5, action: 2 })
             );
             assert_eq!(shared.random.seed(), 37);
@@ -2622,7 +2697,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         s.owner.update(|world| {
             ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
         });
-        assert_eq!(s.round.run(&s.owner), Ok(0));
+        assert_eq!(s.owner.update(|sim_world| s.round.run(&s.owner, sim_world)), Ok(0));
         assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind}, area {area}");
         assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 1);
         let flags = || {
@@ -2634,10 +2709,10 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         if kind == LEPROSY {
             assert_ne!(shared.random.seed(), 37);
             assert_eq!(flags(), 0);
-            CalamityTick::begin(db, 2.).advance(&s.owner);
+            s.owner.update(|sim_world| CalamityTick::begin(db, 2.).advance(&s.owner, sim_world));
         }
         assert_eq!(flags(), class_flags(kind));
-        CalamityTick::begin(db, 12.).advance(&s.owner);
+        s.owner.update(|sim_world| CalamityTick::begin(db, 12.).advance(&s.owner, sim_world));
         assert_eq!(flags(), 0);
         assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 0);
         assert_eq!(s.owner.inspect(|world| world.units().holders(s.key)), Some(1));
@@ -2657,10 +2732,10 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
         (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
     });
     let mut groups = GameGroups::for_owner(&s.owner);
-    group_obj::add(&mut groups, active.cast(), member);
-    group_obj::add(&mut groups, saved.cast(), member);
-    selection::update_selection(&mut groups, player, member, false);
-    group_obj::copy_player_selection(&mut groups, player);
+    s.owner.update(|sim_world| group_obj::add(&mut groups, active.cast(), member, sim_world));
+    s.owner.update(|sim_world| group_obj::add(&mut groups, saved.cast(), member, sim_world));
+    s.owner.update(|sim_world| selection::update_selection(&mut groups, player, member, false, sim_world));
+    s.owner.update(|sim_world| group_obj::copy_player_selection(&mut groups, player, sim_world));
     let verify = |empty| {
         s.owner.inspect(|world| {
             let objects = &world.player(slot).unwrap().objects;
@@ -2680,12 +2755,13 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
     let effect =
         s.schedule(EeScenarioEffectFields { mType: 5, mGameAction: 4, mDaylightHour: 4, ..Default::default() });
     assert_eq!(
-        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 5, action: 4 })
     );
     verify(false);
     s.owner.update(|world| world.set_standalone_rate(2, 1.));
-    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    s.owner
+        .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     assert!(s.round.victory.cinematic);
     verify(true);
 }
@@ -2821,10 +2897,10 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
     let player = source.player_handle(slot);
     let manager = source.scenario_mut().new_manager();
     let owner = WorldStore::new(source);
-    refresh_town_groups_in(&owner, player);
-    ee_sim::units::player_units::add_pending_units(&owner, player, false, true);
-    ee_sim::app::active::flush_scenario(&owner, manager);
-    ee_sim::app::active::update_active_units(&owner);
+    owner.update(|sim_world| refresh_town_groups_in(&owner, player, sim_world));
+    owner.update(|sim_world| ee_sim::units::player_units::add_pending_units(&owner, player, false, true, sim_world));
+    owner.update(|sim_world| ee_sim::app::active::flush_scenario(&owner, manager, sim_world));
+    owner.update(|sim_world| ee_sim::app::active::update_active_units(&owner, sim_world));
     let bytes = owner.inspect(|world| {
         let route = world.towns().get(original).unwrap().town.mPatrolGroup.unwrap();
         assert_eq!(world.patrol_groups().get(route).unwrap().points().len(), 3);
@@ -2985,16 +3061,20 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         mTaskArea: 1,
         ..Default::default()
     });
-    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    s.owner
+        .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     // A third point makes direction observable at the middle marker.
     let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols][0]);
-    ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()));
+    s.owner.update(|sim_world| {
+        ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()), sim_world)
+    });
     // Patrol creation queues the marker units. Finish the player pass to
     // assign saved IDs and release the pending holds before checkpointing.
     let player = s.owner.inspect(|w| w.player_handle(slot));
-    ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true);
-    ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager);
-    ee_sim::app::active::update_active_units(&s.owner);
+    s.owner
+        .update(|sim_world| ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true, sim_world));
+    s.owner.update(|sim_world| ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager, sim_world));
+    s.owner.update(|sim_world| ee_sim::app::active::update_active_units(&s.owner, sim_world));
     let inspect = |w: &World| {
         let unit = w.units().get_by_saved(mover).unwrap();
         let member = unit.owned_goal_queue(0).unwrap().goal(0).unwrap();
@@ -3019,8 +3099,11 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         (member, unit.as_handle(), [points[0], points[1], points[2]])
     };
     let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
-    invoke_in(&s.owner, member, GoalAction::Start, (actor, 0));
-    assert_eq!(invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0)) as u64, first);
+    s.owner.update(|sim_world| invoke_in(&s.owner, member, GoalAction::Start, (actor, 0), sim_world));
+    assert_eq!(
+        s.owner.update(|sim_world| invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+        first
+    );
     let command = |w: &World| {
         let handle = w.units().get_by_saved(mover).unwrap().complex.mCommand;
         script::registered_command(w, handle)
@@ -3028,7 +3111,9 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     assert_eq!(s.owner.inspect(command), Some(kActionPrepareToMove as u32));
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
-    start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64);
+    s.owner.update(|sim_world| {
+        start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64, sim_world)
+    });
     assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     // Locate the member's serialized goal from its live fields. Keep the
@@ -3083,7 +3168,10 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let restored = reload(&bytes);
     let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
-    assert_eq!(invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0)) as u64, target);
+    assert_eq!(
+        restored.update(|sim_world| invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+        target
+    );
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
     for store in [&s.owner, &restored] {
@@ -3095,8 +3183,11 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
-        invoke_in(store, member, GoalAction::Step, (actor, 0));
-        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, second);
+        store.update(|sim_world| invoke_in(store, member, GoalAction::Step, (actor, 0), sim_world));
+        assert_eq!(
+            store.update(|sim_world| invoke_in(store, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+            second
+        );
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
     assert_eq!(s.owner.shared().random.seed(), restored.shared().random.seed());
@@ -3156,7 +3247,9 @@ fn walk_patrol(
         let goal = store.inspect(|w| {
             w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
         });
-        let target = invoke_in(store.as_ref(), goal, GoalAction::PatrolTarget, (0, 0)) as u64;
+        let target = store
+            .update(|sim_world| invoke_in(store.as_ref(), goal, GoalAction::PatrolTarget, (0, 0), sim_world))
+            as u64;
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
             let tile = (unit.rts.mTileX, unit.rts.mTileY);

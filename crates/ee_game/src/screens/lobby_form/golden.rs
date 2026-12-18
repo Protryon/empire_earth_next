@@ -368,11 +368,11 @@ impl World {
 }
 
 impl LobbyHost for World {
-    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
     }
 
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_SHOW => {
                 let x = self.ctl(form, a);
@@ -437,7 +437,7 @@ impl LobbyHost for World {
                 if a == LE_FORM_LOAD && self.open_event != 0 {
                     self.forms.push(LE_FORM_LOAD);
                     let e = self.open_event;
-                    assert!(dispatch(self, &STATE, e));
+                    assert!(dispatch(self, &STATE, e, sim_world));
                     self.forms.pop();
                 }
             }
@@ -537,10 +537,10 @@ impl LobbyHost for World {
         }
         0
     }
-    fn text(&mut self, form: u32, which: u32, arg: u32) -> Vec<u8> {
-        self.text_checked(form, which, arg).unwrap_or_default()
+    fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.text_checked(form, which, arg, sim_world).unwrap_or_default()
     }
-    fn text_checked(&mut self, _form: u32, which: u32, arg: u32) -> Option<Vec<u8>> {
+    fn text_checked(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         Some(match which {
             EE_SCREENS_TEXT_STRING => format!("S{arg}").into_bytes(),
             EE_SCREENS_TEXT_SAVED_EXTENSION => b".ees".to_vec(),
@@ -566,7 +566,7 @@ impl LobbyHost for World {
             _ => panic!("text {which:#x}"),
         })
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         match which {
             EE_SCREENS_TEXT_LABEL => {
                 let x = self.ctl(form, arg);
@@ -624,20 +624,20 @@ impl LobbyHost for World {
         let v = self.selections.get(&control).copied().unwrap_or(u32::MAX);
         (v != u32::MAX, v)
     }
-    fn player(&mut self, source: u32, index: u32) -> LobbyPlayer {
+    fn player(&mut self, source: u32, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
         match source {
             EE_SCREENS_LE_SOURCE_BOOT => self.boot.clone().unwrap(),
             EE_SCREENS_LE_SOURCE_HEADER => self.header.as_ref().unwrap().slots[index as usize].clone(),
             _ => self.players[index as usize].clone(),
         }
     }
-    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer) {
+    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer, _sim_world: &ee_sim::World) {
         match source {
             EE_SCREENS_LE_SOURCE_BOOT => self.boot = Some(player.clone()),
             _ => self.players[index as usize] = player.clone(),
         }
     }
-    fn options(&mut self, source: u32) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, source: u32, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         self.options_of(source).r
     }
 }
@@ -730,7 +730,7 @@ fn perturb(w: &mut World, n: usize, line: &str) {
 }
 
 /// The case's action.
-fn act(w: &mut World, n: usize, action: &[String]) {
+fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World) {
     w.forms = vec![LE_FORM_LOBBY];
     match action[0].as_str() {
         "fire" => {
@@ -743,18 +743,18 @@ fn act(w: &mut World, n: usize, action: &[String]) {
             } else {
                 w.entity = c;
             }
-            assert!(dispatch(w, &STATE, event));
+            assert!(dispatch(w, &STATE, event, sim_world));
         }
-        "open" => lobby_open(w, &STATE),
-        "activate" => assert!(dispatch(w, &STATE, event_of(&action[1..].join(" ")))),
-        "updateplayer" => update_player(w, &STATE, action[1].parse().unwrap(), action[2].parse().unwrap()),
-        "updateoptions" => update_game_options(w),
-        "updateform" => update_form(w, &STATE),
-        "transfer" => show_transfer_progress(w, action[1].parse().unwrap(), action[2].parse().unwrap()),
+        "open" => lobby_open(w, &STATE, sim_world),
+        "activate" => assert!(dispatch(w, &STATE, event_of(&action[1..].join(" ")), sim_world)),
+        "updateplayer" => update_player(w, &STATE, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world),
+        "updateoptions" => update_game_options(w, sim_world),
+        "updateform" => update_form(w, &STATE, sim_world),
+        "transfer" => show_transfer_progress(w, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world),
         "answer" => {
             w.boot = w.question.take();
             let event = if action[1] == "yes" { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
-            assert!(dispatch(w, &STATE, event));
+            assert!(dispatch(w, &STATE, event, sim_world));
         }
         other => panic!("case {n}: action {other}"),
     }
@@ -762,6 +762,7 @@ fn act(w: &mut World, n: usize, action: &[String]) {
 
 #[test]
 fn golden_lobby_form() {
+    let sim_world = &mut ee_sim::World::new();
     let text = std::str::from_utf8(GOLDEN).unwrap();
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -791,7 +792,7 @@ fn golden_lobby_form() {
         let kind = if action[0] == "fire" { action[3..].join(" ") } else { action[0].clone() };
         *kinds.entry(kind).or_default() += 1;
         w.out.clear();
-        act(&mut w, n, &action);
+        act(&mut w, n, &action, sim_world);
         for (i, p) in w.players.clone().iter().enumerate() {
             let t = player_text(p);
             if t != before[i] {

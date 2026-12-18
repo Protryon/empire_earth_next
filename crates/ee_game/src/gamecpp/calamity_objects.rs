@@ -71,8 +71,8 @@ fn effects(kl: P) -> [P; 4] {
 }
 
 /// A file's text (the out-of-sync dumps).
-fn puts(file: ee_base::fs::FileHandle, text: &str) {
-    crate::gamecpp::write_dump_text(file, text);
+fn puts(file: ee_base::fs::FileHandle, text: &str, sim_world: &mut ee_sim::World) {
+    crate::gamecpp::write_dump_text(file, text, sim_world);
 }
 
 // ---- EECalamity
@@ -83,7 +83,7 @@ pub fn blank_calamity() -> P {
 }
 
 /// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
-pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
+pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P, sim_world: &mut ee_sim::World) {
     if c == 0 {
         return;
     }
@@ -94,9 +94,9 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
             Release::StopSounds => stop_sounds(c),
             Release::Media { class, caster } => {
                 cc::ClassSnapshot::read(class as u64, &crate::gamecpp::records::calamity_class(class))
-                    .unload_assets(session, caster)
+                    .unload_assets(session, caster, sim_world)
             }
-            Release::Unit(unit) => ee_sim::units::cu_fwd_view::release_unit_ref_in(session, unit),
+            Release::Unit(unit) => ee_sim::units::cu_fwd_view::release_unit_ref_in(session, unit, sim_world),
             Release::ReleaseSounds => release_sounds(c),
         }
     }
@@ -138,12 +138,12 @@ fn f6(x: f32) -> String {
 }
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
-pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
+pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle, sim_world: &mut ee_sim::World) {
     let f = crate::gamecpp::records::calamity_fields(c);
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
     let class_enum = crate::gamecpp::records::calamity_class(class_of(c)).mClassEnum;
-    puts(file, &calamity_text(&f, at, tile, class_enum));
+    puts(file, &calamity_text(&f, at, tile, class_enum), sim_world);
 }
 
 fn calamity_text(f: &EeCalamityFields, at: Ge3DPoint, tile: [u32; 2], class_enum: i32) -> String {
@@ -222,8 +222,12 @@ pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityCl
 }
 
 /// Stop every active order before releasing the unit references and media.
-pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
-    env.calamities.destroy_orders(owner);
+pub fn calamity_destroy_all(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    sim_world: &mut ee_sim::World,
+) {
+    env.calamities.destroy_orders(owner, sim_world);
 }
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
@@ -300,7 +304,11 @@ impl ClassResources {
 
 /// Native orders retain their class and record until each synchronous media
 /// request returns. Only the game's presentation code owns the sound nodes.
-pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim::tech::calamity_record::OrderMedia) {
+pub(crate) fn present_order(
+    owner: &crate::sim_world::WorldCell,
+    request: ee_sim::tech::calamity_record::OrderMedia,
+    sim_world: &mut ee_sim::World,
+) {
     use ee_sim::tech::calamity_record::OrderMedia::*;
     match request {
         WarpSound { handle, departing } => {
@@ -314,27 +322,31 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
         UpdateWarpSounds { handle } => {
             let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
-                calamity_class_update_sound(owner, handle, sound, -1., true);
-                calamity_class_update_sound(owner, handle, sound, -1., false);
+                calamity_class_update_sound(owner, handle, sound, -1., true, sim_world);
+                calamity_class_update_sound(owner, handle, sound, -1., false, sim_world);
             }
         }
         QuakeCamera { handle, volume, minimum, falloff, shake } => {
-            super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake);
+            super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake, sim_world);
         }
         QuakeSound { handle, volume } => {
             let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P;
-            calamity_class_update_sound(owner, handle, sound, volume, true);
+            calamity_class_update_sound(owner, handle, sound, volume, true, sim_world);
         }
-        PlayAtTarget { handle } => {
-            play_at_target(owner, handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P)
-        }
+        PlayAtTarget { handle } => play_at_target(
+            owner,
+            handle,
+            crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P,
+            sim_world,
+        ),
         StartSound { handle } => {
-            play_primary(handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P, None)
+            play_primary(handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P, None, sim_world)
         }
         StartAt { handle, at } => play_primary(
             handle,
             crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P,
             Some((owner, at)),
+            sim_world,
         ),
         UpdateSound { handle, secondary } => {
             let class = crate::gamecpp::records::calamity_class(class_of(handle));
@@ -342,7 +354,7 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             if sound != 0 {
                 // Morale uses the secondary sample's volume after the delay,
                 // but both phases adjust the primary node.
-                calamity_class_update_sound(owner, handle, sound, -1.0, true);
+                calamity_class_update_sound(owner, handle, sound, -1.0, true, sim_world);
             }
         }
         StartSecondary { handle } => {
@@ -352,7 +364,7 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
         UpdateSecondary { handle } => {
             let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
-                calamity_class_update_sound(owner, handle, sound, -1.0, false);
+                calamity_class_update_sound(owner, handle, sound, -1.0, false, sim_world);
             }
         }
         PlaySecondary { handle } => {
@@ -391,11 +403,15 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
 }
 
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
-pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
+pub fn calamity_destroy_classes(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    sim_world: &mut ee_sim::World,
+) {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     let index = &env.calamities;
     let n = index.class_count();
-    calamity_destroy_all(owner, env);
+    calamity_destroy_all(owner, env, sim_world);
     let released = owner.calamity_classes.unload(index);
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
@@ -404,19 +420,23 @@ pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_si
 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
-fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell) -> P {
+fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
     let position = crate::rts::mouse::position();
-    super::picker::pick_default_at(owner, [position.x, position.y], 0, true)
+    super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
 #[cfg(test)]
-fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell) -> P {
+fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) -> P {
     panic!("no C++ picker in the tests")
 }
 
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
-pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::WorldCell, kl: *mut c_void) -> i32 {
+pub fn ee_gamecpp_calamity_class_default_target(
+    session: &crate::sim_world::WorldCell,
+    kl: *mut c_void,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let kl = kl as P;
     let mut id: i32 = -1;
     if cc::ee_calamity_class_target_kind(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32)
@@ -424,10 +444,10 @@ pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::Worl
     {
         return id;
     }
-    let u = pick_unit_at_mouse(session);
+    let u = pick_unit_at_mouse(session, sim_world);
     if u != 0 {
-        id = super::records::with_unit_in(session, u, |unit| unit.rts.mUnitID as i32);
-        super::unit_dereference(session, u);
+        id = super::records::with_unit_in(u, |unit| unit.rts.mUnitID as i32, sim_world);
+        super::unit_dereference(session, u, sim_world);
     }
     id
 }
@@ -540,8 +560,13 @@ fn sample_volume(sound: P) -> f32 {
     }
 }
 
-fn projected_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, sound: P, at: Ge3DPoint) -> [f32; 3] {
-    ee_sim::units::uu_ffi::compute_sound_in(owner, sample_volume(sound), [at.x, at.y, at.z])
+fn projected_sound(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    sound: P,
+    at: Ge3DPoint,
+    sim_world: &ee_sim::World,
+) -> [f32; 3] {
+    ee_sim::units::uu_ffi::compute_sound_in(sample_volume(sound), [at.x, at.y, at.z], sim_world)
 }
 
 /// Update a retained node at the order's target. The original projection
@@ -552,13 +577,14 @@ pub fn calamity_class_update_sound(
     sound: P,
     volume: f32,
     primary: bool,
+    sim_world: &ee_sim::World,
 ) {
     let at = target_location(c);
     let node = sound_of(c, !primary);
     if node == 0 {
         return;
     }
-    let [mut vol, pan, pitch] = projected_sound(owner, sound, at);
+    let [mut vol, pan, pitch] = projected_sound(owner, sound, at, sim_world);
     if volume != -1.0 {
         vol = if 1.0 < volume { 1.0 } else { wmax(0.0, volume) };
     }
@@ -567,10 +593,15 @@ pub fn calamity_class_update_sound(
 
 /// Position a start sound before acquiring its node. Positional starts also
 /// record the projected volume and pan when no sample can be played.
-pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_world::WorldCell, Ge3DPoint)>) {
+pub(super) fn play_primary(
+    handle: P,
+    sound: P,
+    position: Option<(&crate::sim_world::WorldCell, Ge3DPoint)>,
+    sim_world: &ee_sim::World,
+) {
     let params = if let Some((owner, at)) = position {
         const CAL_C_START_SOUND: i32 = 2;
-        let params = projected_sound(owner, sound, at);
+        let params = projected_sound(owner, sound, at, sim_world);
         cap::ee_gamecpp_capture_start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
         params
     } else {
@@ -591,9 +622,9 @@ fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
 }
 
 /// Meteor audio is spatialized at the target and never owns a looping node.
-fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, sound: P) {
+fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, sound: P, sim_world: &ee_sim::World) {
     if sound != 0 {
-        let params = projected_sound(owner, sound, target_location(handle));
+        let params = projected_sound(owner, sound, target_location(handle), sim_world);
         crate::gamecpp::gameops_direct::so_play_once(sound, &[], &params);
     }
 }
@@ -668,13 +699,14 @@ mod tests {
         assert_eq!(class_of(c), handle);
         assert_eq!(crate::gamecpp::records::calamity_fields(c).mPlayerNumber, 4);
         assert_eq!(target_location(c).x, 0.5);
-        db.destroy_orders(&owner);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| db.destroy_orders(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }
 
     #[test]
     fn orders_without_samples_never_play_or_release_a_missing_node() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
         let mut fields = Box::<EeCalamityClassFields>::default();
@@ -697,7 +729,7 @@ mod tests {
             StopSounds { handle },
             ReleaseSounds { handle },
         ] {
-            present_order(&owner, request);
+            present_order(&owner, request, sim_world);
             assert_eq!(sound_of(handle, false), 0);
             assert_eq!(sound_of(handle, true), 0);
         }
@@ -705,6 +737,7 @@ mod tests {
 
     #[test]
     fn a_silent_teleport_arrival_preserves_the_departure_node() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
         let mut fields = Box::<EeCalamityClassFields>::default();
@@ -714,7 +747,7 @@ mod tests {
         record.links.mSound = 42;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {
-            present_order(&owner, request);
+            present_order(&owner, request, sim_world);
             assert_eq!(record.links.mSound, 42);
             assert_eq!(record.links.mSecondarySound, 0);
         }
@@ -722,12 +755,13 @@ mod tests {
 
     #[test]
     fn cloak_stop_only_touches_the_primary_slot_before_retirement() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
         let mut record = ee_sim::world::heads::CalamityHead::empty();
         record.links.mSecondarySound = 42;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
-        present_order(&owner, OrderMedia::StopPrimary { handle });
+        present_order(&owner, OrderMedia::StopPrimary { handle }, sim_world);
         assert_eq!(record.links.mSecondarySound, 42);
     }
 
@@ -749,15 +783,17 @@ mod tests {
             list.push(Some(record));
         }
         owner.calamity_classes.install(db, rows);
-        let mut list = ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, list);
+        let mut list = (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, list, sim_world));
         let expected: Vec<_> = list.handles().into_iter().map(|handle| handle as usize).collect();
-        list.install(&owner, db);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| list.install(&owner, db, sim_world));
         assert_eq!(list.handles(), [0; 4]);
         assert_eq!(
             owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_handles()),
             expected
         );
-        calamity_destroy_all(&owner, env);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| calamity_destroy_all(&owner, env, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 4);
     }
@@ -777,19 +813,20 @@ mod tests {
             record.links.mClass = handle;
             Some(record)
         };
-        let mut list =
-            ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, vec![make(), None, make()]);
+        let mut list = (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| {
+            ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, vec![make(), None, make()], sim_world)
+        });
         let ids = list.handles();
         assert_eq!(ids[1], 0);
         let expected = [ids[0] as usize, ids[2] as usize];
-        list.install(&owner, db);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| list.install(&owner, db, sim_world));
         assert_eq!(list.handles(), [0; 3]);
         assert_eq!(
             owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_handles()),
             expected
         );
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
-        tick.advance(&owner);
+        (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| tick.advance(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }

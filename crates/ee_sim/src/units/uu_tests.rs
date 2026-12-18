@@ -205,7 +205,7 @@ impl SearchHost for Mock {
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).position
     }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
+    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
         if let Some(next) = self.block_once.take() {
             self.tiles.get_mut(&next).unwrap().0 = 3;
             return true;
@@ -302,36 +302,42 @@ impl FarmScan for Mock {
         f(self)
     }
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        let other = UuView(self.unit(unit));
+        let sim_world = &mut crate::World::new();
+        let other = UuView(self.unit(unit, sim_world));
         if !other.on_map() {
             return None;
         }
-        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
+        available_farm(UuView(self.unit(other.0.complex, sim_world)), player, free_only, |_| 0)
     }
 }
 
 impl crate::units::uu::UnitEdits for Mock {
-    fn set_animation(&mut self, complex: u64, animation: i32) {
+    fn set_animation(&mut self, complex: u64, animation: i32, _sim_world: &mut crate::World) {
         let i = (complex / 0x100 - 1) as usize;
         self.units[i].cx.mAnimation = animation as _;
     }
-    fn set_transformation(&mut self, _complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+    fn set_transformation(
+        &mut self,
+        _complex: u64,
+        m: &GeTransformation,
+        _sim_world: &mut crate::World,
+    ) -> [[f32; 4]; 4] {
         m.m
     }
-    fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
+    fn center_offset(&mut self, _complex: u64, x: f32, y: f32, _sim_world: &mut crate::World) -> (f32, f32) {
         (x + 0.5, y + 0.5)
     }
 }
 
 impl UuHost for Mock {
-    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader), _sim_world: &crate::World) {
         self.reads += 1;
         read(self)
     }
-    fn published_map(&mut self) -> PublishedMap {
+    fn published_map(&mut self, _sim_world: &crate::World) -> PublishedMap {
         PublishedMap { handle: MAP, size: 0 }
     }
-    fn map_tile(&mut self, _map: u64, x: i32, y: i32) -> u64 {
+    fn map_tile(&mut self, _map: u64, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
             tile_handle(x, y)
         } else {
@@ -348,7 +354,7 @@ impl UuHost for Mock {
         *out =
             self.tiles[&(((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32)].2.clone();
     }
-    fn is_edge_tile(&mut self, x: i32, _y: i32) -> bool {
+    fn is_edge_tile(&mut self, x: i32, _y: i32, _sim_world: &crate::World) -> bool {
         x == 0
     }
     fn raised_corners(&mut self, _map: u64, _x: i32, _y: i32) -> i32 {
@@ -360,7 +366,7 @@ impl UuHost for Mock {
     fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
+    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         if obj == 0 {
             return EeUnitsUuUnit::default();
         }
@@ -383,7 +389,7 @@ impl UuHost for Mock {
             ..Default::default()
         }
     }
-    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
+    fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
         let found = self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type);
         match found {
             Some(i) => {
@@ -426,17 +432,17 @@ impl UuHost for Mock {
         }
         out
     }
-    fn reserved(&mut self, _group: u64, _point: [f32; 3]) -> bool {
+    fn reserved(&mut self, _group: u64, _point: [f32; 3], _sim_world: &crate::World) -> bool {
         false
     }
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
+    fn enemy(&mut self, player: u64, other_id: i32, _sim_world: &crate::World) -> bool {
         player != other_id as u64
     }
-    fn is_human(&mut self, _player: u64) -> bool {
+    fn is_human(&mut self, _player: u64, _sim_world: &crate::World) -> bool {
         false
     }
-    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
-        (self.unit(obj), false)
+    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+        (self.unit(obj, sim_world), false)
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
         let Some(index) = self.parts.iter().position(|&piece| piece == complex) else {
@@ -448,7 +454,7 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn location(&mut self, _complex: u64) -> GeTransformation {
+    fn location(&mut self, _complex: u64, _sim_world: &crate::World) -> GeTransformation {
         GeTransformation::IDENTITY
     }
 
@@ -464,7 +470,7 @@ impl UuHost for Mock {
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
         crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
-    fn goal_kind(&mut self, _unit: u64) -> i32 {
+    fn goal_kind(&mut self, _unit: u64, _sim_world: &crate::World) -> i32 {
         -1
     }
     fn stats_range(&mut self, _unit: u64) -> f32 {
@@ -484,12 +490,13 @@ impl UuHost for Mock {
 
 #[test]
 fn the_units_on_tiles_come_in_tile_and_node_order() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
     let a = m.add(2, 2, 5, 1, |_| {});
     let b = m.add(2, 2, 6, 1, |_| {});
     let c = m.add(3, 2, 5, 2, |_| {});
     let mut out = vec![99];
-    assert_eq!(units_on(&mut m, &[[3, 2], [2, 2], [20, 20]], &mut out), 3);
+    assert_eq!(units_on(&mut m, &[[3, 2], [2, 2], [20, 20]], &mut out, sim_world), 3);
     assert_eq!(out, vec![99, c, a, b]);
     // the last tile first; no big unit: no sort
     let mut out = Vec::new();
@@ -502,12 +509,12 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
     assert_eq!(out, vec![c, b, a]);
     let mut out = Vec::new();
-    assert_eq!(units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(1), 5, &mut out), 2);
+    assert_eq!(units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(1), 5, &mut out, sim_world), 2);
     assert_eq!(out, vec![a, a]);
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None), b);
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, Some(2)), 0);
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), b);
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, Some(2), sim_world), 0);
     m.units[1].unit.mHitPoints = 0;
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None), 0);
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), 0);
     let mut out = Vec::new();
     let roster =
         (0..m.units.len()).filter(|&i| m.units[i].player == 2).map(|i| (i as u64 + 1) * 0x100).collect::<Vec<_>>();
@@ -517,65 +524,71 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
 
 #[test]
 fn the_corners_close_between_two_walls() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
     m.add(2, 3, 9, 1, |c| c.mIsWall = true);
     m.add(3, 2, 9, 1, |c| c.mIsWall = true);
-    assert!(is_corner_blocked(&mut m, 2, 3, 3, 2));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4));
-    assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4));
+    assert!(is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
+    assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4, sim_world));
+    assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4, sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.insert(0, 0);
-    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2));
+    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
     m.tiles.get_mut(&(2, 3)).unwrap().2.remove(0);
     // the ring around (3, 3): its top-left corner (2, 2) is closed by the walls at (2, 3) and (3, 2); so is the
     // bottom-left one (2, 4): the C++ tests (x - 1, bottom - 1) with (x, height + 1), here the same two tiles
-    assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 0x100, 3, 3, 1, 1), vec![[4, 2], [4, 4]]);
-    assert_eq!(ring_corners(&mut m, 1, 3, 3, 1, 1).len(), 4);
+    assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 0x100, 3, 3, 1, 1, sim_world), vec![[4, 2], [4, 4]]);
+    assert_eq!(ring_corners(&mut m, 1, 3, 3, 1, 1, sim_world).len(), 4);
     let mut out = vec![[0, 0]];
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, true);
+    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, true, sim_world);
     assert_eq!(out.len(), 9);
-    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, false);
+    block_ring(&mut m, 1, 3, 3, 1, 1, &mut out, false, sim_world);
     assert_eq!(out.len(), 8);
 }
 
 #[test]
 fn the_rings_drop_edge_tiles_and_keep_their_orders() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
-    let ring = ring_tiles(&mut m, 4, 4, 1, 1, 1);
+    let ring = ring_tiles(&mut m, 4, 4, 1, 1, 1, sim_world);
     // the centre first, then the eight in the C++'s order (sides (3,4) (5,4) (4,3) (4,5), corners (3,3) (3,5) (5,3)
     // (5,5): indices 8 2 6 1 7 3 5 0 4)
     assert_eq!(ring, vec![[4, 4], [4, 3], [5, 3], [5, 4], [5, 5], [4, 5], [3, 5], [3, 4], [3, 3]]);
     // the tile on the edge (x 0) is dropped
-    assert_eq!(ring_tiles(&mut m, 1, 4, 1, 1, 1).len(), 6);
-    assert_eq!(ring_tiles(&mut m, 4, 4, 1, 0, 1), vec![[4, 4]]);
-    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], 4, 4, 1, 1, 1);
+    assert_eq!(ring_tiles(&mut m, 1, 4, 1, 1, 1, sim_world).len(), 6);
+    assert_eq!(ring_tiles(&mut m, 4, 4, 1, 0, 1, sim_world), vec![[4, 4]]);
+    let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], 4, 4, 1, 1, 1, sim_world);
     // nearest (6, 4) first: (5, 4), then (5, 3) and (5, 5) at 2 (in the ring's order: a stable insertion sort)
     assert_eq!(&sorted[..3], &[[5, 4], [5, 3], [5, 5]]);
     let before = m.reads;
-    m.read_placement(|reader| {
-        let origin = [6.9, 4.2, 0.];
-        assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 1, 1), sorted);
-        assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 0, 0), [[4, 4]]);
-    });
+    m.read_placement(
+        |reader| {
+            let origin = [6.9, 4.2, 0.];
+            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 1, 1), sorted);
+            assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 0, 0), [[4, 4]]);
+        },
+        sim_world,
+    );
     assert_eq!(m.reads - before, 1);
 }
 
 #[test]
 fn a_wall_line_extends_along_the_players_walls() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     for x in 6..9 {
         m.add(x, 5, 9, 1, |c| c.mIsWall = true);
     }
     let mut out = Vec::new();
-    extend_wall(&mut m, [4, 5], [5, 5], 1, 9, &mut out);
+    extend_wall(&mut m, [4, 5], [5, 5], 1, 9, &mut out, sim_world);
     assert_eq!(out, vec![[8, 5], [7, 5], [6, 5]]);
     let mut out = Vec::new();
-    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], 1, 9, &mut out), 0);
+    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], 1, 9, &mut out, sim_world), 0);
     // nothing before (3, 5); after (5, 5) the line's steps of two: (7, 5), then (9, 5) holds no wall
     assert_eq!(out, vec![[3, 5], [5, 5], [7, 5]]);
     // a single tile beside one wall: extended to it
     let mut out = Vec::new();
-    extend_wall_line(&mut m, &[[9, 5]], 1, 9, &mut out);
+    extend_wall_line(&mut m, &[[9, 5]], 1, 9, &mut out, sim_world);
     assert_eq!(out, vec![[6, 5], [7, 5], [8, 5], [9, 5]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [2, 2]), vec![[2, 2]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [5, 2]), vec![[2, 2], [3, 2], [4, 2], [5, 2]]);
@@ -584,49 +597,51 @@ fn a_wall_line_extends_along_the_players_walls() {
 
 #[test]
 fn flat_wall_lines_have_flat_pieces_and_junctions_take_the_plain_piece() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     let before = m.reads;
-    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [2, 3], [2, 4], [2, 5]]), vec![0, 2, 2, 0]);
+    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [2, 3], [2, 4], [2, 5]], sim_world), vec![0, 2, 2, 0]);
     assert_eq!(m.reads - before, 1, "one terrain read for the full line");
-    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 2], [4, 2]]), vec![0, 1, 0]);
-    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 3], [4, 4]]), vec![0, 4, 0]);
-    assert!(pick_wall_pieces(&mut m, MAP, &[]).is_empty());
+    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 2], [4, 2]], sim_world), vec![0, 1, 0]);
+    assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 3], [4, 4]], sim_world), vec![0, 4, 0]);
+    assert!(pick_wall_pieces(&mut m, MAP, &[], sim_world).is_empty());
     let w = m.add(5, 5, 9, 1, |c| c.mIsWall = true);
     m.add(4, 5, 9, 1, |c| c.mIsWall = true);
     m.add(6, 5, 9, 1, |c| c.mIsWall = true);
     let before = m.reads;
-    make_wall_junctions(&mut m, &[w], &[], 1, MAP);
+    make_wall_junctions(&mut m, &[w], &[], 1, MAP, sim_world);
     assert_eq!(m.reads - before, 1, "one read for all adjacent wall tiles");
     assert_eq!(m.u(w).cx.mAnimation, 0);
     // a placed tile below-right counts (the unsigned difference 0 or 1); one above-left does not
-    make_wall_junctions(&mut m, &[w], &[[4, 4]], 1, MAP);
+    make_wall_junctions(&mut m, &[w], &[[4, 4]], 1, MAP, sim_world);
     assert_eq!(m.u(w).cx.mAnimation, 0);
-    make_wall_junctions(&mut m, &[w], &[[6, 6]], 1, MAP);
+    make_wall_junctions(&mut m, &[w], &[[6, 6]], 1, MAP, sim_world);
     assert_eq!(m.u(w).cx.mAnimation, 0xb);
 }
 
 #[test]
 fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
     let placed = m.add(1, 1, 40, 1, |_| {});
     let friend = m.add(3, 3, 41, 1, |_| {});
     let foe = m.add(3, 3, 42, 2, |_| {});
     // a friendly unit with no speed blocks; with speed it makes way
-    assert_eq!(tile_unit_standing(&mut m, friend, 1, 40, false), 2);
+    assert_eq!(tile_unit_standing(&mut m, friend, 1, 40, false, sim_world), 2);
     m.units[1].cx.mCurrentPhysicsAction = 1;
-    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false), 1);
+    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false, sim_world), 1);
     m.units[2].cx.mCurrentPhysicsAction = 1;
-    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false), 2);
-    assert_eq!(tile_unit_standing(&mut m, foe, 0, 40, false), 2);
+    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false, sim_world), 2);
+    assert_eq!(tile_unit_standing(&mut m, foe, 0, 40, false, sim_world), 2);
     m.units[2].class.mIsDecoration = true;
-    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false), 0);
+    assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false, sim_world), 0);
     let mut out = Vec::new();
-    let t = m.map_tile(MAP, 3, 3);
+    let t = m.map_tile(MAP, 3, 3, sim_world);
     let before = m.reads;
-    assert!(tile_units_standing(&mut m, 1, 40, t, false, 2, &mut out));
+    assert!(tile_units_standing(&mut m, 1, 40, t, false, 2, &mut out, sim_world));
     assert_eq!(m.reads - before, 1, "all occupants share one standing check");
     assert_eq!(out, vec![friend]);
-    assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
+    assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out, sim_world));
     assert!(out.is_empty());
     let terrain = m.tile_terrain(t);
     assert!(!is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain, units: vec![0, friend, foe] }));
@@ -637,27 +652,28 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
 
 #[test]
 fn a_unit_stands_on_free_land_and_finds_a_spot() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
     let me = m.add(2, 2, 50, 1, |_| {});
-    assert!(can_stand_on(&mut m, [3, 3], me));
-    assert!(!can_stand_on(&mut m, [0, 3], me));
-    assert!(!can_stand_on(&mut m, [9, 3], me));
+    assert!(can_stand_on(&mut m, [3, 3], me, sim_world));
+    assert!(!can_stand_on(&mut m, [0, 3], me, sim_world));
+    assert!(!can_stand_on(&mut m, [9, 3], me, sim_world));
     m.tiles.get_mut(&(4, 4)).unwrap().0 = 3;
-    assert!(!can_stand_on(&mut m, [4, 4], me));
+    assert!(!can_stand_on(&mut m, [4, 4], me, sim_world));
     let other = m.add(3, 4, 51, 1, |_| {});
-    assert!(!can_stand_on(&mut m, [3, 4], me));
+    assert!(!can_stand_on(&mut m, [3, 4], me, sim_world));
     m.units[1].passable = true;
-    assert!(can_stand_on(&mut m, [3, 4], me));
+    assert!(can_stand_on(&mut m, [3, 4], me, sim_world));
     assert_eq!(m.reads, 6, "one visit per standing query, including every occupant");
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
-    assert!(find_place_on_tile(&mut m, me, 0, 2, 2, 1, 5, 5, 0, &mut at));
+    assert!(find_place_on_tile(&mut m, me, 0, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
     assert_eq!(at, [5.25, 5.25, 7.0]);
     // a collidable unit in the middle of the tile takes every spot of a big unit
     m.add(5, 5, 52, 2, |c| c.mIsCollidable = true);
     m.units[0].class.mInnerCollisionSphere = 1.0;
-    assert!(!find_place_on_tile(&mut m, me, 0, 5, 5, 1, 5, 5, 0, &mut at));
+    assert!(!find_place_on_tile(&mut m, me, 0, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
 }
 
 #[test]
@@ -677,6 +693,7 @@ fn placement_uses_a_supplied_class_without_replacing_the_actor() {
 
 #[test]
 fn the_placement_turns_and_grounds_the_place_found() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(12, 12);
     let me = m.add(5, 5, 60, 1, |_| {});
     let mut t = GeTransformation::IDENTITY;
@@ -691,17 +708,17 @@ fn the_placement_turns_and_grounds_the_place_found() {
         flags: [true, false, false, false],
         target: 0,
     };
-    let search = PlacementSearch::read(&mut m, request);
+    let search = PlacementSearch::read(&mut m, request, sim_world);
     assert_eq!(search.class.unit_type(), 60);
-    assert!(find_placement(&mut m, search, &mut t));
+    assert!(find_placement(&mut m, search, &mut t, sim_world));
     assert_eq!(t.m[2][3], 2.0);
     // south: the yaw pi
     assert!(t.m[0][0] < -0.99);
     // no ring and no centre: nothing
     let mut t = GeTransformation::IDENTITY;
     request.rings = 0;
-    let search = PlacementSearch::read(&mut m, request);
-    assert!(!find_placement(&mut m, search, &mut t));
+    let search = PlacementSearch::read(&mut m, request, sim_world);
+    assert!(!find_placement(&mut m, search, &mut t, sim_world));
     assert_eq!(t, GeTransformation::IDENTITY);
 }
 
@@ -718,22 +735,42 @@ fn the_random_turns_draw_as_the_cpp() {
     let mut world = crate::World::new();
     world.restore_gameplay_seed(stream.seed());
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    let wait = || owner.0.lock().unwrap().defer_gameplay_draw();
-    assert_eq!(jitter(&owner, wait(), 1.0, 5.0, 5.0), Some(jitter_heading(1.0, 5.0)));
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| jitter(
+            &owner,
+            world.defer_gameplay_draw(),
+            1.0,
+            5.0,
+            5.0,
+            world
+        )),
+        Some(jitter_heading(1.0, 5.0))
+    );
     assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
-    assert_eq!(jitter(&owner, wait(), 1.0, -20.0, 20.0), Some(jitter_heading(1.0, expected.generate() * 40.0 - 20.0)));
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| jitter(
+            &owner,
+            world.defer_gameplay_draw(),
+            1.0,
+            -20.0,
+            20.0,
+            world
+        )),
+        Some(jitter_heading(1.0, expected.generate() * 40.0 - 20.0))
+    );
     assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
 }
 
 #[test]
 fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(8, 8, 70, 1, |_| {});
     // the granary class (size 1: nine rings)
     m.add(15, 15, UU_TYPE_GRANARY, 3, |_| {});
     let farm = m.add(6, 10, UU_TYPE_FARM, 1, |_| {});
-    let farmer = UuView(m.unit(me));
-    let plot = UuView(m.unit(farm));
+    let farmer = UuView(m.unit(me, sim_world));
+    let plot = UuView(m.unit(farm, sim_world));
     let reads = m.reads;
     let mut ring = 0;
     assert_eq!(find_free_farm(&mut m, farmer, false, &mut ring), farm);
@@ -751,14 +788,15 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
 
 #[test]
 fn footprints_and_resource_spots() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     let big = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
     let mut out = vec![[0, 0]];
-    footprint_tiles(&mut m, big, &mut out);
+    footprint_tiles(&mut m, big, &mut out, sim_world);
     assert_eq!(out, vec![[4, 4], [4, 5], [5, 4], [5, 5]]);
     let mut spots = Vec::new();
-    let resource = UuView(m.unit(big));
-    let map = m.map();
+    let resource = UuView(m.unit(big, sim_world));
+    let map = m.map(sim_world);
     resource_spots(&mut m, resource, 0, &mut spots);
     assert!(spots.is_empty());
     resource_spots(&mut m, resource, map, &mut spots);
@@ -769,7 +807,7 @@ fn footprints_and_resource_spots() {
     let mut spots = Vec::new();
     resource_spots(&mut m, resource, map, &mut spots);
     assert_eq!(spots.len(), 19);
-    let (d, at) = nearest_footprint_tile(&mut m, big, [7.0, 7.0, 0.0]);
+    let (d, at) = nearest_footprint_tile(&mut m, big, [7.0, 7.0, 0.0], sim_world);
     assert_eq!((d, at), (2.5 * 2.5 / 2.5 * 0.0 + 1.5 * 1.5 * 2.0, [5, 5]));
 }
 
@@ -777,30 +815,31 @@ fn footprints_and_resource_spots() {
 
 #[test]
 fn a_site_takes_a_unit_on_free_land_with_neighbours() {
+    let sim_world = &mut crate::World::new();
     use crate::units::uu_place::{block_takes, can_place_unit_on_tile};
     let mut m = Mock::with_tiles(8, 8);
     m.add(7, 7, 90, 1, |c| c.mTerrainTypes[0] = true);
     let mut flag = None;
-    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag));
+    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag, sim_world));
     assert_eq!(flag, Some(false));
     // off the map; on its border (a neighbour missing)
-    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 9, 3, false, false, &mut flag));
-    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 0, 3, false, false, &mut flag));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 9, 3, false, false, &mut flag, sim_world));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 0, 3, false, false, &mut flag, sim_world));
     // a blocking friend (no speed); then a foe standing still makes way
     m.add(4, 4, 91, 1, |_| {});
-    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 4, 4, false, false, &mut flag));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 4, 4, false, false, &mut flag, sim_world));
     m.add(5, 5, 92, 2, |_| {});
-    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 5, 5, false, false, &mut flag));
+    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 5, 5, false, false, &mut flag, sim_world));
     assert_eq!(flag, Some(true));
     let before = m.scans;
-    assert!(m.search_terrain(|r| block_takes(r, 1, 90, [1, 1], [3, 2], false)));
+    assert!(m.search_terrain(|r| block_takes(r, 1, 90, [1, 1], [3, 2], false, sim_world)));
     assert_eq!(m.scans, before + 1);
-    assert!(!m.search_terrain(|r| block_takes(r, 1, 90, [3, 3], [2, 2], false)));
+    assert!(!m.search_terrain(|r| block_takes(r, 1, 90, [3, 3], [2, 2], false, sim_world)));
     assert_eq!(m.scans, before + 2);
     m.selection = Some((2, 1));
-    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag, sim_world));
     assert_eq!(flag, Some(true)); // a rejected placement leaves the output untouched
-    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, true, false, &mut flag));
+    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, true, false, &mut flag, sim_world));
     assert_eq!(flag, Some(false));
 }
 
@@ -899,6 +938,7 @@ fn launch_commit_writes_the_actor_but_captures_its_current_producer() {
 
 #[test]
 fn an_open_spot_is_the_nearest_free_point_around_the_target() {
+    let sim_world = &mut crate::World::new();
     use crate::units::uu_spots::{find_open_spot, units_near_tile};
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(2, 5, 96, 1, |c| c.mInnerCollisionSphere = 1.0);
@@ -908,14 +948,14 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
     assert_eq!(near, vec![target]);
     assert_eq!(units_near_tile(&mut m, [5.5, 5.5, 0.0], 3.0).len(), 2);
     let mut at = [0.0, 0.0, 9.0];
-    assert!(find_open_spot(&mut m, me, target, &mut at));
+    assert!(find_open_spot(&mut m, me, target, &mut at, sim_world));
     // the side toward the unit: (5.5 - 1, 5.5)
     assert_eq!(at, [4.5, 5.5, 9.0]);
     // a collidable blocker on that spot: the next nearest, the corner listed first of the two at the same distance
     // (the sort of eight is an insertion sort: ties keep the list's order)
     let b = m.add(4, 5, 98, 2, |c| c.mIsCollidable = true);
     m.units[2].position = [4.5, 5.5, 0.0];
-    assert!(find_open_spot(&mut m, me, target, &mut at));
+    assert!(find_open_spot(&mut m, me, target, &mut at, sim_world));
     assert_eq!(at, [4.5, 4.5, 9.0]);
     // Each scan includes the nearby units, reservations and all blockers.
     assert_eq!((m.scans, m.reads), (2, 0));
@@ -924,16 +964,17 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
 
 #[test]
 fn the_attack_part_is_the_nearest_piece() {
+    let sim_world = &mut crate::World::new();
     use crate::units::uu_spots::attack_part;
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(1, 1, 99, 1, |_| {});
     let wall = m.add(5, 5, 100, 2, |_| {});
-    assert_eq!(attack_part(&mut m, me, wall), wall);
+    assert_eq!(attack_part(&mut m, me, wall, sim_world), wall);
     assert_eq!(m.reads, 1);
     let near = m.add(3, 3, 100, 2, |_| {});
     let far = m.add(7, 7, 100, 2, |_| {});
     m.parts = vec![wall, near, far];
-    assert_eq!(attack_part(&mut m, me, far), near);
+    assert_eq!(attack_part(&mut m, me, far, sim_world), near);
     assert_eq!(m.reads, 2);
 }
 
@@ -946,20 +987,21 @@ fn placement_without_a_continent_manager_has_no_path_area() {
 
 #[test]
 fn a_resource_spot_prefers_the_units_path_area() {
+    let sim_world = &mut crate::World::new();
     use crate::units::uu_spots::{find_next_free_tile, find_resource_spot, wall_spot};
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(9, 5, 101, 1, |_| {});
     let mine = m.add(7, 5, 102, 0, |_| {});
     let mut at = [0.0, 0.0, 0.0];
     let resource = m.record(mine);
-    assert!(find_resource_spot(&mut m, me, mine, resource, &mut at));
+    assert!(find_resource_spot(&mut m, me, mine, resource, &mut at, sim_world));
     // the mine's own tile first (a small target), then its ring nearest the unit; the path area (x >= 8) first
     assert_eq!(at[0].floor(), 8.0);
     let mut at2 = [0.0; 3];
     let target = crate::units::uu_spots::FreeTileTarget::read(&mut m, me, mine);
-    assert!(find_next_free_tile(&mut m, me, target, &mut at2));
+    assert!(find_next_free_tile(&mut m, me, target, &mut at2, sim_world));
     let mut at3 = [0.0; 3];
-    assert!(wall_spot(&mut m, me, mine, resource, &mut at3));
+    assert!(wall_spot(&mut m, me, mine, resource, &mut at3, sim_world));
     assert_eq!(at2, at3);
 }
 
@@ -1160,13 +1202,14 @@ fn a_plain_piece_only_inherits_foundation_through_its_link() {
 
 #[test]
 fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(12, 12);
     let resource = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
     m.add(2, 2, 81, 1, |c| c.mCategory = UU_CATEGORY_LAND_CITIZEN as _);
     m.add(2, 7, 82, 1, |_| {});
     m.units[2].passable = true;
     m.units[2].foundation = true;
-    let record = UuView(m.unit(resource));
+    let record = UuView(m.unit(resource, sim_world));
     let mut spots = vec![[100, 100]];
     let before = m.reads;
     resource_spots(&mut m, record, MAP, &mut spots);
@@ -1181,30 +1224,32 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
 
 #[test]
 fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     let first = m.add(3, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
     let second = m.add(4, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
     m.parts = vec![first, second];
     let mut out = vec![[0, 0]];
-    footprint_tiles(&mut m, second, &mut out);
+    footprint_tiles(&mut m, second, &mut out, sim_world);
     assert_eq!(out, [[0, 0], [3, 3], [4, 3]]);
     assert_eq!(m.reads, 1);
 
     let airport = m.add(6, 7, UU_TYPE_AIRPORT, 1, |_| {});
-    footprint_tiles(&mut m, airport, &mut out);
+    footprint_tiles(&mut m, airport, &mut out, sim_world);
     assert_eq!(out, [[6, 7], [6, 8], [6, 9], [6, 10]]);
     assert_eq!(m.reads, 2);
 }
 
 #[test]
 fn nearby_candidates_resume_after_a_blocked_line_on_fresh_terrain() {
+    let sim_world = &mut crate::World::new();
     let mut map = Mock::with_tiles(8, 8);
     let unit = map.add(1, 1, 50, 1, |_| {});
     let container = map.add(2, 2, 51, 1, |_| {});
     map.block_once = Some((4, 4));
     let mut out = [0., 0., 7.];
     let tiles = [[0, 3], [3, 3], [4, 4], [5, 5]];
-    assert!(pick_tile_near(&mut map, &tiles, unit, container, false, &mut out));
+    assert!(pick_tile_near(&mut map, &tiles, unit, container, false, &mut out, sim_world));
     assert_eq!(out, [5.25, 5.25, 7.]);
     assert_eq!(map.scans, 2);
     assert_eq!(map.reads, 1, "only the initial actor pair precedes the scans");

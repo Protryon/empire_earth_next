@@ -37,8 +37,10 @@ pub fn player_class_media(
     player: u64,
     unit_type: i32,
     media_op: crate::units::upgrade_media::Request,
+    sim_world: &mut crate::World,
 ) {
-    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op).submit(owner);
+    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op)
+        .submit(owner, sim_world);
 }
 
 use crate::units::upgrade_media::game::unit_class_media;
@@ -63,13 +65,17 @@ pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
-pub(crate) fn unit_transform(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [[f32; 4]; 4] {
-    with_unit_in(owner, unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
+pub(crate) fn unit_transform(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &crate::World,
+) -> [[f32; 4]; 4] {
+    with_unit_in(owner, unit, |u| u.physical_model.location.m, sim_world).unwrap_or([[0.0; 4]; 4])
 }
 
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
-pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
-    with_unit_in(owner, unit, |u| u.physical_model.frame).unwrap_or(0)
+pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> u32 {
+    with_unit_in(owner, unit, |u| u.physical_model.frame, sim_world).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {
@@ -111,17 +117,27 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 
 /// Resolve and pay for the placed class after creation callbacks. The
 /// lookup and debit must both use the player's current technology tree.
-pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    super::player::PlayerEdit::run(owner, player, |edit| {
-        let world = &mut *edit.world;
-        let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology);
-        let node = world
-            .player_by_handle(player)
-            .and_then(|p| p.objects.mTechnologies)
-            .and_then(|tree| world.tech().tree_get(tree, technology))
-            .map_or(0, crate::ids::TechNodeId::to_raw);
-        crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
-    });
+pub(super) fn pay_class(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    class: u64,
+    sim_world: &mut crate::World,
+) {
+    super::player::PlayerEdit::run(
+        owner,
+        player,
+        |edit| {
+            let world = &mut *edit.world;
+            let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology);
+            let node = world
+                .player_by_handle(player)
+                .and_then(|p| p.objects.mTechnologies)
+                .and_then(|tree| world.tech().tree_get(tree, technology))
+                .map_or(0, crate::ids::TechNodeId::to_raw);
+            crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+        },
+        sim_world,
+    );
 }
 
 pub(crate) fn unit_request(
@@ -138,8 +154,9 @@ pub(crate) fn emit_unit_effect(
     unit: u64,
     effect: u64,
     keeps_unit: bool,
+    sim_world: &mut crate::World,
 ) {
-    crate::world::outputs::MediaRequest::effect(unit_request(unit, effect, keeps_unit)).submit(owner);
+    crate::world::outputs::MediaRequest::effect(unit_request(unit, effect, keeps_unit)).submit(owner, sim_world);
 }
 
 pub(super) use super::uu_cases::linked_tail_in;
@@ -258,15 +275,26 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
-    pub(super) fn load_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, foundation: bool) {
+    pub(super) fn load_media(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        foundation: bool,
+        sim_world: &mut crate::World,
+    ) {
         let source = if foundation { Self::Foundation } else { Self::Animation };
-        source.place(owner, unit, ModelChange::Placement);
+        source.place(owner, unit, ModelChange::Placement, sim_world);
     }
 
-    fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
+    fn place(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        change: ModelChange,
+        sim_world: &mut crate::World,
+    ) {
         use super::cu_records::RecordQuery;
-        if let Some(target) = self.live_in(owner, unit) {
-            target.install(owner, change);
+        if let Some(target) = self.live_in(owner, unit, sim_world) {
+            target.install(owner, change, sim_world);
         }
     }
 }
@@ -294,7 +322,12 @@ impl RecordUpdate for ModelInstall {
 }
 
 impl ModelTarget {
-    fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
+    fn install(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        change: ModelChange,
+        sim_world: &mut crate::World,
+    ) {
         let handle = self.handle;
         // A full animated model load also initializes the moving parts.
         // Resolve those after collision cleanup, outside the unit arena.
@@ -304,7 +337,7 @@ impl ModelTarget {
         };
         let (id, placement) = self.replace();
         let parts = animated.map(|(library, graphic)| library.components(graphic));
-        ModelInstall { id, placement, change, parts }.commit_in(owner, handle);
+        ModelInstall { id, placement, change, parts }.commit_in(owner, handle, sim_world);
     }
 
     /// Resolve graphics and release the previous model outside the arena.
@@ -325,8 +358,9 @@ pub fn place_farm(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     volumes: Option<crate::world::unit::ModelVolumes>,
+    sim_world: &mut crate::World,
 ) {
-    ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes));
+    ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes), sim_world);
 }
 
 /// Mutate only after the influence lookup releases the World and table view.
@@ -401,8 +435,8 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
-        source.commit_in(self.0, player);
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64, sim_world: &mut crate::World) {
+        source.commit_in(self.0, player, sim_world);
     }
 }
 
@@ -426,25 +460,26 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
-    fn set_scaled_model(&mut self, unit: u64, model: u64) {
-        ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
+    fn set_scaled_model(&mut self, unit: u64, model: u64, sim_world: &mut crate::World) {
+        ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled, sim_world);
     }
-    fn try_create_remains(&mut self, unit: u64) {
+    fn try_create_remains(&mut self, unit: u64, sim_world: &mut crate::World) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        super::uc_create::RemainsSource::Dying(unit).spawn(owner);
+        super::uc_create::RemainsSource::Dying(unit).spawn(owner, sim_world);
     }
-    fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
-        crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);
+    fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World) {
+        crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry, sim_world);
     }
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
+    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;
         crate::units::goals::unit_queue_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
             crate::units::goals::QueueEntry { index: queue as u32 as usize, goal },
+            sim_world,
         );
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
+    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World) {
         let (keep, queue) = options;
         if let Ok(index) = usize::try_from(queue as i32) {
             crate::units::goals::unit_set_goal_in(
@@ -452,10 +487,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
                 unit,
                 crate::units::goals::QueueEntry { index, goal },
                 keep,
+                sim_world,
             );
         }
     }
-    fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]) {
+    fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World) {
         let goal = goal_calls::goal_new_location_in(
             crate::units::cu_body::CuHost::world_owner(self),
             true,
@@ -464,44 +500,63 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
                 forced_move: true,
                 ..Default::default()
             },
+            sim_world,
         );
         crate::units::goals::unit_set_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
             crate::units::goals::QueueEntry { index: 0, goal },
             false,
+            sim_world,
         );
     }
-    fn unload_buttons(&mut self, unit: u64) {
+    fn unload_buttons(&mut self, unit: u64, sim_world: &mut crate::World) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+            sim_world,
         );
     }
-    fn load_buttons(&mut self, unit: u64) {
+    fn load_buttons(&mut self, unit: u64, sim_world: &mut crate::World) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+            sim_world,
         );
     }
-    fn set_animation_model(&mut self, unit: u64, frame: u32) {
-        ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
+    fn set_animation_model(&mut self, unit: u64, frame: u32, sim_world: &mut crate::World) {
+        ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame), sim_world);
     }
-    fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+    fn model_sound1(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
-    fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+    fn model_sound2(
+        &mut self,
+        graphic: &super::cu_body::AnimationModel,
+        part: i64,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
         graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
-    fn goal_queue_clear(&mut self, unit: u64, index: usize) {
-        crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
+    fn goal_queue_clear(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
+        crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);
     }
-    fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
+    fn goal_clone(&mut self, _unit: u64, goal: u64, sim_world: &mut crate::World) -> u64 {
+        crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal, sim_world)
     }
-    fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
+    fn graphic_num_parts(
+        &mut self,
+        _unit: u64,
+        other: &super::cu_body::AnimationModel,
+        _sim_world: &mut crate::World,
+    ) -> usize {
         other.graphics.turret_count(other.handle)
     }
 }

@@ -10,17 +10,18 @@ use crate::screens::menus_ffi::Form;
 static GRABS: Mutex<CameraGrabs> = Mutex::new([CameraGrab { grabbing: false }; 2]);
 
 /// One of the camera events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
+pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !super::camera::is_camera_event(event) {
         return None;
     }
     let Some(owner) = super::ui_objects::manager() else { return Some(0) };
-    let camera = crate::gamecpp::camera_io::CameraIoHost::new(owner.owner, &owner.session.camera);
-    super::camera::dispatch(&mut Input { form: host, camera }, &GRABS, event)
+    let camera =
+        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner.owner, &owner.session.camera);
+    super::camera::dispatch(&mut Input { form: host, camera }, &GRABS, event, sim_world)
 }
 
 /// Route wheel and middle-button input for the active world view.
-pub(crate) fn pointer(view: super::camera::View) {
+pub(crate) fn pointer(view: super::camera::View, sim_world: &mut ee_sim::World) {
     use ee_base::input::{entity::Entity, hotkey::HotKeyEvent};
     use ee_base::lle_enums::MouseEntity as Axis;
     let value = |axis: Axis| Entity::mouse(axis as u32).map_or(0, Entity::value);
@@ -34,7 +35,7 @@ pub(crate) fn pointer(view: super::camera::View) {
     };
     let mut host = Form::model();
     for event in pointer.events(view, grabbing) {
-        dispatch(&mut host, event);
+        dispatch(&mut host, event, sim_world);
     }
 }
 
@@ -45,27 +46,27 @@ struct Input<'a> {
 }
 
 impl CameraHost for Input<'_> {
-    fn revolve(&mut self, yaw: f32, pitch: f32) {
-        self.camera.revolve(yaw, pitch);
+    fn revolve(&mut self, yaw: f32, pitch: f32, sim_world: &ee_sim::World) {
+        self.camera.revolve(yaw, pitch, sim_world);
     }
-    fn rotate(&mut self, yaw: f32, pitch: f32) {
-        self.camera.rotate(yaw, pitch);
+    fn rotate(&mut self, yaw: f32, pitch: f32, sim_world: &ee_sim::World) {
+        self.camera.rotate(yaw, pitch, sim_world);
     }
-    fn scroll(&mut self, dx: f32, dy: f32) {
-        self.camera.scroll(dx, dy);
+    fn scroll(&mut self, dx: f32, dy: f32, sim_world: &mut ee_sim::World) {
+        self.camera.scroll(dx, dy, sim_world);
     }
-    fn set_zoom(&mut self, zoom: f32) {
-        self.camera.set_zoom(zoom);
+    fn set_zoom(&mut self, zoom: f32, sim_world: &mut ee_sim::World) {
+        self.camera.set_zoom(zoom, sim_world);
     }
-    fn reset_zoom(&mut self) {
-        self.camera.set_zoom(1.);
+    fn reset_zoom(&mut self, sim_world: &mut ee_sim::World) {
+        self.camera.set_zoom(1., sim_world);
     }
     fn set_changed(&mut self) {
         self.camera.set_changed();
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
-        self.form.op(op, a, b, 0, 0)
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
+        self.form.op(op, a, b, 0, 0, sim_world)
     }
 }
 

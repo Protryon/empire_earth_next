@@ -13,17 +13,18 @@ use crate::screens::scenario_screens::*;
 static SCENARIO_SCREENS: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
 
 /// One of the two forms' events; false for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> bool {
+pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
     is_scenario_event(event)
         && crate::screens::scenario_screens::dispatch(
             &mut Form(core::ptr::null_mut(), host.1),
             &SCENARIO_SCREENS,
             event,
+            sim_world,
         )
 }
 
 impl ScenarioHost for Form {
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
         // a model-backed screen's controls whose op names the control (`a`), not the form: its model's
         use crate::screens::menus::EE_SCREENS_OP_SHOW;
         use crate::screens::menus_ffi::{control_call, model_set_backdrop, ControlCall};
@@ -72,12 +73,12 @@ impl ScenarioHost for Form {
         if let Some(call) = call {
             return control_call(form, a, call).value();
         }
-        self.op(op, a, b, c, d)
+        self.op(op, a, b, c, d, sim_world)
     }
-    fn text(&mut self, _form: u32, which: u32, arg: u32) -> Vec<u8> {
-        self.get(which, arg)
+    fn text(&mut self, _form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(which, arg, sim_world)
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
         use crate::screens::menus_ffi::{control_call, ControlCall};
         let call = match which {
             crate::screens::settings_form::EE_SCREENS_TEXT_COMBO_APPEND => Some(ControlCall::ComboAppend(text)),
@@ -88,10 +89,10 @@ impl ScenarioHost for Form {
         if let Some(call) = call {
             return control_call(form, arg, call).value();
         }
-        self.put(which, arg, text)
+        self.put(which, arg, text, sim_world)
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id)
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
     }
     fn combo_selection(&mut self, form: u32, control: u32) -> u32 {
         crate::iced_ui::with_nav_model(form, |model| model.combo_selection(control)).unwrap_or(0)

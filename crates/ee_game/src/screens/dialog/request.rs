@@ -44,6 +44,7 @@ pub(crate) enum Question {
 }
 
 pub(crate) enum Answer {
+    RestartClient(&'static crate::sim_world::WorldCell),
     Screen(ScreenAnswer),
     Save(PendingSave),
     Localization(crate::screens::editor_selt::Localization),

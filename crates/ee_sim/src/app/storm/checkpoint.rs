@@ -161,8 +161,14 @@ impl StormSchedule {
     /// Restore into a fresh session with the same terrain and standalone
     /// clock installed. The storm limit is a map setting outside the archive.
     /// Only a complete, validated list can become active.
-    pub fn restore_checkpoint(store: &WorldStore, manager: usize, max_storms: i32, bytes: &[u8]) -> Result<Self> {
-        Self::restore(store, manager, max_storms, bytes, RequestOwners::Storms).map(|(schedule, _)| schedule)
+    pub fn restore_checkpoint(
+        store: &WorldStore,
+        manager: usize,
+        max_storms: i32,
+        bytes: &[u8],
+        sim_world: &mut crate::World,
+    ) -> Result<Self> {
+        Self::restore(store, manager, max_storms, bytes, RequestOwners::Storms, sim_world).map(|(schedule, _)| schedule)
     }
 
     /// Restore the shared graph queue and return one owned request handle
@@ -173,8 +179,9 @@ impl StormSchedule {
         manager: usize,
         max_storms: i32,
         bytes: &[u8],
+        sim_world: &mut crate::World,
     ) -> Result<(Self, BTreeMap<u32, u64>)> {
-        Self::restore(store, manager, max_storms, bytes, RequestOwners::External)
+        Self::restore(store, manager, max_storms, bytes, RequestOwners::External, sim_world)
     }
 
     fn read_manager(max_storms: i32, file: &mut MemoryBuffer, limit: usize) -> Result<(Self, Vec<StormRecord>)> {
@@ -200,6 +207,7 @@ impl StormSchedule {
         max_storms: i32,
         bytes: &[u8],
         footprints: &[super::archive::NativeFootprint<'_>],
+        sim_world: &mut crate::World,
     ) -> Result<Self> {
         let pending = Self::read_native(manager, enabled, max_storms, bytes, footprints)?;
         // This API accepts a list scoped to one manager. Only a complete
@@ -208,7 +216,7 @@ impl StormSchedule {
             return Err(Error::Failed);
         }
         let schedule = pending.weather.schedule;
-        restore_routes(store, Some(pending.weather), pending.records, None, None, RequestOwners::Storms)?;
+        restore_routes(store, Some(pending.weather), pending.records, None, None, RequestOwners::Storms, sim_world)?;
         Ok(schedule)
     }
 
@@ -248,6 +256,7 @@ impl StormSchedule {
         max_storms: i32,
         bytes: &[u8],
         owners: RequestOwners,
+        sim_world: &mut crate::World,
     ) -> Result<(Self, BTreeMap<u32, u64>)> {
         if manager == 0 {
             return Err(Error::Failed);
@@ -294,7 +303,7 @@ impl StormSchedule {
             Some(block)
         };
         let weather = WeatherRestore { schedule, manager, enabled, last };
-        let restored = restore_routes(store, Some(weather), records, continuation, land, owners)?;
+        let restored = restore_routes(store, Some(weather), records, continuation, land, owners, sim_world)?;
         Ok((schedule, restored))
     }
 }
@@ -350,6 +359,7 @@ fn restore_routes(
     continuation: Option<Continuation>,
     land: Option<&[u8]>,
     owners: RequestOwners,
+    sim_world: &mut crate::World,
 ) -> Result<BTreeMap<u32, u64>> {
     let mut restored = BTreeMap::new();
     let needs_world = owners.needs_world();
@@ -357,7 +367,7 @@ fn restore_routes(
     let mut owners = Some(owners);
     let mut phase = Routes::Validate(continuation);
     let result = loop {
-        let step = store.update(|world| -> Result<_> {
+        let step = (|world: &mut crate::World| -> Result<_> {
             if let Routes::Validate(block) = phase {
                 if let Some(weather) = &weather {
                     weather.schedule.validate(world, &records)?;
@@ -402,12 +412,12 @@ fn restore_routes(
                 restored.clear();
             }
             Ok(None)
-        });
+        })(sim_world);
         match step {
             Err(error) => break Err(error),
             Ok(None) => break Ok(()),
             Ok(Some(searches)) => {
-                if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
+                if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored, sim_world) {
                     break Err(error);
                 }
                 if weather.is_none() && land.is_none() && !needs_world {
@@ -418,7 +428,7 @@ fn restore_routes(
         }
     };
     if let Err(error) = result {
-        cancel(store, records, restored);
+        cancel(store, records, restored, sim_world);
         return Err(error);
     }
     Ok(restored)
@@ -455,12 +465,12 @@ fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> R
     Ok(searches)
 }
 
-fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32, u64>) {
+fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32, u64>, sim_world: &mut crate::World) {
     for mut record in records {
-        record.state.cancel(store);
+        record.state.cancel(store, sim_world);
     }
     for handle in restored.into_values() {
-        request::cancel_and_release(store, handle);
+        request::cancel_and_release(store, handle, sim_world);
     }
 }
 
@@ -602,9 +612,14 @@ impl Continuation {
     }
 }
 
-fn issue_weather(store: &WorldStore, state: &mut StormState, passes: Option<i32>) -> Result<()> {
-    state.request = state.route.request(store, state.fields.mType.into());
-    if state.request == 0 || !pm::replay_graph(store, state.request, passes) {
+fn issue_weather(
+    store: &WorldStore,
+    state: &mut StormState,
+    passes: Option<i32>,
+    sim_world: &mut crate::World,
+) -> Result<()> {
+    state.request = state.route.request(store, state.fields.mType.into(), sim_world);
+    if state.request == 0 || !pm::replay_graph(store, state.request, passes, sim_world) {
         return Err(Error::Failed);
     }
     Ok(())
@@ -615,6 +630,7 @@ fn rebuild_routes(
     records: &mut [StormRecord],
     searches: Vec<Search>,
     restored: &mut BTreeMap<u32, u64>,
+    sim_world: &mut crate::World,
 ) -> Result<()> {
     // Only state 2 has issued a route. State 8 waits until the next sweep.
     let mut issued: BTreeMap<_, _> = records
@@ -633,15 +649,15 @@ fn rebuild_routes(
     let mut complete = issued.into_values().collect::<Vec<_>>();
     complete.sort();
     for index in complete {
-        issue_weather(store, &mut records[index].state, None)?;
+        issue_weather(store, &mut records[index].state, None, sim_world)?;
     }
     for search in searches {
         match search {
             Search::Weather { effect, passes } => {
-                issue_weather(store, &mut records[pending[&effect]].state, Some(passes))?
+                issue_weather(store, &mut records[pending[&effect]].state, Some(passes), sim_world)?
             }
             Search::External(route) => {
-                restored.insert(route.key, route.issue(store)?);
+                restored.insert(route.key, route.issue(store, sim_world)?);
             }
         }
     }
@@ -665,8 +681,10 @@ impl StormSchedule {
         limit: i32,
         bytes: &[u8],
         groups: GroupRoutes,
+        sim_world: &mut crate::World,
     ) -> Result<Self> {
-        Self::restore(store, manager, limit, bytes, RequestOwners::Groups(groups)).map(|(schedule, _)| schedule)
+        Self::restore(store, manager, limit, bytes, RequestOwners::Groups(groups), sim_world)
+            .map(|(schedule, _)| schedule)
     }
 
     pub(crate) fn restore_group_queue(
@@ -674,6 +692,7 @@ impl StormSchedule {
         bytes: &[u8],
         land: &[u8],
         groups: GroupRoutes,
+        sim_world: &mut crate::World,
     ) -> Result<()> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let block = Continuation::read(&mut file, true)?;
@@ -687,6 +706,7 @@ impl StormSchedule {
             Some(block),
             (!land.is_empty()).then_some(land),
             RequestOwners::Groups(groups),
+            sim_world,
         )
         .map(|_| ())
     }

@@ -119,7 +119,11 @@ pub(super) fn carry_out_staging<B: LobbyBackend>(lobby: &mut ProtocolLobby<B>, c
 
 /// A dialog command the live host carries out: the chosen file read (a saved game's seats from its header) and
 /// shared with the game's players.
-pub(super) fn carry_out_dialog<B: LobbyBackend>(lobby: &mut ProtocolLobby<B>, command: DialogCommand) {
+pub(super) fn carry_out_dialog<B: LobbyBackend>(
+    lobby: &mut ProtocolLobby<B>,
+    command: DialogCommand,
+    sim_world: &ee_sim::World,
+) {
     use crate::lobby::game_files;
     let DialogCommand::ShareFile { mode, name } = command else { return };
     let bytes = match game_files::read(mode, &name) {
@@ -129,7 +133,7 @@ pub(super) fn carry_out_dialog<B: LobbyBackend>(lobby: &mut ProtocolLobby<B>, co
             return lobby.show_file_error();
         }
     };
-    let Some(seats) = game_files::file_seats(mode, &name) else {
+    let Some(seats) = game_files::file_seats(mode, &name, sim_world) else {
         eprintln!("lobby: the {mode:?} {name}: its header cannot be read");
         return lobby.show_file_error();
     };

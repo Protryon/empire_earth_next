@@ -44,11 +44,17 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 pub fn ee_gamecpp_capture_statistics_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
-    if !shared.recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
+    if !shared.recording.active() || crate::gamecpp::records::world_rts(&sim_world.shared).mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world(), &shared.random);
+    super::world_stats::ee_gamecpp_world_record_statistics(
+        owner,
+        super::records::world_handle(&sim_world.shared),
+        &shared.random,
+        sim_world,
+    );
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
@@ -79,10 +85,12 @@ pub fn ee_gamecpp_capture_statistics_sweep(
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
-    let players = crate::gamecpp::records::world_rts().mNumPlayers;
+    let players = crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers;
     r.u32(players as u32);
-    let roster: Vec<_> = (0..players).map(|i| super::records::g_player(i as usize) as u64).collect();
-    owner.inspect(|world| {
+    let roster: Vec<_> =
+        (0..players).map(|i| super::records::player_at(&sim_world.shared, i as usize) as u64).collect();
+    {
+        let world = &*sim_world;
         for handle in roster {
             if handle == 0 {
                 r.u32(0);
@@ -95,7 +103,7 @@ pub fn ee_gamecpp_capture_statistics_sweep(
             }
             statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
         }
-    });
+    };
     r.u32(shared.random.seed());
     r.commit();
 }

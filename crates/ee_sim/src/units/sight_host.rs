@@ -78,9 +78,9 @@ impl PreparedSight {
             publication,
         }
     }
-    pub(crate) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
+    pub(crate) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool, sim_world: &mut crate::World) {
         let token = self.publication.read_for(owner);
-        sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
+        sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on, sim_world);
     }
 }
 
@@ -116,26 +116,26 @@ impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
-    fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
+    fn next_sharer(&mut self, building: &mut BuildingSight, sim_world: &crate::World) -> Option<(u64, bool)> {
         let current = self.current_player();
         let Some(player) = building.records_for(current).filter(|&p| p != 0) else {
             return building.next_remote();
         };
         // A footprint callback may update the remaining alliances.
         use super::player::PlayerQuery;
-        self.owner.inspect(|world| NextSharer { building, current }.read(world, player))
+        NextSharer { building, current }.read(sim_world, player)
     }
-    fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
+    fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, sim_world: &mut crate::World) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
         // entry, was the C++ forwarder)
         let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
-        ts::circle(self, scope, player, [x, y, 0., 0., radius]);
+        ts::circle(self, scope, player, [x, y, 0., 0., radius], sim_world);
     }
-    fn footprint(&mut self, area: Footprint, recipients: Recipients) {
+    fn footprint(&mut self, area: Footprint, recipients: Recipients, sim_world: &mut crate::World) {
         if self.token.view().is_some() {
-            area.published(self, recipients);
+            area.published(self, recipients, sim_world);
         } else {
-            self.installed_footprint(area, recipients);
+            self.installed_footprint(area, recipients, sim_world);
         }
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
@@ -144,18 +144,18 @@ impl SightHost for OwnedGame<'_> {
             .view()
             .map_or(0, |w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
     }
-    fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
+    fn tile_sight(&mut self, on: bool, tile: u64, player: u64, sim_world: &mut crate::World) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
-        ts::tile(self, on, tile, player);
+        ts::tile(self, on, tile, player, sim_world);
     }
-    fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32) {
-        ts::player_change(self, player, tile, [x, y], true, on);
+    fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32, sim_world: &mut crate::World) {
+        ts::player_change(self, player, tile, [x, y], true, on, sim_world);
     }
-    fn show(&mut self, on: bool, x: i32, y: i32) {
-        self.show_scope_tile(x, y, on);
+    fn show(&mut self, on: bool, x: i32, y: i32, sim_world: &mut crate::World) {
+        self.show_scope_tile(x, y, on, sim_world);
     }
-    fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32) {
-        ts::sight_near_in(self.owner, player, at, radius, false, on);
+    fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32, sim_world: &mut crate::World) {
+        ts::sight_near_in(self.owner, player, at, radius, false, on, sim_world);
     }
     fn num_players(&mut self) -> u32 {
         self.token.view().map_or(0, |w| w.num_players() as u32)
@@ -173,30 +173,36 @@ enum SightDelivery {
 }
 
 impl SightChange {
-    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) {
+    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player::PlayerQuery;
         let source = super::unit_queries::UnitQueries { unit, class: 0 };
-        let change = source.inspect_target_for(owner, |target| {
-            let world = target.world;
-            match self.plan(world, unit)? {
-                SightPlan::Circle { player, path } => {
-                    Some(SightDelivery::Circle { player, path, publication: ts::SightPublication.read(world, player) })
+        let change = source.inspect_target_for(
+            owner,
+            |target| {
+                let world = target.world;
+                match self.plan(world, unit)? {
+                    SightPlan::Circle { player, path } => Some(SightDelivery::Circle {
+                        player,
+                        path,
+                        publication: ts::SightPublication.read(world, player),
+                    }),
+                    SightPlan::Footprint { at, on, remove } => {
+                        let (prepared, point) = PreparedSight::complex(world, unit, at)?;
+                        Some(SightDelivery::Tiles { prepared, point, on, remove })
+                    }
                 }
-                SightPlan::Footprint { at, on, remove } => {
-                    let (prepared, point) = PreparedSight::complex(world, unit, at)?;
-                    Some(SightDelivery::Tiles { prepared, point, on, remove })
-                }
-            }
-        });
+            },
+            sim_world,
+        );
         match change {
             Some(SightDelivery::Circle { player, path, publication }) => {
                 let token = publication.read_for(owner);
-                ts::circle(&mut OwnedGame { owner, token: &token }, Sight::CircleMove, player, path);
+                ts::circle(&mut OwnedGame { owner, token: &token }, Sight::CircleMove, player, path, sim_world);
             }
             Some(SightDelivery::Tiles { prepared, point, on, remove }) => {
-                prepared.run(owner, point, on);
+                prepared.run(owner, point, on, sim_world);
                 if let Some(old) = remove {
-                    complex_sight(owner, unit, Some(old), false);
+                    complex_sight(owner, unit, Some(old), false, sim_world);
                 }
             }
             None => {}
@@ -204,6 +210,12 @@ impl SightChange {
     }
 }
 
-pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
-    SightChange::Toggle { at, on }.run(owner, unit);
+pub(super) fn complex_sight(
+    owner: &dyn GameWorld,
+    unit: u64,
+    at: Option<(u32, u32)>,
+    on: bool,
+    sim_world: &mut crate::World,
+) {
+    SightChange::Toggle { at, on }.run(owner, unit, sim_world);
 }

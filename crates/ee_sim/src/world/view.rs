@@ -93,6 +93,8 @@ pub(crate) struct WorldPublication {
 }
 
 enum ReadSession<'w> {
+    Borrowed(&'w crate::World),
+    Resources(std::sync::Arc<super::game_hooks::SharedWorld>),
     /// A caller before installation can probe for a unit without creating a world.
     Uninstalled,
     /// Raw records and publication metadata alone cannot resolve live links.
@@ -240,23 +242,11 @@ impl RecordRead<'_> {
         .unwrap_or(false)
     }
 
-    /// Resolve a retained unit for one read. A generation is usable only
-    /// if it still identifies the supplied handle. Some effects only keep
-    /// an address, and an unattached effect can still read other endpoints.
-    pub fn project_retained_unit<R>(
-        &self,
-        handle: u64,
-        id: Option<crate::ids::UnitId>,
-        project: impl FnOnce(&crate::World, Option<UnitView<'_>>) -> R,
-    ) -> R {
-        self.inspect(|world| Some(project(world, UnitView::retained_in(world, handle, id))))
-            .expect("a live world for the effect")
-    }
-
     /// Token-backed unit views must validate each link in the live arena.
     #[track_caller]
     pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         match self.session {
+            ReadSession::Borrowed(world) => read(world),
             ReadSession::Live(store) => store.inspect(read),
             ReadSession::StandaloneVm(ref store) => store.upgrade()?.inspect(read),
             #[cfg(any(test, feature = "test-world"))]
@@ -267,6 +257,22 @@ impl RecordRead<'_> {
 }
 
 impl<'w> WorldRead<'w> {
+    /// Preserve published records and shared resources without retaining an arena borrow.
+    pub fn for_outputs(world: &crate::World) -> WorldRead<'static> {
+        WorldRead {
+            publication: WorldPublication::from_world(world),
+            handles: RecordRead::new(ReadSession::Resources(world.shared.clone())),
+        }
+    }
+
+    /// Resolve projections directly in the caller's arena for the lifetime of this borrow.
+    pub fn borrowed(world: &'w crate::World) -> Self {
+        Self {
+            publication: WorldPublication::from_world(world),
+            handles: RecordRead::new(ReadSession::Borrowed(world)),
+        }
+    }
+
     /// Only for a Rust command between Lua argument parsing and returning
     /// its result. The token and the player mutation must share one store.
     #[track_caller]
@@ -287,6 +293,8 @@ impl<'w> WorldRead<'w> {
         effect: usize,
     ) -> Option<super::graphic_effects::EffectMediaSetup<'a>> {
         let session = match &self.handles.session {
+            ReadSession::Resources(resources) => resources.clone(),
+            ReadSession::Borrowed(world) => world.shared.clone(),
             ReadSession::Live(store) => store.shared(),
             ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
             #[cfg(any(test, feature = "test-world"))]
@@ -1544,6 +1552,9 @@ pub struct WorldRecords {
 /// A view borrows the clock so it never consults another game's worker.
 #[derive(Clone, Debug)]
 pub struct PublishedWorld {
+    // A retained header must not outlive its host records. Retaining the
+    // storage alone leaves the session clock and workers free to retire.
+    _storage: Option<std::sync::Arc<super::game_hooks::HostWorldStorage>>,
     pub records: WorldRecords,
     clock: ClockObservation,
 }
@@ -1552,7 +1563,7 @@ impl PublishedWorld {
     /// Retaining a header permits observing the clock it was published with.
     /// Only its session can edit or retire that clock.
     pub fn new(records: WorldRecords, session: &super::game_hooks::SharedWorld) -> Self {
-        Self { records, clock: ClockObservation::new(&session.clock) }
+        Self { _storage: Some(session.host_world.clone()), records, clock: ClockObservation::new(&session.clock) }
     }
 }
 
@@ -1587,7 +1598,7 @@ impl<'t> WorldView<'t> {
     }
     #[cfg(test)]
     pub(crate) fn fixture_records(self) -> PublishedWorld {
-        PublishedWorld { records: self.records, clock: ClockObservation::new(&Default::default()) }
+        PublishedWorld { _storage: None, records: self.records, clock: ClockObservation::new(&Default::default()) }
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {

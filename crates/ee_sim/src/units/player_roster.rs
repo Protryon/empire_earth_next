@@ -462,47 +462,63 @@ impl RosterWalk {
 }
 
 #[cfg(not(test))]
-pub(super) fn pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, cursor: PendingCursor) {
-    change_roster(owner, player, Action::Pending(cursor));
+pub(super) fn pending_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    cursor: PendingCursor,
+    sim_world: &mut crate::World,
+) {
+    change_roster(owner, player, Action::Pending(cursor), sim_world);
 }
 
 #[cfg(not(test))]
-pub(super) fn add_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, keep_id: bool) {
-    change_roster(owner, player, Action::Register { unit, keep_id });
+pub(super) fn add_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit: u64,
+    keep_id: bool,
+    sim_world: &mut crate::World,
+) {
+    change_roster(owner, player, Action::Register { unit, keep_id }, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, player, Action::BeginKills);
+pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, sim_world: &mut crate::World) {
+    change_roster(owner, player, Action::BeginKills, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    change_roster(owner, player, Action::Next(0));
+pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, sim_world: &mut crate::World) {
+    change_roster(owner, player, Action::Next(0), sim_world);
 }
 
 #[cfg(not(test))]
-fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, action: Action) {
+fn change_roster(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    action: Action,
+    sim_world: &mut crate::World,
+) {
     let walk = RosterWalk::single(player, action);
-    crate::app::active::drain_roster(owner, walk);
+    crate::app::active::drain_roster(owner, walk, sim_world);
 }
 
 #[cfg(not(test))]
 impl RosterWalk {
-    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use super::{uck_dispatch::game as tiles, unit_calls::game};
         let (player, mut action) = self.current.take().expect("pending roster notification");
         if let Action::Grant { unit, cursor, ref phase } = action {
             let (tree, grant) = self.grant.take().expect("prepared unit technology");
             match grant {
                 GrantAction::Enable(tech) => {
-                    tree.walk_in(owner).set_node_available(tech, true);
+                    tree.walk_in(owner).set_node_available(tech, true, sim_world);
                 }
                 GrantAction::Research(tech) => {
-                    tree.walk_in(owner).research(tech, None);
+                    tree.walk_in(owner).research(tech, None, sim_world);
                 }
                 GrantAction::Disable(tech) => {
-                    tree.walk_in(owner).set_node_available(tech, false);
+                    tree.walk_in(owner).set_node_available(tech, false, sim_world);
                 }
             }
             if !matches!(phase, UnitGrant::Done) {
@@ -515,26 +531,34 @@ impl RosterWalk {
             action = Action::PendingAdded { cursor, unit };
         }
         match action {
-            Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => game::sight_here_in(owner, unit, true),
+            Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => {
+                game::sight_here_in(owner, unit, true, sim_world)
+            }
             Action::PendingAdded { unit, .. } => {
                 if let Some(refs) = super::player::refs_of(owner, player) {
-                    super::player::with_ref(&refs, |p| p.finish_registration(owner, unit));
+                    super::player::with_ref(&refs, |p| p.finish_registration(owner, unit, sim_world));
                 }
             }
             Action::PendingRelease { cursor, release } => {
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 action = Action::Pending(cursor);
             }
             Action::InvalidUnit(_) => {
                 ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 80, "this->mIsValid == true")
             }
-            Action::Killing { unit, .. } => unit.kill(owner, false, false, false),
+            Action::Killing { unit, .. } => unit.kill(owner, false, false, false, sim_world),
             Action::Removing { unit, sight, .. } => {
                 if sight {
-                    game::sight_here_in(owner, unit, false);
+                    game::sight_here_in(owner, unit, false, sim_world);
                 }
-                if let Some(class) = tiles::remove_from_tiles(owner, unit) {
-                    tiles::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Remove);
+                if let Some(class) = tiles::remove_from_tiles(owner, unit, sim_world) {
+                    tiles::region_membership(
+                        owner,
+                        class,
+                        unit,
+                        crate::cp::influence::InfluenceChange::Remove,
+                        sim_world,
+                    );
                 }
             }
             Action::ClearQueue { unit, queue, .. } => {
@@ -542,18 +566,19 @@ impl RosterWalk {
                     &mut super::cu_body::game::Game::for_owner(owner),
                     unit,
                     i64::from(queue),
+                    sim_world,
                 );
             }
-            Action::Release { unit, .. } => unit.invalidate(owner),
+            Action::Release { unit, .. } => unit.invalidate(owner, sim_world),
             Action::FinalizeKilled { release, index } => {
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 action = Action::Next(index);
             }
             Action::RemovalsDone => {
                 self.groups
                     .as_mut()
                     .expect("pending group cleanup")
-                    .deliver(&mut super::group_host::GameGroups::for_owner(owner));
+                    .deliver(&mut super::group_host::GameGroups::for_owner(owner), sim_world);
             }
             Action::Done
             | Action::Grant { .. }
@@ -570,8 +595,8 @@ impl RosterWalk {
 }
 
 #[cfg(not(test))]
-pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    change_roster(owner, 0, Action::Invalidate(unit));
+pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    change_roster(owner, 0, Action::Invalidate(unit), sim_world);
 }
 
 #[cfg(test)]
@@ -612,14 +637,14 @@ mod tests {
         let second_goal = running(&mut world, second);
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
-        walk.groups.as_mut().unwrap().deliver(&mut host);
+        store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
         store.update(|w| {
             assert!(walk.advance(w));
             assert!(w.goals().get(first_goal).is_none());
             assert!(w.goals().get(second_goal).is_some());
         });
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
-        walk.groups.as_mut().unwrap().deliver(&mut host);
+        store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
         store.update(|w| {
             assert!(!walk.advance(w));
             assert!(w.goals().get(second_goal).is_none());

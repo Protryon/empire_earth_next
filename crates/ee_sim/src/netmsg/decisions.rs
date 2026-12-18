@@ -272,6 +272,7 @@ impl UnitSweep {
         self,
         _arena: &dyn crate::world::game_hooks::GameWorld,
         rates: &[f32; 7],
+        sim_world: &mut crate::World,
     ) -> Result<(), capture::Divergence> {
         let Self { owner, players, selection, commands } = self;
         let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
@@ -287,7 +288,7 @@ impl UnitSweep {
         }
         if let Some(commands) = commands.filter(|_| owner.active()) {
             #[cfg(not(test))]
-            commands.run(_arena, &owner)?;
+            commands.run(_arena, &owner, sim_world)?;
             #[cfg(test)]
             commands.visit(|_, _, _, _| Ok(()))?;
         }

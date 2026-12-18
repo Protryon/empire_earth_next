@@ -23,15 +23,16 @@ impl UiHost for Replay {
         Some(ChatLogEntry { kind: kind.try_into().unwrap(), ..Default::default() })
     }
 
-    fn show_chat(&mut self, _: &ChatLogEntry) {
-        self.op(48, self.chat_key.unwrap(), 0, 0);
+    fn show_chat(&mut self, _: &ChatLogEntry, sim_world: &mut ee_sim::World) {
+        self.op(48, self.chat_key.unwrap(), 0, 0, sim_world);
     }
 
     fn log_chat(&mut self, _: ChatLogEntry) {
-        self.op(50, self.chat_key.unwrap(), 0, 0);
+        let sim_world = &mut ee_sim::World::new();
+        self.op(50, self.chat_key.unwrap(), 0, 0, sim_world);
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         let want = self.ops.get(self.at).copied().unwrap_or_else(|| panic!("line {}: extra op {op}", self.line));
         assert_eq!([op as i64, a, b, c], want[..4], "line {}: op {}", self.line, self.at);
         self.at += 1;
@@ -138,6 +139,7 @@ fn without_pointer_thread(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 /// posts them, and the thread ignores them.
 #[test]
 fn golden_ui_thread() {
+    let sim_world = &mut ee_sim::World::new();
     let st = EventState::new();
     let (mut messages, mut events) = (0, 0);
     for (k, line) in GOLDEN.lines().enumerate() {
@@ -159,7 +161,13 @@ fn golden_ui_thread() {
         }
         let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
         if !event {
-            handle_message(&mut h, head[1].parse().unwrap(), head[2].parse().unwrap(), head[3].parse().unwrap());
+            handle_message(
+                &mut h,
+                head[1].parse().unwrap(),
+                head[2].parse().unwrap(),
+                head[3].parse().unwrap(),
+                sim_world,
+            );
             if head[1] == "1048" {
                 assert_eq!(h.chat_key, Some(head[2].parse().unwrap()));
             }
@@ -170,7 +178,7 @@ fn golden_ui_thread() {
             text.push(0);
             let ev =
                 WindowEvent { kind: head[1].parse().unwrap(), virtual_key: head[2].parse().unwrap(), text: &text[..n] };
-            handle_event(&mut h, &st, &ev, plat_utf8_length);
+            handle_event(&mut h, &st, &ev, plat_utf8_length, sim_world);
             events += 1;
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
@@ -199,7 +207,7 @@ fn golden_reaches_every_message() {
 struct Log(Vec<(u32, i64, i64, i64)>, Vec<i64>);
 
 impl UiHost for Log {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
         self.0.push((op, a, b, c));
         if self.1.is_empty() {
             0
@@ -211,9 +219,10 @@ impl UiHost for Log {
 
 #[test]
 fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
+    let sim_world = &mut ee_sim::World::new();
     // LAG, LOCK, VISIBLE_ID (1), STATUS_VALUE_ID, UNLOCK, QUEUE_DONE (the loading screen by its id)
     let mut h = Log(Vec::new(), vec![0, 0, 1]);
-    handle_message(&mut h, 0x442, 0x1_0003, 0x1_0000_0000);
+    handle_message(&mut h, 0x442, 0x1_0003, 0x1_0000_0000, sim_world);
     // (unsigned short) player, (unsigned long) lagging > 0: the high bits are dropped
     assert_eq!(h.0[0], (EE_SCREENS_UI_OP_LAG, 3, 0, 0));
     assert_eq!(h.0[2], (EE_SCREENS_UI_OP_VISIBLE_ID, 23, 0, 0));
@@ -223,10 +232,11 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
 
 #[test]
 fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
+    let sim_world = &mut ee_sim::World::new();
     // as 0x414 and 0x40d: paused and under the UI's and the read locks; the message carries nothing (the request waits
     // on the screen stack's queue)
     let mut h = Log::default();
-    handle_message(&mut h, EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0);
+    handle_message(&mut h, EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0, sim_world);
     let ops: Vec<(u32, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
     assert_eq!(
         ops,
@@ -244,47 +254,50 @@ fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
 
 #[test]
 fn unknown_messages_do_nothing() {
+    let sim_world = &mut ee_sim::World::new();
     for m in [0, 0x400, 0x405, 0x423, 0x444] {
         let mut h = Log::default();
-        handle_message(&mut h, m, 1, 2);
+        handle_message(&mut h, m, 1, 2, sim_world);
         assert!(h.0.is_empty(), "{m:#x}");
     }
 }
 
 #[test]
 fn control_without_alt_swallows_typed_text() {
+    let sim_world = &mut ee_sim::World::new();
     let st = EventState::new();
     let text = b"ab\0";
     let ev = |kind, vk| WindowEvent { kind, virtual_key: vk, text: &text[..2] };
     let keys = |h: &Log| h.0.iter().filter(|o| o.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count();
-    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa2), plat_utf8_length);
+    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa2), plat_utf8_length, sim_world);
     let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length);
+    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length, sim_world);
     assert_eq!(keys(&h), 0);
     // AltGr (Control + right Alt) types
-    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa5), plat_utf8_length);
+    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa5), plat_utf8_length, sim_world);
     let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length);
+    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length, sim_world);
     assert_eq!(keys(&h), 2);
     // the volumes are read once, at the first event
     let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_KEY_UP, 0x11), plat_utf8_length);
+    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_KEY_UP, 0x11), plat_utf8_length, sim_world);
     assert!(!h.0.iter().any(|o| o.0 == EE_SCREENS_UI_EV_MASTER_VOLUME));
 }
 
 #[test]
 fn ime_commit_is_not_replayed_as_shortcuts_and_following_typing_still_works() {
+    let sim_world = &mut ee_sim::World::new();
     let state = EventState::new();
     state.started.store(true, Relaxed);
     // Each event sees a hidden lobby. Preedit and commit also see a live UI and manager.
     let mut log = Log(Vec::new(), vec![0, 1, 1, 0, 1, 1, 0]);
     let event = |kind, text| WindowEvent { kind, virtual_key: 0, text };
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT_EDITING, b"a"), plat_utf8_length);
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT_EDITING, b"a"), plat_utf8_length, sim_world);
     assert!(state.composing.load(Relaxed));
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "あ".as_bytes()), plat_utf8_length);
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "あ".as_bytes()), plat_utf8_length, sim_world);
     assert!(!state.composing.load(Relaxed));
     assert!(!log.0.iter().any(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY));
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "é".as_bytes()), plat_utf8_length);
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "é".as_bytes()), plat_utf8_length, sim_world);
     assert_eq!(log.0.iter().filter(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count(), 1);
     assert_eq!(plat_utf8_length(&[0xe2, 0x82]), 1);
     assert_eq!(plat_utf8_length(&[]), 0);

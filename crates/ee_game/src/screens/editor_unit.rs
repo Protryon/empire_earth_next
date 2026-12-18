@@ -335,9 +335,16 @@ pub(crate) struct UnitState {
     pub gate_held: bool,
 }
 
-fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
+fn op<H: SeplHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: [usize; 3],
+    ints: [i32; 4],
+    floats: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let (mut i, mut f) = (ints, floats);
-    h.op(op, p, &mut i, &mut f)
+    h.op(op, p, &mut i, &mut f, sim_world)
 }
 
 pub enum UnitHandle {
@@ -346,12 +353,12 @@ pub enum UnitHandle {
     WallPlayer(usize),
 }
 
-fn clear_ghosts<H: SeplHost + ?Sized>(h: &mut H, locked: bool) {
-    op(h, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS, [0; 3], [locked as i32, 0, 0, 0], [0.0; 4]);
+fn clear_ghosts<H: SeplHost + ?Sized>(h: &mut H, locked: bool, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS, [0; 3], [locked as i32, 0, 0, 0], [0.0; 4], sim_world);
 }
 
-fn lock<H: SeplHost + ?Sized>(h: &mut H, enter: bool) {
-    op(h, EE_SCREENS_SEUN_OP_LOCK, [0; 3], [enter as i32, 0, 0, 0], [0.0; 4]);
+fn lock<H: SeplHost + ?Sized>(h: &mut H, enter: bool, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_SEUN_OP_LOCK, [0; 3], [enter as i32, 0, 0, 0], [0.0; 4], sim_world);
 }
 
 /// Whether a class with the flags `c` belongs to the palette `mode` (`RefreshUnitList`'s chain: heroes, air,
@@ -404,6 +411,7 @@ impl UnitTab {
         model: crate::screens::editor_form::SharedEditorModel,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
+        sim_world: &mut ee_sim::World,
     ) -> UnitTab {
         let mut u = UnitTab {
             #[cfg(not(test))]
@@ -439,21 +447,22 @@ impl UnitTab {
             model.unit_command = command;
         }
         let next = *index + 19;
-        let action = |h: &mut H, kind: i32| h.unit_handle(UnitHandle::Action(kind));
-        u.mouse_click = action(h, EE_SCREENS_SEUN_ACTION_CLICK);
-        u.lasso = action(h, EE_SCREENS_SEUN_ACTION_LASSO);
-        u.place_unit = action(h, EE_SCREENS_SEUN_ACTION_PLACE_UNIT);
-        u.place_gate = action(h, EE_SCREENS_SEUN_ACTION_PLACE_GATE);
-        u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
-        u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE);
-        u.rotate_units = action(h, EE_SCREENS_SEUN_ACTION_ROTATE);
+        let action =
+            |h: &mut H, kind: i32, sim_world: &mut ee_sim::World| h.unit_handle(UnitHandle::Action(kind), sim_world);
+        u.mouse_click = action(h, EE_SCREENS_SEUN_ACTION_CLICK, sim_world);
+        u.lasso = action(h, EE_SCREENS_SEUN_ACTION_LASSO, sim_world);
+        u.place_unit = action(h, EE_SCREENS_SEUN_ACTION_PLACE_UNIT, sim_world);
+        u.place_gate = action(h, EE_SCREENS_SEUN_ACTION_PLACE_GATE, sim_world);
+        u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL, sim_world);
+        u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE, sim_world);
+        u.rotate_units = action(h, EE_SCREENS_SEUN_ACTION_ROTATE, sim_world);
         u.show_cargo(false);
         *index = next + status::SLOTS;
         u
     }
 
     /// Cancel outstanding gestures and release the placement and selection actions.
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.release_gestures(h);
         for a in [
             self.mouse_click,
@@ -464,7 +473,7 @@ impl UnitTab {
             self.move_unit,
             self.rotate_units,
         ] {
-            op(h, EE_SCREENS_SEUN_OP_RELEASE, [a, 0, 0], [0; 4], [0.0; 4]);
+            op(h, EE_SCREENS_SEUN_OP_RELEASE, [a, 0, 0], [0; 4], [0.0; 4], sim_world);
         }
     }
 
@@ -479,14 +488,14 @@ impl UnitTab {
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.
-    pub fn place_wall<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn place_wall<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let player = self.current_player();
-        op(h, EE_SCREENS_SEUN_OP_PLACE_WALL, [self.shell, self.place_wall, 0], [player, 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_PLACE_WALL, [self.shell, self.place_wall, 0], [player, 0, 0, 0], [0.0; 4], sim_world);
     }
 
     /// `EndWall`: the ghosts cleared, the placement ended.
-    pub fn end_wall<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        clear_ghosts(h, false);
+    pub fn end_wall<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        clear_ghosts(h, false, sim_world);
         {
             let mut model = self.model.lock();
             model.unit_state.placing_wall = false;
@@ -496,7 +505,7 @@ impl UnitTab {
 
     /// `Update` (each frame): the unit ghost at the mouse, the wall ghosts, or a gate on the wall under the mouse.
     /// The original's early-out tested the move action, never NULL: it always runs.
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let state = self.state();
         if !state.placing && self.move_unit == 0 {
             return;
@@ -508,67 +517,67 @@ impl UnitTab {
         } else {
             2
         };
-        op(h, EE_SCREENS_SEUN_OP_PREVIEW, [self.shell, 0, 0], [what, 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_PREVIEW, [self.shell, 0, 0], [what, 0, 0, 0], [0.0; 4], sim_world);
     }
 
     /// `PlaceGate`: the gate on the build tool's tile and direction for the tab's player.
-    pub fn place_gate<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn place_gate<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let player = self.current_player();
-        op(h, EE_SCREENS_SEUN_OP_PLACE_GATE, [self.shell, self.place_gate, 0], [player, 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_PLACE_GATE, [self.shell, self.place_gate, 0], [player, 0, 0, 0], [0.0; 4], sim_world);
     }
 
     /// `EndGate`: the ghosts cleared, the placement ended, the player's walls' colour restored.
-    pub fn end_gate<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        clear_ghosts(h, false);
+    pub fn end_gate<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        clear_ghosts(h, false, sim_world);
         {
             let mut model = self.model.lock();
             model.unit_state.placing_gate = false;
             model.unit_state.placing = false;
             model.unit_state.gate_held = false;
         }
-        op(h, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [self.shell, 0, 0], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [self.shell, 0, 0], [0; 4], [0.0; 4], sim_world);
     }
 
     /// The gate tool's `Cancel` (`gate` the C++ `EESEUIBuildGate`): its player read, `EndGate`, the gate class's
     /// media unloaded for that player.
-    pub fn cancel_gate<H: SeplHost + ?Sized>(&self, h: &mut H, gate: usize) {
-        let player = h.unit_handle(UnitHandle::GatePlayer(gate));
-        self.end_gate(h);
-        op(h, EE_SCREENS_SEUN_OP_UNLOAD_GATE, [0, player, gate], [0; 4], [0.0; 4]);
+    pub fn cancel_gate<H: SeplHost + ?Sized>(&self, h: &mut H, gate: usize, sim_world: &mut ee_sim::World) {
+        let player = h.unit_handle(UnitHandle::GatePlayer(gate), sim_world);
+        self.end_gate(h, sim_world);
+        op(h, EE_SCREENS_SEUN_OP_UNLOAD_GATE, [0, player, gate], [0; 4], [0.0; 4], sim_world);
     }
 
     /// The wall tool's `Cancel` (`wall` the C++ `EESEUIBuildWall`): its player read, `EndWall`, the wall
     /// technology's class media unloaded for that player.
-    pub fn cancel_wall<H: SeplHost + ?Sized>(&self, h: &mut H, wall: usize) {
-        let player = h.unit_handle(UnitHandle::WallPlayer(wall));
-        self.end_wall(h);
-        op(h, EE_SCREENS_SEUN_OP_UNLOAD_WALL, [0, player, wall], [0; 4], [0.0; 4]);
+    pub fn cancel_wall<H: SeplHost + ?Sized>(&self, h: &mut H, wall: usize, sim_world: &mut ee_sim::World) {
+        let player = h.unit_handle(UnitHandle::WallPlayer(wall), sim_world);
+        self.end_wall(h, sim_world);
+        op(h, EE_SCREENS_SEUN_OP_UNLOAD_WALL, [0, player, wall], [0; 4], [0.0; 4], sim_world);
     }
 
     /// `ReselectUnitType`: the list's class picked again while placing.
-    pub fn reselect_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn reselect_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.state().placing {
-            self.select_unit_type(h);
+            self.select_unit_type(h, sim_world);
         }
     }
 
     /// `Leave`: the full game view, the player combo hidden, the selection cleared, a move cancelled, the
     /// placement ended and its ghosts cleared.
-    pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.release_gestures(h);
-        op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4], sim_world);
         self.model.lock().player_selector.visible = false;
-        op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
-        op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [0; 3], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4], sim_world);
+        op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [0; 3], [0; 4], [0.0; 4], sim_world);
         self.set_under_mouse(-1);
-        if op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0 {
-            op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
+        if op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world) != 0 {
+            op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world);
         }
         {
             let mut model = self.model.lock();
             model.unit_state.placing = false;
         }
-        clear_ghosts(h, false);
+        clear_ghosts(h, false, sim_world);
     }
 
     pub fn show_cargo(&self, show: bool) {
@@ -576,8 +585,8 @@ impl UnitTab {
     }
 
     /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
-    pub fn show_unit_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize) {
-        let mut panel = h.unit_status(unit);
+    pub fn show_unit_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &ee_sim::World) {
+        let mut panel = h.unit_status(unit, sim_world);
         let mut state = self.model.lock();
         if unit == 0 {
             // Hiding the old label did not clear its line.
@@ -596,26 +605,26 @@ impl UnitTab {
 
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the class list refreshed.
-    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4]);
+    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world);
         {
             let mut state = self.model.lock();
             state.player_selector.origin = [0, 72];
             state.player_selector.visible = !state.unit_filters.world;
         }
-        self.refresh_unit_list(h);
+        self.refresh_unit_list(h, sim_world);
     }
 
     /// `SelectUnitType`: the list's class picked for placing by the tab's player when it may place it (a wall
     /// technology starts the wall tool, a gate the gate tool), then posted to the load thread (its ghost).
-    pub fn select_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn select_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let Some(line) = self.model.lock().unit_classes.selected else { return };
         let line = line as i32;
-        self.cancel_builds(h);
-        clear_ghosts(h, false);
+        self.cancel_builds(h, sim_world);
+        clear_ghosts(h, false, sim_world);
         let player = self.current_player();
         let (mut i, mut f) = ([player, line, 0, 0], [0.0f32; 4]);
-        let id = h.op(EE_SCREENS_SEUN_OP_PLACE_INFO, [self.form, 0, 0], &mut i, &mut f);
+        let id = h.op(EE_SCREENS_SEUN_OP_PLACE_INFO, [self.form, 0, 0], &mut i, &mut f, sim_world);
         if i[1] == 0 {
             return;
         }
@@ -638,29 +647,30 @@ impl UnitTab {
                 [self.shell, self.form, 0],
                 [player, line, i32::from(gate), 0],
                 [0.0; 4],
+                sim_world,
             );
         }
-        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.form, self.form, 0], [line, id, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.form, self.form, 0], [line, id, 0, 0], [0.0; 4], sim_world);
     }
 
-    fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.state().placing_gate {
-            op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [1, 0, 0, 0], [0.0; 4]);
+            op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [1, 0, 0, 0], [0.0; 4], sim_world);
         }
         if self.state().placing_wall {
-            op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [0, 0, 0, 0], [0.0; 4]);
+            op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [0, 0, 0, 0], [0.0; 4], sim_world);
         }
     }
 
     /// `UpdateSelection`: the cargo list refilled from the selected units' cargo, its selected line kept where it
     /// can be (else the last line).
-    pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let count = op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, self.form, 0], [0; 4], [0.0; 4]);
+    pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let count = op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, self.form, 0], [0; 4], [0.0; 4], sim_world);
         let mut entries = Vec::new();
         for k in 0..count {
-            let cargo = op(h, EE_SCREENS_SEUN_OP_CARGO_COUNT, [0, self.form, 0], [k, 0, 0, 0], [0.0; 4]);
+            let cargo = op(h, EE_SCREENS_SEUN_OP_CARGO_COUNT, [0, self.form, 0], [k, 0, 0, 0], [0.0; 4], sim_world);
             for j in 0..cargo {
-                if let Some(entry) = h.cargo_row(k, j) {
+                if let Some(entry) = h.cargo_row(k, j, sim_world) {
                     entries.push(entry);
                 }
             }
@@ -670,7 +680,7 @@ impl UnitTab {
 
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
-    pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let (mode, filters, listed) = {
             let model = self.model.lock();
             (model.unit_palette as i32, model.unit_filters, model.unit_state)
@@ -680,16 +690,16 @@ impl UnitTab {
         if (mode, sort, layer) == (listed.type_mode, listed.sort_mode, listed.layer) {
             return;
         }
-        self.cancel_builds(h);
-        clear_ghosts(h, true);
+        self.cancel_builds(h, sim_world);
+        clear_ghosts(h, true, sim_world);
         self.model.lock().player_selector.visible = layer != 0;
         let mut rows = Vec::new();
-        let count = op(h, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 3], [0; 4], [0.0; 4]);
+        let count = op(h, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 3], [0; 4], [0.0; 4], sim_world);
         for k in 0..count {
             let (mut i, mut f) = ([k, 0, 0, 0], [0.0f32; 4]);
-            let c = h.op(EE_SCREENS_SEUN_OP_CLASS, [0; 3], &mut i, &mut f);
+            let c = h.op(EE_SCREENS_SEUN_OP_CLASS, [0; 3], &mut i, &mut f, sim_world);
             if placeable(c, layer) && in_palette(c, mode) {
-                rows.push(h.class_row(i[1], filters.sort));
+                rows.push(h.class_row(i[1], filters.sort, sim_world));
             }
         }
         let list = classes::UnitClasses::new(rows, filters.sort);
@@ -714,14 +724,18 @@ impl UnitTab {
     /// `MouseMove` over the game view at `x`, `y`: without a placement, selects (left), commands (right) or picks
     /// up a unit (a double click; a gate is held for re-placing); while placing a unit, tracks the unit under the
     /// mouse, places (left) or cancels (right release); the wall and gate tools follow the mouse.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, x: f32, y: f32) {
+    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let xy = [x, y, 0.0, 0.0];
-        let in_view = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_IN_VIEW, [0; 3], [0; 4], xy) != 0;
-        let mouse = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_MOUSE, [0; 3], [0; 4], [0.0; 4]);
+        let in_view = |h: &mut H, sim_world: &mut ee_sim::World| {
+            op(h, EE_SCREENS_SEUN_OP_IN_VIEW, [0; 3], [0; 4], xy, sim_world) != 0
+        };
+        let mouse = |h: &mut H, sim_world: &mut ee_sim::World| {
+            op(h, EE_SCREENS_SEUN_OP_MOUSE, [0; 3], [0; 4], [0.0; 4], sim_world)
+        };
         let point = ee_base::math::types::Ge2DPoint { x, y };
         let mut command = self.model.lock().unit_command.clone();
         if command.active {
-            let buttons = mouse(h);
+            let buttons = mouse(h, sim_world);
             let released = buttons & EE_SCREENS_SEUN_MOUSE_R_RELEASED != 0;
             if !released && buttons & EE_SCREENS_SEUN_MOUSE_R_DOWN == 0 {
                 // Losing focus must never turn a cancelled click into a deletion.
@@ -738,14 +752,14 @@ impl UnitTab {
             // UpdateMouse also runs while stationary. Dispatch a rotation only
             // when the drag changes direction, including its first facing.
             if let Some(changed) = angle.filter(|&yaw| previous != Some(yaw)) {
-                h.rotate_units(self.rotate_units, changed);
+                h.rotate_units(self.rotate_units, changed, sim_world);
             } else if released && angle.is_none() {
-                h.delete_at_mouse();
+                h.delete_at_mouse(sim_world);
             }
             return;
         }
         if self.model.lock().unit_selection.active() {
-            let buttons = mouse(h);
+            let buttons = mouse(h, sim_world);
             let input = Pointer {
                 view: h.unit_view(),
                 held: [buttons & EE_SCREENS_SEUN_MOUSE_L_DOWN != 0, false],
@@ -755,28 +769,28 @@ impl UnitTab {
             let gesture = self.model.lock().unit_selection.update(point, input);
             if let Some(action) = gesture {
                 match action {
-                    Gesture::Click(..) => h.select_world(self.mouse_click, None),
-                    Gesture::Box(_, rect) => h.select_world(self.lasso, Some(rect)),
+                    Gesture::Click(..) => h.select_world(self.mouse_click, None, sim_world),
+                    Gesture::Box(_, rect) => h.select_world(self.lasso, Some(rect), sim_world),
                     _ => {}
                 }
                 h.selection_bounds(None);
             }
             return;
         }
-        let moving = op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0;
+        let moving = op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world) != 0;
         if !self.state().placing && !moving {
-            if !in_view(h) {
+            if !in_view(h, sim_world) {
                 return;
             }
-            let buttons = mouse(h);
+            let buttons = mouse(h, sim_world);
             if buttons & EE_SCREENS_SEUN_MOUSE_L_DOUBLE != 0 {
                 let (mut i, mut f) = ([0i32; 4], xy);
-                let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f);
+                let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f, sim_world);
                 if unit == -1 {
                     return;
                 }
                 if i[1] == 0 {
-                    op(h, EE_SCREENS_SEUN_OP_PICK_UP, [self.move_unit, 0, 0], [unit, 0, 0, 0], [0.0; 4]);
+                    op(h, EE_SCREENS_SEUN_OP_PICK_UP, [self.move_unit, 0, 0], [unit, 0, 0, 0], [0.0; 4], sim_world);
                 } else {
                     {
                         let mut model = self.model.lock();
@@ -784,7 +798,7 @@ impl UnitTab {
                         model.unit_state.placing = true;
                         model.unit_state.gate_held = true;
                     }
-                    op(h, EE_SCREENS_SEUN_OP_HOLD_GATE, [self.shell, 0, 0], [unit, 0, 0, 0], [0.0; 4]);
+                    op(h, EE_SCREENS_SEUN_OP_HOLD_GATE, [self.shell, 0, 0], [unit, 0, 0, 0], [0.0; 4], sim_world);
                 }
                 return;
             }
@@ -798,7 +812,7 @@ impl UnitTab {
                 return;
             }
             if buttons & EE_SCREENS_SEUN_MOUSE_R_PRESSED != 0 {
-                if let Some(origin) = h.command_press(self.mouse_click, point) {
+                if let Some(origin) = h.command_press(self.mouse_click, point, sim_world) {
                     self.model.lock().unit_command.begin(point, origin, true);
                 }
             }
@@ -806,38 +820,45 @@ impl UnitTab {
         }
         let state = self.state();
         if !state.placing_wall && !state.placing_gate {
-            lock(h, true);
+            lock(h, true, sim_world);
             let (mut i, mut f) = ([0i32; 4], xy);
-            let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f);
+            let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f, sim_world);
             self.set_under_mouse(unit);
-            if in_view(h) {
-                let buttons = mouse(h);
+            if in_view(h, sim_world) {
+                let buttons = mouse(h, sim_world);
                 if buttons & EE_SCREENS_SEUN_MOUSE_L_PRESSED != 0 {
                     let player = self.current_player();
                     if self.state().placing {
-                        op(h, EE_SCREENS_SEUN_OP_PLACE_UNIT, [self.place_unit, 0, 0], [player, 0, 0, 0], [0.0; 4]);
+                        op(
+                            h,
+                            EE_SCREENS_SEUN_OP_PLACE_UNIT,
+                            [self.place_unit, 0, 0],
+                            [player, 0, 0, 0],
+                            [0.0; 4],
+                            sim_world,
+                        );
                     } else {
-                        op(h, EE_SCREENS_SEUN_OP_PUT_DOWN, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
+                        op(h, EE_SCREENS_SEUN_OP_PUT_DOWN, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world);
                         self.set_under_mouse(-1);
                     }
                 } else if buttons & EE_SCREENS_SEUN_MOUSE_R_RELEASED != 0 {
-                    clear_ghosts(h, false);
+                    clear_ghosts(h, false, sim_world);
                     self.set_under_mouse(-1);
                     {
                         let mut model = self.model.lock();
                         model.unit_state.placing = false;
                     }
-                    op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
+                    op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world);
                 }
             }
-            lock(h, false);
+            lock(h, false, sim_world);
         } else if state.placing_wall {
-            op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [0; 4], xy);
+            op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [0; 4], xy, sim_world);
         } else if state.placing_gate {
             if !state.gate_held {
-                op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [1, 0, 0, 0], xy);
+                op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [1, 0, 0, 0], xy, sim_world);
             } else {
-                let buttons = mouse(h);
+                let buttons = mouse(h, sim_world);
                 let held =
                     EE_SCREENS_SEUN_MOUSE_L_RELEASED | EE_SCREENS_SEUN_MOUSE_L_DOWN | EE_SCREENS_SEUN_MOUSE_L_PRESSED;
                 if buttons & held == 0 {
@@ -851,11 +872,11 @@ impl UnitTab {
     }
 
     /// `UpdateKeys`: Delete deletes the selected units (Shift: the action's group flag).
-    pub fn update_keys<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 3], [0; 4], [0.0; 4]) as u32 > 0 {
-            let keys = op(h, EE_SCREENS_SEUN_OP_KEYS, [0; 3], [0; 4], [0.0; 4]);
+    pub fn update_keys<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        if op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 3], [0; 4], [0.0; 4], sim_world) as u32 > 0 {
+            let keys = op(h, EE_SCREENS_SEUN_OP_KEYS, [0; 3], [0; 4], [0.0; 4], sim_world);
             if keys & 1 != 0 {
-                op(h, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [0; 3], [(keys >> 1) & 1, 0, 0, 0], [0.0; 4]);
+                op(h, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [0; 3], [(keys >> 1) & 1, 0, 0, 0], [0.0; 4], sim_world);
             }
         }
     }
@@ -886,6 +907,7 @@ mod tests {
             &mut self,
             _: usize,
             at: ee_base::math::types::Ge2DPoint,
+            _sim_world: &mut ee_sim::World,
         ) -> Option<ee_base::math::types::Ge3DPoint> {
             (at.x > 250.0).then_some(ee_base::math::types::Ge3DPoint { x: at.x, y: at.y, z: 4.0 })
         }
@@ -897,10 +919,10 @@ mod tests {
             assert_eq!(height, 4.0);
             (ee_base::math::types::Ge3DPoint { x: at.x, y: at.y, z: height }, 1000.)
         }
-        fn rotate_units(&mut self, action: usize, angle: f32) {
+        fn rotate_units(&mut self, action: usize, angle: f32, _sim_world: &mut ee_sim::World) {
             self.rotations.push((action, angle));
         }
-        fn delete_at_mouse(&mut self) {
+        fn delete_at_mouse(&mut self, _sim_world: &mut ee_sim::World) {
             self.deletions += 1;
         }
         fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
@@ -909,13 +931,18 @@ mod tests {
         fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
             self.capture = rect.is_some();
         }
-        fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
+        fn select_world(
+            &mut self,
+            action: usize,
+            rect: Option<ee_base::math::types::GeRectangle>,
+            _sim_world: &mut ee_sim::World,
+        ) {
             self.selections.push((action, rect));
         }
-        fn cargo_row(&mut self, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
+        fn cargo_row(&mut self, carrier: i32, index: i32, _sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)> {
             Some(((carrier * 10 + index) as u32, if carrier == 2 { b"Archer".to_vec() } else { b"Rider".to_vec() }))
         }
-        fn unit_handle(&mut self, request: UnitHandle) -> usize {
+        fn unit_handle(&mut self, request: UnitHandle, _sim_world: &mut ee_sim::World) -> usize {
             match request {
                 UnitHandle::Action(kind) => {
                     self.next += 1;
@@ -932,7 +959,14 @@ mod tests {
                 }
             }
         }
-        fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            op: u32,
+            _p: [usize; 3],
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match op {
                 EE_SCREENS_SEUN_OP_CLASS_COUNT => return self.classes.len() as i32,
                 EE_SCREENS_SEUN_OP_CLASS => {
@@ -963,10 +997,10 @@ mod tests {
         r.log.iter().filter(|(o, _)| *o == op).map(|(_, i)| *i).collect()
     }
 
-    fn tab(r: &mut Rec) -> UnitTab {
+    fn tab(r: &mut Rec, sim_world: &mut ee_sim::World) -> UnitTab {
         let mut index = 55;
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let u = UnitTab::new(r, 1, 2, &mut index, Default::default(), session.clone());
+        let u = UnitTab::new(r, 1, 2, &mut index, Default::default(), session.clone(), sim_world);
         assert!(Arc::ptr_eq(&u.session, &session));
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));
@@ -976,8 +1010,9 @@ mod tests {
 
     #[test]
     fn the_constructor_makes_the_controls_in_order_at_their_indexes() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_command.slot, Some(73));
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
@@ -1028,15 +1063,16 @@ mod tests {
 
     #[test]
     fn palette_changes_refresh_only_the_owning_editor() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
-        let other = tab(&mut Rec::default());
+        let u = tab(&mut r, sim_world);
+        let other = tab(&mut Rec::default(), sim_world);
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
-        u.refresh_unit_list(&mut r);
+        u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100]);
         u.model.lock().unit_palette = UnitPalette::Naval;
-        u.refresh_unit_list(&mut r);
+        u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [101]);
         assert_eq!(other.model.lock().unit_palette, UnitPalette::Land);
     }
@@ -1061,23 +1097,24 @@ mod tests {
 
     #[test]
     fn refresh_lists_only_on_a_change_and_selects_the_first_line() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes =
             vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
         r.log.clear();
-        u.refresh_unit_list(&mut r);
+        u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103]);
         assert_eq!(u.model.lock().unit_classes.selected, Some(0));
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS), [[1, 0, 0, 0]]);
         assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (1, 0, 0));
         r.log.clear();
-        u.refresh_unit_list(&mut r);
+        u.refresh_unit_list(&mut r, sim_world);
         assert!(r.log.is_empty());
         // World checked: gaia's classes, the combo hidden
         UnitFilter::World.select(&mut u.model.lock().unit_filters);
-        u.refresh_unit_list(&mut r);
+        u.refresh_unit_list(&mut r, sim_world);
         assert!(u.model.lock().unit_classes.ids.as_ref().is_empty());
         assert!(!u.model.lock().player_selector.visible);
         assert_eq!(u.current_player(), 0);
@@ -1085,7 +1122,7 @@ mod tests {
         for filter in UnitFilter::SORTS {
             r.log.clear();
             filter.select(&mut u.model.lock().unit_filters);
-            u.refresh_unit_list(&mut r);
+            u.refresh_unit_list(&mut r, sim_world);
             assert!(u.model.lock().player_selector.visible);
             assert_eq!(u.current_player(), 3);
         }
@@ -1093,9 +1130,10 @@ mod tests {
 
     #[test]
     fn selecting_a_class_starts_the_right_placement() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
-        u.select_unit_type(&mut r);
+        let u = tab(&mut r, sim_world);
+        u.select_unit_type(&mut r, sim_world);
         assert!(!u.state().placing);
         {
             let classes = &mut u.model.lock().unit_classes;
@@ -1103,31 +1141,32 @@ mod tests {
             assert!(classes.select(4));
         }
         r.place = (3, 0, 0);
-        u.select_unit_type(&mut r);
+        u.select_unit_type(&mut r, sim_world);
         assert!(!u.state().placing);
         r.place = (3, 1, EE_SCREENS_SEUN_KIND_WALL);
         r.log.clear();
-        u.select_unit_type(&mut r);
+        u.select_unit_type(&mut r, sim_world);
         assert!(u.state().placing && u.state().placing_wall && !u.state().placing_gate);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_START_BUILD), [[3, 4, 0, 0]]);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_POST_GHOST), [[4, 3, 0, 0]]);
         // a gate next: the wall tool cancelled first
         r.place = (3, 1, EE_SCREENS_SEUN_KIND_GATE);
         r.log.clear();
-        u.select_unit_type(&mut r);
+        u.select_unit_type(&mut r, sim_world);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_CANCEL_BUILD), [[0, 0, 0, 0]]);
         assert!(u.state().placing_gate && !u.state().placing_wall && !u.state().gate_held);
-        u.end_gate(&mut r);
+        u.end_gate(&mut r, sim_world);
         assert!(!u.state().placing && !u.state().placing_gate);
     }
 
     #[test]
     fn the_cargo_keeps_its_line_or_takes_the_last() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         r.cargo = vec![2, 0, 1];
         u.show_cargo(true);
-        u.update_selection(&mut r);
+        u.update_selection(&mut r, sim_world);
         {
             let cargo = &mut u.model.lock().cargo;
             assert!(cargo.shown);
@@ -1136,26 +1175,27 @@ mod tests {
             cargo.select(2);
         }
         r.cargo = vec![2];
-        u.update_selection(&mut r);
+        u.update_selection(&mut r, sim_world);
         assert_eq!(u.model.lock().cargo.selected_id(), Some(1));
         r.cargo.clear();
-        u.update_selection(&mut r);
+        u.update_selection(&mut r, sim_world);
         assert_eq!(u.model.lock().cargo.selected, None);
     }
 
     #[test]
     fn the_tools_cancel_reads_the_player_ends_then_unloads() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         r.log.clear();
-        u.cancel_gate(&mut r, 77);
+        u.cancel_gate(&mut r, 77, sim_world);
         let ops: Vec<u32> = r.log.iter().map(|(o, _)| *o).collect();
         let at = |o: u32| ops.iter().position(|&x| x == o).unwrap();
         assert!(at(EE_SCREENS_SEUN_OP_GATE_PLAYER) < at(EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS));
         assert!(at(EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS) < at(EE_SCREENS_SEUN_OP_UNLOAD_GATE));
         assert_eq!(*ops.last().unwrap(), EE_SCREENS_SEUN_OP_UNLOAD_GATE);
         r.log.clear();
-        u.cancel_wall(&mut r, 78);
+        u.cancel_wall(&mut r, 78, sim_world);
         let ops: Vec<u32> = r.log.iter().map(|(o, _)| *o).collect();
         assert_eq!(ops.first(), Some(&EE_SCREENS_SEUN_OP_WALL_PLAYER));
         assert_eq!(ops.last(), Some(&EE_SCREENS_SEUN_OP_UNLOAD_WALL));
@@ -1163,11 +1203,12 @@ mod tests {
 
     #[test]
     fn clicks_and_lassos_release_once_and_leaving_cancels_the_gesture() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
-        let move_to = |host: &mut Rec, buttons, x, y| {
+        let u = tab(&mut r, sim_world);
+        let mut move_to = |host: &mut Rec, buttons, x, y| {
             host.buttons = buttons;
-            u.mouse_move(host, x, y);
+            u.mouse_move(host, x, y, sim_world);
         };
         move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_PRESSED, 300.0, 80.0);
         assert!(r.capture);
@@ -1181,18 +1222,19 @@ mod tests {
         assert_eq!(r.selections[1].0, u.lasso);
         assert_eq!(r.selections[1].1.unwrap().left, 225.0);
         move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_PRESSED, 300.0, 80.0);
-        u.leave(&mut r);
+        u.leave(&mut r, sim_world);
         assert!(!r.capture);
         assert_eq!(r.selections.len(), 2);
     }
 
     #[test]
     fn right_click_deletes_but_turning_and_losing_capture_do_not() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
-        let move_to = |host: &mut Rec, buttons, x| {
+        let u = tab(&mut r, sim_world);
+        let mut move_to = |host: &mut Rec, buttons, x| {
             host.buttons = buttons;
-            u.mouse_move(host, x, 100.);
+            u.mouse_move(host, x, 100., sim_world);
         };
         move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 240.);
         assert!(!u.model.lock().unit_command.active);
@@ -1211,59 +1253,62 @@ mod tests {
         move_to(&mut r, 0, 300.);
         assert!(!u.model.lock().unit_command.active);
         move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 300.);
-        u.leave(&mut r);
+        u.leave(&mut r, sim_world);
         assert!(!u.model.lock().unit_command.active);
         assert_eq!(r.deletions, 1);
     }
 
     #[test]
     fn the_mouse_places_cancels_and_holds_gates() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         r.pick = (77, 1);
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_DOUBLE;
-        u.mouse_move(&mut r, 300.0, 200.0);
+        u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(u.state().placing && u.state().placing_gate && u.state().gate_held);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_HOLD_GATE), [[77, 0, 0, 0]]);
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_DOWN;
-        u.mouse_move(&mut r, 300.0, 200.0);
+        u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(u.state().gate_held);
         r.buttons = 0;
-        u.mouse_move(&mut r, 300.0, 200.0);
+        u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(!u.state().gate_held);
-        u.end_gate(&mut r);
+        u.end_gate(&mut r, sim_world);
         // placing a unit: the unit under the mouse tracked, a right release cancels
         u.model.lock().unit_state.placing = true;
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_PRESSED;
         r.log.clear();
-        u.mouse_move(&mut r, 300.0, 200.0);
+        u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert_eq!(u.under_mouse(), 77);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_PLACE_UNIT), [[3, 0, 0, 0]]);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LOCK), [[1, 0, 0, 0], [0, 0, 0, 0]]);
         r.buttons = EE_SCREENS_SEUN_MOUSE_R_RELEASED;
-        u.mouse_move(&mut r, 300.0, 200.0);
+        u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(!u.state().placing);
         assert_eq!(u.under_mouse(), -1);
     }
 
     #[test]
     fn placement_snapshot_retains_transport_id_and_clears_on_leave() {
+        let sim_world = &mut ee_sim::World::new();
         fn shared<T: Send + Sync>() {}
         shared::<UnitTab>();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         u.set_under_mouse(73);
         assert_eq!(u.under_mouse(), 73);
-        u.leave(&mut r);
+        u.leave(&mut r, sim_world);
         assert_eq!(u.under_mouse(), -1);
     }
 
     #[test]
     fn the_destructor_releases_everything_once() {
+        let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r);
+        let u = tab(&mut r, sim_world);
         r.log.clear();
-        u.destroy(&mut r);
+        u.destroy(&mut r, sim_world);
         assert!(r.log.iter().all(|(op, _)| *op == EE_SCREENS_SEUN_OP_RELEASE));
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.len(), 7);

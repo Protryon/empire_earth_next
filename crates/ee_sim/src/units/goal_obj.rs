@@ -44,8 +44,8 @@ pub fn goal_b1c_in(w: &World, goal: u64) -> bool {
 
 /// A goal object's `mB1C` flag (false for none/stale).
 #[cfg(test)]
-pub fn goal_b1c(goal: u64) -> bool {
-    goal_base(goal).is_some_and(|base| base.b1c)
+pub fn goal_b1c(goal: u64, sim_world: &crate::World) -> bool {
+    goal_base(goal, sim_world).is_some_and(|base| base.b1c)
 }
 
 /// A goal object's `mB1D` flag in `w` (false for none/stale).
@@ -291,11 +291,12 @@ impl<'a> GoalRecord<'a> {
 }
 
 pub(crate) fn read_goal<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    _owner: &dyn crate::world::game_hooks::GameWorld,
     goal: u64,
     read: impl FnOnce(GoalRecord<'_>) -> R,
+    sim_world: &crate::World,
 ) -> R {
-    owner.inspect(|world| read(GoalRecord::in_world(world, goal)))
+    read(GoalRecord::in_world(sim_world, goal))
 }
 
 /// Copy the base flags and fixed fields from the same generation. A caller
@@ -308,8 +309,12 @@ pub(super) struct GoalOrder {
 }
 
 impl GoalOrder {
-    pub(super) fn read_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Self {
-        read_goal(owner, goal, |record| record.order())
+    pub(super) fn read_for(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        goal: u64,
+        sim_world: &crate::World,
+    ) -> Self {
+        read_goal(owner, goal, |record| record.order(), sim_world)
     }
 
     fn from_record(record: &crate::world::Goal) -> Self {
@@ -337,9 +342,9 @@ impl GoalOrder {
 /// Returns a copy of a live goal's base fields, if present.
 #[inline]
 #[cfg(test)]
-pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
+pub fn goal_base(goal: u64, sim_world: &crate::World) -> Option<GoalBaseSnapshot> {
     crate::ids::GoalId::from_raw(goal)?;
-    GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).base
+    GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).base
 }
 
 /// `kActionIdle`
@@ -354,12 +359,17 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 #[cfg(test)]
-pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    goal_new_for(crate::units::rust_goal::TEST_GOAL_OWNER, kind, arg)
+pub fn goal_new(kind: u8, arg: bool, sim_world: &mut crate::World) -> u64 {
+    goal_new_for(crate::units::rust_goal::TEST_GOAL_OWNER, kind, arg, sim_world)
 }
 
-pub fn goal_new_for(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, arg: bool) -> u64 {
-    GoalSeed::Bare(kind).allocate_for(owner, arg).expect("a resolved goal needs no targets")
+pub fn goal_new_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    arg: bool,
+    sim_world: &mut crate::World,
+) -> u64 {
+    GoalSeed::Bare(kind).allocate_for(owner, arg, sim_world).expect("a resolved goal needs no targets")
 }
 
 /// Constructors with no external callbacks initialize the arena record at
@@ -494,14 +504,23 @@ pub(crate) trait GoalMutation: Sized {
     type Pending;
     fn prepare_in(self, world: &mut World) -> Self::Pending;
 
-    fn commit_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Self::Pending {
-        owner.update(|world| self.prepare_in(world))
+    fn commit_for(
+        self,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Self::Pending {
+        self.prepare_in(sim_world)
     }
 }
 
 impl GoalSeed {
-    pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
-        super::goal_spec::make_from(owner, super::goal_spec::Order::Seed(self, arg))
+    pub(crate) fn allocate_for(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        arg: bool,
+        sim_world: &mut crate::World,
+    ) -> Option<u64> {
+        super::goal_spec::make_from(owner, super::goal_spec::Order::Seed(self, arg), sim_world)
     }
 }
 
@@ -555,8 +574,13 @@ impl GoalLinks {
         }
         0
     }
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
-        (goal, self).commit_for(owner)
+    pub(super) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        goal: u64,
+        sim_world: &mut crate::World,
+    ) -> i32 {
+        (goal, self).commit_for(owner, sim_world)
     }
 }
 impl GoalMutation for (u64, GoalLinks) {
@@ -670,13 +694,14 @@ pub(super) fn initialize_for_owner(
     action: GoalAction,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
+    sim_world: &mut crate::World,
 ) {
     #[cfg(test)]
-    if !owner.inspect(|w| w.goals().executes_orders()) {
+    if !sim_world.goals().executes_orders() {
         return;
     }
     let host = EeUnitsGoalHost::default();
-    crate::units::rust_goal::run_goal_in(owner, (action, kind), goal, targets, io, &host);
+    crate::units::rust_goal::run_goal_in(owner, (action, kind), goal, targets, io, &host, sim_world);
 }
 
 enum Dispatch {
@@ -859,11 +884,16 @@ impl GoalCall {
         unit: u64,
         (queue, index): (usize, usize),
         action: GoalAction,
+        sim_world: &crate::World,
     ) -> Self {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(owner, |world, unit| {
-            let goal = unit.and_then(|u| u.owned_goal_queue(queue)).and_then(|q| q.goal(index)).unwrap_or(0);
-            GoalRecord::in_world(world, goal).prepare(goal, action).2
-        })
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+            owner,
+            |world, unit| {
+                let goal = unit.and_then(|u| u.owned_goal_queue(queue)).and_then(|q| q.goal(index)).unwrap_or(0);
+                GoalRecord::in_world(world, goal).prepare(goal, action).2
+            },
+            sim_world,
+        )
     }
 
     /// Resolve exactly one queue entry at a time. Its kind byte and save
@@ -872,9 +902,10 @@ impl GoalCall {
         owner: &dyn crate::world::game_hooks::GameWorld,
         goal: u64,
         action: GoalAction,
+        sim_world: &crate::World,
     ) -> (u8, Self) {
         debug_assert!(matches!(action, GoalAction::Save | GoalAction::Load));
-        let (kind, _, call) = prepare_call(owner, goal, action, None);
+        let (kind, _, call) = prepare_call(owner, goal, action, None, sim_world);
         (kind, call)
     }
 
@@ -883,6 +914,7 @@ impl GoalCall {
         owner: &dyn crate::world::game_hooks::GameWorld,
         file: ee_base::fs::FileHandle,
         (major, minor): (u32, u32),
+        sim_world: &mut crate::World,
     ) -> i32 {
         let context = EeUnitsGoalContext { file, ..Default::default() };
         self.run_in(
@@ -890,6 +922,7 @@ impl GoalCall {
             (u64::from(major), u64::from(minor)),
             &mut EeUnitsGoalIo::default(),
             &EeUnitsGoalHost { context },
+            sim_world,
         ) as i32
     }
 
@@ -941,17 +974,28 @@ impl GoalCall {
         Self { goal, action, dispatch: resolve_dispatch(record, action) }
     }
 
-    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
+    pub(crate) fn invoke_in(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        targets: (u64, u64),
+        sim_world: &mut crate::World,
+    ) -> i64 {
         let host = EeUnitsGoalHost::default();
-        self.run_in(owner, targets, &mut EeUnitsGoalIo::default(), &host)
+        self.run_in(owner, targets, &mut EeUnitsGoalIo::default(), &host, sim_world)
     }
 
     #[cfg(not(test))]
-    pub(super) fn replace_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, pair: (u64, u64)) {
+    pub(super) fn replace_for(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        pair: (u64, u64),
+        sim_world: &mut crate::World,
+    ) {
         debug_assert!(matches!(self.action, GoalAction::ReplaceUnit));
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = unit as i64;
-        self.run_in(owner, pair, &mut io, &EeUnitsGoalHost::default());
+        self.run_in(owner, pair, &mut io, &EeUnitsGoalHost::default(), sim_world);
     }
 
     fn run_in(
@@ -960,33 +1004,36 @@ impl GoalCall {
         targets: (u64, u64),
         io: &mut EeUnitsGoalIo,
         host: &EeUnitsGoalHost,
+        sim_world: &mut crate::World,
     ) -> i64 {
         use crate::units::rust_goal::{run_goal_in, run_record_in, OpHost};
         #[cfg(test)]
-        if !owner.inspect(|w| w.goals().executes_orders()) {
+        if !sim_world.goals().executes_orders() {
             return 0;
         }
         let mut scoped = OpHost::with_owner(host, owner);
         match self.dispatch {
             #[cfg(not(test))]
-            Dispatch::Completion(check) => i64::from(check.finish(self.goal, targets.0, &mut scoped)),
+            Dispatch::Completion(check) => i64::from(check.finish(self.goal, targets.0, &mut scoped, sim_world)),
             Dispatch::CastCondition(condition) => i64::from(condition.finish()),
-            Dispatch::Combat(answer) => answer.run(owner, self.action, self.goal, targets, io, host),
+            Dispatch::Combat(answer) => answer.run(owner, self.action, self.goal, targets, io, host, sim_world),
             Dispatch::Checksum(value) => value,
             Dispatch::BuildDump(summary) => {
                 summary.dump(&mut scoped);
                 0
             }
-            Dispatch::Kind(kind) => run_goal_in(owner, (self.action, kind), self.goal, targets, io, host),
-            Dispatch::Archive(kind, base) => run_record_in(scoped, (self.action, kind), self.goal, targets, io, base),
-            Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut scoped),
-            Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut scoped),
-            Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut scoped),
-            Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut scoped),
-            Dispatch::Unload(u) => u.run_in(owner, self.action, self.goal, targets, io, &mut scoped),
-            Dispatch::Explore(read) => read.run(targets, io, &mut scoped),
-            Dispatch::Gather(read, g) => read.run(g, targets, io, &mut scoped),
-            Dispatch::Location(read, l) => read.run(l, targets, io, &mut scoped),
+            Dispatch::Kind(kind) => run_goal_in(owner, (self.action, kind), self.goal, targets, io, host, sim_world),
+            Dispatch::Archive(kind, base) => {
+                run_record_in(scoped, (self.action, kind), self.goal, targets, io, base, sim_world)
+            }
+            Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut scoped, sim_world),
+            Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut scoped, sim_world),
+            Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut scoped, sim_world),
+            Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut scoped, sim_world),
+            Dispatch::Unload(u) => u.run_in(owner, self.action, self.goal, targets, io, &mut scoped, sim_world),
+            Dispatch::Explore(read) => read.run(targets, io, &mut scoped, sim_world),
+            Dispatch::Gather(read, g) => read.run(g, targets, io, &mut scoped, sim_world),
+            Dispatch::Location(read, l) => read.run(l, targets, io, &mut scoped, sim_world),
         }
     }
 }
@@ -996,55 +1043,89 @@ fn prepare_call(
     goal: u64,
     action: GoalAction,
     targets: Option<(u64, u64)>,
+    sim_world: &crate::World,
 ) -> (u8, u32, GoalCall) {
-    read_goal(owner, goal, |record| record.prepare_targeted(goal, action, targets))
+    read_goal(owner, goal, |record| record.prepare_targeted(goal, action, targets), sim_world)
 }
 
 /// Format a goal through its normal debug action, after releasing the arena borrow.
-pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> String {
-    let (_, _, call) = prepare_call(owner, goal, GoalAction::DebugLine, None);
+pub(crate) fn debug_line(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> String {
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::DebugLine, None, sim_world);
     let host = EeUnitsGoalHost::default();
-    call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+    call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), &host, sim_world);
     host.context.dump.into_inner()
 }
 
 /// Use the caller's diagnostic buffer with the arena that supplied the kind.
-pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
-    let (_, _, call) = prepare_call(owner, goal, GoalAction::Dump, None);
-    call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), host);
+pub fn dump_goal(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    host: &EeUnitsGoalHost,
+    sim_world: &mut crate::World,
+) {
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::Dump, None, sim_world);
+    call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), host, sim_world);
 }
 
 #[cfg(not(test))]
-pub fn capture_location_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (u8, u32, [f32; 3]) {
-    let (kind, id, call) = prepare_call(owner, goal, GoalAction::Location, None);
-    (kind, id, call.location_for_owner(owner))
+pub fn capture_location_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> (u8, u32, [f32; 3]) {
+    let (kind, id, call) = prepare_call(owner, goal, GoalAction::Location, None, sim_world);
+    (kind, id, call.location_for_owner(owner, sim_world))
 }
 
 #[cfg(not(test))]
 impl GoalCall {
-    pub(super) fn location_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld) -> [f32; 3] {
-        self.point_for_owner(owner, [0.; 3])
+    pub(super) fn location_for_owner(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> [f32; 3] {
+        self.point_for_owner(owner, [0.; 3], sim_world)
     }
 }
 
 impl GoalCall {
     /// The dump seeds the output with the preceding point. Some actions
     /// only replace a subset of the three coordinates.
-    pub(super) fn point_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, seed: [f32; 3]) -> [f32; 3] {
+    pub(super) fn point_for_owner(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        seed: [f32; 3],
+        sim_world: &mut crate::World,
+    ) -> [f32; 3] {
         debug_assert!(matches!(self.action, GoalAction::Location | GoalAction::CalamityTargetLocation));
-        self.point(owner, 0, seed)
+        self.point(owner, 0, seed, sim_world)
     }
 
-    pub(super) fn destination_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
+    pub(super) fn destination_for(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> [f32; 3] {
         debug_assert!(matches!(self.action, GoalAction::Destination));
-        self.point(owner, unit, [0.; 3])
+        self.point(owner, unit, [0.; 3], sim_world)
     }
 
-    fn point(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, seed: [f32; 3]) -> [f32; 3] {
+    fn point(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        seed: [f32; 3],
+        sim_world: &mut crate::World,
+    ) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&seed);
         let host = EeUnitsGoalHost::default();
-        self.run_in(owner, (unit, 0), &mut io, &host);
+        self.run_in(owner, (unit, 0), &mut io, &host, sim_world);
         [io.f[0], io.f[1], io.f[2]]
     }
 }
@@ -1055,9 +1136,10 @@ pub fn invoke_in(
     goal: u64,
     action: GoalAction,
     targets: (u64, u64),
+    sim_world: &mut crate::World,
 ) -> i64 {
     let mut local = EeUnitsGoalIo::default();
-    invoke_io_in(owner, goal, action, targets, &mut local)
+    invoke_io_in(owner, goal, action, targets, &mut local, sim_world)
 }
 
 /// Runs one body of `goal` in `owner` with a caller-owned `EeUnitsGoalIo`.
@@ -1067,17 +1149,22 @@ pub fn invoke_io_in(
     action: GoalAction,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
+    sim_world: &mut crate::World,
 ) -> i64 {
-    let (_, _, call) = prepare_call(owner, goal, action, Some(targets));
-    call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
+    let (_, _, call) = prepare_call(owner, goal, action, Some(targets), sim_world);
+    call.run_in(owner, targets, io, &EeUnitsGoalHost::default(), sim_world)
 }
 
-pub(super) fn detach_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Option<crate::world::GoalKind> {
-    match GoalUpdate::Detach.apply_for(owner, goal) {
+pub(super) fn detach_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> Option<crate::world::GoalKind> {
+    match GoalUpdate::Detach.apply_for(owner, goal, sim_world) {
         GoalEffect::Detached(state) => Some(state),
         GoalEffect::Final(release) => {
             #[cfg(not(test))]
-            release.finish(owner);
+            release.finish(owner, sim_world);
             #[cfg(test)]
             let _ = release;
             None
@@ -1125,14 +1212,14 @@ pub(super) fn retire_in(goals: &mut Goals, goal: u64) -> GoalEffect {
     }
 }
 
-pub fn goal_delete_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
+pub fn goal_delete_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
     if goal == 0 {
         return;
     }
-    let effect = GoalUpdate::Delete.apply_for(owner, goal);
+    let effect = GoalUpdate::Delete.apply_for(owner, goal, sim_world);
     if let Some(pending) = PendingDelete::from_effect(goal, effect) {
-        let released = pending.release(owner);
-        GoalUpdate::FreeSlot.apply_for(owner, released);
+        let released = pending.release(owner, sim_world);
+        GoalUpdate::FreeSlot.apply_for(owner, released, sim_world);
     }
 }
 
@@ -1161,7 +1248,7 @@ impl PendingDelete {
     /// Return the exact generation to retire in the next borrowed phase.
     /// The destructor may already have freed it and reused the slot.
     #[must_use]
-    pub(super) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+    pub(super) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
         use crate::units::rust_goal::{run_goal_in, OpHost};
         use crate::world::GoalKind;
         let Self { goal, effect } = self;
@@ -1171,22 +1258,30 @@ impl PendingDelete {
             GoalEffect::Detached(state) => {
                 let mut h = OpHost::with_owner(&host, owner);
                 match state {
-                    GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
-                    GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
-                    GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
-                    GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
-                    GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
+                    GoalKind::Gather(g) => crate::units::gather::release(g, &mut h, sim_world),
+                    GoalKind::Load(l) => crate::units::load::release(&l, &mut h, sim_world),
+                    GoalKind::Unload(u) => crate::units::unload::release(u, &mut h, sim_world),
+                    GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h, sim_world),
+                    GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h, sim_world),
                     _ => unreachable!("only detached reference owners enter release"),
                 }
             }
             GoalEffect::Final(release) => {
                 #[cfg(not(test))]
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 #[cfg(test)]
                 let _ = release;
             }
             GoalEffect::Destroy(kind) => {
-                run_goal_in(owner, (GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+                run_goal_in(
+                    owner,
+                    (GoalAction::Destroy, kind),
+                    goal,
+                    (0, 0),
+                    &mut EeUnitsGoalIo::default(),
+                    &host,
+                    sim_world,
+                );
             }
             _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
         }
@@ -1208,12 +1303,16 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
 }
 
 /// Clone `goal` in `owner` with its original construction argument.
-pub fn clone_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, false, None).0
+pub fn clone_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) -> u64 {
+    clone_order_for_owner(owner, goal, false, None, sim_world).0
 }
 
-pub fn clone_unit_order_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, true, None).0
+pub fn clone_unit_order_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    clone_order_for_owner(owner, goal, true, None, sim_world).0
 }
 
 struct CloneOrder {
@@ -1280,17 +1379,18 @@ pub(super) fn clone_order_for_owner(
     goal: u64,
     dispatch_missing: bool,
     queue: Option<(u64, usize)>,
+    sim_world: &mut crate::World,
 ) -> (u64, bool) {
-    let (prepared, append) = (CloneOrder { goal, dispatch_missing }, queue).commit_for(owner);
+    let (prepared, append) = (CloneOrder { goal, dispatch_missing }, queue).commit_for(owner, sim_world);
     let copy = match prepared {
         Some(PreparedClone::Copied(copy)) => copy,
         Some(PreparedClone::Unload(copy, search)) => {
-            search.finish_placement(owner, copy);
+            search.finish_placement(owner, copy, sim_world);
             copy
         }
-        Some(PreparedClone::Dispatch(dispatch, arg)) => {
-            GoalCall { goal, action: GoalAction::Clone, dispatch }.invoke_in(owner, (0, u64::from(arg))) as u64
-        }
+        Some(PreparedClone::Dispatch(dispatch, arg)) => GoalCall { goal, action: GoalAction::Clone, dispatch }
+            .invoke_in(owner, (0, u64::from(arg)), sim_world)
+            as u64,
         None => 0,
     };
     (copy, append)
@@ -1310,9 +1410,9 @@ pub fn dealloc_in(w: &mut World, goal: u64) {
 
 /// Frees the goal object `goal` without its destroy.
 #[cfg(test)]
-pub fn dealloc(goal: u64) {
+pub fn dealloc(goal: u64, sim_world: &mut crate::World) {
     if goal != 0 {
-        GoalUpdate::FreeSlot.apply(goal);
+        GoalUpdate::FreeSlot.apply(goal, sim_world);
     }
 }
 
@@ -1445,11 +1545,11 @@ mod tests {
             world.goals_mut().get_mut(attack).unwrap().path_attempts = 0;
             (point, sum, attempts, GoalLink::read(world, Some(heal)).prepare(GoalAction::Location))
         });
-        let p = point.point_for_owner(owner, [1., 2., 3.]);
+        let p = owner.update(|sim_world| point.point_for_owner(owner, [1., 2., 3.], sim_world));
         assert_eq!(p.map(f32::to_bits), [-0.0_f32, 8.5, 0.].map(f32::to_bits));
-        assert_eq!(sum.invoke_in(owner, (0, 0)), 52);
-        assert_eq!(attempts.invoke_in(owner, (0, 0)), i64::from(i32::MAX) + 1);
-        assert_eq!(unchanged.point_for_owner(owner, [1., 2., 3.]), [1., 2., 3.]);
+        assert_eq!(owner.update(|sim_world| sum.invoke_in(owner, (0, 0), sim_world)), 52);
+        assert_eq!(owner.update(|sim_world| attempts.invoke_in(owner, (0, 0), sim_world)), i64::from(i32::MAX) + 1);
+        assert_eq!(owner.update(|sim_world| unchanged.point_for_owner(owner, [1., 2., 3.], sim_world)), [1., 2., 3.]);
     }
 
     #[test]
@@ -1467,9 +1567,14 @@ mod tests {
         world.goals_mut().set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: [0; 3] }));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let host = EeUnitsGoalHost::default();
-        call.run_in(&session, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+        (&session as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| call.run_in(&session, (0, 0), &mut EeUnitsGoalIo::default(), &host, sim_world));
         assert_eq!(host.context.dump.into_inner(), " attack grnd 1.50,-2.25:");
-        assert_eq!(debug_line(&session, goal), " attack grnd 0.00,0.00:");
+        assert_eq!(
+            (&session as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| debug_line(&session, goal, sim_world)),
+            " attack grnd 0.00,0.00:"
+        );
     }
 
     #[test]
@@ -1484,8 +1589,16 @@ mod tests {
         let goal = GoalSeed::Location(state).insert_in(&mut world, false).unwrap();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let expected = "loc 1.50,-2.00,3.00: auto(1)";
-        assert_eq!(debug_line(&owner, goal), expected);
-        assert_eq!(debug_line(&owner, goal), expected);
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| debug_line(&owner, goal, sim_world)),
+            expected
+        );
+        assert_eq!(
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| debug_line(&owner, goal, sim_world)),
+            expected
+        );
     }
 
     #[test]
@@ -1789,8 +1902,11 @@ mod tests {
     #[test]
     fn a_new_goal_is_active_idle_and_numbered() {
         let first = crate::world::game_hooks::with_world_mut(|world| goal_new_in(world, 9, true, 1234));
-        let second = goal_new(1, false);
-        let (f, s) = (goal_base(first).unwrap(), goal_base(second).unwrap());
+        let second = crate::world::game_hooks::with_world_mut(|sim_world| goal_new(1, false, sim_world));
+        let (f, s) = (
+            crate::world::game_hooks::with_world_mut(|sim_world| goal_base(first, sim_world)).unwrap(),
+            crate::world::game_hooks::with_world_mut(|sim_world| goal_base(second, sim_world)).unwrap(),
+        );
         assert!(
             f.is_active && f.b1c && !f.b1d && f.kind == 9 && f.action == ACTION_IDLE as u32 && f.path_attempts == 0
         );
@@ -1801,25 +1917,26 @@ mod tests {
         assert_eq!(ee_units_goal_counter(), s.id);
         assert_eq!(with_goals_mut(Goals::counter_back), f.id);
         with_goals_mut(|goals| goals.set_counter(s.id));
-        dealloc(first);
-        dealloc(second);
+        crate::world::game_hooks::with_world_mut(|sim_world| dealloc(first, sim_world));
+        crate::world::game_hooks::with_world_mut(|sim_world| dealloc(second, sim_world));
     }
 
     #[test]
     fn base_operations_and_the_dump_buffer_work_on_the_supplied_owner() {
-        let goal = goal_new(1, true);
+        let sim_world = &mut crate::World::new();
+        let goal = goal_new(1, true, sim_world);
         let inner = EeUnitsGoalHost::default();
         use super::super::rust_goal::{GoalBase, GoalUpdate};
         let owner = crate::units::rust_goal::TEST_GOAL_OWNER;
-        assert!(goal_b1c(goal));
+        assert!(goal_b1c(goal, sim_world));
         let fields =
             GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6, path_attempts: 4 };
-        GoalUpdate::Active(false).apply(goal);
-        GoalUpdate::Restore(fields).apply(goal);
-        assert!(!goal_base(goal).unwrap().is_active);
-        assert_eq!(GoalOrder::read_for(owner, goal).base.map(GoalBase::from), Some(fields));
+        GoalUpdate::Active(false).apply(goal, sim_world);
+        GoalUpdate::Restore(fields).apply(goal, sim_world);
+        assert!(!goal_base(goal, sim_world).unwrap().is_active);
+        assert_eq!(GoalOrder::read_for(owner, goal, sim_world).base.map(GoalBase::from), Some(fields));
         inner.append("goal dump");
-        dealloc(goal);
+        dealloc(goal, sim_world);
         assert_eq!(inner.context.dump.into_inner(), "goal dump");
     }
 
@@ -2000,13 +2117,13 @@ mod tests {
 
         let prepared_a =
             first.inspect(|w| GoalLink::read(w, crate::ids::GoalId::from_raw(goal_a)).prepare(GoalAction::Step));
-        prepared_a.invoke_in(first, (unit_a, 0));
-        invoke_in(second, goal_b, GoalAction::Step, (unit_b, 0));
+        first.update(|sim_world| prepared_a.invoke_in(first, (unit_a, 0), sim_world));
+        second.update(|sim_world| invoke_in(second, goal_b, GoalAction::Step, (unit_b, 0), sim_world));
 
         let mut io_a = EeUnitsGoalIo::default();
         let mut io_b = EeUnitsGoalIo::default();
-        invoke_io_in(first, goal_a, GoalAction::ExploreTile, (0, 0), &mut io_a);
-        invoke_io_in(second, goal_b, GoalAction::ExploreTile, (0, 0), &mut io_b);
+        first.update(|sim_world| invoke_io_in(first, goal_a, GoalAction::ExploreTile, (0, 0), &mut io_a, sim_world));
+        second.update(|sim_world| invoke_io_in(second, goal_b, GoalAction::ExploreTile, (0, 0), &mut io_b, sim_world));
         assert_eq!((io_a.i[0], io_a.i[1]), (19, 23));
         assert_eq!((io_b.i[0], io_b.i[1]), (61, 67));
         drop(action);
@@ -2014,6 +2131,7 @@ mod tests {
 
     #[test]
     fn goal_reads_dispatch_clones_and_deletions_stay_isolated_across_equal_handles() {
+        let sim_world = &mut crate::World::new();
         use crate::units::goal_calls::{
             explore_in, gather_in, goal_location_point_any_in, goal_location_yaw_any_in, goal_new_location_in,
             location_goal_of_in, location_goal_set_point_in, new_load_in, patrol_in, set_group_movement_in,
@@ -2071,35 +2189,43 @@ mod tests {
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
 
         // Ambient thread-local world remains untouched while two independent worlds allocate identical handles.
-        let loc_a = goal_new_location_in(
-            first,
-            true,
-            EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.25, forced_move: true, ..Default::default() },
-        );
-        let loc_b = goal_new_location_in(
-            second,
-            false,
-            EeUnitsLocationGoal { location: [9.0, 8.0, 7.0], yaw: 1.5, auto_waypoint: true, ..Default::default() },
-        );
+        let loc_a = first.update(|sim_world| {
+            goal_new_location_in(
+                first,
+                true,
+                EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.25, forced_move: true, ..Default::default() },
+                sim_world,
+            )
+        });
+        let loc_b = second.update(|sim_world| {
+            goal_new_location_in(
+                second,
+                false,
+                EeUnitsLocationGoal { location: [9.0, 8.0, 7.0], yaw: 1.5, auto_waypoint: true, ..Default::default() },
+                sim_world,
+            )
+        });
         assert_eq!(loc_a, loc_b);
-        assert_eq!(goal_base(loc_a), None);
+        assert_eq!(goal_base(loc_a, sim_world), None);
 
-        let gather_a = gather_in(first, true, res_a, sto_a);
-        let gather_b = gather_in(second, false, res_b, sto_b);
+        let gather_a = first.update(|sim_world| gather_in(first, true, res_a, sto_a, sim_world));
+        let gather_b = second.update(|sim_world| gather_in(second, false, res_b, sto_b, sim_world));
         assert_eq!(gather_a, gather_b);
 
         let mut list_a = vec![pax_a];
         let mut list_b = vec![pax_b];
-        let load_a = new_load_in(first, GOAL_LOAD_TRANSPORT, true, tr_a, &mut list_a);
-        let load_b = new_load_in(second, GOAL_LOAD_TRANSPORT, false, tr_b, &mut list_b);
+        let load_a =
+            first.update(|sim_world| new_load_in(first, GOAL_LOAD_TRANSPORT, true, tr_a, &mut list_a, sim_world));
+        let load_b =
+            second.update(|sim_world| new_load_in(second, GOAL_LOAD_TRANSPORT, false, tr_b, &mut list_b, sim_world));
         assert_eq!(load_a, load_b);
 
-        let patrol_a = patrol_in(first, true, route_a, res_a);
-        let patrol_b = patrol_in(second, false, route_b, res_b);
+        let patrol_a = first.update(|sim_world| patrol_in(first, true, route_a, res_a, sim_world));
+        let patrol_b = second.update(|sim_world| patrol_in(second, false, route_b, res_b, sim_world));
         assert_eq!(patrol_a, patrol_b);
 
-        let explore_a = explore_in(first, true);
-        let explore_b = explore_in(second, false);
+        let explore_a = first.update(|sim_world| explore_in(first, true, sim_world));
+        let explore_b = second.update(|sim_world| explore_in(second, false, sim_world));
         assert_eq!(explore_a, explore_b);
 
         // Reads and direct world mutations remain strictly scoped to the target World.
@@ -2128,15 +2254,19 @@ mod tests {
         });
 
         // Dispatch mutations through invoke_in / invoke_io_in touch only the specified owner.
-        invoke_in(first, gather_a, GoalAction::GatherSetStorage, (alt_a, 0));
-        invoke_in(first, load_a, GoalAction::LoadAddUnit, (extra_a, 0));
+        first.update(|sim_world| invoke_in(first, gather_a, GoalAction::GatherSetStorage, (alt_a, 0), sim_world));
+        first.update(|sim_world| invoke_in(first, load_a, GoalAction::LoadAddUnit, (extra_a, 0), sim_world));
         let mut tile_io = EeUnitsGoalIo::default();
         tile_io.i[0] = 13;
         tile_io.i[1] = 29;
-        invoke_io_in(first, explore_a, GoalAction::ExploreSetTile, (0, 0), &mut tile_io);
+        first.update(|sim_world| {
+            invoke_io_in(first, explore_a, GoalAction::ExploreSetTile, (0, 0), &mut tile_io, sim_world)
+        });
         tile_io.i[0] = 71;
         tile_io.i[1] = 83;
-        invoke_io_in(second, explore_b, GoalAction::ExploreSetTile, (0, 0), &mut tile_io);
+        second.update(|sim_world| {
+            invoke_io_in(second, explore_b, GoalAction::ExploreSetTile, (0, 0), &mut tile_io, sim_world)
+        });
         let _ = alt_b;
         let _ = extra_b;
 
@@ -2144,22 +2274,31 @@ mod tests {
         second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (res_b, sto_b)));
         first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
         second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
-        assert_eq!(invoke_in(first, patrol_a, GoalAction::PatrolTarget, (0, 0)) as u64, res_a);
-        assert_eq!(invoke_in(second, patrol_b, GoalAction::PatrolTarget, (0, 0)) as u64, res_b);
+        assert_eq!(
+            first.update(|sim_world| invoke_in(first, patrol_a, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+            res_a
+        );
+        assert_eq!(
+            second.update(|sim_world| invoke_in(second, patrol_b, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+            res_b
+        );
 
         let mut out_a = EeUnitsGoalIo::default();
         let mut out_b = EeUnitsGoalIo::default();
-        invoke_io_in(first, explore_a, GoalAction::ExploreTile, (0, 0), &mut out_a);
-        invoke_io_in(second, explore_b, GoalAction::ExploreTile, (0, 0), &mut out_b);
+        first
+            .update(|sim_world| invoke_io_in(first, explore_a, GoalAction::ExploreTile, (0, 0), &mut out_a, sim_world));
+        second.update(|sim_world| {
+            invoke_io_in(second, explore_b, GoalAction::ExploreTile, (0, 0), &mut out_b, sim_world)
+        });
         assert_eq!((out_a.i[0], out_a.i[1]), (13, 29));
         assert_eq!((out_b.i[0], out_b.i[1]), (71, 83));
 
         // Cloning both seed-copied and reference-owning goals stays isolated per owner.
-        let loc_copy_a = clone_goal_in(first, loc_a);
-        let loc_copy_b = clone_goal_in(second, loc_b);
+        let loc_copy_a = first.update(|sim_world| clone_goal_in(first, loc_a, sim_world));
+        let loc_copy_b = second.update(|sim_world| clone_goal_in(second, loc_b, sim_world));
         assert_eq!(loc_copy_a, loc_copy_b);
-        let gather_copy_a = clone_goal_in(first, gather_a);
-        let gather_copy_b = clone_goal_in(second, gather_b);
+        let gather_copy_a = first.update(|sim_world| clone_goal_in(first, gather_a, sim_world));
+        let gather_copy_b = second.update(|sim_world| clone_goal_in(second, gather_b, sim_world));
         assert_eq!(gather_copy_a, gather_copy_b);
         first.inspect(|w| {
             assert_eq!(location_goal_of_in(w, loc_copy_a).location, [4.5, 5.5, 6.5]);
@@ -2172,7 +2311,7 @@ mod tests {
 
         // Deleting in the first world retires only that world's goals, leaving equal handles in the second world live.
         for g in [loc_a, gather_a, load_a, patrol_a, explore_a, loc_copy_a, gather_copy_a] {
-            goal_delete_in(first, g);
+            first.update(|sim_world| goal_delete_in(first, g, sim_world));
         }
         first.inspect(|w| assert_eq!(w.goals().len(), 0));
         second.inspect(|w| {
@@ -2184,6 +2323,7 @@ mod tests {
 
     #[test]
     fn unit_queues_and_goal_geometry_run_isolated_across_two_game_worlds() {
+        let sim_world = &mut crate::World::new();
         use crate::units::goal_calls::{
             goal_location_point_any_in, goal_location_yaw_any_in, goal_new_location_in, goal_set_location_point_any_in,
             location_goal_of_in, location_goal_point_in, location_goal_set_point_for, set_group_movement_for,
@@ -2234,35 +2374,47 @@ mod tests {
         let first: &dyn crate::world::game_hooks::GameWorld = &cell_a;
         let second: &dyn crate::world::game_hooks::GameWorld = &cell_b;
 
-        let auto_a = goal_new_location_in(
-            first,
-            false,
-            EeUnitsLocationGoal { location: [1.0, 2.0, 0.0], auto_waypoint: true, ..Default::default() },
-        );
-        let auto_b = goal_new_location_in(
-            second,
-            false,
-            EeUnitsLocationGoal { location: [8.0, 9.0, 0.0], auto_waypoint: true, ..Default::default() },
-        );
+        let auto_a = first.update(|sim_world| {
+            goal_new_location_in(
+                first,
+                false,
+                EeUnitsLocationGoal { location: [1.0, 2.0, 0.0], auto_waypoint: true, ..Default::default() },
+                sim_world,
+            )
+        });
+        let auto_b = second.update(|sim_world| {
+            goal_new_location_in(
+                second,
+                false,
+                EeUnitsLocationGoal { location: [8.0, 9.0, 0.0], auto_waypoint: true, ..Default::default() },
+                sim_world,
+            )
+        });
         assert_eq!(auto_a, auto_b);
         // Global TLS world stays untouched.
-        assert_eq!(goal_base(auto_a), None);
+        assert_eq!(goal_base(auto_a, sim_world), None);
 
-        let dest_a = goal_new_location_in(
-            first,
-            true,
-            EeUnitsLocationGoal { location: [11.0, 22.0, 33.0], yaw: 0.5, ..Default::default() },
-        );
-        let dest_b = goal_new_location_in(
-            second,
-            true,
-            EeUnitsLocationGoal { location: [77.0, 88.0, 99.0], yaw: 1.25, ..Default::default() },
-        );
+        let dest_a = first.update(|sim_world| {
+            goal_new_location_in(
+                first,
+                true,
+                EeUnitsLocationGoal { location: [11.0, 22.0, 33.0], yaw: 0.5, ..Default::default() },
+                sim_world,
+            )
+        });
+        let dest_b = second.update(|sim_world| {
+            goal_new_location_in(
+                second,
+                true,
+                EeUnitsLocationGoal { location: [77.0, 88.0, 99.0], yaw: 1.25, ..Default::default() },
+                sim_world,
+            )
+        });
         assert_eq!(dest_a, dest_b);
 
-        set_path_attempts_for(first, dest_a, 3);
-        set_group_movement_for(first, dest_a, true);
-        location_goal_set_point_for(first, dest_a, [12.0, 23.0, 34.0]);
+        first.update(|sim_world| set_path_attempts_for(first, dest_a, 3, sim_world));
+        first.update(|sim_world| set_group_movement_for(first, dest_a, true, sim_world));
+        first.update(|sim_world| location_goal_set_point_for(first, dest_a, [12.0, 23.0, 34.0], sim_world));
         second.update(|world| goal_set_location_point_any_in(world, dest_b, [78.0, 89.0, 90.0]));
 
         assert_eq!(first.inspect(|world| location_goal_of_in(world, dest_a)).location, [12.0, 23.0, 34.0]);
@@ -2274,28 +2426,41 @@ mod tests {
         });
         assert_eq!(second.inspect(|world| goal_location_yaw_any_in(world, dest_b)), 1.25);
 
-        unit_set_goal_in(first, unit_a, QueueEntry { index: 0, goal: auto_a }, false);
-        unit_queue_goal_in(first, unit_a, QueueEntry { index: 0, goal: dest_a });
-        unit_set_goal_in(second, unit_b, QueueEntry { index: 0, goal: auto_b }, false);
-        unit_queue_goal_in(second, unit_b, QueueEntry { index: 0, goal: dest_b });
+        first.update(|sim_world| {
+            unit_set_goal_in(first, unit_a, QueueEntry { index: 0, goal: auto_a }, false, sim_world)
+        });
+        first.update(|sim_world| unit_queue_goal_in(first, unit_a, QueueEntry { index: 0, goal: dest_a }, sim_world));
+        second.update(|sim_world| {
+            unit_set_goal_in(second, unit_b, QueueEntry { index: 0, goal: auto_b }, false, sim_world)
+        });
+        second.update(|sim_world| unit_queue_goal_in(second, unit_b, QueueEntry { index: 0, goal: dest_b }, sim_world));
 
-        assert_eq!(queued_goal_in(first, unit_a, 0), auto_a);
-        assert_eq!(queued_goal_in(second, unit_b, 0), auto_b);
+        assert_eq!(first.update(|sim_world| queued_goal_in(unit_a, 0, sim_world)), auto_a);
+        assert_eq!(second.update(|sim_world| queued_goal_in(unit_b, 0, sim_world)), auto_b);
 
-        let call = GoalCall::queued(first, unit_a, (0, 1), GoalAction::Checksum);
+        let call = first.update(|sim_world| GoalCall::queued(first, unit_a, (0, 1), GoalAction::Checksum, sim_world));
         assert_eq!(call.goal, dest_a);
-        assert_eq!(call.invoke_in(first, (0, 0)), invoke_in(first, dest_a, GoalAction::Checksum, (0, 0)));
-        assert_eq!(GoalCall::queued(second, unit_b, (1, 0), GoalAction::Abandon).goal, 0);
-        assert_eq!(GoalCall::queued(second, unit_b, (0, 2), GoalAction::Abandon).goal, 0);
+        assert_eq!(
+            first.update(|sim_world| call.invoke_in(first, (0, 0), sim_world)),
+            first.update(|sim_world| invoke_in(first, dest_a, GoalAction::Checksum, (0, 0), sim_world))
+        );
+        assert_eq!(
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (1, 0), GoalAction::Abandon, sim_world)).goal,
+            0
+        );
+        assert_eq!(
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (0, 2), GoalAction::Abandon, sim_world)).goal,
+            0
+        );
 
         // Location goals always suit; drop_unsuited_goals_in preserves them on `first` without touching `second`.
-        unit_drop_unsuited_goals_in(first, unit_a, 0);
-        assert_eq!(queued_goal_in(first, unit_a, 0), auto_a);
+        first.update(|sim_world| unit_drop_unsuited_goals_in(first, unit_a, 0, sim_world));
+        assert_eq!(first.update(|sim_world| queued_goal_in(unit_a, 0, sim_world)), auto_a);
 
         // Dropping finished auto-waypoints on `first` pops `auto_a` and starts `dest_a`, leaving `second` on `auto_b`.
-        unit_drop_finished_goals_in(first, unit_a, false);
-        assert_eq!(queued_goal_in(first, unit_a, 0), dest_a);
-        assert_eq!(queued_goal_in(second, unit_b, 0), auto_b);
+        first.update(|sim_world| unit_drop_finished_goals_in(first, unit_a, false, sim_world));
+        assert_eq!(first.update(|sim_world| queued_goal_in(unit_a, 0, sim_world)), dest_a);
+        assert_eq!(second.update(|sim_world| queued_goal_in(unit_b, 0, sim_world)), auto_b);
         first.inspect(|w| assert!(goal_base_in(w, auto_a).is_none()));
         second.inspect(|w| assert!(goal_base_in(w, auto_b).is_some()));
     }

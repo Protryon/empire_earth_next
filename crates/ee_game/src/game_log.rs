@@ -72,29 +72,26 @@ fn close(l: &mut Writer<'_>) {
 
 /// Sample the roster once per observation. Slot zero is neutral and
 /// missing players and players without a technology tree report -1.
-pub(crate) fn player_epochs(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    view: &WorldView,
-    count: usize,
-) -> Vec<i32> {
+pub(crate) fn player_epochs(view: &WorldView, count: usize, sim_world: &ee_sim::World) -> Vec<i32> {
     let mut epochs = vec![-1; count];
     if count > 1 {
-        owner.inspect(|world| {
+        {
+            let world = &*sim_world;
             for (i, epoch) in epochs.iter_mut().enumerate().skip(1) {
                 *epoch = view.player(i).and_then(|p| p.epoch_in(world)).unwrap_or(-1);
             }
-        });
+        };
     }
     epochs
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
-fn civ_name(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> String {
-    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(owner, pl as u64)).into_owned()
+fn civ_name(_owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, sim_world: &ee_sim::World) -> String {
+    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(pl as u64, sim_world)).into_owned()
 }
 
-fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> String {
-    narrow(&civ_name(owner, p.handle() as P))
+fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView, sim_world: &ee_sim::World) -> String {
+    narrow(&civ_name(owner, p.handle() as P, sim_world))
 }
 
 fn open(l: &mut Writer<'_>) {
@@ -127,9 +124,10 @@ fn write_header(
     l: &mut Writer<'_>,
     world: &WorldView,
     data: &std::sync::Arc<ee_data::tables::SimulationData>,
+    sim_world: &ee_sim::World,
 ) {
-    let lobby = crate::gamecpp::records::lobby_options_ptr();
-    let o = crate::gamecpp::records::lobby_options();
+    let lobby = crate::gamecpp::records::lobby_options_ptr(&sim_world.shared);
+    let o = crate::gamecpp::records::lobby_options(&sim_world.shared);
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
@@ -141,8 +139,8 @@ fn write_header(
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = crate::gamecpp::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
-        let kind = if crate::gamecpp::records::player_is_human(owner, pl) {
+        let ai = crate::gamecpp::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).raw();
+        let kind = if crate::gamecpp::records::player_is_human(pl, sim_world) {
             "human"
         } else if ai != 0 {
             "computer"
@@ -154,6 +152,7 @@ fn write_header(
             String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name_in(
                 owner,
                 ee_sim::ai::CpHandle::from(ai as u64),
+                sim_world,
             ))
             .into_owned()
         } else {
@@ -169,19 +168,19 @@ fn write_header(
         } else {
             ("-".to_string(), "-".to_string())
         };
-        let civ = civ_name(owner, pl);
+        let civ = civ_name(owner, pl, sim_world);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
-            narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl))),
+            narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl, sim_world))),
             ee_data::tables::find_player_color(
-                crate::gamecpp::pcolor(pl)[0],
-                crate::gamecpp::pcolor(pl)[1],
-                crate::gamecpp::pcolor(pl)[2]
+                crate::gamecpp::pcolor(pl, sim_world)[0],
+                crate::gamecpp::pcolor(pl, sim_world)[1],
+                crate::gamecpp::pcolor(pl, sim_world)[2]
             ) as u32,
-            crate::gamecpp::pcolor(pl)[0],
-            crate::gamecpp::pcolor(pl)[1],
-            crate::gamecpp::pcolor(pl)[2],
+            crate::gamecpp::pcolor(pl, sim_world)[0],
+            crate::gamecpp::pcolor(pl, sim_world)[1],
+            crate::gamecpp::pcolor(pl, sim_world)[2],
             narrow(&civ),
             personality,
             cheats,
@@ -252,30 +251,35 @@ fn sample(
     world: &WorldView,
     time: u64,
     epochs: &[i32],
+    sim_world: &ee_sim::World,
 ) {
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let Some(p) = world.player(i) else { continue };
-        let civ = civilization(owner, &p);
+        let civ = civilization(owner, &p, sim_world);
         if civ != l.state.civ[i] {
             // chosen after the start (the civilization screen opens in the game)
             l.write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));
             l.state.civ[i] = civ;
         }
         let mut c = Counts::default();
-        crate::gamecpp::records::visit_player_units(&p, |world, u| {
-            let Some(x) = u.complex_unit() else { return };
-            if u.hit_points() <= 0 {
-                return;
-            }
-            let Some(kind) = Kind::of(&u) else { return };
-            let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
-            let goal = x.active_goal_handle();
-            let goal_kind = x.active_goal().map(|g| g.0);
-            let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
-            count(&mut c, kind, x.is_built(), tower, goal_kind, || {
-                ee_sim::units::gather::resource_type_in(world, goal)
-            });
-        });
+        crate::gamecpp::records::visit_player_units(
+            &p,
+            |world, u| {
+                let Some(x) = u.complex_unit() else { return };
+                if u.hit_points() <= 0 {
+                    return;
+                }
+                let Some(kind) = Kind::of(&u) else { return };
+                let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
+                let goal = x.active_goal_handle();
+                let goal_kind = x.active_goal().map(|g| g.0);
+                let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
+                count(&mut c, kind, x.is_built(), tower, goal_kind, || {
+                    ee_sim::units::gather::resource_type_in(world, goal)
+                });
+            },
+            sim_world,
+        );
         let s: [i32; 7] = p.player().saved.mResourceCaps;
         let population: i32 = p.player().saved.mPopulationCount;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.take(i);
@@ -323,6 +327,7 @@ pub fn ee_game_log_tick(
     log: &GameLog,
     tick: &ee_sim::units::tick_driver::TickLog<'_>,
     world: &WorldView<'_>,
+    sim_world: &ee_sim::World,
 ) {
     let time = u64::from(tick.time());
     let mut l = log.writer();
@@ -337,9 +342,9 @@ pub fn ee_game_log_tick(
         return;
     }
     if starting {
-        write_header(owner, &mut l, world, tick.data());
+        write_header(owner, &mut l, world, tick.data(), sim_world);
     }
-    let epochs = player_epochs(owner, world, (world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS));
+    let epochs = player_epochs(world, (world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS), sim_world);
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let e = i64::from(epoch);
         if e > l.state.epoch[i] {
@@ -351,7 +356,7 @@ pub fn ee_game_log_tick(
     }
     if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
-        sample(owner, &mut l, world, time, &epochs);
+        sample(owner, &mut l, world, time, &epochs, sim_world);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
         l.state.ended = true;
         return;
@@ -360,7 +365,7 @@ pub fn ee_game_log_tick(
         return;
     }
     if time >= l.state.next_sample {
-        sample(owner, &mut l, world, time, &epochs);
+        sample(owner, &mut l, world, time, &epochs, sim_world);
         l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
 }

@@ -132,15 +132,23 @@ mod screens_sys {
         let _ = g;
         fwd!(crate::screens::editor_groups_ffi::unit_parts(g))
     }
-    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32) {
+    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let _ = (g, slot, x, y);
-        fwd!(crate::screens::editor_groups_ffi::dispatch(g, slot, x, y))
+        fwd!(crate::screens::editor_groups_ffi::dispatch(g, slot, x, y, sim_world))
     }
-    pub fn ee_screens_sets_call(tab: usize, what: u32, a: u32, x: f32, y: f32, p: usize) {
+    pub fn ee_screens_sets_call(
+        tab: usize,
+        what: u32,
+        a: u32,
+        x: f32,
+        y: f32,
+        p: usize,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = (tab, what, a, x, y, p);
         fwd!({
             if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
-                tab.call(what, a, x, y);
+                tab.call(what, a, x, y, sim_world);
             }
         })
     }
@@ -152,24 +160,32 @@ mod screens_sys {
             }
         })
     }
-    pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
+    pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         let _ = (tab, k, what, a, b);
-        fwd!(crate::screens::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b)))
+        fwd!(crate::screens::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b, sim_world)))
     }
-    pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32) {
+    pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
         let _ = (tab, k, slot, x, y);
         fwd!({
             if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
-                tab.sub_call(k, slot, x, y);
+                tab.sub_call(k, slot, x, y, sim_world);
             }
         })
     }
-    pub fn ee_screens_seun_call(tab: usize, what: u32, a: i32, x: f32, y: f32, p: usize) {
+    pub fn ee_screens_seun_call(
+        tab: usize,
+        what: u32,
+        a: i32,
+        x: f32,
+        y: f32,
+        p: usize,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = (tab, what, a, x, y, p);
         fwd!({
             use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
             if let Some(event) = UnitEvent::decode(what, a != 0, [x, y], p) {
-                send_unit_event(tab, event);
+                send_unit_event(tab, event, sim_world);
             }
         })
     }
@@ -202,10 +218,10 @@ mod screens_sys {
         }
         crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
     }
-    pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32) {
+    pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32, sim_world: &mut ee_sim::World) {
         let _ = (action, x, y);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y);
+            crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y, sim_world);
         })
     }
     pub fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: &[[f32; 4]; 4], animation: i32) {
@@ -214,33 +230,47 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
         })
     }
-    pub fn ee_screens_sew_rotate(action: usize, yaw: f32) {
+    pub fn ee_screens_sew_rotate(action: usize, yaw: f32, sim_world: &mut ee_sim::World) {
         let _ = (action, yaw);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw);
+            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw, sim_world);
         })
     }
     pub(crate) fn ee_screens_sew_pick_up(
         action: usize,
         id: u32,
         session: crate::gamecpp::ghost_preview::PlacementOwner,
+        sim_world: &mut ee_sim::World,
     ) {
         let _ = (action, id, &session);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session);
+            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session, sim_world);
         })
     }
-    pub(crate) fn ee_screens_sew_put_down(action: usize, session: crate::gamecpp::ghost_preview::PlacementOwner) {
+    pub(crate) fn ee_screens_sew_put_down(
+        action: usize,
+        session: crate::gamecpp::ghost_preview::PlacementOwner,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = session;
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a, session);
+            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a, session, sim_world);
         })
     }
-    pub fn ee_screens_sew_wall(action: usize, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
+    pub fn ee_screens_sew_wall(
+        action: usize,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        player: i32,
+        technology: i32,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = (action, x0, y0, x1, y1, player, technology);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology);
+            crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology, sim_world);
         })
     }
     pub(crate) fn ee_screens_sew_gate(
@@ -251,32 +281,36 @@ mod screens_sys {
         technology: i32,
         direction: i32,
         session: crate::gamecpp::ghost_preview::PlacementOwner,
+        sim_world: &mut ee_sim::World,
     ) -> u8 {
         let _ = session;
         let _ = (action, x, y, player, technology, direction);
         fwd!(sew_ref(action).map_or(0, |a| {
-            crate::screens::editor_whole_ffi::ee_screens_sew_gate(&a, x, y, player, technology, direction, session)
+            crate::screens::editor_whole_ffi::ee_screens_sew_gate(
+                &a, x, y, player, technology, direction, session, sim_world,
+            )
         }))
     }
     pub(crate) fn ee_screens_sew_place_unit(
         action: usize,
         player: i32,
         session: crate::gamecpp::ghost_preview::PlacementOwner,
+        sim_world: &mut ee_sim::World,
     ) -> u8 {
         let _ = session;
         let _ = (action, player);
         fwd!(sew_ref(action)
-            .map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session)))
+            .map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session, sim_world)))
     }
-    pub fn ee_screens_sew_cancel(action: usize) {
+    pub fn ee_screens_sew_cancel(action: usize, sim_world: &mut ee_sim::World) {
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_cancel(&a);
+            crate::screens::editor_whole_ffi::ee_screens_sew_cancel(&a, sim_world);
         })
     }
-    pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+    pub fn ee_screens_cb_civilization_query(what: u32, index: u32, sim_world: &mut ee_sim::World) -> i64 {
         let _ = (what, index);
-        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_query(what, index))
+        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_query(what, index, sim_world))
     }
     pub fn ee_screens_cb_civilization_name(out: &mut [u8]) -> usize {
         let _ = &out;
@@ -289,9 +323,9 @@ mod screens_sys {
     pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::screens::editor_terrain::TerrainTab>> {
         fwd!(crate::screens::editor_terrain_ffi::active_tab())
     }
-    pub(crate) fn pick_terrain(row: u32, colour: bool) {
+    pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
         let _ = (row, colour);
-        fwd!(crate::screens::editor_terrain_ffi::pick_terrain(row, colour))
+        fwd!(crate::screens::editor_terrain_ffi::pick_terrain(row, colour, sim_world))
     }
     pub(crate) fn terrain_mode(mode: crate::screens::editor_terrain::TerrainPaintMode) {
         let _ = mode;
@@ -313,8 +347,8 @@ mod screens_sys {
         let _ = name;
         fwd!(crate::screens::editor_map_ffi::select_elevation_file(name))
     }
-    pub(crate) fn create_map() {
-        fwd!(crate::screens::editor_map_ffi::create_from_model())
+    pub(crate) fn create_map(sim_world: &mut ee_sim::World) {
+        fwd!(crate::screens::editor_map_ffi::create_from_model(sim_world))
     }
     pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
         let _ = tool;
@@ -324,20 +358,23 @@ mod screens_sys {
         let _ = (tool, value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
-    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode) {
+    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode, sim_world: &mut ee_sim::World) {
         let _ = mode;
-        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
+        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode, sim_world))
     }
-    pub(crate) fn select_tech_filter(filter: crate::screens::editor_players::TechFilter) {
+    pub(crate) fn select_tech_filter(
+        filter: crate::screens::editor_players::TechFilter,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = filter;
-        fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter))
+        fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter, sim_world))
     }
-    pub(crate) fn copy_first_player_to_all() {
-        fwd!(crate::screens::ui15a_direct::copy_first_player_to_all())
+    pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
+        fwd!(crate::screens::ui15a_direct::copy_first_player_to_all(sim_world))
     }
-    pub(crate) fn move_technology(arrow: crate::screens::editor_players::TechArrow) {
+    pub(crate) fn move_technology(arrow: crate::screens::editor_players::TechArrow, sim_world: &mut ee_sim::World) {
         let _ = arrow;
-        fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
+        fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow, sim_world))
     }
     pub(crate) fn pick_civ(row: usize, index: u32) {
         let _ = (row, index);
@@ -353,9 +390,9 @@ mod screens_sys {
             .select(&mut m.player_epochs, index)))
     }
 
-    pub(crate) fn choose_player(line: usize) {
+    pub(crate) fn choose_player(line: usize, sim_world: &mut ee_sim::World) {
         let _ = line;
-        fwd!(crate::screens::editor_form_ffi::choose_player(line))
+        fwd!(crate::screens::editor_form_ffi::choose_player(line, sim_world))
     }
 
     pub(crate) fn toggle_diplomacy(control: u32) {
@@ -363,25 +400,29 @@ mod screens_sys {
         fwd!(crate::screens::editor_form_ffi::toggle_diplomacy(super::editor(), control))
     }
 
-    pub(crate) fn choose_player_count(line: usize) {
+    pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
         let _ = line;
-        fwd!(crate::screens::ui15a_direct::choose_player_count(line))
+        fwd!(crate::screens::ui15a_direct::choose_player_count(line, sim_world))
     }
-    pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
+    pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
         let _ = page;
-        fwd!(crate::screens::ui15a_direct::select_player_page(page))
+        fwd!(crate::screens::ui15a_direct::select_player_page(page, sim_world))
     }
-    pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter) {
+    pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter, sim_world: &mut ee_sim::World) {
         let _ = filter;
-        fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter))
+        fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter, sim_world))
     }
     // The script can check a palette radio and fire its refresh event in separate steps.
     pub(crate) fn check_palette(palette: crate::screens::editor_unit::UnitPalette) {
         let _ = palette;
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
     }
-    pub(crate) fn fire_palette() {
-        fwd!(crate::screens::editor_form_ffi::select_unit_palette(super::editor(), editor_snapshot().unit_palette))
+    pub(crate) fn fire_palette(sim_world: &mut ee_sim::World) {
+        fwd!(crate::screens::editor_form_ffi::select_unit_palette(
+            super::editor(),
+            editor_snapshot().unit_palette,
+            sim_world
+        ))
     }
 
     pub(crate) fn select_brush(size: u32) {
@@ -405,11 +446,11 @@ mod screens_sys {
         fwd!(super::rect(crate::screens::obj_direct::view_rect()))
     }
 
-    pub fn selected_units() -> impl Iterator<Item = usize> {
+    pub fn selected_units(sim_world: &ee_sim::World) -> impl Iterator<Item = usize> + '_ {
         #[cfg(not(test))]
         {
             use crate::screens::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count()).map(sh_editor_selected)
+            (0..sh_editor_selected_count()).map(move |i| sh_editor_selected(i, sim_world))
         }
         #[cfg(test)]
         std::iter::empty()
@@ -423,25 +464,36 @@ mod screens_sys {
         fwd!(crate::screens::editor_selt_direct::drain_editor_queue())
     }
 
-    pub fn form_call(what: u32, a: i32, p: usize, r: Option<&[f32; 4]>) -> i32 {
+    pub fn form_call(what: u32, a: i32, p: usize, r: Option<&[f32; 4]>, sim_world: &mut ee_sim::World) -> i32 {
         let _ = (what, a, p, r);
-        fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r))
+        fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r, sim_world))
     }
-    pub fn ee_screens_wall_build(wall: &Placement<EeScreensBuildWallFields>) {
+    pub fn ee_screens_wall_build(
+        owner: &'static crate::sim_world::WorldCell,
+        wall: &Placement<EeScreensBuildWallFields>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = wall;
-        fwd!(crate::screens::placement_ffi::ee_screens_wall_build(wall))
+        fwd!(crate::screens::placement_ffi::ee_screens_wall_build(owner, wall, sim_world))
     }
-    pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>) {
+    pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
         let _ = wall;
-        fwd!(crate::screens::placement_ffi::ee_screens_wall_cancel(wall))
+        fwd!(crate::screens::placement_ffi::ee_screens_wall_cancel(wall, sim_world))
     }
-    pub fn ee_screens_gate_build(gate: &Placement<EeScreensBuildGateFields>, x: f32, y: f32, direction: i32) {
+    pub fn ee_screens_gate_build(
+        owner: &'static crate::sim_world::WorldCell,
+        gate: &Placement<EeScreensBuildGateFields>,
+        x: f32,
+        y: f32,
+        direction: i32,
+        sim_world: &mut ee_sim::World,
+    ) {
         let _ = (gate, x, y, direction);
-        fwd!(crate::screens::placement_ffi::ee_screens_gate_build(gate, x, y, direction))
+        fwd!(crate::screens::placement_ffi::ee_screens_gate_build(owner, gate, x, y, direction, sim_world))
     }
-    pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>) {
+    pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
         let _ = gate;
-        fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
+        fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate, sim_world))
     }
 }
 
@@ -449,72 +501,92 @@ fn c_text(text: &[u8]) -> CString {
     CString::new(text.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).expect("no NUL")
 }
 
-fn call(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
+fn call(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64],
+    f: &[f32],
+    s: Option<&[u8]>,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(owner, op, p, &ai, &fi, s) {
+    if let Some(r) = direct(owner, op, p, &ai, &fi, s, sim_world) {
         return r;
     }
     let text = s.map(c_text);
-    scenario(owner, op, p, &ai, &fi, text.as_deref()).unwrap_or(0)
+    scenario(owner, op, p, &ai, &fi, text.as_deref(), sim_world).unwrap_or(0)
 }
 
 /// A single editor command can change the list, its generated entries and
 /// every trigger referring to them. Keep the store borrowed through remapping.
 #[track_caller]
 fn edit_lists<R>(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &'static crate::sim_world::WorldCell,
     manager: ee_sim::ids::ScenarioManagerId,
     edit: impl FnOnce(&mut ee_sim::scenario::lists::LiveLists<'_>) -> R,
+    sim_world: &mut ee_sim::World,
 ) -> R {
-    owner.update(std::panic::Location::caller(), |world| {
+    {
+        let world = &mut *sim_world;
         edit(&mut ee_sim::scenario::lists::LiveLists::in_world(world, manager))
-    })
+    }
 }
 
 /// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
 fn direct(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     op: O,
     p: usize,
     a: &[i64; 6],
     f: &[f32; 4],
     s: Option<&[u8]>,
+    sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     let _ = f;
     use ee_sim::scenario::lists;
     let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
-        O::WorldMap => gc::map::world_map() as i64,
-        O::NodeUnitPlayer => gc::records::unit_player(p) as i64,
+        O::WorldMap => gc::map::map_in(sim_world) as i64,
+        O::NodeUnitPlayer => gc::records::unit_player(p, sim_world) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
             let object = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
-            edit_lists(owner, manager(), |l| lists::index_of(l, objects, object)) as i64
+            edit_lists(owner, manager(), |l| lists::index_of(l, objects, object), sim_world) as i64
         }
         O::SmAddPendingCopy => {
             let effect = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
-            owner.update(std::panic::Location::caller(), |world| {
+            ({
+                let world = &mut *sim_world;
                 world.scenario_mut().add_pending_copy(manager(), effect)
             });
             0
         }
         O::SmSortList => {
-            edit_lists(owner, manager(), |l| lists::sort(l, lists::ScenarioElementKind::from_slot(a[0] as u32)));
+            edit_lists(
+                owner,
+                manager(),
+                |l| lists::sort(l, lists::ScenarioElementKind::from_slot(a[0] as u32)),
+                sim_world,
+            );
             0
         }
         O::SmMoveEntry => {
-            edit_lists(owner, manager(), |l| {
-                lists::move_entry(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32, a[2] != 0)
-            });
+            edit_lists(
+                owner,
+                manager(),
+                |l| lists::move_entry(l, lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32, a[2] != 0),
+                sim_world,
+            );
             0
         }
-        _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
+        _ => return crate::test_fixture::sed_direct(owner, op, p, a, f, s, sim_world),
     };
     Some(r)
 }
@@ -522,12 +594,13 @@ fn direct(
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     op: O,
     p: usize,
     a: &[i64; 6],
     f: &[f32; 4],
     s: Option<&CStr>,
+    sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     use crate::screens::editor_records::{Edit, Fields, RecordText};
     use ee_sim::ids::ScenarioElementId;
@@ -535,91 +608,92 @@ fn scenario(
     let index = a[0] as usize;
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
     let bytes = || s.map_or(&[][..], CStr::to_bytes);
-    let commit = |edit: Edit<'_>| {
-        edit.commit(owner, elem_id());
+    let commit = |edit: Edit<'_>, sim_world: &mut ee_sim::World| {
+        edit.commit(owner, elem_id(), sim_world);
         0
     };
     let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
-    let at = |list| {
-        owner.inspect(std::panic::Location::caller(), |world| {
-            world
-                .scenario()
-                .manager(mgr_id())
-                .and_then(|mgr| mgr.lists.list(list).get(a[0] as u32 as usize))
-                .map_or(0, |id| id.to_raw() as i64)
-        })
+    let at = |list, sim_world: &mut ee_sim::World| {
+        let world = &*sim_world;
+        world
+            .scenario()
+            .manager(mgr_id())
+            .and_then(|mgr| mgr.lists.list(list).get(a[0] as u32 as usize))
+            .map_or(0, |id| id.to_raw() as i64)
     };
-    let find =
-        |list| edit_lists(owner, mgr_id(), |l| lists::find(l, list, a[0] as i32)).map_or(0, |id| id.to_raw() as i64);
+    let find = |list, sim_world: &mut ee_sim::World| {
+        edit_lists(owner, mgr_id(), |l| lists::find(l, list, a[0] as i32), sim_world).map_or(0, |id| id.to_raw() as i64)
+    };
     Some(match op {
-        O::SmTimedCount | O::SmTimedEffect | O::SmTimedTime | O::SmImportErrorCount => {
-            owner.inspect(std::panic::Location::caller(), |world| {
-                let Some(mgr) = world.scenario().manager(mgr_id()) else { return 0 };
-                match op {
-                    O::SmTimedCount => mgr.timed.entries.len() as u32 as i64,
-                    O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].mEffectIndex as i64,
-                    O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].mTime as i64,
-                    _ => mgr.data.mImportErrors.items.len() as i64,
-                }
-            })
-        }
+        O::SmTimedCount | O::SmTimedEffect | O::SmTimedTime | O::SmImportErrorCount => (|world: &ee_sim::World| {
+            let Some(mgr) = world.scenario().manager(mgr_id()) else { return 0 };
+            match op {
+                O::SmTimedCount => mgr.timed.entries.len() as u32 as i64,
+                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].mEffectIndex as i64,
+                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].mTime as i64,
+                _ => mgr.data.mImportErrors.items.len() as i64,
+            }
+        })(sim_world),
         O::SmAddTimedEffect | O::SmClearImportErrors => {
-            owner.update(std::panic::Location::caller(), |world| {
+            (|world: &mut ee_sim::World| {
                 let Some(mgr) = world.scenario_mut().manager_mut(mgr_id()) else { return };
                 if op == O::SmAddTimedEffect {
                     mgr.timed.add(a[0] as i32, a[1] as u32, false);
                 } else {
                     mgr.data.mImportErrors.clear();
                 }
-            });
+            })(sim_world);
             0
         }
-        O::SmFindCondition => find(ScenarioElementKind::Conditions),
-        O::SmFindEffect => find(ScenarioElementKind::Effects),
-        O::SmFindObject => find(ScenarioElementKind::Objects),
-        O::SmGetObject => at(ScenarioElementKind::Objects),
-        O::SmGetArea => at(ScenarioElementKind::Areas),
-        O::SmNewEntry | O::SmDeleteEntry | O::SmDuplicateEntry => edit_lists(owner, mgr_id(), |l| {
-            let kind = ScenarioElementKind::from_slot(a[0] as u32);
-            match op {
-                O::SmNewEntry => {
-                    lists::new(l, kind);
+        O::SmFindCondition => find(ScenarioElementKind::Conditions, sim_world),
+        O::SmFindEffect => find(ScenarioElementKind::Effects, sim_world),
+        O::SmFindObject => find(ScenarioElementKind::Objects, sim_world),
+        O::SmGetObject => at(ScenarioElementKind::Objects, sim_world),
+        O::SmGetArea => at(ScenarioElementKind::Areas, sim_world),
+        O::SmNewEntry | O::SmDeleteEntry | O::SmDuplicateEntry => edit_lists(
+            owner,
+            mgr_id(),
+            |l| {
+                let kind = ScenarioElementKind::from_slot(a[0] as u32);
+                match op {
+                    O::SmNewEntry => {
+                        lists::new(l, kind);
+                    }
+                    O::SmDeleteEntry => return lists::delete(l, kind, a[1] as u32) as i64,
+                    _ => {
+                        lists::duplicate(l, kind, a[1] as u32);
+                    }
                 }
-                O::SmDeleteEntry => return lists::delete(l, kind, a[1] as u32) as i64,
-                _ => {
-                    lists::duplicate(l, kind, a[1] as u32);
-                }
+                0
+            },
+            sim_world,
+        ),
+        O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0), sim_world),
+        O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0), sim_world),
+        O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32), sim_world),
+        O::TriggerSetName => commit(Edit::Text(RecordText::TriggerName, bytes()), sim_world),
+        O::TriggerSetText => commit(Edit::Text(RecordText::TriggerText, bytes()), sim_world),
+        O::ConditionSetChatText => commit(Edit::Text(RecordText::ConditionChat, bytes()), sim_world),
+        O::EffectSetDescription => commit(Edit::Text(RecordText::EffectDescription, bytes()), sim_world),
+        O::EffectSetMessage => commit(Edit::Text(RecordText::EffectMessage, bytes()), sim_world),
+        O::EffectSetNewName => commit(Edit::Text(RecordText::EffectNewName, bytes()), sim_world),
+        O::EffectClearObjects => commit(Edit::Objects(&[]), sim_world),
+        O::EffectPushObject => commit(Edit::AddObject(a[0] as u32), sim_world),
+        O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => (|world: &ee_sim::World| {
+            let Some(row) = world.scenario().element(elem_id()) else { return 0 };
+            let ids = match op {
+                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.mObjects.items),
+                _ => row.as_object().map(|o| &o.mUnits.items),
+            };
+            let Some(ids) = ids else { return 0 };
+            if matches!(op, O::EffectObjectCount | O::ObjectUnitCount) {
+                ids.len() as i64
+            } else {
+                ids[index] as i64
             }
-            0
-        }),
-        O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0)),
-        O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0)),
-        O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32)),
-        O::TriggerSetName => commit(Edit::Text(RecordText::TriggerName, bytes())),
-        O::TriggerSetText => commit(Edit::Text(RecordText::TriggerText, bytes())),
-        O::ConditionSetChatText => commit(Edit::Text(RecordText::ConditionChat, bytes())),
-        O::EffectSetDescription => commit(Edit::Text(RecordText::EffectDescription, bytes())),
-        O::EffectSetMessage => commit(Edit::Text(RecordText::EffectMessage, bytes())),
-        O::EffectSetNewName => commit(Edit::Text(RecordText::EffectNewName, bytes())),
-        O::EffectClearObjects => commit(Edit::Objects(&[])),
-        O::EffectPushObject => commit(Edit::AddObject(a[0] as u32)),
-        O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => {
-            owner.inspect(std::panic::Location::caller(), |world| {
-                let Some(row) = world.scenario().element(elem_id()) else { return 0 };
-                let ids = match op {
-                    O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.mObjects.items),
-                    _ => row.as_object().map(|o| &o.mUnits.items),
-                };
-                let Some(ids) = ids else { return 0 };
-                if matches!(op, O::EffectObjectCount | O::ObjectUnitCount) {
-                    ids.len() as i64
-                } else {
-                    ids[index] as i64
-                }
-            })
-        }
+        })(sim_world),
         O::AreaSelectMode | O::AreaHasRectangle | O::AreaHasAnchor | O::AreaAnchorX | O::AreaAnchorY => {
-            let Some(fields) = Fields::read(owner, elem_id()).and_then(Fields::area) else { return Some(0) };
+            let Some(fields) = Fields::read(owner, elem_id(), sim_world).and_then(Fields::area) else { return Some(0) };
             match op {
                 O::AreaSelectMode => fields.mSelectMode as i64,
                 O::AreaHasRectangle => fields.mHasRectangle as i64,
@@ -628,26 +702,32 @@ fn scenario(
                 _ => fields.mAnchor.mY as i64,
             }
         }
-        O::AreaSetRectangle => commit(Edit::Rectangle(*f)),
-        O::AreaSetAnchor => commit(Edit::Anchor([a[0] as i32, a[1] as i32])),
+        O::AreaSetRectangle => commit(Edit::Rectangle(*f), sim_world),
+        O::AreaSetAnchor => commit(Edit::Anchor([a[0] as i32, a[1] as i32]), sim_world),
         _ => return None,
     })
 }
 
 /// Finish reading text before any fallback to another fixture operation.
-fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Option<Vec<u8>> {
+fn scenario_text(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: i64,
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
     use crate::screens::editor_records::RecordText;
     use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
     let text = match op {
         O::SmImportError | O::SmExportFileName => {
-            return owner.inspect(std::panic::Location::caller(), |world| {
+            return (|world: &ee_sim::World| {
                 let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
                 Some(if op == O::SmImportError {
                     manager.data.mImportErrors.items[a as usize].bytes_vec()
                 } else {
                     manager.data.mExportFileName.bytes_vec()
                 })
-            })
+            })(sim_world)
         }
         O::ConditionName => RecordText::ConditionName,
         O::ConditionText => RecordText::ConditionText,
@@ -663,49 +743,83 @@ fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -
         O::AreaText => RecordText::AreaText,
         _ => return None,
     };
-    text.read(owner, ScenarioElementId::from_raw(p as u64)?)
+    text.read(owner, ScenarioElementId::from_raw(p as u64)?, sim_world)
 }
 
 /// An operation with integer arguments.
-pub fn h(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64]) -> i64 {
-    call(owner, op, p, a, &[], None)
+pub fn h(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64],
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    call(owner, op, p, a, &[], None, sim_world)
 }
 
 /// An operation with integer and float arguments.
-pub fn hf(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], f: &[f32]) -> i64 {
-    call(owner, op, p, a, f, None)
+pub fn hf(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64],
+    f: &[f32],
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    call(owner, op, p, a, f, None, sim_world)
 }
 
 /// An operation with a text.
-pub fn hs(owner: &crate::sim_world::WorldCell, op: O, p: usize, s: &str) -> i64 {
-    call(owner, op, p, &[], &[], Some(s.as_bytes()))
+pub fn hs(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, s: &str, sim_world: &mut ee_sim::World) -> i64 {
+    call(owner, op, p, &[], &[], Some(s.as_bytes()), sim_world)
 }
 
 /// An operation with integer arguments and a text.
-pub fn hsa(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], s: &str) -> i64 {
-    call(owner, op, p, a, &[], Some(s.as_bytes()))
+pub fn hsa(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: &[i64],
+    s: &str,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    call(owner, op, p, a, &[], Some(s.as_bytes()), sim_world)
 }
 
 /// A text the object holds (its bytes).
-pub fn htb_s(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
-    scenario_text(owner, op, p, a)
-        .or_else(|| crate::test_fixture::sed_direct_text(owner, op, p, a, s))
+pub fn htb_s(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: i64,
+    s: Option<&str>,
+    sim_world: &ee_sim::World,
+) -> Vec<u8> {
+    scenario_text(owner, op, p, a, sim_world)
+        .or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s, sim_world))
         .unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).
-pub fn htb(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Vec<u8> {
-    htb_s(owner, op, p, a, None)
+pub fn htb(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, a: i64, sim_world: &ee_sim::World) -> Vec<u8> {
+    htb_s(owner, op, p, a, None, sim_world)
 }
 
 /// A text the object holds.
-pub fn ht(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> String {
-    String::from_utf8_lossy(&htb(owner, op, p, a)).into_owned()
+pub fn ht(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, a: i64, sim_world: &ee_sim::World) -> String {
+    String::from_utf8_lossy(&htb(owner, op, p, a, sim_world)).into_owned()
 }
 
 /// A text the host makes of `s`.
-pub fn hts(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: &str) -> String {
-    String::from_utf8_lossy(&htb_s(owner, op, p, a, Some(s))).into_owned()
+pub fn hts(
+    owner: &'static crate::sim_world::WorldCell,
+    op: O,
+    p: usize,
+    a: i64,
+    s: &str,
+    sim_world: &ee_sim::World,
+) -> String {
+    String::from_utf8_lossy(&htb_s(owner, op, p, a, Some(s), sim_world)).into_owned()
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
@@ -929,34 +1043,40 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::Brus
 }
 
 /// `TriggerCall`.
-pub fn trigger_call(what: u32, a: u32) {
-    ee_screens_sets_call(trigger_tab(), what, a, 0.0, 0.0, 0)
+pub fn trigger_call(what: u32, a: u32, sim_world: &mut ee_sim::World) {
+    ee_screens_sets_call(trigger_tab(), what, a, 0.0, 0.0, 0, sim_world)
 }
 
 /// `TriggerSubOp`.
-pub fn trigger_sub_op(k: u32, what: u32) -> u32 {
-    ee_screens_sets_sub_op(trigger_tab(), k, what, 0, 0)
+pub fn trigger_sub_op(k: u32, what: u32, sim_world: &mut ee_sim::World) -> u32 {
+    ee_screens_sets_sub_op(trigger_tab(), k, what, 0, 0, sim_world)
 }
 
 /// `TriggerSubSlot`.
-pub fn trigger_sub_slot(k: u32, slot: i32) {
-    ee_screens_sets_sub_call(trigger_tab(), k, slot, 0.0, 0.0)
+pub fn trigger_sub_slot(k: u32, slot: i32, sim_world: &mut ee_sim::World) {
+    ee_screens_sets_sub_call(trigger_tab(), k, slot, 0.0, 0.0, sim_world)
 }
 
 /// `UnitCall`.
-pub fn unit_call(what: u32) {
-    ee_screens_seun_call(unit_tab(), what, 0, 0.0, 0.0, 0)
+pub fn unit_call(what: u32, sim_world: &mut ee_sim::World) {
+    ee_screens_seun_call(unit_tab(), what, 0, 0.0, 0.0, 0, sim_world)
 }
 
 // ------------------------------------------------------------------------------------------------ the actions
 
 /// `new EESEARust(kind, object, a...)` (an EEAction*).
-pub fn sea_new(owner: &crate::sim_world::WorldCell, kind: u32, object: usize, a: &[i32]) -> usize {
+pub fn sea_new(
+    owner: &'static crate::sim_world::WorldCell,
+    kind: u32,
+    object: usize,
+    a: &[i32],
+    sim_world: &mut ee_sim::World,
+) -> usize {
     let mut v = [kind as i64, 0, 0, 0, 0];
     for (k, x) in a.iter().enumerate() {
         v[k + 1] = *x as i64;
     }
-    h(owner, O::SeaNew, object, &v) as usize
+    h(owner, O::SeaNew, object, &v, sim_world) as usize
 }
 
 /// An EESEARust action handle (passed to `ee_screens_sew_*` which reads its typed `mAction`).
@@ -965,13 +1085,13 @@ pub fn sea_action(action: usize) -> usize {
 }
 
 /// `gUserInterface->PostAction`.
-pub fn post_action(owner: &crate::sim_world::WorldCell, action: usize) {
-    h(owner, O::PostAction, action, &[]);
+pub fn post_action(owner: &'static crate::sim_world::WorldCell, action: usize, sim_world: &mut ee_sim::World) {
+    h(owner, O::PostAction, action, &[], sim_world);
 }
 
 /// An action's `Dereference`.
-pub fn deref(action: usize) {
-    gc::game_actions_cpp_host::release(action);
+pub fn deref(action: usize, sim_world: &mut ee_sim::World) {
+    gc::game_actions_cpp_host::release(action, sim_world);
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
@@ -987,8 +1107,8 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 // ------------------------------------------------------------------------------------------------ the scenario
 
 /// The scenario manager.
-pub fn sm() -> usize {
-    crate::gamecpp::records::world_fields().mScenarioManager as usize
+pub fn sm(sim_world: &ee_sim::World) -> usize {
+    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -1061,12 +1181,13 @@ pub fn spec_puts(spec: FileHandle, text: &[u8]) {
 /// The scenario manager `manager`'s trigger texts exported to (`ExportTriggerText`) or imported from
 /// (`ImportTriggerText`) an FOpen'ed spec: the export's or import's result.
 pub fn transfer_text(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     manager: usize,
     file: FileHandle,
     action: ee_sim::scenario::text_file::Action,
+    sim_world: &mut ee_sim::World,
 ) -> i64 {
-    crate::sim_world::WorldScope::with_current(|scope| {
+    crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         file.with(|file| {
             gc::scenario_text::transfer_text(
                 owner,
@@ -1074,6 +1195,7 @@ pub fn transfer_text(
                 Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
                 file.spec_mut(),
                 action,
+                sim_world,
             )
         }) as i64
     })

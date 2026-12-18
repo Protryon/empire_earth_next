@@ -78,14 +78,23 @@ impl GaHost for Replay<'_> {
         _: ee_base::math::types::GeRectangle,
         ty: i32,
         kind: u8,
+        sim_world: &mut ee_sim::World,
     ) -> usize {
         // The recorded host logged the input rectangle by its symbolic address.
         let rect = self.handles.value("rect") as usize;
         let mut i = [i64::from(kind), i64::from(ty), 0, 0, 0, 0, 0, 0];
-        self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, rect, &mut i, &mut [0.; 8]) as usize
+        self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, rect, &mut i, &mut [0.; 8], sim_world) as usize
     }
 
-    fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(
+        &mut self,
+        op: u32,
+        r: &mut EeScreensGaFields,
+        p: usize,
+        i: &mut [i64; 8],
+        f: &mut [f32; 8],
+        _sim_world: &mut ee_sim::World,
+    ) -> i64 {
         let quick_save = op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_SAVE;
         // The trace recorded the quick write on its file, which the host now reads from mFile.
         let p = if op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_WRITE {
@@ -114,12 +123,19 @@ impl GaHost for Replay<'_> {
         }
         ret
     }
-    fn editor_call(&mut self, call: GaEditorCall) -> i64 {
+    fn editor_call(&mut self, call: GaEditorCall, sim_world: &mut ee_sim::World) -> i64 {
         // The trace recorded the memory file's delete as the editor op 18 on the file.
         const DELETE_FILE: i64 = 18;
         let GaEditorCall::DeleteFile(file) = call else { return 0 };
         let mut i = [DELETE_FILE, 0, 0, 0, 0, 0, 0, 0];
-        self.op(EE_SCREENS_GA_OP_EDITOR, &mut EeScreensGaFields::zeroed(0), file.raw(), &mut i, &mut [0.0; 8])
+        self.op(
+            EE_SCREENS_GA_OP_EDITOR,
+            &mut EeScreensGaFields::zeroed(0),
+            file.raw(),
+            &mut i,
+            &mut [0.0; 8],
+            sim_world,
+        )
     }
     fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize {
         let mut got = format!("R {kind} {}", values.len());
@@ -221,7 +237,13 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
 }
 
 /// One call of the log on the record: the members it sets, then the call over the host.
-fn call(rec: &mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str) -> usize, line: &str) {
+fn call(
+    rec: &mut EeScreensGaFields,
+    host: &mut Replay<'_>,
+    lookup: impl Fn(&str) -> usize,
+    line: &str,
+    sim_world: &mut ee_sim::World,
+) {
     let a: Vec<&str> = line.split_whitespace().skip(1).collect();
     let n = |k: usize| a[k].parse::<i64>().unwrap();
     let x = |k: usize| hex(a[k]);
@@ -254,47 +276,48 @@ fn call(rec: &mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str
     }
     // Historic replays read the class bound as their first lasso operation.
     let selection_type = if (kind, a[0]) == (EE_SCREENS_GA_LASSO, "L") {
-        let count = host.op(EE_SCREENS_GA_OP_CLASS_COUNT, rec, 0, &mut [0; 8], &mut [0.; 8]);
+        let count = host.op(EE_SCREENS_GA_OP_CLASS_COUNT, rec, 0, &mut [0; 8], &mut [0.; 8], sim_world);
         lasso_type(n(6) as u32, count as usize)
     } else {
         None
     };
     let mut g = Ga::new(rec, host);
     match (kind, a[0]) {
-        (_, "V") => g.run(),
+        (_, "V") => g.run(sim_world),
         (EE_SCREENS_GA_MOUSE_CLICK, "X") => {
-            g.click_execute(x(1), x(2), n(3) != 0, n(4) as u32, n(5) != 0, x(6), n(7) != 0);
+            g.click_execute(x(1), x(2), n(3) != 0, n(4) as u32, n(5) != 0, x(6), n(7) != 0, sim_world);
         }
-        (EE_SCREENS_GA_MOUSE_CLICK, "M") => g.select_at_mouse(n(1) as u32),
+        (EE_SCREENS_GA_MOUSE_CLICK, "M") => g.select_at_mouse(n(1) as u32, sim_world),
         (EE_SCREENS_GA_LASSO, "L") => g.lasso_select(
             ee_base::math::types::GeRectangle { left: x(1), top: x(2), right: x(3), bottom: x(4) },
             n(5) as i32,
             selection_type,
             n(7) as i32,
+            sim_world,
         ),
-        (EE_SCREENS_GA_BUILD, "B") => g.build(x(1), x(2)),
-        (EE_SCREENS_GA_BUILD, "G") => g.build_gate(x(1), x(2), n(3) as i32),
-        (EE_SCREENS_GA_BUILD, "W") => g.build_wall(x(1), x(2), x(3), x(4)),
-        (EE_SCREENS_GA_CALAMITY, "C") => g.cast((x(1), x(2))),
+        (EE_SCREENS_GA_BUILD, "B") => g.build(x(1), x(2), sim_world),
+        (EE_SCREENS_GA_BUILD, "G") => g.build_gate(x(1), x(2), n(3) as i32, sim_world),
+        (EE_SCREENS_GA_BUILD, "W") => g.build_wall(x(1), x(2), x(3), x(4), sim_world),
+        (EE_SCREENS_GA_CALAMITY, "C") => g.cast((x(1), x(2)), sim_world),
         (EE_SCREENS_GA_CALAMITY, "K") => {
             // (the answer is mValid, compared with the record)
-            g.check((x(1), x(2)));
+            g.check((x(1), x(2)), sim_world);
         }
-        (EE_SCREENS_GA_CENTER_CAMERA, "L") => g.set_location(n(1) as i32, n(2) as i32),
+        (EE_SCREENS_GA_CENTER_CAMERA, "L") => g.set_location(n(1) as i32, n(2) as i32, sim_world),
         (EE_SCREENS_GA_CENTER_CAMERA, "U") => {
             let k = n(1);
-            g.set_unit(if (0..8).contains(&k) { lookup(&format!("u{k}")) } else { 0 });
+            g.set_unit(if (0..8).contains(&k) { lookup(&format!("u{k}")) } else { 0 }, sim_world);
         }
         (EE_SCREENS_GA_SCROLL, "U") => {
             // (the answer is the edge flags, compared with the record)
-            g.scroll_update((x(5), x(6)));
+            g.scroll_update((x(5), x(6)), sim_world);
         }
         _ => panic!("an unknown call {line}"),
     }
 }
 
 /// Every case of the log replayed; the number of calls.
-pub(crate) fn replay(golden: &str) -> usize {
+pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
     let lines: Vec<&str> = golden.lines().collect();
     let mut k = 0;
     let mut calls = 0;
@@ -332,7 +355,7 @@ pub(crate) fn replay(golden: &str) -> usize {
                 .collect();
             let lookup = |n: &str| units.iter().find(|(m, _)| m == n).unwrap().1;
             let mut host = Replay { lines: ops, next: 0, handles: &mut handles, case: case.clone() };
-            call(&mut r, &mut host, lookup, call_line);
+            call(&mut r, &mut host, lookup, call_line, sim_world);
             assert_eq!(host.next, host.lines.len(), "{case}: ops the log has and the call did not make");
             assert_eq!(show(&handles, &r), after[2..], "{case}: the record after");
             last = Some(after.to_string());
@@ -347,7 +370,7 @@ pub(crate) fn replay(golden: &str) -> usize {
             let mut r = load(&mut handles, &after);
             let mut host =
                 Replay { lines: lines[start..k].to_vec(), next: 0, handles: &mut handles, case: head.to_string() };
-            Ga::new(&mut r, &mut host).free();
+            Ga::new(&mut r, &mut host).free(sim_world);
             assert_eq!(host.next, host.lines.len(), "{head}: the destructor's ops");
         }
         k += 1;
@@ -359,6 +382,7 @@ pub(crate) fn replay(golden: &str) -> usize {
 /// this matrix directly. Compare all subsequent camera and order effects with the original log.
 #[test]
 fn hud_minimap_actions_replay_the_camera_and_order_effects() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::actions::MinimapAction;
     use ee_base::math::types::Ge2DPoint;
     let mut checked = 0;
@@ -380,7 +404,7 @@ fn hud_minimap_actions_replay_the_camera_and_order_effects() {
         effects.remove(apply);
         let mut handles = Handles::default();
         let mut host = Replay { lines: effects, next: 0, handles: &mut handles, case: event.into() };
-        Ga::hud_minimap(&mut host, action, [0.25, 0.0, -3.0, 0.0, 0.5, 1.0]);
+        Ga::hud_minimap(&mut host, action, [0.25, 0.0, -3.0, 0.0, 0.5, 1.0], sim_world);
         assert_eq!(host.next, host.lines.len(), "{event}");
         checked += 1;
     }

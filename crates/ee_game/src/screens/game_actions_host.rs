@@ -208,9 +208,24 @@ pub const EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST: i64 = 30611;
 
 /// The C++ cases (`ee_screenscpp_ga`): one statement each.
 pub trait GaCpp {
-    fn cpp(&mut self, key: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    fn cpp(
+        &mut self,
+        key: u32,
+        r: &mut EeScreensGaFields,
+        p: usize,
+        i: &mut [i64; 8],
+        f: &mut [f32; 8],
+        sim_world: &mut ee_sim::World,
+    ) -> i64;
     /// A file case (`EE_SCREENS_GAH_E_*` on a file): `other` is the second file (`_SAVE_INTO`'s destination).
-    fn file(&mut self, key: u32, r: &mut EeScreensGaFields, file: FileHandle, other: FileHandle) -> i64;
+    fn file(
+        &mut self,
+        key: u32,
+        r: &mut EeScreensGaFields,
+        file: FileHandle,
+        other: FileHandle,
+        sim_world: &mut ee_sim::World,
+    ) -> i64;
     /// A case that makes a file (`EE_SCREENS_GAH_E_NEW_SPEC`, `_NEW_MEMORY`).
     fn new_file(&mut self, key: u32) -> FileHandle;
 }
@@ -222,52 +237,59 @@ struct Run<'a, C: GaCpp> {
 
 impl<C: GaCpp> Run<'_, C> {
     /// A case over fresh arguments: its answer, i and f.
-    fn call(&mut self, key: u32, p: usize, args: &[i64], fl: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
+    fn call(
+        &mut self,
+        key: u32,
+        p: usize,
+        args: &[i64],
+        fl: &[f32],
+        sim_world: &mut ee_sim::World,
+    ) -> (i64, [i64; 8], [f32; 8]) {
         let mut i = [0i64; 8];
         let mut f = [0f32; 8];
         i[..args.len()].copy_from_slice(args);
         f[..fl.len()].copy_from_slice(fl);
-        let ret = self.c.cpp(key, self.r, p, &mut i, &mut f);
+        let ret = self.c.cpp(key, self.r, p, &mut i, &mut f, sim_world);
         (ret, i, f)
     }
     /// A case on `p` with i1 = `a`: its answer.
-    fn k(&mut self, key: u32, p: usize, a: i64) -> i64 {
-        self.call(key, p, &[0, a], &[]).0
+    fn k(&mut self, key: u32, p: usize, a: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.call(key, p, &[0, a], &[], sim_world).0
     }
     /// A case on `p` with i1, i2 = `a`, `b`: its answer.
-    fn k2(&mut self, key: u32, p: usize, a: i64, b: i64) -> i64 {
-        self.call(key, p, &[0, a, b], &[]).0
+    fn k2(&mut self, key: u32, p: usize, a: i64, b: i64, sim_world: &mut ee_sim::World) -> i64 {
+        self.call(key, p, &[0, a, b], &[], sim_world).0
     }
     /// A case with no arguments: its answer.
-    fn net(&mut self, key: u32) -> i64 {
-        self.k(key, 0, 0)
+    fn net(&mut self, key: u32, sim_world: &mut ee_sim::World) -> i64 {
+        self.k(key, 0, 0, sim_world)
     }
     /// A case with f0 = `x`.
-    fn set_f(&mut self, key: u32, x: f32) {
-        self.call(key, 0, &[], &[x]);
+    fn set_f(&mut self, key: u32, x: f32, sim_world: &mut ee_sim::World) {
+        self.call(key, 0, &[], &[x], sim_world);
     }
     /// The string `id` as the kept format, printed with `mText` (`game` false) or `mGameName`, as a chat log line.
-    fn chat_line(&mut self, id: i64, game: bool) {
-        self.k(EE_SCREENS_GAH_N_FORMAT, 0, id);
-        self.net(if game { EE_SCREENS_GAH_N_PRINT_GAME } else { EE_SCREENS_GAH_N_PRINT_TEXT });
-        self.net(EE_SCREENS_GAH_N_CHAT_LOG);
+    fn chat_line(&mut self, id: i64, game: bool, sim_world: &mut ee_sim::World) {
+        self.k(EE_SCREENS_GAH_N_FORMAT, 0, id, sim_world);
+        self.net(if game { EE_SCREENS_GAH_N_PRINT_GAME } else { EE_SCREENS_GAH_N_PRINT_TEXT }, sim_world);
+        self.net(EE_SCREENS_GAH_N_CHAT_LOG, sim_world);
     }
     /// `gCommunications` deleted and cleared.
-    fn delete_comms(&mut self) {
-        self.net(EE_SCREENS_GAH_N_DELETE);
-        self.net(EE_SCREENS_GAH_N_CLEAR);
+    fn delete_comms(&mut self, sim_world: &mut ee_sim::World) {
+        self.net(EE_SCREENS_GAH_N_DELETE, sim_world);
+        self.net(EE_SCREENS_GAH_N_CLEAR, sim_world);
     }
     /// A new file spec in data\Scenarios named `EEQuickSave<mName>` (`quick`) or `mFileName`.
-    fn spec(&mut self, quick: bool) -> FileHandle {
+    fn spec(&mut self, quick: bool, sim_world: &mut ee_sim::World) -> FileHandle {
         let s = self.c.new_file(EE_SCREENS_GAH_E_NEW_SPEC);
-        self.on_file(EE_SCREENS_GAH_E_SPEC_VOLUME, s);
-        self.on_file(EE_SCREENS_GAH_E_SPEC_DIRECTORY, s);
-        self.on_file(if quick { EE_SCREENS_GAH_E_SPEC_QUICK } else { EE_SCREENS_GAH_E_SPEC_FILE_NAME }, s);
+        self.on_file(EE_SCREENS_GAH_E_SPEC_VOLUME, s, sim_world);
+        self.on_file(EE_SCREENS_GAH_E_SPEC_DIRECTORY, s, sim_world);
+        self.on_file(if quick { EE_SCREENS_GAH_E_SPEC_QUICK } else { EE_SCREENS_GAH_E_SPEC_FILE_NAME }, s, sim_world);
         s
     }
     /// A file case on `file`: its answer.
-    fn on_file(&mut self, key: u32, file: FileHandle) -> i64 {
-        self.c.file(key, self.r, file, FileHandle::NULL)
+    fn on_file(&mut self, key: u32, file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+        self.c.file(key, self.r, file, FileHandle::NULL, sim_world)
     }
 }
 
@@ -280,6 +302,7 @@ pub fn ee_screens_gah_run<C: GaCpp>(
     p: usize,
     i: &mut [i64; 8],
     f: &mut [f32; 8],
+    sim_world: &mut ee_sim::World,
 ) -> i64 {
     let mut h = Run { c, r };
     let field = i[0];
@@ -287,7 +310,7 @@ pub fn ee_screens_gah_run<C: GaCpp>(
     match (op, field) {
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CENTER) => {
             // GERectangle::GetCenter over the bounds (the record's order: bottom, left, right, top)
-            let b = h.call(EE_SCREENS_GAH_G_BOUNDS, p, &[], &[]).2;
+            let b = h.call(EE_SCREENS_GAH_G_BOUNDS, p, &[], &[], sim_world).2;
             let (bottom, left, right, top) = (b[0], b[1], b[2], b[3]);
             f[0] = (right - left) * 0.5 + left;
             f[1] = (bottom - top) * 0.5 + top;
@@ -295,7 +318,7 @@ pub fn ee_screens_gah_run<C: GaCpp>(
         }
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_NEXT_EVENT) => {
             // the source (an EETileLocation: two longs) comes back in the slots from i1
-            let (found, o, _) = h.call(EE_SCREENS_GAH_P_EVENT, 0, &[], &[]);
+            let (found, o, _) = h.call(EE_SCREENS_GAH_P_EVENT, 0, &[], &[], sim_world);
             if found == 0 {
                 return 0;
             }
@@ -304,30 +327,30 @@ pub fn ee_screens_gah_run<C: GaCpp>(
         }
         (EE_SCREENS_GA_OP_FIRST_SELECTED, _) => {
             // the unit is in and out (EEGetFirstSelectedUnit's reference)
-            let (found, o, _) = h.call(EE_SCREENS_GAH_FS_CALL, 0, &[0, i[0]], &[]);
+            let (found, o, _) = h.call(EE_SCREENS_GAH_FS_CALL, 0, &[0, i[0]], &[], sim_world);
             i[0] = o[1];
             found
         }
         (EE_SCREENS_GA_OP_POINT_TILE, _) => {
             // the tile, x and y are in and out (EEPointUnitOrTileXY's references; x and y longs in their slots)
-            let (found, o, _) = h.call(EE_SCREENS_GAH_PT_CALL, 0, &[i[0], i[1], i[2], i[3]], &[f[0], f[1]]);
+            let (found, o, _) = h.call(EE_SCREENS_GAH_PT_CALL, 0, &[i[0], i[1], i[2], i[3]], &[f[0], f[1]], sim_world);
             i[1] = o[1];
             i[2] = i64::from(o[2] as i32);
             i[3] = i64::from(o[3] as i32);
             found
         }
         (EE_SCREENS_GA_OP_FARM_DROP_SITES, _) => {
-            h.net(EE_SCREENS_GAH_FD_CLEAR);
-            h.net_on(EE_SCREENS_GAH_FD_FILL, p);
-            let n = h.net(EE_SCREENS_GAH_FD_SIZE);
+            h.net(EE_SCREENS_GAH_FD_CLEAR, sim_world);
+            h.net_on(EE_SCREENS_GAH_FD_FILL, p, sim_world);
+            let n = h.net(EE_SCREENS_GAH_FD_SIZE, sim_world);
             if n == 1 {
-                i[0] = h.net(EE_SCREENS_GAH_FD_FIRST_ID);
+                i[0] = h.net(EE_SCREENS_GAH_FD_FIRST_ID, sim_world);
             }
             n
         }
         (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_CLOSEST) => {
             // the closest tile's x and y start at 0 (they are in and out: longs in the slots i1 and i2)
-            let o = h.call(EE_SCREENS_GAH_M_CLOSEST, 0, &[], &[f[0], f[1], 0.0]).1;
+            let o = h.call(EE_SCREENS_GAH_M_CLOSEST, 0, &[], &[f[0], f[1], 0.0], sim_world).1;
             i[0] = i64::from(o[1] as i32);
             i[1] = i64::from(o[2] as i32);
             0
@@ -335,97 +358,104 @@ pub fn ee_screens_gah_run<C: GaCpp>(
         (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_PLANE) => {
             // the left, right, front or back plane (any other i1: the back)
             let which = if (0..3).contains(&i[1]) { i[1] } else { 3 };
-            let plane = h.call(EE_SCREENS_GAH_M_PLANE, 0, &[0, which], &[]).2;
+            let plane = h.call(EE_SCREENS_GAH_M_PLANE, 0, &[0, which], &[], sim_world).2;
             f[..6].copy_from_slice(&plane[..6]);
             0
         }
         (EE_SCREENS_GA_OP_EFFECT, _) => {
             // the effect's handle (32 bits) comes back in i1 and goes to the next case in i2
-            let handle = h.call(EE_SCREENS_GAH_FX_CREATE, p, &[i[0]], &[f[0], f[1], f[2]]).1[1];
-            h.k2(EE_SCREENS_GAH_FX_LOCAL, 0, i[1], handle);
+            let handle = h.call(EE_SCREENS_GAH_FX_CREATE, p, &[i[0]], &[f[0], f[1], f[2]], sim_world).1[1];
+            h.k2(EE_SCREENS_GAH_FX_LOCAL, 0, i[1], handle, sim_world);
             0
         }
         (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_TILE_SIZE) => {
-            let class = h.k(EE_SCREENS_GAH_K_CLASS, 0, i[1]);
+            let class = h.k(EE_SCREENS_GAH_K_CLASS, 0, i[1], sim_world);
             if class != 0 {
-                h.net_on(EE_SCREENS_GAH_K_CLASS_TILE_SIZE, class as usize)
+                h.net_on(EE_SCREENS_GAH_K_CLASS_TILE_SIZE, class as usize, sim_world)
             } else {
                 -1
             }
         }
         (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_WORLD_POINT) => {
             let mut fl = [f[0], f[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-            h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, h.r, 0, &mut [0; 8], &mut fl);
-            h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, h.r, 0, &mut [0; 8], &mut fl);
+            h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, h.r, 0, &mut [0; 8], &mut fl, sim_world);
+            h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, h.r, 0, &mut [0; 8], &mut fl, sim_world);
             f[..3].copy_from_slice(&fl[..3]);
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOW) => {
-            h.set_f(EE_SCREENS_GAH_CAM_SET_ZOOM, 0.0);
-            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 3);
-            h.net_on(EE_SCREENS_GAH_CAM_MOVE_TO, p);
-            h.net(EE_SCREENS_GA_OP_CAMERA << 8 | EE_SCREENS_GA_CAM_CHANGED as u32);
-            h.set_f(EE_SCREENS_GAH_CAM_UPDATE, 0.0);
-            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 2);
+            h.set_f(EE_SCREENS_GAH_CAM_SET_ZOOM, 0.0, sim_world);
+            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 3, sim_world);
+            h.net_on(EE_SCREENS_GAH_CAM_MOVE_TO, p, sim_world);
+            h.net(EE_SCREENS_GA_OP_CAMERA << 8 | EE_SCREENS_GA_CAM_CHANGED as u32, sim_world);
+            h.set_f(EE_SCREENS_GAH_CAM_UPDATE, 0.0, sim_world);
+            h.k(EE_SCREENS_GAH_CAM_SET_MODE, 0, 2, sim_world);
             0
         }
         (EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_EDGES) => {
             // the edges in the record's order (bottom, left, right, top) as left, top, right, bottom
-            let e = h.call(key, 0, &[field], &[]).2;
+            let e = h.call(key, 0, &[field], &[], sim_world).2;
             f[..4].copy_from_slice(&[e[1], e[3], e[2], e[0]]);
             0
         }
-        (EE_SCREENS_GA_OP_NET, _) => net(&mut h, key, field, i, f),
-        (EE_SCREENS_GA_OP_EDITOR, _) => editor(&mut h, key, field, p, i, f),
-        _ => h.c.cpp(key, h.r, p, i, f),
+        (EE_SCREENS_GA_OP_NET, _) => net(&mut h, key, field, i, f, sim_world),
+        (EE_SCREENS_GA_OP_EDITOR, _) => editor(&mut h, key, field, p, i, f, sim_world),
+        _ => h.c.cpp(key, h.r, p, i, f, sim_world),
     }
 }
 
 impl<C: GaCpp> Run<'_, C> {
     /// A case on `p` with no arguments: its answer.
-    fn net_on(&mut self, key: u32, p: usize) -> i64 {
-        self.k(key, p, 0)
+    fn net_on(&mut self, key: u32, p: usize, sim_world: &mut ee_sim::World) -> i64 {
+        self.k(key, p, 0, sim_world)
     }
 }
 
 /// The network's compound ops (only a LAN or WON game reaches them).
-fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+fn net<C: GaCpp>(
+    h: &mut Run<'_, C>,
+    key: u32,
+    field: i64,
+    i: &mut [i64; 8],
+    f: &mut [f32; 8],
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     match field {
         EE_SCREENS_GA_N_LOBBY_REJOIN => {
-            if h.net(EE_SCREENS_GAH_N_LOBBY) != 0 {
-                h.net(EE_SCREENS_GAH_N_LOBBY_CLEAR);
-                h.net(EE_SCREENS_GAH_N_LOBBY_REJOIN);
+            if h.net(EE_SCREENS_GAH_N_LOBBY, sim_world) != 0 {
+                h.net(EE_SCREENS_GAH_N_LOBBY_CLEAR, sim_world);
+                h.net(EE_SCREENS_GAH_N_LOBBY_REJOIN, sim_world);
             }
             0
         }
         EE_SCREENS_GA_N_SHOW_STRING => {
-            h.k(EE_SCREENS_GAH_N_STRING, 0, i[1]);
-            h.k2(EE_SCREENS_GAH_N_SHOW, 0, 0, i[2]);
+            h.k(EE_SCREENS_GAH_N_STRING, 0, i[1], sim_world);
+            h.k2(EE_SCREENS_GAH_N_SHOW, 0, 0, i[2], sim_world);
             0
         }
         EE_SCREENS_GA_N_USER_PAUSE => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_PAUSE } else { EE_SCREENS_GAH_N_UNPAUSE });
-            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1]);
-            h.k(EE_SCREENS_GAH_N_SET_USER_PAUSED, 0, i[1]);
+            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_PAUSE } else { EE_SCREENS_GAH_N_UNPAUSE }, sim_world);
+            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1], sim_world);
+            h.k(EE_SCREENS_GAH_N_SET_USER_PAUSED, 0, i[1], sim_world);
             0
         }
         EE_SCREENS_GA_N_DELETE_COMMS => {
-            h.delete_comms();
+            h.delete_comms(sim_world);
             0
         }
         EE_SCREENS_GA_N_NEW_CLIENT => {
-            h.net(EE_SCREENS_GAH_N_NEW_CLIENT);
-            h.net(EE_SCREENS_GAH_N_CLIENT_START);
+            h.net(EE_SCREENS_GAH_N_NEW_CLIENT, sim_world);
+            h.net(EE_SCREENS_GAH_N_CLIENT_START, sim_world);
             0
         }
         EE_SCREENS_GA_N_NEW_SERVER => {
-            h.k(EE_SCREENS_GAH_N_NEW_SERVER, 0, i[1]);
-            h.net(EE_SCREENS_GAH_N_SERVER_START);
+            h.k(EE_SCREENS_GAH_N_NEW_SERVER, 0, i[1], sim_world);
+            h.net(EE_SCREENS_GAH_N_SERVER_START, sim_world);
             0
         }
         EE_SCREENS_GA_N_REMEMBER_HOST => {
-            h.net(EE_SCREENS_GAH_N_PLAYER_NAME);
-            h.net(EE_SCREENS_GAH_N_HOST_NAME);
+            h.net(EE_SCREENS_GAH_N_PLAYER_NAME, sim_world);
+            h.net(EE_SCREENS_GAH_N_HOST_NAME, sim_world);
             0
         }
         EE_SCREENS_GA_N_OPTIONS => {
@@ -436,32 +466,32 @@ fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: 
                 EE_SCREENS_GAH_N_OPT_NO_CHEATS,
                 EE_SCREENS_GAH_N_OPT_UNLOCK,
             ] {
-                h.net(k);
+                h.net(k, sim_world);
             }
             0
         }
         EE_SCREENS_GA_N_CONNECT_ADDRESS | EE_SCREENS_GA_N_RECONNECT => {
             if field == EE_SCREENS_GA_N_RECONNECT {
-                h.k(EE_SCREENS_GAH_N_SLEEP, 0, 7000);
-                h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false);
-                h.chat_line(EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, true);
-                h.net(EE_SCREENS_GAH_N_ADDRESS_NAME);
+                h.k(EE_SCREENS_GAH_N_SLEEP, 0, 7000, sim_world);
+                h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false, sim_world);
+                h.chat_line(EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, true, sim_world);
+                h.net(EE_SCREENS_GAH_N_ADDRESS_NAME, sim_world);
             } else {
-                h.net(EE_SCREENS_GAH_N_ADDRESS_GAME);
+                h.net(EE_SCREENS_GAH_N_ADDRESS_GAME, sim_world);
             }
-            h.net(EE_SCREENS_GAH_N_SEARCH_OFF);
-            h.net(EE_SCREENS_GAH_N_CONNECT)
+            h.net(EE_SCREENS_GAH_N_SEARCH_OFF, sim_world);
+            h.net(EE_SCREENS_GAH_N_CONNECT, sim_world)
         }
         EE_SCREENS_GA_N_REQUEST => {
-            let message = h.k(EE_SCREENS_GAH_N_NEW_REQUEST, 0, i[1]) as usize;
+            let message = h.k(EE_SCREENS_GAH_N_NEW_REQUEST, 0, i[1], sim_world) as usize;
             if i[2] != 0 {
-                h.net_on(EE_SCREENS_GAH_N_SEND_START, message);
+                h.net_on(EE_SCREENS_GAH_N_SEND_START, message, sim_world);
             }
-            h.net_on(EE_SCREENS_GAH_N_INPUT, message);
+            h.net_on(EE_SCREENS_GAH_N_INPUT, message, sim_world);
             0
         }
         EE_SCREENS_GA_N_SET_NAME => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_SIERRA_ID } else { EE_SCREENS_GAH_N_PLAYER_NAME });
+            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_SIERRA_ID } else { EE_SCREENS_GAH_N_PLAYER_NAME }, sim_world);
             0
         }
         EE_SCREENS_GA_N_MIGRATE_BEGIN => {
@@ -472,37 +502,37 @@ fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: 
                 EE_SCREENS_GAH_N_RUN_OWED,
                 EE_SCREENS_GAH_N_CLIENT_MIGRATING,
             ] {
-                h.net(k);
+                h.net(k, sim_world);
             }
             0
         }
         EE_SCREENS_GA_N_CLEAR_SELECTIONS => {
-            let players = h.net(EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_NUM_PLAYERS as u32);
+            let players = h.net(EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_NUM_PLAYERS as u32, sim_world);
             for k in 0..players {
-                h.k(EE_SCREENS_GAH_N_ACTIVE_CLEAR, 0, k);
+                h.k(EE_SCREENS_GAH_N_ACTIVE_CLEAR, 0, k, sim_world);
             }
-            h.net(EE_SCREENS_GAH_N_COPY_SELECTION);
-            h.net(EE_SCREENS_GAH_N_RESET_FAST);
+            h.net(EE_SCREENS_GAH_N_COPY_SELECTION, sim_world);
+            h.net(EE_SCREENS_GAH_N_RESET_FAST, sim_world);
             0
         }
         EE_SCREENS_GA_N_KEEP_NAME => {
             if i[2] == 0 {
-                h.k(EE_SCREENS_GAH_N_KEEP_TEXT, 0, i[1]);
+                h.k(EE_SCREENS_GAH_N_KEEP_TEXT, 0, i[1], sim_world);
             } else {
-                h.k(EE_SCREENS_GAH_N_KEEP_HUMAN, 0, i[1]);
-                h.k(EE_SCREENS_GAH_N_KEEP_GAME_NAME, 0, i[1]);
+                h.k(EE_SCREENS_GAH_N_KEEP_HUMAN, 0, i[1], sim_world);
+                h.k(EE_SCREENS_GAH_N_KEEP_GAME_NAME, 0, i[1], sim_world);
             }
             0
         }
         EE_SCREENS_GA_N_PROMOTE => {
-            h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false);
-            h.k(EE_SCREENS_GAH_N_STRING, 0, EE_SCREENS_GA_IDS_YOU_ARE_BEING_PROMOTED_TO_HOST);
-            h.net(EE_SCREENS_GAH_N_CHAT_LOG);
-            let tick = h.net(EE_SCREENS_GAH_N_CTS);
-            let current = h.net(EE_SCREENS_GAH_N_CURRENT_TICK);
-            let selection = h.net(EE_SCREENS_GAH_N_FAST_ID);
-            h.delete_comms();
-            h.k2(EE_SCREENS_GAH_N_NEW_MIGRATED, 0, tick, current);
+            h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false, sim_world);
+            h.k(EE_SCREENS_GAH_N_STRING, 0, EE_SCREENS_GA_IDS_YOU_ARE_BEING_PROMOTED_TO_HOST, sim_world);
+            h.net(EE_SCREENS_GAH_N_CHAT_LOG, sim_world);
+            let tick = h.net(EE_SCREENS_GAH_N_CTS, sim_world);
+            let current = h.net(EE_SCREENS_GAH_N_CURRENT_TICK, sim_world);
+            let selection = h.net(EE_SCREENS_GAH_N_FAST_ID, sim_world);
+            h.delete_comms(sim_world);
+            h.k2(EE_SCREENS_GAH_N_NEW_MIGRATED, 0, tick, current, sim_world);
             for k in [
                 EE_SCREENS_GAH_N_SERVER_START,
                 EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES,
@@ -510,93 +540,101 @@ fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: 
                 EE_SCREENS_GAH_N_SEND_TO_SERVER,
                 EE_SCREENS_GAH_N_SLOT_FE,
             ] {
-                h.net(k);
+                h.net(k, sim_world);
             }
-            h.k(EE_SCREENS_GAH_N_SERVER_FAST_ID, 0, selection);
-            h.net(EE_SCREENS_GAH_N_SERVER_MIGRATING);
+            h.k(EE_SCREENS_GAH_N_SERVER_FAST_ID, 0, selection, sim_world);
+            h.net(EE_SCREENS_GAH_N_SERVER_MIGRATING, sim_world);
             0
         }
         EE_SCREENS_GA_N_RECONNECT_WAIT => {
             if i[1] == 0 {
-                h.net(EE_SCREENS_GAH_N_WAIT_TIMED_OUT);
+                h.net(EE_SCREENS_GAH_N_WAIT_TIMED_OUT, sim_world);
             } else {
-                h.k(EE_SCREENS_GAH_N_WAIT_START, 0, i[1]);
+                h.k(EE_SCREENS_GAH_N_WAIT_START, 0, i[1], sim_world);
             }
             0
         }
         EE_SCREENS_GA_N_RECONNECT_REQUEST => {
-            h.net(EE_SCREENS_GAH_N_LAST_TICK);
-            h.net(EE_SCREENS_GAH_N_MY_SLOT_NONE);
-            let message = h.net(EE_SCREENS_GAH_N_NEW_RECONNECT) as usize;
-            h.net_on(EE_SCREENS_GAH_N_INPUT, message);
+            h.net(EE_SCREENS_GAH_N_LAST_TICK, sim_world);
+            h.net(EE_SCREENS_GAH_N_MY_SLOT_NONE, sim_world);
+            let message = h.net(EE_SCREENS_GAH_N_NEW_RECONNECT, sim_world) as usize;
+            h.net_on(EE_SCREENS_GAH_N_INPUT, message, sim_world);
             0
         }
-        _ => h.c.cpp(key, h.r, 0, i, f),
+        _ => h.c.cpp(key, h.r, 0, i, f, sim_world),
     }
 }
 
 /// The scenario editor's and the saved games' compound ops.
-fn editor<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+fn editor<C: GaCpp>(
+    h: &mut Run<'_, C>,
+    key: u32,
+    field: i64,
+    p: usize,
+    i: &mut [i64; 8],
+    f: &mut [f32; 8],
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     match field {
         EE_SCREENS_GA_E_APPLY_IMPROVEMENT => {
-            h.k(EE_SCREENS_GAH_E_APPLY_IMPROVEMENT, p, i[1]);
-            h.net_on(EE_SCREENS_GAH_E_SHOW_UNIT, p);
+            h.k(EE_SCREENS_GAH_E_APPLY_IMPROVEMENT, p, i[1], sim_world);
+            h.net_on(EE_SCREENS_GAH_E_SHOW_UNIT, p, sim_world);
             #[cfg(test)]
-            h.net(EE_SCREENS_GAH_E_HELP);
+            h.net(EE_SCREENS_GAH_E_HELP, sim_world);
             0
         }
         EE_SCREENS_GA_E_RESET_APPLY => {
-            h.k(EE_SCREENS_GAH_E_APPLY_CIV, 0, i[1]);
-            h.k(EE_SCREENS_GAH_E_POST406, 0, i[1]);
+            h.k(EE_SCREENS_GAH_E_APPLY_CIV, 0, i[1], sim_world);
+            h.k(EE_SCREENS_GAH_E_POST406, 0, i[1], sim_world);
             0
         }
         EE_SCREENS_GA_E_MUTE => {
-            let master = h.call(EE_SCREENS_GAH_E_MASTER, 0, &[], &[]).2[0];
-            let music = h.call(EE_SCREENS_GAH_E_MUSIC, 0, &[], &[]).2[0];
-            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, 0.0);
-            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, 0.0);
+            let master = h.call(EE_SCREENS_GAH_E_MASTER, 0, &[], &[], sim_world).2[0];
+            let music = h.call(EE_SCREENS_GAH_E_MUSIC, 0, &[], &[], sim_world).2[0];
+            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, 0.0, sim_world);
+            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, 0.0, sim_world);
             f[0] = master;
             f[1] = music;
             0
         }
         EE_SCREENS_GA_E_UNMUTE => {
-            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, f[0]);
-            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, f[1]);
-            h.net(EE_SCREENS_GAH_E_NO_OWED);
+            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, f[0], sim_world);
+            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, f[1], sim_world);
+            h.net(EE_SCREENS_GAH_E_NO_OWED, sim_world);
             0
         }
         EE_SCREENS_GA_E_SERVER_PAUSE => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_E_PAUSE } else { EE_SCREENS_GAH_E_UNPAUSE });
-            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1]);
+            h.net(if i[1] != 0 { EE_SCREENS_GAH_E_PAUSE } else { EE_SCREENS_GAH_E_UNPAUSE }, sim_world);
+            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1], sim_world);
             0
         }
         EE_SCREENS_GA_E_QUICK_LOAD => {
-            let spec = h.spec(true);
-            if h.on_file(EE_SCREENS_GAH_E_LOAD, spec) != 0 {
-                h.net(EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE_ERROR as u32);
+            let spec = h.spec(true, sim_world);
+            if h.on_file(EE_SCREENS_GAH_E_LOAD, spec, sim_world) != 0 {
+                h.net(EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE_ERROR as u32, sim_world);
             }
-            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
+            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec, sim_world);
             0
         }
         EE_SCREENS_GA_E_QUICK_SAVE => {
             let file = h.c.new_file(EE_SCREENS_GAH_E_NEW_MEMORY);
-            h.net(EE_SCREENS_GAH_E_TEXT_NAME);
-            h.on_file(EE_SCREENS_GAH_E_WRITE, file);
+            h.net(EE_SCREENS_GAH_E_TEXT_NAME, sim_world);
+            h.on_file(EE_SCREENS_GAH_E_WRITE, file, sim_world);
             h.r.mFile = (!file.is_null()).then_some(file);
             0
         }
         EE_SCREENS_GA_E_QUICK_WRITE => {
             let Some(file) = h.r.mFile else { return 0 };
-            let spec = h.spec(false);
-            h.on_file(EE_SCREENS_GAH_E_CREATE, spec);
-            if h.on_file(EE_SCREENS_GAH_E_OPEN, spec) != 0 {
-                h.c.file(EE_SCREENS_GAH_E_SAVE_INTO, h.r, file, spec);
-                h.on_file(EE_SCREENS_GAH_E_CLOSE, spec);
+            let spec = h.spec(false, sim_world);
+            h.on_file(EE_SCREENS_GAH_E_CREATE, spec, sim_world);
+            if h.on_file(EE_SCREENS_GAH_E_OPEN, spec, sim_world) != 0 {
+                h.c.file(EE_SCREENS_GAH_E_SAVE_INTO, h.r, file, spec, sim_world);
+                h.on_file(EE_SCREENS_GAH_E_CLOSE, spec, sim_world);
             }
-            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
+            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec, sim_world);
             0
         }
-        _ => h.c.cpp(key, h.r, p, i, f),
+        _ => h.c.cpp(key, h.r, p, i, f, sim_world),
     }
 }
 
@@ -613,30 +651,53 @@ mod tests {
     }
 
     impl GaCpp for Fake {
-        fn cpp(&mut self, key: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+        fn cpp(
+            &mut self,
+            key: u32,
+            _r: &mut EeScreensGaFields,
+            p: usize,
+            i: &mut [i64; 8],
+            f: &mut [f32; 8],
+            _sim_world: &mut ee_sim::World,
+        ) -> i64 {
             self.log.push((key, p, i[1], i[2]));
             if let Some((_, v)) = self.floats.iter().find(|(k, _)| *k == key) {
                 *f = *v;
             }
             self.answers.iter().find(|(k, _)| *k == key).map_or(0, |(_, v)| *v)
         }
-        fn file(&mut self, key: u32, r: &mut EeScreensGaFields, file: FileHandle, other: FileHandle) -> i64 {
+        fn file(
+            &mut self,
+            key: u32,
+            r: &mut EeScreensGaFields,
+            file: FileHandle,
+            other: FileHandle,
+            sim_world: &mut ee_sim::World,
+        ) -> i64 {
             let mut i = [0, other.raw() as i64, 0, 0, 0, 0, 0, 0];
-            self.cpp(key, r, file.raw(), &mut i, &mut [0.0; 8])
+            self.cpp(key, r, file.raw(), &mut i, &mut [0.0; 8], sim_world)
         }
         fn new_file(&mut self, key: u32) -> FileHandle {
-            let r = self.cpp(key, &mut EeScreensGaFields::zeroed(0), 0, &mut [0; 8], &mut [0.0; 8]);
+            let sim_world = &mut ee_sim::World::new();
+            let r = self.cpp(key, &mut EeScreensGaFields::zeroed(0), 0, &mut [0; 8], &mut [0.0; 8], sim_world);
             FileHandle::from_raw(r as usize)
         }
     }
 
-    fn run(fake: &mut Fake, op: u32, p: usize, i: &[i64], f: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
+    fn run(
+        fake: &mut Fake,
+        op: u32,
+        p: usize,
+        i: &[i64],
+        f: &[f32],
+        sim_world: &mut ee_sim::World,
+    ) -> (i64, [i64; 8], [f32; 8]) {
         let mut ii = [0i64; 8];
         let mut ff = [0f32; 8];
         ii[..i.len()].copy_from_slice(i);
         ff[..f.len()].copy_from_slice(f);
         let mut fields = EeScreensGaFields::zeroed(0);
-        let ret = ee_screens_gah_run(fake, op, &mut fields, p, &mut ii, &mut ff);
+        let ret = ee_screens_gah_run(fake, op, &mut fields, p, &mut ii, &mut ff, sim_world);
         (ret, ii, ff)
     }
 
@@ -646,6 +707,7 @@ mod tests {
 
     #[test]
     fn event_coordinates_keep_their_signs_in_independent_slots() {
+        let sim_world = &mut ee_sim::World::new();
         struct Event;
         impl GaCpp for Event {
             fn cpp(
@@ -655,13 +717,21 @@ mod tests {
                 _: usize,
                 i: &mut [i64; 8],
                 _: &mut [f32; 8],
+                _sim_world: &mut ee_sim::World,
             ) -> i64 {
                 assert_eq!(key, EE_SCREENS_GAH_P_EVENT);
                 i[1] = i64::from(i32::MIN);
                 i[2] = 42;
                 1
             }
-            fn file(&mut self, _: u32, _: &mut EeScreensGaFields, _: FileHandle, _: FileHandle) -> i64 {
+            fn file(
+                &mut self,
+                _: u32,
+                _: &mut EeScreensGaFields,
+                _: FileHandle,
+                _: FileHandle,
+                _sim_world: &mut ee_sim::World,
+            ) -> i64 {
                 unreachable!()
             }
             fn new_file(&mut self, _: u32) -> FileHandle {
@@ -671,98 +741,114 @@ mod tests {
         let mut fields = EeScreensGaFields::zeroed(0);
         let mut args = [0; 8];
         args[0] = EE_SCREENS_GA_P_NEXT_EVENT;
-        let found = ee_screens_gah_run(&mut Event, EE_SCREENS_GA_OP_PLAYER, &mut fields, 0, &mut args, &mut [0.0; 8]);
+        let found = ee_screens_gah_run(
+            &mut Event,
+            EE_SCREENS_GA_OP_PLAYER,
+            &mut fields,
+            0,
+            &mut args,
+            &mut [0.0; 8],
+            sim_world,
+        );
         assert_eq!(found, 1);
         assert_eq!(&args[..2], &[i64::from(i32::MIN), 42]);
     }
 
     #[test]
     fn keys_are_op_and_field() {
+        let sim_world = &mut ee_sim::World::new();
         assert_eq!(EE_SCREENS_GAH_N_LOBBY, 30 * 256 + 106);
         assert_eq!(EE_SCREENS_GAH_E_CLOSE, 31 * 256 + 125);
         let mut fake = Fake {
             answers: vec![(12 << 8 | EE_SCREENS_GA_U_ID as u32, 77), (EE_SCREENS_GA_OP_POST, 5)],
             ..Fake::default()
         };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_UNIT, 9, &[EE_SCREENS_GA_U_ID, 1], &[]).0, 77);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_UNIT, 9, &[EE_SCREENS_GA_U_ID, 1], &[], sim_world).0, 77);
         assert_eq!(fake.log[0], (12 << 8, 9, 1, 0));
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_POST, 0, &[3], &[]).0, 5);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_POST, 0, &[3], &[], sim_world).0, 5);
         assert_eq!(fake.log[1].0, EE_SCREENS_GA_OP_POST);
     }
 
     #[test]
     fn group_center_is_the_bounds_center() {
+        let sim_world = &mut ee_sim::World::new();
         // bottom 10, left 2, right 6, top 4
         let mut fake = Fake {
             floats: vec![(EE_SCREENS_GAH_G_BOUNDS, [10.0, 2.0, 6.0, 4.0, 0.0, 0.0, 0.0, 0.0])],
             ..Fake::default()
         };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[]);
+        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[], sim_world);
         assert_eq!((f[0], f[1]), (4.0, 7.0));
     }
 
     #[test]
     fn scroll_edges_in_left_top_right_bottom() {
+        let sim_world = &mut ee_sim::World::new();
         let key = EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_EDGES as u32;
         let mut fake = Fake { floats: vec![(key, [4.0, 1.0, 3.0, 2.0, 0.0, 0.0, 0.0, 0.0])], ..Fake::default() };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_SCROLL, 0, &[EE_SCREENS_GA_S_EDGES], &[]);
+        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_SCROLL, 0, &[EE_SCREENS_GA_S_EDGES], &[], sim_world);
         assert_eq!(&f[..4], &[1.0, 2.0, 3.0, 4.0]);
     }
 
     #[test]
     fn tile_unit_at_forwards_the_index_in_one_call() {
+        let sim_world = &mut ee_sim::World::new();
         let key = EE_SCREENS_GA_OP_TILE << 8 | EE_SCREENS_GA_T_UNIT_AT as u32;
         let mut fake = Fake { answers: vec![(key, 9)], ..Fake::default() };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[]).0, 9);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[], sim_world).0, 9);
         assert_eq!(fake.log, [(key, 1, 2, 0)]);
         let mut empty = Fake::default();
-        assert_eq!(run(&mut empty, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[]).0, 0);
+        assert_eq!(run(&mut empty, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[], sim_world).0, 0);
     }
 
     #[test]
     fn location_and_migration_snapshot_use_one_call_each() {
+        let sim_world = &mut ee_sim::World::new();
         let location = EE_SCREENS_GA_OP_UNIT << 8 | EE_SCREENS_GA_U_LOCATION as u32;
         let player = EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_PLAYER as u32;
         let mut fake = Fake { floats: vec![(location, [-1.25, 4.5, 0., 0., 0., 0., 0., 0.])], ..Fake::default() };
-        let (_, _, point) = run(&mut fake, EE_SCREENS_GA_OP_UNIT, 21, &[EE_SCREENS_GA_U_LOCATION, 0], &[]);
+        let (_, _, point) = run(&mut fake, EE_SCREENS_GA_OP_UNIT, 21, &[EE_SCREENS_GA_U_LOCATION, 0], &[], sim_world);
         assert_eq!(point[..2], [-1.25, 4.5]);
-        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PLAYER, 7], &[]);
+        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PLAYER, 7], &[], sim_world);
         assert_eq!(fake.log, [(location, 21, 0, 0), (player, 0, 7, 0)]);
     }
 
     #[test]
     fn map_tile_and_tech_tile_size_off_the_table() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_MAP, 0, &[EE_SCREENS_GA_M_TILE, 3, 4], &[]).0, 0);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_MAP, 0, &[EE_SCREENS_GA_M_TILE, 3, 4], &[], sim_world).0, 0);
         assert_eq!(fake.log, [(EE_SCREENS_GA_OP_MAP << 8 | EE_SCREENS_GA_M_TILE as u32, 0, 3, 4)]);
         let mut fake = Fake::default();
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[]).0, -1);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[], sim_world).0, -1);
         let mut fake = Fake {
             answers: vec![(EE_SCREENS_GAH_K_CLASS, 40), (EE_SCREENS_GAH_K_CLASS_TILE_SIZE, 3)],
             ..Fake::default()
         };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[]).0, 3);
+        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[], sim_world).0, 3);
         assert_eq!(fake.log[1], (EE_SCREENS_GAH_K_CLASS_TILE_SIZE, 40, 0, 0));
     }
 
     #[test]
     fn point_tile_round_trips_its_kept_values() {
+        let sim_world = &mut ee_sim::World::new();
         // the fake leaves the slots as they came: the tile, x and y go in and come back in one call
         let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_PT_CALL, 1)], ..Fake::default() };
-        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_POINT_TILE, 0, &[1, 7, 2, -3], &[1.0, 2.0]);
+        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_POINT_TILE, 0, &[1, 7, 2, -3], &[1.0, 2.0], sim_world);
         assert_eq!((ret, i[1], i[2], i[3]), (1, 7, 2, -3));
         assert_eq!(fake.log, [(EE_SCREENS_GAH_PT_CALL, 0, 7, 2)]);
         // the first selected unit likewise
         let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_FS_CALL, 1)], ..Fake::default() };
-        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_FIRST_SELECTED, 0, &[9], &[]);
+        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_FIRST_SELECTED, 0, &[9], &[], sim_world);
         assert_eq!((ret, i[0]), (1, 9));
         assert_eq!(fake.log, [(EE_SCREENS_GAH_FS_CALL, 0, 9, 0)]);
     }
 
     #[test]
     fn camera_follow_in_the_original_order() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        run(&mut fake, EE_SCREENS_GA_OP_CAMERA, 4, &[EE_SCREENS_GA_CAM_FOLLOW], &[]);
+        run(&mut fake, EE_SCREENS_GA_OP_CAMERA, 4, &[EE_SCREENS_GA_CAM_FOLLOW], &[], sim_world);
         assert_eq!(
             fake.log,
             [
@@ -778,6 +864,7 @@ mod tests {
 
     #[test]
     fn promote_keeps_the_ticks_and_selection() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake {
             answers: vec![
                 (EE_SCREENS_GAH_N_CTS, 11),
@@ -786,7 +873,7 @@ mod tests {
             ],
             ..Fake::default()
         };
-        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PROMOTE], &[]);
+        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PROMOTE], &[], sim_world);
         let k = keys(&fake);
         let at = |key| k.iter().position(|v| *v == key).unwrap();
         assert!(at(EE_SCREENS_GAH_N_FAST_ID) < at(EE_SCREENS_GAH_N_DELETE));
@@ -798,11 +885,12 @@ mod tests {
 
     #[test]
     fn quick_write_saves_only_when_open() {
-        let write = |fake: &mut Fake| {
+        let sim_world = &mut ee_sim::World::new();
+        let mut write = |fake: &mut Fake| {
             let mut fields = EeScreensGaFields::zeroed(0);
             fields.mFile = Some(FileHandle::from_raw(70));
             let mut i = [EE_SCREENS_GA_E_QUICK_WRITE, 0, 0, 0, 0, 0, 0, 0];
-            ee_screens_gah_run(fake, EE_SCREENS_GA_OP_EDITOR, &mut fields, 0, &mut i, &mut [0.0; 8]);
+            ee_screens_gah_run(fake, EE_SCREENS_GA_OP_EDITOR, &mut fields, 0, &mut i, &mut [0.0; 8], sim_world);
         };
         let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_E_NEW_SPEC, 60)], ..Fake::default() };
         write(&mut fake);
@@ -817,11 +905,12 @@ mod tests {
 
     #[test]
     fn mute_answers_the_volumes() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake {
             floats: vec![(EE_SCREENS_GAH_E_MASTER, [0.5; 8]), (EE_SCREENS_GAH_E_MUSIC, [0.25; 8])],
             ..Fake::default()
         };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_EDITOR, 0, &[EE_SCREENS_GA_E_MUTE], &[]);
+        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_EDITOR, 0, &[EE_SCREENS_GA_E_MUTE], &[], sim_world);
         assert_eq!((f[0], f[1]), (0.5, 0.25));
         assert_eq!(keys(&fake)[2..], [EE_SCREENS_GAH_E_SET_MASTER, EE_SCREENS_GAH_E_SET_MUSIC]);
     }

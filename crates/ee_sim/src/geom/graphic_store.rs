@@ -172,8 +172,13 @@ impl PartialEq for GraphicRequest {
 }
 
 impl GraphicRow {
-    pub(crate) fn load_media(self: Arc<Self>, owner: &dyn crate::world::game_hooks::GameWorld, load: bool) {
-        crate::world::outputs::MediaRequest::graphic(GraphicRequest { row: self, load }).submit(owner);
+    pub(crate) fn load_media(
+        self: Arc<Self>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        load: bool,
+        sim_world: &mut crate::World,
+    ) {
+        crate::world::outputs::MediaRequest::graphic(GraphicRequest { row: self, load }).submit(owner, sim_world);
     }
 }
 
@@ -538,6 +543,7 @@ mod tests {
 
     #[test]
     fn installed_mounts_keep_order_and_transforms_without_a_media_consumer() {
+        let sim_world = &mut crate::World::new();
         use super::super::model_info::{self, ModelInfo};
         let (mut model, shared) = model_info::tests::sample();
         let mut child = model.sub_models[0].clone();
@@ -575,8 +581,8 @@ mod tests {
         check();
         let owner: &dyn GameWorld = &TestOwner::default();
         let row = graphics.lookup(id).unwrap();
-        row.clone().load_media(owner, true);
-        row.clone().load_media(owner, false);
+        row.clone().load_media(owner, true, sim_world);
+        row.clone().load_media(owner, false, sim_world);
         drop(owner.update(crate::World::take_outputs));
         check();
         // A different renderer's part list cannot override either definition.
@@ -597,8 +603,8 @@ mod tests {
     fn headless_requests_keep_the_row_alive_in_order() {
         let owner: &dyn GameWorld = &TestOwner::default();
         let graphic = row();
-        graphic.clone().load_media(owner, true);
-        graphic.clone().load_media(owner, false);
+        owner.update(|sim_world| graphic.clone().load_media(owner, true, sim_world));
+        owner.update(|sim_world| graphic.clone().load_media(owner, false, sim_world));
         let batch = owner.update(crate::World::take_outputs).unwrap();
         assert_eq!(batch.len(), 2);
         for (event, loading) in batch.into_iter().zip([true, false]) {
@@ -626,13 +632,14 @@ mod tests {
                     let Output::GraphicMedia(request) = event else { panic!() };
                     self.1.lock().unwrap().push(request.load);
                     if request.load {
-                        request.row.load_media(self, false);
+                        (self as &dyn GameWorld).update(|sim_world| request.row.load_media(self, false, sim_world));
                     }
                 }
             }
         }
         let owner = Immediate(TestOwner::default(), Default::default());
-        row().load_media(&owner, true);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| row().load_media(&owner, true, sim_world));
         assert_eq!(*owner.1.lock().unwrap(), [true, false]);
     }
 }

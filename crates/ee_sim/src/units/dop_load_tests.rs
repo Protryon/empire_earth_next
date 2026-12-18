@@ -38,7 +38,7 @@ impl SaveIo for File {
     }
 }
 impl Restore for File {
-    fn edit(&mut self, edit: UnitEdit) {
+    fn edit(&mut self, edit: UnitEdit, _sim_world: &mut crate::World) {
         edit.apply(self.unit());
     }
 }
@@ -79,23 +79,25 @@ fn the_id_lists_carry_the_value_through() {
 
 #[test]
 fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
+    let sim_world = &mut crate::World::new();
     let mut f = File { data: [3, 7].into(), ..Default::default() };
     let mut value = 4;
-    assert_eq!(held_units(&mut f, &mut value), (1, true));
+    assert_eq!(held_units(&mut f, &mut value, sim_world), (1, true));
     let ids = &f.unit().pending_load_refs().unwrap().held_units;
     assert_eq!(ids.len(), 3);
     assert_eq!(&ids[..2], &[7, 7]);
     f.data = [1].into();
-    assert_eq!(held_units(&mut f, &mut value), (1, false));
+    assert_eq!(held_units(&mut f, &mut value, sim_world), (1, false));
     assert_eq!(f.unit().pending_load_refs().unwrap().held_units, [7]);
 }
 
 #[test]
 fn the_unit_variables_go_to_their_slots() {
+    let sim_world = &mut crate::World::new();
     let mut f = File { data: [2, 30, 31].into(), ..Default::default() };
     f.unit().complex.mUnitVariables = vec![0, 0, 9];
     let mut state = 0;
-    assert_eq!(unit_variables(&mut f, &mut state), 0);
+    assert_eq!(unit_variables(&mut f, &mut state, sim_world), 0);
     assert_eq!(state, 31);
     assert_eq!(f.unit().complex.mUnitVariables, [30, 31, 9]);
 }
@@ -163,36 +165,55 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         }
     };
     restore(0, s.clone(), Box::new(|_| panic!("stale unit")));
-    assert!(with_unit_in(owner, unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());
+    assert!(owner
+        .update(|sim_world| with_unit_in(owner, unit, |u| u.complex.mIgnoredTargets.is_empty(), sim_world))
+        .unwrap());
     restore(
         unit,
         s.clone(),
         Box::new(move |owner| {
             // Model lookup can re-enter after the scalar and list edits.
-            with_unit_in(owner, unit, |u| assert_eq!(u.physical_model.frame, 33)).unwrap();
+            owner
+                .inspect(|world| with_unit_in(owner, unit, |u| assert_eq!(u.physical_model.frame, 33), world))
+                .unwrap();
             1
         }),
     );
-    with_unit_in(owner, unit, |u| {
-        let x = &u.complex;
-        assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
-        assert_eq!(
-            (x.mPushVelocityX, x.mPushVelocityY, x.mF24C, x.mAIState, x.mNextTriggerTime),
-            (-1., 0.5, 7., 7, 981)
-        );
-        assert_eq!(
-            (x.mFlightTime, x.mRottingAwayTime, x.mCurrentResearch, x.mLastHitPoints, x.mGarrisonCount, x.mPower),
-            (-5, 6, -2, 321, 4, 11)
-        );
-        let target = &x.mIgnoredTargets[0];
-        assert_eq!(
-            (target.mTileX, target.mTileY, target.mFromX, target.mFromY, target.mUnitID, target.mTime),
-            (1, 2, 3, 4, u32::MAX, 6)
-        );
-        assert_eq!(x.mBoundedPathTiles, [EeUnitsTilePoint { mX: 5, mY: -9 }]);
-        assert_eq!(x.mTurretAngles, [0.25, 4.]);
-    })
-    .unwrap();
+    owner
+        .update(|sim_world| {
+            with_unit_in(
+                owner,
+                unit,
+                |u| {
+                    let x = &u.complex;
+                    assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
+                    assert_eq!(
+                        (x.mPushVelocityX, x.mPushVelocityY, x.mF24C, x.mAIState, x.mNextTriggerTime),
+                        (-1., 0.5, 7., 7, 981)
+                    );
+                    assert_eq!(
+                        (
+                            x.mFlightTime,
+                            x.mRottingAwayTime,
+                            x.mCurrentResearch,
+                            x.mLastHitPoints,
+                            x.mGarrisonCount,
+                            x.mPower
+                        ),
+                        (-5, 6, -2, 321, 4, 11)
+                    );
+                    let target = &x.mIgnoredTargets[0];
+                    assert_eq!(
+                        (target.mTileX, target.mTileY, target.mFromX, target.mFromY, target.mUnitID, target.mTime),
+                        (1, 2, 3, 4, u32::MAX, 6)
+                    );
+                    assert_eq!(x.mBoundedPathTiles, [EeUnitsTilePoint { mX: 5, mY: -9 }]);
+                    assert_eq!(x.mTurretAngles, [0.25, 4.]);
+                },
+                sim_world,
+            )
+        })
+        .unwrap();
     s.running = false;
     s.frame = 0;
     s.power = 0;
@@ -200,12 +221,20 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     s.bounded_path_tiles.clear();
     s.turret_angles.push(1.25);
     restore(unit, s, Box::new(|_| 3));
-    with_unit_in(owner, unit, |u| {
-        assert_eq!((u.physical_model.frame, u.complex.mPower), (33, 11));
-        assert!(u.complex.mIgnoredTargets.is_empty() && u.complex.mBoundedPathTiles.is_empty());
-        assert_eq!(u.complex.mTurretAngles, [0.25, 0.75]);
-    })
-    .unwrap();
+    owner
+        .update(|sim_world| {
+            with_unit_in(
+                owner,
+                unit,
+                |u| {
+                    assert_eq!((u.physical_model.frame, u.complex.mPower), (33, 11));
+                    assert!(u.complex.mIgnoredTargets.is_empty() && u.complex.mBoundedPathTiles.is_empty());
+                    assert_eq!(u.complex.mTurretAngles, [0.25, 0.75]);
+                },
+                sim_world,
+            )
+        })
+        .unwrap();
 }
 
 #[test]

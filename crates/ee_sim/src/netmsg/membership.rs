@@ -127,8 +127,8 @@ impl AcceptedSelection {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.into_pass().apply(owner);
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        self.into_pass().apply(owner, sim_world);
     }
 
     #[cfg(not(test))]
@@ -173,7 +173,11 @@ impl SelectionPass {
 
 #[cfg(not(test))]
 impl SelectionStep {
-    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<SelectionPass> {
+    pub(super) fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<SelectionPass> {
         use crate::units::{
             group_host::GameGroups,
             group_obj::{self, G},
@@ -183,13 +187,13 @@ impl SelectionStep {
         let mut groups = GameGroups::for_owner(owner);
         let Selection { player, active, saved, passes, .. } = selection;
         match action {
-            Action::Clear => group_obj::clear(&mut groups, active as G),
-            Action::Publish(after) => after.finish(&mut groups, active as G),
+            Action::Clear => group_obj::clear(&mut groups, active as G, sim_world),
+            Action::Publish(after) => after.finish(&mut groups, active as G, sim_world),
             Action::Toggle { id, remove } => {
                 if remove {
-                    selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32));
+                    selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32), sim_world);
                 } else {
-                    selection::add_unit_to_selected(&mut groups, player, i64::from(id), true);
+                    selection::add_unit_to_selected(&mut groups, player, i64::from(id), true, sim_world);
                 }
                 if selection.index == passes as usize {
                     return None;
@@ -197,23 +201,33 @@ impl SelectionStep {
             }
             Action::Once => {
                 match input.edit {
-                    Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids),
-                    Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false),
+                    Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids, sim_world),
+                    Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false, sim_world),
                     Edit::Toggle(ids) => {
                         for _ in 0..passes {
-                            selection::add_units(&mut groups, player, &ids, true)
+                            selection::add_units(&mut groups, player, &ids, true, sim_world)
                         }
                     }
-                    Edit::AddOne(id) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
-                    Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
-                    Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
-                    Edit::Clear => player_body::unselect_all_units(&mut groups, player),
-                    Edit::ClearSaved(index) => player_body::clear_saved_group(&mut groups, player, i32::from(index)),
-                    Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active as G, saved as G, true),
-                    Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
+                    Edit::AddOne(id) => {
+                        selection::add_unit_to_selected(&mut groups, player, i64::from(id), true, sim_world)
+                    }
+                    Edit::Remove(id) => {
+                        selection::remove_unit_from_selected(&mut groups, player, i64::from(id), sim_world)
+                    }
+                    Edit::Select(id) => {
+                        selection::select_unit(&mut groups, player, i64::from(id), true, true, sim_world)
+                    }
+                    Edit::Clear => player_body::unselect_all_units(&mut groups, player, sim_world),
+                    Edit::ClearSaved(index) => {
+                        player_body::clear_saved_group(&mut groups, player, i32::from(index), sim_world)
+                    }
+                    Edit::Recall { .. } => {
+                        group_obj::select_saved_group(&mut groups, active as G, saved as G, true, sim_world)
+                    }
+                    Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G, sim_world),
                     Edit::Patrol(_) => {
                         for point in selection.points {
-                            if !selection::try_select_unit(&mut groups, player, point, true) {
+                            if !selection::try_select_unit(&mut groups, player, point, true, sim_world) {
                                 break;
                             }
                         }

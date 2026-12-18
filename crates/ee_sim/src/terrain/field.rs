@@ -49,9 +49,18 @@ fn quantized(v: GeVector) -> Option<&'static GeVector> {
     q
 }
 
+/// Tile bounds and row count from a single rendered frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VisibleWindow {
+    pub origin: (u32, u32),
+    pub size: (u32, u32),
+    pub rows: u32,
+}
+
 /// Last frame's terrain visibility statistics published by the renderer for ambient audio and UI reads.
 #[derive(Debug, Default)]
 struct VisibilityStats {
+    window: parking_lot::RwLock<VisibleWindow>,
     num_visible_tiles: AtomicU32,
     visible_water_bits: AtomicU32,
     visible_space_bits: AtomicU32,
@@ -67,6 +76,8 @@ pub struct TerrainField {
     planes: [Ge3DPlane; 4],
     /// left, top, right, bottom: x + y, y - x, x + y, x - y on each edge
     edges: [i32; 4],
+    // Terrain and minimap sample the same map-local vertex palette.
+    color_table: Box<[[f32; 3]; 256]>,
     color_sets: Vec<Vec<u32>>,
     fractal: Option<Fractal>,
     fractal_seed: u32,
@@ -103,6 +114,7 @@ impl Default for TerrainField {
             tile_rows: Vec::new(),
             planes,
             edges: [0; 4],
+            color_table: Box::new([[1.0; 3]; 256]),
             color_sets: Vec::new(),
             fractal: None,
             fractal_seed: 0,
@@ -119,6 +131,18 @@ impl Default for TerrainField {
 }
 
 impl TerrainField {
+    /// `SetColorTable(colors)`: up to 256 colours, the rest white.
+    pub fn set_color_table(&mut self, colors: &[[f32; 3]]) {
+        for (i, slot) in self.color_table.iter_mut().enumerate() {
+            *slot = colors.get(i).copied().unwrap_or([1.0; 3]);
+        }
+    }
+
+    /// `GetVertexColor(x, y)`: the colour table's entry of the terrain point's index.
+    pub fn vertex_color(&self, x: u32, y: u32) -> [f32; 3] {
+        self.color_table[self.point(x, y).color_table_index as usize]
+    }
+
     /// Empty terrain with a 64 x 64 colour fractal using the caller's visual seed.
     pub fn new(seed: u32) -> Self {
         let mut field = Self { fractal: Some(Fractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
@@ -493,6 +517,14 @@ impl TerrainField {
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.
     pub fn save(&self, io: &mut impl FieldIo) -> ee_base::fs::Result<()> {
         mesh::save(io, &self.view(), (self.playable_width, self.playable_height), self.fractal_seed)
+    }
+
+    pub fn set_visible_window(&self, window: VisibleWindow) {
+        *self.visibility.window.write() = window;
+    }
+
+    pub fn visible_window(&self) -> VisibleWindow {
+        *self.visibility.window.read()
     }
 
     /// Publishes the last frame's visible tile count from the renderer.

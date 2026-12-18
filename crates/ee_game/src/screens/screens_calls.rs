@@ -54,20 +54,30 @@ use crate::screens::settings_form::{
 };
 
 /// The case of `op` (its C++ arguments a..d), `None` for an op that is not here.
-pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32, cc: u32, _d: u32) -> Option<u32> {
+pub(crate) fn call<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    op: u32,
+    a: u32,
+    b: u32,
+    cc: u32,
+    _d: u32,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) -> Option<u32> {
     let float = f32::from_bits;
     Some(match op {
         // the hot keys' (hot_keys.rs): the current player's
         EE_SCREENS_GAME_HK_UPDATE_SELECTION => {
-            c.sc_hk_update_selection();
+            c.sc_hk_update_selection(sim_world, world_cell);
             0
         }
         EE_SCREENS_GAME_HK_RESET_SAVED => {
-            c.sc_hk_reset_saved();
+            c.sc_hk_reset_saved(sim_world);
             0
         }
         EE_SCREENS_OP_HK_GROUP_BUTTON => {
-            crate::screens::shells_saved::refresh(c, a, true, crate::iced_ui::hud_model::record_saved_group);
+            crate::screens::shells_saved::refresh(c, a, true, crate::iced_ui::hud_model::record_saved_group, sim_world);
             0
         }
         EE_SCREENS_GAME_HK_SHIFT => c.key_shift_value() as u32,
@@ -79,11 +89,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         // the main game form's (main_game.rs)
         EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS => {
-            c.sc_mg_clear_gate_ghosts(form);
+            c.sc_mg_clear_gate_ghosts(form, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_UI_STATE => {
-            c.sc_mg_set_ui_state(form, a as i32);
+            c.sc_mg_set_ui_state(form, a as i32, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
@@ -92,7 +102,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => c.sc_mg_show_dialog(),
         EE_SCREENS_GAME_MG_ENTITY_GROUP => {
-            c.sc_mg_entity_group(form, a);
+            c.sc_mg_entity_group(form, a, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_HIDDEN_MODE => {
@@ -101,22 +111,22 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED => {
             // every unit of the world's list: a complex one that can hide marked moved
-            let mut unit = c.sc_units_first();
+            let mut unit = c.sc_units_first(sim_world);
             while unit != 0 {
-                let complex = c.sc_unit_complex(unit);
-                if complex != 0 && c.sc_complex_can_be_hidden(complex) {
-                    c.sc_complex_mark_moved(complex);
+                let complex = c.sc_unit_complex(unit, sim_world);
+                if complex != 0 && c.sc_complex_can_be_hidden(complex, sim_world) {
+                    c.sc_complex_mark_moved(complex, sim_world);
                 }
-                unit = c.sc_unit_next(unit);
+                unit = c.sc_unit_next(unit, sim_world);
             }
             0
         }
         EE_SCREENS_GAME_MG_SET_CAMERA_MODE => {
-            c.sc_mg_set_camera_mode(a);
+            c.sc_mg_set_camera_mode(a, sim_world, world_cell);
             0
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
-            c.sc_mg_zoom_style();
+            c.sc_mg_zoom_style(sim_world);
             0
         }
         // the camera's (camera.rs): the mouse's axes, the world's camera
@@ -162,20 +172,20 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         EE_SCREENS_GAME_DSU_SOUND => {
             c.sc_dsu_unit_clear();
             c.sc_dsu_clear();
-            if !c.sc_dsu_first_selected() || !c.sc_dsu_has_complex() {
+            if !c.sc_dsu_first_selected(sim_world) || !c.sc_dsu_has_complex(sim_world) {
                 return Some(0);
             }
             match a {
-                1 => c.sc_dsu_sound1(),
-                2 => c.sc_dsu_sound2(),
-                3 => c.sc_dsu_sound3(),
-                4 => c.sc_dsu_sound4(),
-                5 => c.sc_dsu_sound5(),
-                6 => c.sc_dsu_sound6(),
-                7 => c.sc_dsu_sound7(),
-                8 => c.sc_dsu_sound8(),
-                9 => c.sc_dsu_sound9(),
-                10 => c.sc_dsu_sound10(),
+                1 => c.sc_dsu_sound1(sim_world),
+                2 => c.sc_dsu_sound2(sim_world),
+                3 => c.sc_dsu_sound3(sim_world),
+                4 => c.sc_dsu_sound4(sim_world),
+                5 => c.sc_dsu_sound5(sim_world),
+                6 => c.sc_dsu_sound6(sim_world),
+                7 => c.sc_dsu_sound7(sim_world),
+                8 => c.sc_dsu_sound8(sim_world),
+                9 => c.sc_dsu_sound9(sim_world),
+                10 => c.sc_dsu_sound10(sim_world),
                 _ => {}
             }
             if c.sc_dsu_has_sound() {
@@ -207,17 +217,17 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sc_send_start_loading(a as u8, b as i32);
             0
         }
-        _ => return root(c, op, a, b),
+        _ => return root(c, op, a, b, sim_world),
     })
 }
 
 /// The original `ee_screenscpp_call`'s own cases (the toolkit's and the game's calls on the event's form; a posted
 /// event runs with no form: the game's manager), `None` for an op that is not here.
-fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
+fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
     let float = f32::from_bits;
     Some(match op {
         EE_SCREENS_OP_RESIZE_MENU => {
-            c.rc_resize_menu();
+            c.rc_resize_menu(sim_world);
             0
         }
         EE_SCREENS_OP_SRAND_TIME => {
@@ -277,9 +287,9 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
         EE_SCREENS_GAME_DELETE_EDITOR | EE_SCREENS_GAME_CREATE_EDITOR | EE_SCREENS_GAME_START_EDITOR => {
             let manager = c.tp_ui_manager();
             match op {
-                EE_SCREENS_GAME_DELETE_EDITOR => c.rc_delete_editor(manager),
-                EE_SCREENS_GAME_CREATE_EDITOR => c.rc_create_editor(manager),
-                _ => c.rc_start_editor(manager),
+                EE_SCREENS_GAME_DELETE_EDITOR => c.rc_delete_editor(manager, sim_world),
+                EE_SCREENS_GAME_CREATE_EDITOR => c.rc_create_editor(manager, sim_world),
+                _ => c.rc_start_editor(manager, sim_world),
             }
             0
         }
@@ -288,11 +298,11 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
             0
         }
         EE_SCREENS_GAME_LOBBY_END => {
-            c.lobby_options_write_unlock();
+            c.lobby_options_write_unlock(sim_world);
             0
         }
         EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => {
-            c.rc_show_single_player();
+            c.rc_show_single_player(sim_world);
             0
         }
         EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN => {
@@ -301,18 +311,18 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
         }
         // the load and save screens' (save_load.rs)
         EE_SCREENS_GAME_SAVE_SEND => {
-            c.rc_save_send();
+            c.rc_save_send(sim_world);
             0
         }
         EE_SCREENS_GAME_SAVE_POST => {
-            c.rc_save_post();
+            c.rc_save_post(sim_world);
             0
         }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
             // Opening Play Scenario queues a server pause. Cancel can reactivate the
             // HUD before that request takes effect, when Activate still sees a running
             // game. Queue the matching resume in order, preserving an explicit F3 pause.
-            if !c.mf_user_paused() {
+            if !c.mf_user_paused(sim_world) {
                 c.world_pause(false);
             }
             c.rc_open_saved_main_form();
@@ -338,12 +348,12 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
             0
         }
         EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM => {
-            c.rc_campaign_update_checksum();
+            c.rc_campaign_update_checksum(sim_world);
             0
         }
         // the lobby's and its load screens' (lobby_form.rs)
         EE_SCREENS_GAME_LE_SET_OPTION => {
-            c.lobby_set_option(a, b as i32 as i64);
+            c.lobby_set_option(a, b as i32 as i64, sim_world);
             0
         }
         EE_SCREENS_GAME_LE_DISCONNECT => {
@@ -351,7 +361,7 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
             0
         }
         EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS => {
-            c.rc_le_save_last_options();
+            c.rc_le_save_last_options(sim_world);
             0
         }
         EE_SCREENS_GAME_LE_RULE => c.rc_le_rule(a, b),
@@ -361,11 +371,11 @@ fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
             0
         }
         EE_SCREENS_GAME_GO_BRIEFING => {
-            crate::screens::ui_helpers::display_scenario_intro(c);
+            crate::screens::ui_helpers::display_scenario_intro(c, sim_world);
             0
         }
         EE_SCREENS_GAME_GO_EXIT => {
-            c.rc_go_exit();
+            c.rc_go_exit(sim_world);
             0
         }
         _ => return None,
@@ -377,16 +387,17 @@ mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
 
-    fn run(f: &mut Fake, op: u32, a: u32, b: u32, cc: u32) -> Option<u32> {
-        call(f, 0x10, op, a, b, cc, 0)
+    fn run(f: &mut Fake, op: u32, a: u32, b: u32, cc: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+        call(f, 0x10, op, a, b, cc, 0, sim_world, crate::sim_world::cell())
     }
 
     #[test]
     fn the_hidden_units_are_marked_along_the_world_list() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("sc_units_first", &[1]).answer("sc_unit_next", &[2, 3, 0]);
         f.answer("sc_unit_complex", &[0x11, 0, 0x13]).answer("sc_complex_can_be_hidden", &[1, 0]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, 0, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, 0, 0, 0, sim_world), Some(0));
         assert_eq!(
             f.calls(),
             "sc_units_first()\nsc_unit_complex(1)\nsc_complex_can_be_hidden(17)\nsc_complex_mark_moved(17)\n\
@@ -397,40 +408,43 @@ mod tests {
 
     #[test]
     fn the_mouse_axes_and_the_camera_take_their_floats_as_bits() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("sc_mouse_entity_present", &[1]).answer("sc_mouse_entity_normalized", &[-1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_PRESENT, 2, 0, 0), Some(1));
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_VALUE, 3, 1, 0), Some(u32::MAX));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_PRESENT, 2, 0, 0, sim_world), Some(1));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_MOUSE_VALUE, 3, 1, 0, sim_world), Some(u32::MAX));
         let calls = f.calls();
         assert!(calls.starts_with("sc_mouse_entity_clear()\nsc_mouse_entity_load(2)\nsc_mouse_entity_present()"));
         assert!(calls.contains("sc_mouse_entity_load(3)\nsc_mouse_entity_normalized()"));
         let mut f = Fake::default();
         f.answer("sc_cam_cos", &[0]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_COS, 0, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_CAM_COS, 0, 0, 0, sim_world), Some(0));
     }
 
     #[test]
     fn the_debug_sound_is_the_first_selected_units_of_its_kind() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 4, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 4, 0, 0, sim_world), Some(0));
         assert_eq!(f.calls(), "sc_dsu_unit_clear()\nsc_dsu_clear()\nsc_dsu_first_selected()");
         let mut f = Fake::default();
         f.answer("sc_dsu_first_selected", &[1]).answer("sc_dsu_has_complex", &[1]).answer("sc_dsu_has_sound", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 9, 0, 0), Some(2));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 9, 0, 0, sim_world), Some(2));
         assert!(f.calls().ends_with("sc_dsu_sound9()\nsc_dsu_has_sound()"));
         let mut f = Fake::default();
         f.answer("sc_dsu_first_selected", &[1]).answer("sc_dsu_has_complex", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 11, 0, 0), Some(1));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_DSU_SOUND, 11, 0, 0, sim_world), Some(1));
     }
 
     #[test]
     fn the_retired_service_is_inert_and_sends_keep_their_signs() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_DELETE_WON, 0, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_DELETE_WON, 0, 0, 0, sim_world), Some(0));
         assert!(f.calls().is_empty());
-        run(&mut f, EE_SCREENS_GAME_LE_PLAYER_INFO, 1, 2, u32::MAX);
-        run(&mut f, EE_SCREENS_GAME_LE_START_LOADING, 0x101, 7, 0);
-        run(&mut f, EE_SCREENS_GAME_MULTI, 0, 0, 0);
+        run(&mut f, EE_SCREENS_GAME_LE_PLAYER_INFO, 1, 2, u32::MAX, sim_world);
+        run(&mut f, EE_SCREENS_GAME_LE_START_LOADING, 0x101, 7, 0, sim_world);
+        run(&mut f, EE_SCREENS_GAME_MULTI, 0, 0, 0, sim_world);
         assert_eq!(
             f.calls(),
             "sc_send_player_information(1, 2, -1)\n\
@@ -440,6 +454,7 @@ mod tests {
 
     #[test]
     fn the_rest_are_one_call_each() {
+        let sim_world = &mut ee_sim::World::new();
         for op in [
             EE_SCREENS_GAME_HK_UPDATE_SELECTION,
             EE_SCREENS_GAME_HK_RESET_SAVED,
@@ -467,36 +482,38 @@ mod tests {
         ] {
             let mut f = Fake::default();
             let a = if op == EE_SCREENS_OP_HK_GROUP_BUTTON { crate::iced_ui::hud::CTL_CONTROL_GROUP_FIRST } else { 1 };
-            assert!(run(&mut f, op, a, 2, 3).is_some(), "{op}");
+            assert!(run(&mut f, op, a, 2, 3, sim_world).is_some(), "{op}");
             assert!(!f.log.is_empty(), "{op}");
         }
-        assert_eq!(run(&mut Fake::default(), 0xffff_fff0, 0, 0, 0), None);
+        assert_eq!(run(&mut Fake::default(), 0xffff_fff0, 0, 0, 0, sim_world), None);
     }
 
     #[test]
     fn cancel_scenario_balances_the_pending_pause_without_overriding_a_user_pause() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0);
+        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0, sim_world);
         assert_eq!(f.calls(), "mf_user_paused()\nworld_pause(false)\nrc_open_saved_main_form()");
         let mut f = Fake::default();
         f.answer("mf_user_paused", &[1]);
-        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0);
+        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0, sim_world);
         assert_eq!(f.calls(), "mf_user_paused()\nrc_open_saved_main_form()");
     }
 
     #[test]
     fn editor_actions_use_the_registered_manager_for_both_form_and_posted_events() {
+        let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("tp_ui_manager", &[0x40, 0x40]);
-        call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0);
-        call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0);
+        call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
+        call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
         assert_eq!(f.calls(), "tp_ui_manager()\nrc_create_editor(64)\ntp_ui_manager()\nrc_start_editor(64)");
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0), Some(3));
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 2, 0, 0), Some(0));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0, sim_world), Some(3));
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 2, 0, 0, sim_world), Some(0));
         let mut f = Fake::default();
-        run(&mut f, EE_SCREENS_GAME_LE_SET_OPTION, 3, u32::MAX, 0);
+        run(&mut f, EE_SCREENS_GAME_LE_SET_OPTION, 3, u32::MAX, 0, sim_world);
         assert_eq!(f.calls(), "lobby_set_option(3, -1)");
         for op in [
             EE_SCREENS_OP_RESIZE_MENU,
@@ -535,7 +552,7 @@ mod tests {
         ] {
             let mut f = Fake::default();
             let a = if op == EE_SCREENS_OP_HK_GROUP_BUTTON { crate::iced_ui::hud::CTL_CONTROL_GROUP_FIRST } else { 1 };
-            assert!(run(&mut f, op, a, 2, 3).is_some(), "{op}");
+            assert!(run(&mut f, op, a, 2, 3, sim_world).is_some(), "{op}");
             assert!(!f.log.is_empty(), "{op}");
         }
     }

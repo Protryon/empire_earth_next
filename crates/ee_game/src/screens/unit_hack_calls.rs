@@ -22,6 +22,7 @@ pub(crate) struct UnitLists {
 pub(crate) struct FormHost<'a, C: Cpp + ?Sized> {
     pub(crate) c: &'a mut C,
     pub(crate) lists: &'a mut UnitLists,
+    pub(crate) player: i32,
 }
 
 impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
@@ -51,8 +52,8 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
             0xd
         }
     }
-    fn has_tile(&mut self, point: [f32; 2]) -> bool {
-        self.c.uh_tile(point[0], point[1])
+    fn has_tile(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> bool {
+        self.c.uh_tile(point[0], point[1], sim_world)
     }
     fn key(&mut self, key: HackKey) -> i32 {
         match key {
@@ -60,11 +61,11 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
             HackKey::Control => self.c.uh_control_value(),
         }
     }
-    fn player_skipped(&mut self, player: i32) -> bool {
-        self.c.uh_player_skipped(player)
+    fn player_skipped(&mut self, player: i32, sim_world: &ee_sim::World) -> bool {
+        self.c.uh_player_skipped(player, sim_world)
     }
     fn local_player(&mut self) -> i32 {
-        self.c.uh_local_player()
+        self.player
     }
     fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]) {
         self.c.uh_send_place(unit_type, tile[0], tile[1], player);
@@ -81,9 +82,9 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
     fn left_just_released(&mut self) -> bool {
         self.c.mouse_left_just_unpressed()
     }
-    fn point_under(&mut self, point: [f32; 2]) -> Option<[f32; 2]> {
+    fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]> {
         self.c.uh_point_reset();
-        let found = self.c.uh_point(point[0], point[1]);
+        let found = self.c.uh_point(point[0], point[1], sim_world);
         let at = [self.c.uh_point_x(), self.c.uh_point_y()];
         found.then_some(at)
     }
@@ -114,7 +115,7 @@ mod tests {
     fn first_selection_goes_without_the_change_event() {
         let mut fake = Fake::default();
         let mut lists = UnitLists::default();
-        let mut host = FormHost { c: &mut fake, lists: &mut lists };
+        let mut host = FormHost { player: 0, c: &mut fake, lists: &mut lists };
         let mut units = UnitHack::default();
         units.fill_combo_box(&mut host);
         assert_eq!(host.combo_selection(), None);
@@ -133,11 +134,12 @@ mod tests {
 
     #[test]
     fn selections_keys_place_and_point() {
+        let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uh_point", &[1]);
         fake.answer("uh_point_x", &[7]).answer("uh_point_y", &[8]);
         let mut lists = UnitLists { object_count: 5, object: Some(4), player: Some(2) };
-        let mut h = FormHost { c: &mut fake, lists: &mut lists };
+        let mut h = FormHost { player: 0, c: &mut fake, lists: &mut lists };
         assert_eq!(h.combo_selection(), Some(4));
         let mut out = 9;
         assert_eq!(h.list_selection(HackList::Players, &mut out), 0);
@@ -147,7 +149,7 @@ mod tests {
         h.key(HackKey::Shift);
         h.key(HackKey::Control);
         h.send_place(12, 3, [1.5, 2.5]);
-        assert_eq!(h.point_under([1.5, 2.5]), Some([7.0, 8.0]));
+        assert_eq!(h.point_under([1.5, 2.5], sim_world), Some([7.0, 8.0]));
         assert_eq!(
             fake.calls(),
             "key_shift_value()\nuh_control_value()\nuh_send_place(12, 1.5, 2.5, 3)\n\
@@ -157,16 +159,20 @@ mod tests {
 
     #[test]
     fn no_point_found_is_none() {
+        let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
-        assert_eq!(FormHost { c: &mut fake, lists: &mut UnitLists::default() }.point_under([1.0, 2.0]), None);
+        assert_eq!(
+            FormHost { player: 0, c: &mut fake, lists: &mut UnitLists::default() }.point_under([1.0, 2.0], sim_world),
+            None
+        );
     }
 
     #[test]
     fn the_one_call_ops() {
         let mut fake = Fake::default();
         fake.answer("uh_tile", &[1]).answer("mouse_left_just_unpressed", &[1]);
-        let mut h = FormHost { c: &mut fake, lists: &mut UnitLists::default() };
-        assert!(h.has_tile([3.5, 4.5]));
+        let mut h = FormHost { player: 0, c: &mut fake, lists: &mut UnitLists::default() };
+        assert!(h.has_tile([3.5, 4.5], &ee_sim::World::new()));
         h.send_load(7);
         assert!(h.left_just_released());
         assert_eq!(fake.calls(), "uh_tile(3.5, 4.5)\nuh_send_load(7)\nmouse_left_just_unpressed()");

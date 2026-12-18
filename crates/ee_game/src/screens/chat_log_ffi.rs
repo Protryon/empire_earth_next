@@ -126,7 +126,7 @@ mod entry_tests {
     }
 
     impl UiHost for Dispatch {
-        fn op(&mut self, op: u32, _: i64, _: i64, _: i64) -> i64 {
+        fn op(&mut self, op: u32, _: i64, _: i64, _: i64, _sim_world: &mut ee_sim::World) -> i64 {
             match op {
                 EE_SCREENS_UI_OP_HAS_MANAGER | EE_SCREENS_UI_OP_MAIN_FORM => return self.hud as i64,
                 EE_SCREENS_UI_OP_LOCK => {
@@ -146,7 +146,7 @@ mod entry_tests {
             assert!(!self.locked);
             self.entry.take()
         }
-        fn show_chat(&mut self, line: &ChatLogEntry) {
+        fn show_chat(&mut self, line: &ChatLogEntry, _sim_world: &mut ee_sim::World) {
             assert!(self.locked);
             self.shown.push(line.clone());
         }
@@ -158,6 +158,7 @@ mod entry_tests {
 
     #[test]
     fn one_delivery_shows_under_the_ui_lock_then_logs_once_unless_transient() {
+        let sim_world = &mut ee_sim::World::new();
         for kind in [0, 1, 2, 3] {
             let entry = std::thread::spawn(move || {
                 ChatLogEntry::from(ChatMessage {
@@ -172,8 +173,8 @@ mod entry_tests {
             .unwrap();
             assert_eq!(entry.name, b"Ann");
             let mut host = Dispatch { hud: true, entry: Some(entry.clone()), ..Default::default() };
-            handle_message(&mut host, 0x418, 3, 0);
-            handle_message(&mut host, 0x418, 3, 0);
+            handle_message(&mut host, 0x418, 3, 0, sim_world);
+            handle_message(&mut host, 0x418, 3, 0, sim_world);
             assert_eq!(host.shown, std::slice::from_ref(&entry));
             assert_eq!(host.log.entries.len(), usize::from(kind != 2));
             assert_eq!(host.log.entries.front(), (kind != 2).then_some(&entry));
@@ -183,8 +184,9 @@ mod entry_tests {
 
     #[test]
     fn a_chat_message_arriving_after_the_hud_closed_releases_its_entry() {
+        let sim_world = &mut ee_sim::World::new();
         let mut host = Dispatch { entry: Some(ChatLogEntry::default()), ..Default::default() };
-        handle_message(&mut host, 0x418, 3, 0);
+        handle_message(&mut host, 0x418, 3, 0, sim_world);
         assert!(host.entry.is_none());
         assert!(host.shown.is_empty() && host.log.entries.is_empty());
     }

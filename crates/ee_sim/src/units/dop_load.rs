@@ -5,7 +5,7 @@ use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
 pub(super) trait Restore: SaveIo {
-    fn edit(&mut self, edit: UnitEdit);
+    fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World);
 }
 
 fn signed(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
@@ -59,27 +59,27 @@ pub(super) fn ids<H: SaveIo + ?Sized>(h: &mut H, value: &mut i64) -> (i32, Vec<u
 
 /// The held units: a `long` count (the vector resized to it), then the ids into `theValue`; a failed read with
 /// elements left leaves for `LoadLateVersions` (the bool). The result.
-pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64) -> (i32, bool) {
+pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64, sim_world: &mut crate::World) -> (i32, bool) {
     let (mut r, count) = signed(h, 0);
-    h.edit(UnitEdit::ResizeHeld(count as i32 as usize));
+    h.edit(UnitEdit::ResizeHeld(count as i32 as usize), sim_world);
     for n in 0..count.max(0) {
         if r != 0 {
             return (r, true);
         }
         (r, *value) = unsigned(h, *value);
-        h.edit(UnitEdit::Held(n as usize, *value as u32));
+        h.edit(UnitEdit::Held(n as usize, *value as u32), sim_world);
     }
     (r, false)
 }
 
 /// The unit variables: a `long` count, then `long`s read into the original's `theState` (`state`). The result.
-pub(super) fn unit_variables<H: Restore + ?Sized>(h: &mut H, state: &mut i64) -> i32 {
+pub(super) fn unit_variables<H: Restore + ?Sized>(h: &mut H, state: &mut i64, sim_world: &mut crate::World) -> i32 {
     let (mut r, count) = signed(h, 0);
     let mut k = 0i64;
     while k < count && r == 0 {
         (r, *state) = signed(h, *state);
         if r == 0 {
-            h.edit(UnitEdit::Variable(k as usize, *state as i32));
+            h.edit(UnitEdit::Variable(k as usize, *state as i32), sim_world);
         }
         k += 1;
     }

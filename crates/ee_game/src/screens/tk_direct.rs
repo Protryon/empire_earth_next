@@ -20,39 +20,39 @@ pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
-fn pick_at(owner: &crate::sim_world::WorldCell, x: f32, y: f32, flags: u32) -> usize {
-    crate::gamecpp::picker::pick_default_at(owner, [x, y], flags as i32, true)
+fn pick_at(owner: &crate::sim_world::WorldCell, x: f32, y: f32, flags: u32, sim_world: &mut ee_sim::World) -> usize {
+    crate::gamecpp::picker::pick_default_at(owner, [x, y], flags as i32, true, sim_world)
 }
 /// The same at `gMouse->mPosition`.
-pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32) -> usize {
+pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32, sim_world: &mut ee_sim::World) -> usize {
     let p = crate::rts::mouse::position();
-    pick_at(owner, p.x, p.y, flags)
+    pick_at(owner, p.x, p.y, flags, sim_world)
 }
-pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell) -> usize {
-    pick_at_mouse(owner, 0)
+pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> usize {
+    pick_at_mouse(owner, 0, sim_world)
 }
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
-pub(crate) fn mf_pick(rec: &mut FormCallHead) -> usize {
+pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> usize {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
         rec.o.mPicked = None;
         return 0;
     };
-    let u = pick_at_mouse(owner, 0);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(owner, u as u64);
+    let u = pick_at_mouse(owner, 0, sim_world);
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
     u
 }
-pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool {
+pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
         rec.o.mPicked = None;
         return false;
     };
-    let u = pick_at(owner, x, y, 0);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(owner, u as u64);
+    let u = pick_at(owner, x, y, 0, sim_world);
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
     u != 0
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
-pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
-    let u = ctx.owner.map_or(0, |owner| pick_at_mouse(owner, flags));
+pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim::World) {
+    let u = ctx.owner.map_or(0, |owner| pick_at_mouse(owner, flags, sim_world));
     ctx.target = u as *mut c_void;
 }
 
@@ -110,8 +110,8 @@ pub(crate) fn fpu_set_rounding_mode(mode: u32) {
 }
 
 /// Refresh the stored client origin before a pointer update.
-pub(crate) fn game_window_client_origin() {
-    crate::gamecpp::app_direct_ops::window_client_origin();
+pub(crate) fn game_window_client_origin(sim_world: &mut ee_sim::World) {
+    crate::gamecpp::app_direct_ops::window_client_origin(sim_world);
 }
 pub(crate) fn ui_minimize() {
     let window = super::obj_direct::game_window_os(super::obj_direct::game_window());

@@ -58,8 +58,8 @@ impl NativeSetup {
         candidate.native_restore = true;
         let store = WorldStore::new(candidate);
         for (player, tree) in plan {
-            tree.walk_in(&store).apply_saved_state(true, true);
-            crate::units::uu_body::initialize_hit_points(&store, player);
+            store.update(|world| tree.walk_in(&store).apply_saved_state(true, true, world));
+            store.update(|world| crate::units::uu_body::initialize_hit_points(&store, player, world));
         }
         finish_replay(&mut self.world, store)
     }
@@ -99,7 +99,7 @@ fn replay(world: &mut World, players: impl IntoIterator<Item = u64>, kind: Repla
         // Live repair stops this player's replay at the first failed power
         // but continues with the next player. No premade UI capture is needed.
         let mut effects = Replay::new(kind, player);
-        while effects.advance(&store).is_continue() {}
+        while effects.advance(&store, world).is_continue() {}
     }
     finish_replay(world, store)
 }

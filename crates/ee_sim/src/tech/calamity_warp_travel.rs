@@ -76,9 +76,9 @@ pub(super) struct Arrival {
 
 #[cfg(not(test))]
 impl Arrival {
-    pub(super) fn finish(mut self, owner: &dyn GameWorld) {
+    pub(super) fn finish(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         self.transform.set_orientation(RotationOrder::Ypr, self.yaw, 0., 0.);
-        calamity_placement::set_transformation(owner, self.complex, &self.transform);
+        calamity_placement::set_transformation(owner, self.complex, &self.transform, sim_world);
     }
 }
 
@@ -107,20 +107,28 @@ pub(super) fn return_target(
     class: &ClassSnapshot,
     request: Return,
     fields: &EeCalamityFields,
+    sim_world: &mut crate::World,
 ) -> Option<Arrival> {
     let Return { key, complex, placement } = request;
-    let Some(mut transform) = placement.and_then(|request| calamity_placement::find_placement(owner, &request)) else {
-        crate::units::unit_calls::game::kill_for(owner, complex, true, false, false);
+    let Some(mut transform) =
+        placement.and_then(|request| calamity_placement::find_placement(owner, &request, sim_world))
+    else {
+        crate::units::unit_calls::game::kill_for(owner, complex, true, false, false, sim_world);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.
-    let pose = rec::with_world_unit_in(owner, key, |world, id, unit| {
-        let class = world.class(unit.unit.mUnitClass?)?;
-        adjust_height(world, class, &mut transform, fields.mFloatPlaceHolder1);
-        let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
-        Some(calamity_warp_fx::Pose::read(world, id, unit, Some(at)))
-    })??;
-    let effect = calamity_warp_fx::arrival(owner, pose, class);
+    let pose = rec::with_world_unit_in(
+        owner,
+        key,
+        |world, id, unit| {
+            let class = world.class(unit.unit.mUnitClass?)?;
+            adjust_height(world, class, &mut transform, fields.mFloatPlaceHolder1);
+            let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
+            Some(calamity_warp_fx::Pose::read(world, id, unit, Some(at)))
+        },
+        sim_world,
+    )??;
+    let effect = calamity_warp_fx::arrival(owner, pose, class, sim_world);
     Some(Arrival { effect, complex, transform, yaw: fields.mFloatPlaceHolder2 })
 }
 

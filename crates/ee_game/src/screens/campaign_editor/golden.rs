@@ -209,7 +209,7 @@ impl Driver {
 }
 
 impl CampaignEditorHost for Driver {
-    fn call(&mut self, op: u32, a: u32, b: u32, _: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_CE_RESET => self.line(b"m.reset"),
             EE_SCREENS_GAME_CE_NEW => {
@@ -250,7 +250,7 @@ impl CampaignEditorHost for Driver {
         }
         0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_CE_FIELD => self.field(arg),
             EE_SCREENS_TEXT_CE_LIST => {
@@ -274,7 +274,7 @@ impl CampaignEditorHost for Driver {
             _ => panic!("text {which:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         let answer = |d: &mut Self, name: &'static str, verb: &str, extra: String| -> bool {
             let v = d.answers[name];
             d.line(&cat(&[verb.as_bytes(), b" '", text, format!("'{extra} -> {}", v as u8).as_bytes()]));
@@ -523,6 +523,7 @@ impl Driver {
 
 #[test]
 fn replays_the_cpp_golden() {
+    let sim_world = &mut ee_sim::World::new();
     // the driver's text-mode stdout ends its lines CR LF
     let want: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
@@ -536,7 +537,7 @@ fn replays_the_cpp_golden() {
         s.sync();
         match kind {
             0..=13 => {
-                let r = dispatch(&mut s, KINDS[kind as usize]).unwrap();
+                let r = dispatch(&mut s, KINDS[kind as usize], sim_world).unwrap();
                 s.says(format!("result {r}"));
             }
             14 | 15 => {
@@ -547,7 +548,7 @@ fn replays_the_cpp_golden() {
                     let f = if kind == 14 { Some(yes) } else { no };
                     s.says(format!("answer {i} 24 {}", f.is_some() as u8));
                     if let Some(code) = f {
-                        dispatch(&mut s, code).unwrap();
+                        dispatch(&mut s, code, sim_world).unwrap();
                     }
                 }
             }
@@ -564,7 +565,7 @@ fn replays_the_cpp_golden() {
             }
             _ => {
                 for code in std::mem::take(&mut s.posted) {
-                    let r = dispatch(&mut s, code).unwrap();
+                    let r = dispatch(&mut s, code, sim_world).unwrap();
                     s.says(format!("posted result {r}"));
                 }
             }

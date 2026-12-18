@@ -101,8 +101,8 @@ impl RetiringEffect {
         }
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
-        self.finish_after(owner, || capture, None);
+    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool, sim_world: &mut crate::World) {
+        self.finish_after(owner, || capture, None, sim_world);
     }
 
     pub(super) fn finish_after(
@@ -110,6 +110,7 @@ impl RetiringEffect {
         owner: &dyn GameWorld,
         capture: impl Fn() -> bool,
         mut bomb: Option<(u64, super::calamity_bomb::Restore)>,
+        sim_world: &mut crate::World,
     ) {
         let mut observed = false;
         while bomb.is_some() || self.pending.is_some() || self.cast.is_some() {
@@ -118,12 +119,12 @@ impl RetiringEffect {
                 if capture() {
                     if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
                         if *effect != 0 {
-                            super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+                            super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner, sim_world);
                         }
                     }
                 }
             }
-            let callback = owner.update(|world| {
+            let callback = (|world: &mut crate::World| {
                 if let Some((target, stage)) = bomb.take() {
                     if let Some(pause) = stage.advance(world, target) {
                         return Some((target, pause));
@@ -136,9 +137,12 @@ impl RetiringEffect {
                 }
                 self.advance(world);
                 None
-            });
+            })(sim_world);
+            if bomb.is_some() || self.pending.is_some() || self.cast.is_some() || callback.is_some() {
+                owner.flush_outputs_in(sim_world);
+            }
             if let Some((target, pause)) = callback {
-                bomb = Some((target, pause.resume(owner)));
+                bomb = Some((target, pause.resume(owner, sim_world)));
             }
         }
     }
@@ -198,12 +202,12 @@ impl SightChange {
     }
 
     /// Off requires a fresh lookup. On completes this change.
-    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<Self> {
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Self> {
         #[cfg(not(test))]
         {
             let mut this = self;
             if let Some((sight, tile)) = this.projection.take() {
-                sight.run(owner, tile, this.applied);
+                sight.run(owner, tile, this.applied, sim_world);
             }
             (!this.applied).then_some(this)
         }
@@ -329,7 +333,7 @@ impl PreparedOrder {
 
     // Payment and goal installation are linked by integration tests only.
     #[cfg(test)]
-    pub fn execute(self, _: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+    pub fn execute(self, _: &dyn crate::world::game_hooks::GameWorld, _sim_world: &mut crate::World) -> i32 {
         match self.0 {
             Order::Conscription(None) => 1,
             Order::Expired => 7,
@@ -338,7 +342,7 @@ impl PreparedOrder {
     }
 
     #[cfg(not(test))]
-    pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+    pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> i32 {
         use crate::units::{
             cu_body::{self, game::Game},
             cu_life, cu_misc,
@@ -348,21 +352,21 @@ impl PreparedOrder {
         match self.0 {
             Order::Conscription(spell) => {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
-                    player_kind::pay(owner, player, node, unit_type, 1.);
-                    cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d);
-                    ucp_people::game::play_effect(owner, target, 0x138d);
+                    player_kind::pay(owner, player, node, unit_type, 1., sim_world);
+                    cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d, sim_world);
+                    ucp_people::game::play_effect(owner, target, 0x138d, sim_world);
                 }
                 1
             }
             Order::Expired => 7,
             Order::Special { actor, order } => {
-                cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0);
+                cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0, sim_world);
                 let (command, attack) = match order {
                     Special::Attack { target, .. } => (CombatOrder::Attack { target, flag: true }, true),
                     Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
-                command.assign(owner, actor);
-                cu_body::special_order_action(owner, actor, attack);
+                command.assign(owner, actor, sim_world);
+                cu_body::special_order_action(owner, actor, attack, sim_world);
                 7
             }
         }
@@ -411,7 +415,11 @@ mod tests {
         let applied = owner.update(|world| apply_morale(world, target, true, opening));
         assert_eq!((opening, applied), (1, 2));
         assert_eq!(count(), i32::MIN);
-        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.retire(None).finish(owner, false);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: true, applied: true, effect: applied }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
         assert_eq!(count(), i32::MAX);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
@@ -454,11 +462,23 @@ mod tests {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
         assert_eq!(owner.update(|world| apply_morale(world, target, false, 80)), 80);
-        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
-        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.retire(None).finish(owner, false);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
         assert_eq!(count(), 1);
         assert_eq!(owner.update(crate::World::take_outputs), None);
-        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
         assert_eq!(count(), 0);
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
     }
@@ -493,6 +513,7 @@ mod tests {
 
     #[test]
     fn sight_resume_resolves_the_part_again_before_restoring_visibility() {
+        let sim_world = &mut crate::World::new();
         let owner = crate::world::game_hooks::TestOwner::default();
         let mut world = crate::World::new();
         let (caster, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -503,10 +524,10 @@ mod tests {
         });
         world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(first);
         let change = SightChange { key: caster, starting: true, bonus: 2., applied: false };
-        let mut pending = change.deliver(&owner).unwrap();
+        let mut pending = change.deliver(&owner, sim_world).unwrap();
         world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(second);
         pending.apply_in(&mut world);
-        assert!(pending.deliver(&owner).is_none());
+        assert!(pending.deliver(&owner, sim_world).is_none());
         assert_eq!(world.units().get(first).unwrap().complex.mSight, 4.);
         assert_eq!(world.units().get(second).unwrap().complex.mSight, 6.);
     }

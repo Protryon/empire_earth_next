@@ -21,8 +21,8 @@ static MODEL: Mutex<CampaignModel> = Mutex::new(CampaignModel {
 struct Cpp;
 
 impl CampaignModelHost for Cpp {
-    fn call(&mut self, op: u32, a: u32, text: &[u8]) -> u32 {
-        crate::screens::campaign_model_calls::call(&mut crate::screens::game_cpp::Ffi, op, a, text)
+    fn call(&mut self, op: u32, a: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        crate::screens::campaign_model_calls::call(&mut crate::screens::game_cpp::Ffi, op, a, text, sim_world)
     }
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
         crate::screens::campaign_model_calls::text(&mut crate::screens::game_cpp::Ffi, which, arg)
@@ -34,16 +34,16 @@ fn model() -> std::sync::MutexGuard<'static, CampaignModel> {
 }
 
 /// The model's answer to an editor call (`EE_SCREENS_GAME_CE_*`); `None` for the toolkit's and the other calls.
-pub(crate) fn call(op: u32) -> Option<u32> {
-    model().op(&mut Cpp, op)
+pub(crate) fn call(op: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+    model().op(&mut Cpp, op, sim_world)
 }
 
 /// The model's text (`EE_SCREENS_TEXT_CE_FIELD`, `_LIST`, `_ERROR`); `None` for another.
-pub(crate) fn text(which: u32, arg: u32) -> Option<Vec<u8>> {
-    model().text(&mut Cpp, which, arg)
+pub(crate) fn text(which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+    model().text(&mut Cpp, which, arg, sim_world)
 }
 
 /// The model's put (`EE_SCREENS_TEXT_CE_SET_FIELD` .. `_LOAD`); `None` for another.
-pub(crate) fn put(which: u32, arg: u32, text: &[u8]) -> Option<u32> {
-    model().put(&mut Cpp, which, arg, text)
+pub(crate) fn put(which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> Option<u32> {
+    model().put(&mut Cpp, which, arg, text, sim_world)
 }

@@ -89,23 +89,38 @@ pub trait SepHost {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
 
     /// Reference each returned unit part and write its id into the caller's slice.
-    fn parts(&mut self, id: i32, out: &mut [i32]) -> usize;
+    fn parts(&mut self, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize;
 
     /// One op of the `EE_SCREENS_SEP_*` list; `p` a pointer, `t` a transformation in and out.
-    fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32;
+    fn sep(
+        &mut self,
+        op: u32,
+        p: usize,
+        t: &mut GeTransformation,
+        i: &mut [i32; 8],
+        f: &mut [f32; 4],
+        sim_world: &mut ee_sim::World,
+    ) -> i32;
 }
 
-fn op<H: SepHost + ?Sized>(h: &mut H, code: u32, ints: &[i32]) -> i32 {
+fn op<H: SepHost + ?Sized>(h: &mut H, code: u32, ints: &[i32], sim_world: &mut ee_sim::World) -> i32 {
     let mut i = [0i32; 8];
     i[..ints.len()].copy_from_slice(ints);
-    h.sep(code, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4])
+    h.sep(code, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4], sim_world)
 }
 
-fn op_t<H: SepHost + ?Sized>(h: &mut H, code: u32, t: &mut GeTransformation, ints: &[i32], f0: f32) -> (i32, f32) {
+fn op_t<H: SepHost + ?Sized>(
+    h: &mut H,
+    code: u32,
+    t: &mut GeTransformation,
+    ints: &[i32],
+    f0: f32,
+    sim_world: &mut ee_sim::World,
+) -> (i32, f32) {
     let mut i = [0i32; 8];
     i[..ints.len()].copy_from_slice(ints);
     let mut f = [f0, 0.0, 0.0, 0.0];
-    let r = h.sep(code, 0, t, &mut i, &mut f);
+    let r = h.sep(code, 0, t, &mut i, &mut f, sim_world);
     (r, f[0])
 }
 
@@ -121,11 +136,11 @@ struct Ghost {
     t: GeTransformation,
 }
 
-fn ghost<H: SepHost + ?Sized>(h: &mut H, index: i32) -> Ghost {
+fn ghost<H: SepHost + ?Sized>(h: &mut H, index: i32, sim_world: &mut ee_sim::World) -> Ghost {
     let mut i = [index, 0, 0, 0, 0, 0, 0, 0];
     let mut f = [0.0f32; 4];
     let mut t = GeTransformation::IDENTITY;
-    let can_place = h.sep(EE_SCREENS_SEP_GHOST, 0, &mut t, &mut i, &mut f) != 0;
+    let can_place = h.sep(EE_SCREENS_SEP_GHOST, 0, &mut t, &mut i, &mut f, sim_world) != 0;
     Ghost {
         can_place,
         unit_type: i[1],
@@ -152,13 +167,13 @@ fn set_position(t: &mut GeTransformation, x: f32, y: f32, z: f32) {
 
 /// The transport under the mouse a unit of `unit_type` boards (`player`, or -1 and the player of `unit`): its id,
 /// referenced.
-fn board<H: SepHost + ?Sized>(h: &mut H, player: i32, unit: i32, unit_type: i32) -> i32 {
-    let under = op(h, EE_SCREENS_SEP_UNDER_MOUSE, &[]);
+fn board<H: SepHost + ?Sized>(h: &mut H, player: i32, unit: i32, unit_type: i32, sim_world: &mut ee_sim::World) -> i32 {
+    let under = op(h, EE_SCREENS_SEP_UNDER_MOUSE, &[], sim_world);
     if under == SEP_NONE {
         return SEP_NONE;
     }
     let mut i = [under, player, unit_type, unit, 0, 0, 0, 0];
-    if h.sep(EE_SCREENS_SEP_BOARD, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4]) != 0 {
+    if h.sep(EE_SCREENS_SEP_BOARD, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut [0.0; 4], sim_world) != 0 {
         i[4]
     } else {
         SEP_NONE
@@ -183,12 +198,18 @@ pub struct SepPlace {
 
 impl SepPlace {
     /// `Place(player)`: a unit queued for each placeable ghost and the action (`owner`) posted; whether any was.
-    pub fn place<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, player: i32) -> bool {
+    pub fn place<H: SepHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        owner: usize,
+        player: i32,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
         let mut placed = false;
         h.with_placement(|h| {
-            let count = op(h, EE_SCREENS_SEP_GHOST_COUNT, &[]);
+            let count = op(h, EE_SCREENS_SEP_GHOST_COUNT, &[], sim_world);
             for k in 0..count {
-                let g = ghost(h, k);
+                let g = ghost(h, k, sim_world);
                 if !g.can_place {
                     if g.flags & EE_SCREENS_SEP_F_GRANARY != 0 && count > 1 {
                         self.units.clear();
@@ -214,16 +235,22 @@ impl SepPlace {
                     y = snapped(g.tile.1, g.tile_size);
                     let mut i = [x as i32, y as i32, 0, 0, 0, 0, 0, 0];
                     let mut f = [0.0f32; 4];
-                    if h.sep(EE_SCREENS_SEP_TILE_HEIGHT, 0, &mut GeTransformation::IDENTITY.clone(), &mut i, &mut f)
-                        == 0
+                    if h.sep(
+                        EE_SCREENS_SEP_TILE_HEIGHT,
+                        0,
+                        &mut GeTransformation::IDENTITY.clone(),
+                        &mut i,
+                        &mut f,
+                        sim_world,
+                    ) == 0
                     {
                         continue;
                     }
                     z = f[0];
                 }
                 set_position(&mut t, x, y, z);
-                let container = board(h, player, SEP_NONE, g.unit_type);
-                op(h, EE_SCREENS_SEP_LOAD_MEDIA, &[player, g.unit_type]);
+                let container = board(h, player, SEP_NONE, g.unit_type, sim_world);
+                op(h, EE_SCREENS_SEP_LOAD_MEDIA, &[player, g.unit_type], sim_world);
                 self.units.push(SepPlaced { container, t, player, unit_type: g.unit_type, animation: g.animation });
                 placed = true;
                 if g.flags & EE_SCREENS_SEP_F_AIRPORT != 0 {
@@ -231,22 +258,36 @@ impl SepPlace {
                 }
             }
             if placed {
-                h.sep(EE_SCREENS_SEP_POST, owner, &mut GeTransformation::IDENTITY.clone(), &mut [0; 8], &mut [0.0; 4]);
+                h.sep(
+                    EE_SCREENS_SEP_POST,
+                    owner,
+                    &mut GeTransformation::IDENTITY.clone(),
+                    &mut [0; 8],
+                    &mut [0.0; 4],
+                    sim_world,
+                );
             }
             placed
         })
     }
 
     /// `Virtual4`: each queued unit made, the last queued first.
-    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         let mut pitch = 0.0f32;
         while let Some(mut e) = self.units.pop() {
-            if op(h, EE_SCREENS_SEP_PITCHES, &[e.unit_type]) != 0 {
-                pitch = op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0).1;
+            if op(h, EE_SCREENS_SEP_PITCHES, &[e.unit_type], sim_world) != 0 {
+                pitch = op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0, sim_world).1;
             }
             let yaw = e.t.orientation().yaw;
             e.t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-            op_t(h, EE_SCREENS_SEP_CREATE, &mut e.t, &[e.player, e.unit_type, e.animation, e.container], 0.0);
+            op_t(
+                h,
+                EE_SCREENS_SEP_CREATE,
+                &mut e.t,
+                &[e.player, e.unit_type, e.animation, e.container],
+                0.0,
+                sim_world,
+            );
         }
     }
 }
@@ -270,12 +311,12 @@ pub struct SepMove {
 
 impl SepMove {
     /// `PickUp(id)`: every part of the unit held and the move (`owner`) posted.
-    pub fn pick_up<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, id: u32) {
+    pub fn pick_up<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, id: u32, sim_world: &mut ee_sim::World) {
         if id == u32::MAX {
             return;
         }
         let mut parts = [0i32; 64];
-        let n = h.parts(id as i32, &mut parts);
+        let n = h.parts(id as i32, &mut parts, sim_world);
         if n == 0 {
             return;
         }
@@ -289,17 +330,24 @@ impl SepMove {
             });
         }
         self.moving = true;
-        h.sep(EE_SCREENS_SEP_POST, owner, &mut GeTransformation::IDENTITY.clone(), &mut [0; 8], &mut [0.0; 4]);
+        h.sep(
+            EE_SCREENS_SEP_POST,
+            owner,
+            &mut GeTransformation::IDENTITY.clone(),
+            &mut [0; 8],
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
 
     /// `PutDown`: when the first ghost can be placed, each part's place from its ghost (and the transport under the
     /// mouse it may board), then the drop posted.
-    pub fn put_down<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize) {
+    pub fn put_down<H: SepHost + ?Sized>(&mut self, h: &mut H, owner: usize, sim_world: &mut ee_sim::World) {
         h.with_placement(|h| {
-            if ghost(h, 0).can_place {
+            if ghost(h, 0, sim_world).can_place {
                 self.moving = false;
                 for (k, e) in self.entries.iter_mut().enumerate() {
-                    let g = ghost(h, k as i32);
+                    let g = ghost(h, k as i32, sim_world);
                     e.container = SEP_NONE;
                     e.t = g.t;
                     if g.flags & EE_SCREENS_SEP_F_FLIES != 0 {
@@ -311,82 +359,97 @@ impl SepMove {
                         e.tile = (snapped(g.tile.0, g.tile_size) as i32, snapped(g.tile.1, g.tile_size) as i32);
                     }
                     e.yaw = g.t.orientation().yaw;
-                    e.container = board(h, -1, e.unit, g.unit_type);
+                    e.container = board(h, -1, e.unit, g.unit_type, sim_world);
                 }
-                h.sep(EE_SCREENS_SEP_POST, owner, &mut GeTransformation::IDENTITY.clone(), &mut [0; 8], &mut [0.0; 4]);
+                h.sep(
+                    EE_SCREENS_SEP_POST,
+                    owner,
+                    &mut GeTransformation::IDENTITY.clone(),
+                    &mut [0; 8],
+                    &mut [0.0; 4],
+                    sim_world,
+                );
             }
         });
     }
 
     /// `Cancel`: the picked-up unit deleted, every part let go.
-    pub fn cancel<H: SepHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn cancel<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         if !self.moving || self.entries.is_empty() {
             return;
         }
         let first = self.entries.remove(0);
-        op(h, EE_SCREENS_SEP_DELETE, &[first.unit]);
-        op(h, EE_SCREENS_SEP_RELEASE, &[first.unit]);
+        op(h, EE_SCREENS_SEP_DELETE, &[first.unit], sim_world);
+        op(h, EE_SCREENS_SEP_RELEASE, &[first.unit], sim_world);
         while let Some(e) = self.entries.pop() {
             if e.container != SEP_NONE {
-                op(h, EE_SCREENS_SEP_RELEASE, &[e.container]);
+                op(h, EE_SCREENS_SEP_RELEASE, &[e.container], sim_world);
             }
-            op(h, EE_SCREENS_SEP_RELEASE, &[e.unit]);
+            op(h, EE_SCREENS_SEP_RELEASE, &[e.unit], sim_world);
         }
         self.moving = false;
     }
 
     /// `Virtual4`: lifting the parts and showing the first one's ghost, or putting each down.
-    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn run<H: SepHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.with_placement(|h| {
             if self.moving {
                 for e in &self.entries {
-                    op(h, EE_SCREENS_SEP_LIFT, &[e.unit]);
+                    op(h, EE_SCREENS_SEP_LIFT, &[e.unit], sim_world);
                 }
                 if let Some(first) = self.entries.first() {
                     let unit = first.unit;
-                    op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[]);
+                    op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[], sim_world);
                     let mut t = GeTransformation::IDENTITY;
-                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut t, &[unit], 0.0);
+                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut t, &[unit], 0.0, sim_world);
                     let yaw = if flags & EE_SCREENS_SEP_U_COMPLEX != 0 { t.orientation().yaw } else { 0.0 };
-                    op_t(h, EE_SCREENS_SEP_GHOST_FOR, &mut t, &[unit], yaw);
+                    op_t(h, EE_SCREENS_SEP_GHOST_FOR, &mut t, &[unit], yaw, sim_world);
                 }
             } else {
                 // the height the levelling passes on (the original's one variable for every part)
                 let mut z = 0.0f32;
                 while let Some(mut e) = self.entries.pop() {
                     let mut location = GeTransformation::IDENTITY;
-                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut location, &[e.unit], 0.0);
+                    let (flags, _) = op_t(h, EE_SCREENS_SEP_UNIT, &mut location, &[e.unit], 0.0, sim_world);
                     if flags & EE_SCREENS_SEP_U_COMPLEX != 0 {
                         if e.container != SEP_NONE {
-                            op(h, EE_SCREENS_SEP_LOAD_INTO, &[e.unit, e.container]);
+                            op(h, EE_SCREENS_SEP_LOAD_INTO, &[e.unit, e.container], sim_world);
                         } else {
                             let yaw = e.t.orientation().yaw;
                             let pitch = if flags & EE_SCREENS_SEP_U_FLIES == 0 && flags & EE_SCREENS_SEP_U_PITCHES != 0
                             {
-                                op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0).1
+                                op_t(h, EE_SCREENS_SEP_TERRAIN_PITCH, &mut e.t, &[], 0.0, sim_world).1
                             } else {
                                 0.0
                             };
                             e.t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-                            op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.tile.0, e.tile.1]);
-                            op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0);
+                            op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.tile.0, e.tile.1], sim_world);
+                            op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0, sim_world);
                             if flags & EE_SCREENS_SEP_U_AIRPORT != 0 {
-                                z = op_t(h, EE_SCREENS_SEP_AIRPORT, &mut e.t, &[e.unit], z).1;
+                                z = op_t(h, EE_SCREENS_SEP_AIRPORT, &mut e.t, &[e.unit], z, sim_world).1;
                             }
                             if flags & EE_SCREENS_SEP_U_BUILDING != 0 {
                                 z = e.t.m[2][3];
-                                z = op_t(h, EE_SCREENS_SEP_LEVEL, &mut e.t, &[e.unit, e.tile.0, e.tile.1], z).1;
+                                z = op_t(
+                                    h,
+                                    EE_SCREENS_SEP_LEVEL,
+                                    &mut e.t,
+                                    &[e.unit, e.tile.0, e.tile.1],
+                                    z,
+                                    sim_world,
+                                )
+                                .1;
                                 e.t.m[2][3] = z;
-                                op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0);
+                                op_t(h, EE_SCREENS_SEP_SET_LOCATION, &mut e.t, &[e.unit], 0.0, sim_world);
                             }
                         }
                     } else {
                         // (long)x, (long)y: truncated
-                        op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.t.m[0][3] as i32, e.t.m[1][3] as i32]);
+                        op(h, EE_SCREENS_SEP_MOVE_TO, &[e.unit, e.t.m[0][3] as i32, e.t.m[1][3] as i32], sim_world);
                     }
-                    op(h, EE_SCREENS_SEP_RELEASE, &[e.unit]);
+                    op(h, EE_SCREENS_SEP_RELEASE, &[e.unit], sim_world);
                 }
-                op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[]);
+                op(h, EE_SCREENS_SEP_CLEAR_GHOSTS, &[], sim_world);
             }
         });
     }
@@ -414,7 +477,7 @@ mod tests {
             result
         }
 
-        fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
+        fn parts(&mut self, id: i32, out: &mut [i32], _sim_world: &mut ee_sim::World) -> usize {
             let mut n = 0;
             for (slot, unit) in out.iter_mut().zip(self.units.iter().filter(|u| u.0 == id)) {
                 *slot = unit.1;
@@ -423,7 +486,15 @@ mod tests {
             n
         }
 
-        fn sep(&mut self, op: u32, _: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        fn sep(
+            &mut self,
+            op: u32,
+            _: usize,
+            t: &mut GeTransformation,
+            i: &mut [i32; 8],
+            f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match op {
                 EE_SCREENS_SEP_GHOST_COUNT => return self.ghosts.len() as i32,
                 EE_SCREENS_SEP_GHOST => {
@@ -479,6 +550,7 @@ mod tests {
 
     #[test]
     fn place_snaps_buildings_and_boards_transports() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
         // a house (size 2) at tile (10, 12); a citizen (small) at (4.5, 5.5, 1)
         h.ghosts = vec![
@@ -488,7 +560,7 @@ mod tests {
         h.ghosts[0].4 = EE_SCREENS_SEP_F_CLASS;
         h.under = 42;
         let mut p = SepPlace::default();
-        assert!(p.place(&mut h, 0x77, 1));
+        assert!(p.place(&mut h, 0x77, 1, sim_world));
         assert_eq!(p.units.len(), 2);
         assert_eq!((p.units[0].t.m[0][3], p.units[0].t.m[1][3], p.units[0].t.m[2][3]), (9.5, 11.5, 2.5));
         assert_eq!((p.units[1].t.m[0][3], p.units[1].t.m[1][3], p.units[1].t.m[2][3]), (4.5, 5.5, 1.0));
@@ -496,7 +568,7 @@ mod tests {
         assert_eq!(p.units[0].animation, 3);
         assert!(h.log.contains(&"board 42 1 32 -1".to_string()));
         h.log.clear();
-        p.run(&mut h);
+        p.run(&mut h, sim_world);
         // the citizen first (the last queued), pitched
         assert!(h.log[0].starts_with("11 [1, 32, 7, 1042]"), "{:?}", h.log);
         assert!(p.units.is_empty());
@@ -504,37 +576,39 @@ mod tests {
 
     #[test]
     fn a_blocked_granary_among_ghosts_cancels_and_an_airport_ends_the_list() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
         h.ghosts = vec![
             (true, 32, (4, 5), 1, EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_SMALL, 7, [1.0; 3]),
             (false, 5, (1, 1), 3, EE_SCREENS_SEP_F_GRANARY, 7, [0.0; 3]),
         ];
         let mut p = SepPlace::default();
-        assert!(!p.place(&mut h, 1, 1));
+        assert!(!p.place(&mut h, 1, 1, sim_world));
         assert!(p.units.is_empty());
         assert!(!h.log.iter().any(|l| l.starts_with("8 ")));
         h.ghosts = vec![
             (true, 66, (20, 20), 4, EE_SCREENS_SEP_F_CLASS | EE_SCREENS_SEP_F_AIRPORT, 7, [0.0; 3]),
             (true, 67, (24, 20), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3]),
         ];
-        assert!(p.place(&mut h, 1, 1));
+        assert!(p.place(&mut h, 1, 1, sim_world));
         assert_eq!(p.units.len(), 1);
         // a large ghost at the low edge is skipped
         let mut q = SepPlace::default();
         h.ghosts = vec![(true, 37, (0, 5), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3])];
-        assert!(!q.place(&mut h, 1, 1));
+        assert!(!q.place(&mut h, 1, 1, sim_world));
     }
 
     #[test]
     fn move_picks_up_puts_down_and_cancels() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
         h.units = vec![(5, 5), (5, 6)];
         let mut m = SepMove::default();
-        m.pick_up(&mut h, 9, 5);
+        m.pick_up(&mut h, 9, 5, sim_world);
         assert!(m.moving);
         assert_eq!(m.entries.iter().map(|e| e.unit).collect::<Vec<_>>(), [5, 6]);
         h.log.clear();
-        m.run(&mut h);
+        m.run(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["enter", "14", "14", "15", "17", "leave"]);
         // put down on placeable ghosts (a flier's altitude kept from its class)
@@ -550,21 +624,21 @@ mod tests {
             ),
             (true, 32, (8, 9), 2, EE_SCREENS_SEP_F_CLASS, 7, [0.0; 3]),
         ];
-        m.put_down(&mut h, 9);
+        m.put_down(&mut h, 9, sim_world);
         assert!(!m.moving);
         assert_eq!(m.entries[0].tile, (8, 9));
         assert_eq!(m.entries[0].t.m[2][3], 30.0);
         assert_eq!(m.entries[1].tile, (7, 8));
         assert_eq!(m.entries[0].yaw, m.entries[0].t.orientation().yaw);
         h.log.clear();
-        m.run(&mut h);
+        m.run(&mut h, sim_world);
         assert!(m.entries.is_empty());
         assert!(h.log.iter().any(|l| l.starts_with("19 [6, 7, 8, 0]")), "{:?}", h.log);
         // cancel deletes the first part and lets the rest go
         let mut c = SepMove::default();
-        c.pick_up(&mut h, 9, 5);
+        c.pick_up(&mut h, 9, 5, sim_world);
         h.log.clear();
-        c.cancel(&mut h);
+        c.cancel(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|l| l.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["23", "12", "12"]);
         assert!(!c.moving);
@@ -572,6 +646,7 @@ mod tests {
 
     #[test]
     fn a_building_put_down_is_levelled() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
         let mut m = SepMove::default();
         m.entries.push(SepMoved {
@@ -581,7 +656,7 @@ mod tests {
             tile: (3, 4),
             yaw: 0.0,
         });
-        m.run(&mut h);
+        m.run(&mut h, sim_world);
         assert!(h.log.iter().any(|l| l.starts_with("22 [7, 3, 4, 0]")));
         // the level raised z by one: the second location has it
         let sets: Vec<&String> = h.log.iter().filter(|l| l.starts_with("20 ")).collect();

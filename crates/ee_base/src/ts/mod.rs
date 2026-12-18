@@ -33,7 +33,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A window-event pump: true when it dispatched an event.
-pub type Pump = fn() -> bool;
+pub type Pump = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -124,11 +124,11 @@ impl Scheduler {
     }
     /// Whether the calling thread is the pump's (the window events' thread; false before a pump is set).
     pub fn is_pump_thread(&self) -> bool {
-        lock(&self.pump).is_some_and(|(_, id)| id == std::thread::current().id())
+        lock(&self.pump).as_ref().is_some_and(|(_, id)| *id == std::thread::current().id())
     }
     /// One pump call on the pump's thread -> it dispatched an event (false elsewhere or without a pump).
     pub(crate) fn pump_here(&self) -> bool {
-        let Some((pump, id)) = *lock(&self.pump) else { return false };
+        let Some((pump, id)) = lock(&self.pump).clone() else { return false };
         id == std::thread::current().id() && pump()
     }
     /// The window events waiting now, dispatched on the pump's thread.
@@ -260,7 +260,7 @@ mod tests {
         assert!(!s.is_pump_thread(), "no pump set");
         s.set_pump(None);
         assert!(!s.is_pump_thread(), "a thread without a pump");
-        s.set_pump(Some(pump));
+        s.set_pump(Some(std::sync::Arc::new(pump)));
         assert!(s.is_pump_thread());
         let other = Arc::clone(&s);
         assert!(!std::thread::spawn(move || other.is_pump_thread()).join().unwrap(), "another thread");
@@ -273,7 +273,7 @@ mod tests {
             PUMPED.fetch_add(1, SeqCst) < 2
         }
         let s = Scheduler::new();
-        s.set_pump(Some(pump));
+        s.set_pump(Some(std::sync::Arc::new(pump)));
         let me = s.register_current();
         // a dispatched event with no queued id: nothing to report
         assert_eq!(me.receive(&s), Err(Error::NotFound));

@@ -27,11 +27,16 @@ use profile::Change;
 
 /// The simulation runs the effect sequence. Only premade civilization
 /// file capture needs the game and can interrupt the replay.
-fn replay(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, kind: ReplayKind) -> bool {
+fn replay(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    kind: ReplayKind,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
     let mut replay = Replay::new(kind, player);
     loop {
-        match replay.advance(owner) {
+        match replay.advance(owner, sim_world) {
             Break(success) => return success,
             #[cfg(not(test))]
             Continue(files) => crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, &files),
@@ -55,30 +60,48 @@ pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
 }
 
 /// `AddPoints`: to both the available and the maximum points.
-pub fn ee_gamecpp_civ_add_points(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, amount: i32) {
-    Change::AddPoints(amount as u32).apply(owner, player);
+pub fn ee_gamecpp_civ_add_points(player: u64, amount: i32, sim_world: &mut ee_sim::World) {
+    Change::AddPoints(amount as u32).apply(player, sim_world);
 }
 
 /// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).
-pub(crate) fn allow_custom() -> bool {
-    crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
+pub(crate) fn allow_custom(sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::global_objects::with_lobby_options(&sim_world.shared, |options| {
+        options.fields_mut().mAllowCustomCivs
+    })
 }
 
 #[cfg(not(test))]
-pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    replay(owner, player, ReplayKind::Refresh);
+pub(crate) fn refresh_purchased(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut ee_sim::World,
+) {
+    replay(owner, player, ReplayKind::Refresh, sim_world);
 }
 
-pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    replay(owner, player, ReplayKind::Level21);
+pub fn ee_gamecpp_civ_apply_level21(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut ee_sim::World,
+) {
+    replay(owner, player, ReplayKind::Level21, sim_world);
 }
 
-pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    replay(owner, player, ReplayKind::Reapply);
+pub(crate) fn reapply_purchased(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut ee_sim::World,
+) {
+    replay(owner, player, ReplayKind::Reapply, sim_world);
 }
 
-pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> i32 {
-    if replay(owner, player, ReplayKind::Deferred) {
+pub fn ee_gamecpp_civ_apply_deferred(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    if replay(owner, player, ReplayKind::Deferred, sim_world) {
         0
     } else {
         CIV_FAILED
@@ -91,21 +114,22 @@ pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::Game
 /// Ordered HUD rows. Team eligibility and countdown arithmetic are shared
 /// with the simulation's result phase.
 #[cfg(not(test))]
-pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64, u32)> {
-    let needed = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
+pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
+    let needed = crate::gamecpp::records::world_fields(&sim_world.shared).mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }
     let time_ms = crate::gamecpp::records::PhysicsStatus::sample(&owner.shared().clock).game_ms as u32;
-    owner.inspect(std::panic::Location::caller(), |world| {
+    {
+        let world = &*sim_world;
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
-                let player = crate::gamecpp::records::g_player(slot as usize);
+                let player = crate::gamecpp::records::player_at(&sim_world.shared, slot as usize);
                 (player != 0).then_some((player as i64, seconds))
             })
             .collect()
-    })
+    }
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
@@ -147,7 +171,7 @@ mod tests {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert!(budget.commit(civ, 1, 0));
         });
-        assert!(replay(owner, player, ReplayKind::Refresh));
+        assert!(owner.update(|sim_world| replay(owner, player, ReplayKind::Refresh, sim_world)));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);

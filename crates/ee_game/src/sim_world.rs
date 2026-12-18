@@ -1,12 +1,8 @@
-//! Game-side ownership of the simulation [`ee_sim::World`] via [`WorldCell`].
-//!
-//! `ee_game` owns the single [`WorldCell`], unifying the former `gWorld.mLock` read-write thread lock
-//! and `sim_world`'s world mutex into one synchronized cell. Threads acquire a shared read guard
-//! ([`read_lock`] / [`read_unlock`]) or exclusive write guard ([`write_lock`] / [`write_unlock`])
-//! around their frame, UI, preload, or physics-tick scope; transitional hooks ([`with_world`] and
-//! [`with_world_mut`]) assert in debug builds that the calling thread holds a [`WorldCell`] guard while
-//! [`WorldStore`] rejects nested leaf borrows. The inner mutex serializes transitional leaf mutations
-//! made under shared UI/session read scopes.
+//! Simulation commands borrow a session's world once at the thread boundary.
+//! Nested operations receive that borrow directly. The process gate coordinates
+//! frame, UI, preload and physics access independently of the arena mutex.
+//! Published records and renderer resources remain usable during callbacks
+//! without opening a second arena borrow.
 
 use std::cell::Cell;
 use std::panic::Location;
@@ -37,7 +33,8 @@ pub(crate) fn check_capture(
 
 fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
-    let mut world = World::with_models(graphics.media().models.model_reader());
+    let media = graphics.media();
+    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.clone());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -146,7 +143,6 @@ pub struct WorldCell {
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
-    gate: RwGate,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
     #[cfg(not(test))]
     world: WorldStore,
@@ -156,16 +152,13 @@ pub struct WorldCell {
     pub(super) shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     #[cfg(test)]
     shared: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
-    lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
 }
 
 impl std::fmt::Debug for WorldCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Formatting the UI during a callback must never borrow the arena.
-        f.debug_struct("WorldCell")
-            .field("lock_ready", &self.lock_ready.load(Ordering::Relaxed))
-            .finish_non_exhaustive()
+        f.debug_struct("WorldCell").field("lock_ready", &LOCK_READY.load(Ordering::Relaxed)).finish_non_exhaustive()
     }
 }
 
@@ -183,7 +176,7 @@ impl WorldCell {
     #[cfg(not(test))]
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
         use crate::gamecpp::global_objects::WorldM;
-        let object = crate::gamecpp::records::g_world();
+        let object = crate::gamecpp::records::world_handle(&self.shared);
         ee_sim::world::view::PublishedWorld::new(
             ee_sim::world::view::WorldRecords {
                 object,
@@ -194,17 +187,6 @@ impl WorldCell {
             },
             &self.shared,
         )
-    }
-
-    /// Manager repair runs under the destination's existing game lock.
-    /// Resolve handles there even if the RTS records are not published yet.
-    pub(crate) fn repair_token(&self) -> ee_sim::world::WorldRead<'_> {
-        #[cfg(not(test))]
-        if self.session.get().is_some() {
-            self.check_access(Location::caller());
-            return ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
-        }
-        ee_sim::world::WorldRead::unpublished_for(self)
     }
 
     #[cfg(not(test))]
@@ -221,13 +203,12 @@ impl WorldCell {
         self.graphics_run.retain()
     }
 
-    fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> Self {
+    pub(super) fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> Self {
         #[cfg(not(test))]
         let world = owned_world(&graphics);
         #[cfg(not(test))]
         let shared = world.shared();
         Self {
-            gate: RwGate::new(),
             #[cfg(not(test))]
             llm: Default::default(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
@@ -248,7 +229,6 @@ impl WorldCell {
             world,
             #[cfg(test)]
             world: None,
-            lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
         }
     }
@@ -256,10 +236,12 @@ impl WorldCell {
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
         let graphics = crate::graphics_owner::start();
-        let access = WorldStore::new(World::with_models(graphics.media().models.model_reader()));
+        let access = WorldStore::new(World::with_render_resources(
+            graphics.media().models.model_reader(),
+            graphics.media().camera.clone(),
+        ));
         let shared = access.shared();
         Self {
-            gate: RwGate::new(),
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
@@ -270,20 +252,18 @@ impl WorldCell {
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             world: Some(access),
             shared: Some(shared),
-            lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
         }
     }
 }
 
-static WORLD: OnceLock<WorldCell> = OnceLock::new();
+// Process-level synchronization also covers engine startup and teardown.
+// Taking a gate must never create or select a simulation session.
+static GATE: std::sync::LazyLock<RwGate> = std::sync::LazyLock::new(RwGate::new);
+static LOCK_READY: AtomicBool = AtomicBool::new(false);
 
-/// Publish the same model registry that the driver and its workers use.
-/// The legacy engine publishes one world per process.
-pub(super) fn install(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>) -> &'static WorldCell {
-    WORLD.set(WorldCell::new(graphics)).expect("game world initialized twice");
-    cell()
-}
+#[cfg(test)]
+static WORLD: OnceLock<WorldCell> = OnceLock::new();
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct LockCounts {
@@ -298,18 +278,12 @@ thread_local! {
     static TEST_ENFORCE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
 pub(crate) fn cell() -> &'static WorldCell {
-    #[cfg(test)]
-    return WORLD.get_or_init(|| WorldCell::new(crate::graphics_owner::start()));
-    #[cfg(not(test))]
-    WORLD.get().expect("game callback before world initialization")
+    WORLD.get_or_init(|| WorldCell::new(crate::graphics_owner::start()))
 }
 
-pub(crate) fn installed_cell() -> Option<&'static WorldCell> {
-    WORLD.get().filter(|cell| cell.session.get().is_some())
-}
-
-/// Records that remain available during drawing and reentrant teardown.
+#[cfg(test)]
 pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
     cell().shared()
 }
@@ -332,18 +306,18 @@ impl WorldCell {
 
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
 pub fn mark_lock_ready(ready: bool) {
-    cell().lock_ready.store(ready, Ordering::Release);
+    LOCK_READY.store(ready, Ordering::Release);
 }
 
 /// Returns whether `gWorld`'s lock lifecycle has been initialized.
 pub fn is_lock_ready() -> bool {
-    cell().lock_ready.load(Ordering::Acquire)
+    LOCK_READY.load(Ordering::Acquire)
 }
 
 /// Enables or disables debug-build enforcement that every [`with_world`] / [`with_world_mut`] hook
 /// runs on a thread already holding a [`WorldCell`] read or write guard.
-pub fn set_enforce_guard(enforce: bool) {
-    cell().enforce_guard.store(enforce, Ordering::Release);
+pub fn set_enforce_guard(owner: &WorldCell, enforce: bool) {
+    owner.enforce_guard.store(enforce, Ordering::Release);
 }
 
 fn guard_enforced(owner: &WorldCell) -> bool {
@@ -362,7 +336,7 @@ fn guard_enforced(owner: &WorldCell) -> bool {
 pub fn read_lock() {
     let c = COUNTS.with(Cell::get);
     if !c.writing && c.reads == 0 {
-        cell().gate.enter_read();
+        GATE.enter_read();
         COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
     } else {
         COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads + 1, writing: c.writing }));
@@ -376,7 +350,7 @@ pub fn read_lock() {
 pub fn try_read_lock() -> bool {
     let c = COUNTS.with(Cell::get);
     if !c.writing && c.reads == 0 {
-        if !cell().gate.try_enter_read() {
+        if !GATE.try_enter_read() {
             return false;
         }
         COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
@@ -391,8 +365,16 @@ pub fn try_read_lock() -> bool {
 /// mirrored atomically on every mutable [`WorldCell`] borrow so `sv_send_thread` never blocks on
 /// [`WorldCell`] while holding `send_ct_lock`.
 #[cfg(not(test))]
-pub fn has_teams() -> bool {
-    cell().world.has_teams()
+impl WorldCell {
+    pub(crate) fn has_teams(&self) -> bool {
+        self.world.has_teams()
+    }
+}
+#[cfg(test)]
+impl WorldCell {
+    pub(crate) fn has_teams(&self) -> bool {
+        self.inspect(Location::caller(), World::has_teams)
+    }
 }
 
 /// Test-build [`has_teams`] reading the thread-local fallback [`World`].
@@ -409,7 +391,7 @@ pub fn read_unlock() {
         COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads - 1, writing: c.writing }));
     } else {
         COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: false }));
-        cell().gate.leave_read();
+        GATE.leave_read();
     }
 }
 
@@ -418,7 +400,7 @@ pub fn write_lock() {
     let c = COUNTS.with(Cell::get);
     assert!(!c.writing, "attempted recursive WorldCell::write_lock on same thread");
     assert!(c.reads == 0, "attempted WorldCell::write_lock while holding WorldCell::read_lock on same thread");
-    cell().gate.enter_write();
+    GATE.enter_write();
     COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
 }
 
@@ -428,7 +410,7 @@ pub fn write_unlock() {
     assert!(c.writing, "WorldCell::write_unlock called without matching write_lock");
     assert!(c.reads == 0, "WorldCell::write_unlock called while nested read_lock is still held");
     COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: false }));
-    cell().gate.leave_write();
+    GATE.leave_write();
 }
 
 /// Returns `(read_depth, write_depth)` held on [`WorldCell`] by the calling thread.
@@ -445,9 +427,9 @@ pub fn is_locked_on_current_thread() -> bool {
 
 /// Thread-bound access to the published game records. The token and all views
 /// borrowed from it expire before the corresponding lock can be released.
-pub(crate) struct WorldScope {
+pub(crate) struct WorldScope<'w> {
     pub(crate) owner: Option<&'static WorldCell>,
-    token: ee_sim::world::WorldRead<'static>,
+    token: ee_sim::world::WorldRead<'w>,
     _guard: Option<AccessMode>,
 }
 
@@ -465,11 +447,31 @@ impl Drop for AccessMode {
     }
 }
 
-impl WorldScope {
+impl WorldScope<'static> {
+    pub(crate) fn empty() -> Self {
+        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: None }
+    }
+    /// Hold only the synchronization gate. No publication or arena is opened.
+    pub(crate) fn write_guard() -> Self {
+        let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
+            write_lock();
+            AccessMode::Writer
+        });
+        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard }
+    }
+    pub(crate) fn read_guard() -> Self {
+        let guard = is_lock_ready().then(|| {
+            read_lock();
+            AccessMode::Reader
+        });
+        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard }
+    }
+    #[cfg(test)]
     pub(crate) fn read() -> Self {
         Self::read_if(is_lock_ready())
     }
 
+    #[cfg(test)]
     fn read_if(ready: bool) -> Self {
         let guard = ready.then(|| {
             read_lock();
@@ -478,10 +480,12 @@ impl WorldScope {
         Self::new(guard)
     }
 
+    #[cfg(test)]
     pub(crate) fn write() -> Self {
         Self::write_if(is_lock_ready())
     }
 
+    #[cfg(test)]
     fn write_if(ready: bool) -> Self {
         let guard = ready.then(|| {
             write_lock();
@@ -490,20 +494,35 @@ impl WorldScope {
         Self::new(guard)
     }
 
-    /// Borrow published records during a synchronous physics callback.
-    /// The caller already owns the simulation thread or a game lock.
-    /// Never reacquire the gate here. Arena accesses still require their
-    /// normal guards and this scope cannot escape the callback.
-    #[track_caller]
-    pub(crate) fn with_current<R>(body: impl FnOnce(&Self) -> R) -> R {
-        debug_assert!(!in_render_draw_pass(), "unlocked draw callback entered the world");
-        body(&Self::new(None))
+    #[cfg(test)]
+    fn new(guard: Option<AccessMode>) -> Self {
+        Self::for_owner(Some(cell()), guard)
     }
 
-    fn new(guard: Option<AccessMode>) -> Self {
+    pub(crate) fn write_session(owner: &'static WorldCell) -> Self {
+        let guard = is_lock_ready().then(|| {
+            write_lock();
+            AccessMode::Writer
+        });
+        Self::for_owner(Some(owner), guard)
+    }
+
+    pub(crate) fn read_session(owner: &'static WorldCell) -> Self {
+        let guard = is_lock_ready().then(|| {
+            read_lock();
+            AccessMode::Reader
+        });
+        Self::for_owner(Some(owner), guard)
+    }
+
+    pub(crate) fn session(owner: &'static WorldCell) -> Self {
+        Self::for_owner(Some(owner), None)
+    }
+
+    fn for_owner(owner: Option<&'static WorldCell>, guard: Option<AccessMode>) -> Self {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
-        let (token, owner) = if let Some(owner) = installed_cell() {
+        let (token, owner) = if let Some(owner) = owner {
             let records = owner.publication();
             let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
                 // Only the publication is available until the gate is held.
@@ -517,10 +536,27 @@ impl WorldScope {
             (WorldRead::unpublished(), None)
         };
         #[cfg(test)]
-        let (token, owner) = (WorldRead::unpublished_for(cell()), Some(cell()));
+        let (token, owner) = {
+            let owner = owner.unwrap_or_else(cell);
+            (WorldRead::unpublished_for(owner), Some(owner))
+        };
         Self { token, owner, _guard: guard }
     }
+}
 
+impl<'w> WorldScope<'w> {
+    /// Output callbacks can keep the publication and shared resources across
+    /// mutations. Resolve live unit handles through the supplied world.
+    pub(crate) fn outputs(world: &World) -> WorldScope<'static> {
+        WorldScope { token: ee_sim::world::WorldRead::for_outputs(world), owner: None, _guard: None }
+    }
+    pub(crate) fn borrowed(world: &'w World, owner: Option<&'static WorldCell>) -> Self {
+        Self { token: ee_sim::world::WorldRead::borrowed(world), owner, _guard: None }
+    }
+
+    pub(crate) fn apply<R>(&self, body: impl FnOnce(&Self) -> R) -> R {
+        body(self)
+    }
     pub(crate) fn token(&self) -> &ee_sim::world::WorldRead<'_> {
         &self.token
     }
@@ -558,6 +594,18 @@ fn in_render_draw_pass() -> bool {
 }
 
 impl WorldCell {
+    #[cfg(not(test))]
+    pub(crate) fn can_pump_events(&self) -> bool {
+        !self.world.borrowed_on_current_thread()
+    }
+
+    /// A worker command holds the gate only until its world edit is complete.
+    #[track_caller]
+    pub fn command<R>(&self, edit: impl FnOnce(&mut World) -> R) -> R {
+        let _guard = (is_lock_ready() && !is_locked_on_current_thread()).then(WorldScope::write_guard);
+        self.update(Location::caller(), edit)
+    }
+
     fn check_access(&self, caller: &'static Location<'static>) {
         debug_assert!(
             !in_render_draw_pass(),
@@ -593,7 +641,13 @@ impl WorldCell {
         else {
             return self.update_fixture(caller, f);
         };
-        let (result, batch) = store.commit_at(caller, f);
+        let (result, batch) = crate::gamecpp::net::before_local_delivery(|| {
+            store.commit_at(caller, |world| {
+                let result = f(world);
+                crate::gamecpp::game_actions_cpp_host::finish_releases(world);
+                result
+            })
+        });
         if let Some(batch) = batch {
             ee_sim::world::game_hooks::OutputSink::deliver(self, batch);
         }
@@ -610,6 +664,16 @@ struct PendingOutputs {
 }
 
 impl WorldCell {
+    #[cfg(test)]
+    pub(crate) fn tick_store(&self) -> &WorldStore {
+        self.world.as_ref().expect("installed world")
+    }
+    #[cfg(not(test))]
+    pub(crate) fn tick_store(&self) -> &WorldStore {
+        self.check_access(Location::caller());
+        &self.world
+    }
+
     /// Group owned notifications across a bounded set of physics edits.
     /// Outputs tied to live records or active network routes flush the
     /// pending prefix during the producing edit, before those links expire.
@@ -662,16 +726,13 @@ impl WorldCell {
     }
 
     fn dispatch_outputs(&self, batch: PendingOutputs) {
+        self.update(Location::caller(), |world| self.dispatch_in(batch, world))
+    }
+
+    fn dispatch_in(&self, batch: PendingOutputs, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
         use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
         use ee_sim::world::outputs::Output;
-        #[cfg(not(test))]
-        let effect_world = || {
-            // Effect setup may re-enter the game. Keep this cell even
-            // when another session has a matching unit ID.
-            self.check_access(Location::caller());
-            ee_sim::world::WorldRead::from_store(&self.world, &self.publication())
-        };
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
@@ -683,20 +744,20 @@ impl WorldCell {
                     let graphics = self.graphics();
                     let token = EffectScope {
                         graphics: &graphics,
-                        world: &effect_world(),
+                        world: &ee_sim::world::WorldRead::for_outputs(sim_world),
                         session: self.shared.effect_resources(),
                     };
-                    RenderEffects::create(token, &request, reserved);
+                    RenderEffects::create(token, &request, reserved, sim_world);
                 }
                 #[cfg(not(test))]
                 Output::AreaIcon(icon) => {
                     let graphics = self.graphics();
                     let token = EffectScope {
                         graphics: &graphics,
-                        world: &effect_world(),
+                        world: &ee_sim::world::WorldRead::for_outputs(sim_world),
                         session: self.shared.effect_resources(),
                     };
-                    RenderEffects::create_icon(token, icon);
+                    RenderEffects::create_icon(token, icon, sim_world);
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
@@ -711,18 +772,22 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
-                    match RenderEffects::kind(handle) {
+                    let read = ee_sim::world::WorldRead::for_outputs(sim_world);
+                    match RenderEffects::kind(&read, handle) {
                         Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
-                            RenderEffects::finish_damaged(handle);
+                            RenderEffects::finish_damaged(&read, handle);
                         }
-                        Some(_) => RenderEffects::destroy(handle),
+                        Some(_) => RenderEffects::destroy(&read, handle),
                         None => {}
                     }
                 }
                 #[cfg(not(test))]
-                Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(handle),
+                Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(
+                    &ee_sim::world::WorldRead::for_outputs(sim_world),
+                    handle,
+                ),
                 #[cfg(not(test))]
-                Output::PlayerAlert(alert) => self.alerts.deliver(alert),
+                Output::PlayerAlert(alert) => self.alerts.deliver(alert, &sim_world.shared.minimap),
                 #[cfg(test)]
                 Output::Effect { .. }
                 | Output::AreaIcon(_)
@@ -733,9 +798,13 @@ impl WorldCell {
                 Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
                 Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
-                Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
-                Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
-                Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
+                Output::OrderMedia(request) => {
+                    crate::gamecpp::calamity_objects::present_order(self, request, sim_world)
+                }
+                Output::ObserveOrder(observation) => {
+                    crate::gamecpp::calamity_capture::observe_order(self, observation, sim_world)
+                }
+                Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast, sim_world),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
@@ -754,11 +823,11 @@ impl WorldCell {
                 | Output::ScenarioWeather(_)
                 | Output::ScenarioNotice(_) => {}
                 #[cfg(not(test))]
-                Output::ScenarioWeather(change) => crate::gamecpp::weather::project_weather(change),
+                Output::ScenarioWeather(change) => crate::gamecpp::weather::project_weather(change, sim_world),
                 #[cfg(not(test))]
-                Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice),
+                Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice, sim_world),
                 #[cfg(not(test))]
-                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue, sim_world),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
                 #[cfg(not(test))]
@@ -768,10 +837,12 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::ScenarioGraphic(action) => {
-                    crate::gamecpp::scenario_host::present_graphic(&self.shared.environment, action)
+                    crate::gamecpp::scenario_host::present_graphic(&self.shared.environment, action, sim_world)
                 }
                 #[cfg(not(test))]
-                Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
+                Output::ScenarioCamera(command) => {
+                    crate::gamecpp::scenario_host::present_camera(self, command, sim_world)
+                }
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
                     crate::gamecpp::scenario_host::graphics_post(
@@ -810,16 +881,19 @@ impl WorldCell {
                 }
                 Output::ProposeReplant { unit_id } => {
                     if let Some(sender) = &batch.transport {
-                        sender.propose_replant(unit_id);
+                        // Local recording calls filter_player_input synchronously.
+                        // Capture the current route now, then release the edit first.
+                        let sender = sender.clone();
+                        self.tick_store().after_edit(move || sender.propose_replant(unit_id));
                     }
                 }
                 Output::MayNotUnpack => {
                     crate::gamecpp::message::msg_chat_text(ee_sim::netmsg::bodies::ChatText::MayNotUnpack, true)
                 }
                 Output::UpdateJit => crate::gamecpp::msg_direct::ui_update_jit(),
-                Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair),
-                Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair),
-                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(self, marker),
+                Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair, sim_world),
+                Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair, sim_world),
+                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(self, marker, sim_world),
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
             }
         }
@@ -831,6 +905,10 @@ impl WorldCell {
 }
 
 impl ee_sim::world::game_hooks::OutputSink for WorldCell {
+    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
+        let transport = self.transport_for(batch.records());
+        self.dispatch_in(PendingOutputs { outputs: batch.into_records(), transport }, world);
+    }
     fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
         let transport = self.transport_for(batch.records());
         self.dispatch_outputs(PendingOutputs { outputs: batch.into_records(), transport });
@@ -861,12 +939,14 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
 }
 
 /// Runs `f` with shared read access to the game's [`World`].
+#[cfg(test)]
 #[track_caller]
 pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
     cell().inspect(Location::caller(), f)
 }
 
 /// Runs `f` with exclusive mutable access to the game's [`World`].
+#[cfg(test)]
 #[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
     cell().update(Location::caller(), f)
@@ -876,6 +956,21 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn renderer_and_environment_use_their_own_sessions_catalogs() {
+        let first = WorldCell::isolated();
+        let second = WorldCell::isolated();
+        for cell in [&first, &second] {
+            let session = cell.shared();
+            assert!(Arc::ptr_eq(&cell.graphics().media().camera, &session.camera));
+            assert!(std::ptr::eq(session.environment.graphics(), session.graphics.as_ref()));
+            assert!(Arc::ptr_eq(session.environment.graphic_effects(), &session.graphic_effects));
+            assert!(Arc::ptr_eq(&session.environment.areas, &session.areas));
+        }
+        assert!(!Arc::ptr_eq(&first.shared().graphics, &second.shared().graphics));
+        assert!(!Arc::ptr_eq(&first.shared().camera, &second.shared().camera));
+    }
 
     #[test]
     fn heap_units_require_a_leading_zero() {
@@ -926,13 +1021,13 @@ mod tests {
                 Request::UnloadButtons,
                 Request::Unload,
             ] {
-                game::player_media(owner, handle, 0, request);
+                owner.update(|world| game::player_media(owner, handle, 0, request, world));
                 results.push(owner.inspect(|w| {
                     let u = w.upgrade(handle).unwrap();
                     (u.fields.mMediaCount, u.fields.mButtonLoadCount)
                 }));
             }
-            game::destroy_upgrade(owner, handle);
+            owner.update(|world| game::destroy_upgrade(owner, handle, world));
             assert!(owner.inspect(|w| w.upgrade(handle).is_none()));
             results
         }
@@ -944,12 +1039,13 @@ mod tests {
 
     #[test]
     fn unavailable_device_sample_cannot_change_the_simulation_link() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::units::{
             audio::SoundRecord,
             upgrade_media::{game, MediaSlot, Request},
         };
         use ee_sim::world::game_hooks::{GameWorld, WorldStore};
-        fn exercise(owner: &dyn GameWorld) {
+        fn exercise(owner: &dyn GameWorld, sim_world: &mut ee_sim::World) {
             let row = std::sync::Arc::new(SoundRecord::new(Default::default()));
             let slot = MediaSlot::AcknowledgeFirst;
             // This row exists in the session, with no corresponding game sample.
@@ -964,13 +1060,13 @@ mod tests {
                 world.register_upgrade(upgrade)
             });
             for request in [Request::Load(0x7f), Request::Unload] {
-                game::player_media(owner, handle, 0, request);
+                game::player_media(owner, handle, 0, request, sim_world);
                 assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
             }
-            game::destroy_upgrade(owner, handle);
+            game::destroy_upgrade(owner, handle, sim_world);
         }
-        exercise(&WorldCell::isolated());
-        exercise(&WorldStore::default());
+        exercise(&WorldCell::isolated(), sim_world);
+        exercise(&WorldStore::default(), sim_world);
     }
 
     #[test]
@@ -1092,7 +1188,7 @@ mod tests {
         let outer = WorldScope::write_if(true);
         let _enforced = ScopedEnforce::enable();
         let result = std::panic::catch_unwind(|| {
-            WorldScope::with_current(|scope| {
+            WorldScope::session(cell()).apply(|scope| {
                 let _ = scope.token();
                 assert_eq!(held_depths(), (0, 1));
                 panic!("abort the callback");
@@ -1107,7 +1203,7 @@ mod tests {
     #[test]
     fn physics_timing_does_not_take_the_gate_while_processing_stop() {
         assert_eq!(held_depths(), (0, 0));
-        WorldScope::with_current(|_| assert_eq!(held_depths(), (0, 0)));
+        WorldScope::session(cell()).apply(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
     }
 
@@ -1274,19 +1370,20 @@ mod tests {
 
     #[test]
     fn deleting_a_staged_map_releases_only_its_terrain_resources() {
+        let sim_world = &mut ee_sim::World::new();
         use crate::gamecpp::map_more::{map_delete, map_new_empty};
 
         let owner = WorldCell::isolated();
         let other = WorldCell::isolated();
-        let active = map_new_empty(&owner);
-        let staged = map_new_empty(&owner);
+        let active = map_new_empty(&owner, sim_world);
+        let staged = map_new_empty(&owner, sim_world);
         owner.terrain_views.write(active as usize).set_space_cliff_textures(&[None]);
         assert_eq!(owner.terrain_views.read(staged as usize).space_cliff_texture_count(), 0);
         assert!(!other.terrain_views.contains(active as usize));
-        map_delete(&owner, staged);
+        map_delete(&owner, staged, sim_world);
         assert!(!owner.terrain_views.contains(staged as usize));
         assert_eq!(owner.terrain_views.read(active as usize).space_cliff_texture_count(), 1);
-        map_delete(&owner, active);
+        map_delete(&owner, active, sim_world);
         assert!(!owner.terrain_views.contains(active as usize));
     }
 
@@ -1303,8 +1400,8 @@ mod tests {
         assert!(!Arc::ptr_eq(&owner_a.shared(), &owner_b.shared()));
 
         // Map installation and deletion stay strictly isolated per WorldCell owner.
-        let map_a = map_new_empty(&owner_a);
-        let map_b = map_new_empty(&owner_b);
+        let map_a = owner_a.command(|sim_world| map_new_empty(&owner_a, sim_world));
+        let map_b = owner_b.command(|sim_world| map_new_empty(&owner_b, sim_world));
         assert!(!map_a.is_null() && !map_b.is_null());
         assert_ne!(map_a, map_b);
 
@@ -1318,7 +1415,7 @@ mod tests {
             assert!(world.map_by_handle(map_a as u64).is_none());
         });
 
-        map_delete(&owner_a, map_a);
+        owner_a.command(|sim_world| map_delete(&owner_a, map_a, sim_world));
         owner_a.inspect(caller, |world| {
             assert!(world.map().is_none());
             assert!(world.map_by_handle(map_a as u64).is_none());
@@ -1326,7 +1423,7 @@ mod tests {
         owner_b.inspect(caller, |world| {
             assert!(world.map_by_handle(map_b as u64).is_some());
         });
-        map_delete(&owner_b, map_b);
+        owner_b.command(|sim_world| map_delete(&owner_b, map_b, sim_world));
         owner_b.inspect(caller, |world| {
             assert!(world.map().is_none());
             assert!(world.map_by_handle(map_b as u64).is_none());
@@ -1348,14 +1445,26 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(uc_at_in(&owner_a, 3), handle_a as usize);
-        assert_eq!(uc_at_in(&owner_b, 3), handle_b as usize);
-        assert_eq!(with_class_at_in(&owner_a, 3, |c| c.unit_type()), Some(101));
-        assert_eq!(with_class_at_in(&owner_b, 3, |c| c.unit_type()), Some(202));
-        assert_eq!(try_with_class_in(&owner_a, handle_a as usize, |c| c.fields.mNameStringID), Some(7001));
-        assert_eq!(try_with_class_in(&owner_a, handle_b as usize, |c| c.fields.mNameStringID), None);
-        assert_eq!(try_with_class_in(&owner_b, handle_b as usize, |c| c.fields.mNameStringID), Some(8002));
-        assert_eq!(try_with_class_in(&owner_b, handle_a as usize, |c| c.fields.mNameStringID), None);
+        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a as usize);
+        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b as usize);
+        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
+        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
+        assert_eq!(
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            Some(7001)
+        );
+        assert_eq!(
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            None
+        );
+        assert_eq!(
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            Some(8002)
+        );
+        assert_eq!(
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            None
+        );
 
         owner_a.inspect(caller, |world| {
             assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 101);

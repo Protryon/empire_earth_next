@@ -58,10 +58,10 @@ enum Load {
 
 trait GtHost {
     type Map<'w>: GatherMap;
-    fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R;
-    fn prepare(&mut self, unit: u64, resource: u64, after_search: bool) -> Load;
-    fn free_spot(&mut self, unit: u64, tree: u64) -> bool;
-    fn has_gather_point(&mut self, unit: u64, probe: Probe) -> bool;
+    fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R, sim_world: &crate::World) -> R;
+    fn prepare(&mut self, unit: u64, resource: u64, after_search: bool, sim_world: &mut crate::World) -> Load;
+    fn free_spot(&mut self, unit: u64, tree: u64, sim_world: &crate::World) -> bool;
+    fn has_gather_point(&mut self, unit: u64, probe: Probe, sim_world: &crate::World) -> bool;
 }
 
 struct Route {
@@ -139,25 +139,28 @@ impl Walk {
 }
 
 /// Return the first reachable alternative tree in the same forest, or zero.
-fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64) -> u64 {
-    if matches!(h.prepare(unit, resource, false), Load::Done) {
+fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64, sim_world: &mut crate::World) -> u64 {
+    if matches!(h.prepare(unit, resource, false, sim_world), Load::Done) {
         return 0;
     }
-    if h.free_spot(unit, resource) {
+    if h.free_spot(unit, resource, sim_world) {
         // Recheck the live class after the spot search. Never discard the
         // worker's load a second time if the target changed during a draw.
-        h.prepare(unit, resource, true);
+        h.prepare(unit, resource, true, sim_world);
         return 0;
     }
-    let Some((mut walk, mut probe)) = h.map(|map| Walk::start(map, unit, resource)) else { return 0 };
+    let Some((mut walk, mut probe)) = h.map(|map| Walk::start(map, unit, resource), sim_world) else { return 0 };
     loop {
-        let available = h.has_gather_point(unit, probe);
-        match h.map(|map| {
-            if available && map.forest_id(walk.tile) == walk.forest {
-                return Decision::Finish(probe.tree);
-            }
-            walk.next(map, unit).map_or(Decision::Finish(0), Decision::Check)
-        }) {
+        let available = h.has_gather_point(unit, probe, sim_world);
+        match h.map(
+            |map| {
+                if available && map.forest_id(walk.tile) == walk.forest {
+                    return Decision::Finish(probe.tree);
+                }
+                walk.next(map, unit).map_or(Decision::Finish(0), Decision::Check)
+            },
+            sim_world,
+        ) {
             Decision::Finish(found) => return found,
             Decision::Check(next) => probe = next,
         }
@@ -237,37 +240,49 @@ pub(crate) mod game {
 
     impl GtHost for Game<'_> {
         type Map<'w> = View<'w>;
-        fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-            crate::units::uu_cases::read_records_in(self.owner, f)
+        fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R, sim_world: &crate::World) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, f, sim_world)
         }
 
-        fn prepare(&mut self, unit: u64, resource: u64, after_search: bool) -> Load {
+        fn prepare(&mut self, unit: u64, resource: u64, after_search: bool, sim_world: &mut crate::World) -> Load {
             use crate::units::{cu_body::game::Game as Host, cu_misc, step::StepUnit};
             let mut host = Host::for_owner(self.owner);
-            cu_misc::replace_resource_if(&mut host, StepUnit::Handle(unit), resource, |step| {
-                if !after_search && prepare_load(step.world, step.handle, resource) == RESOURCE_WOOD {
-                    self.history = Some(step.world.unit_diagnostics.gather_spot.get_or_init(Default::default).clone());
-                    return Err(Load::Wood);
-                }
-                if View(step.world).animal(resource) {
-                    return Err(Load::Done);
-                }
-                Ok(())
-            })
+            cu_misc::replace_resource_if(
+                &mut host,
+                StepUnit::Handle(unit),
+                resource,
+                |step| {
+                    if !after_search && prepare_load(step.world, step.handle, resource) == RESOURCE_WOOD {
+                        self.history =
+                            Some(step.world.unit_diagnostics.gather_spot.get_or_init(Default::default).clone());
+                        return Err(Load::Wood);
+                    }
+                    if View(step.world).animal(resource) {
+                        return Err(Load::Done);
+                    }
+                    Ok(())
+                },
+                sim_world,
+            )
             .map_or_else(|state| state, |_| Load::Done)
         }
-        fn free_spot(&mut self, unit: u64, tree: u64) -> bool {
+        fn free_spot(&mut self, unit: u64, tree: u64, sim_world: &crate::World) -> bool {
             crate::units::uu_note::gather_spot(
                 self.history.as_deref().expect("tree load precedes the search"),
-                |spot| crate::units::uu_ffi::find_resource_spot_in(self.owner, unit, tree, spot),
+                |spot| crate::units::uu_ffi::find_resource_spot_in(self.owner, unit, tree, spot, sim_world),
             )
         }
-        fn has_gather_point(&mut self, unit: u64, probe: Probe) -> bool {
-            crate::units::ucn_noted::ee_units_ucn_has_gather_point(self.owner, probe.class, unit, probe.tree)
+        fn has_gather_point(&mut self, unit: u64, probe: Probe, sim_world: &crate::World) -> bool {
+            crate::units::ucn_noted::ee_units_ucn_has_gather_point(self.owner, probe.class, unit, probe.tree, sim_world)
         }
     }
-    pub fn ee_units_gather_next_tree(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> u64 {
-        gather_next_tree(&mut Game { owner, history: None }, unit, resource)
+    pub fn ee_units_gather_next_tree(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        resource: u64,
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        gather_next_tree(&mut Game { owner, history: None }, unit, resource, sim_world)
     }
 }
 
@@ -401,12 +416,12 @@ mod tests {
 
     impl GtHost for Mock {
         type Map<'w> = Self;
-        fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
+        fn map<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R, _sim_world: &crate::World) -> R {
             self.map_reads += 1;
             f(self)
         }
 
-        fn prepare(&mut self, _: u64, resource: u64, after_search: bool) -> Load {
+        fn prepare(&mut self, _: u64, resource: u64, after_search: bool, _sim_world: &mut crate::World) -> Load {
             if !after_search {
                 if self.load.0 > 0 && self.load.1 != self.kind {
                     self.load.0 = 0;
@@ -420,14 +435,14 @@ mod tests {
             }
             Load::Done
         }
-        fn free_spot(&mut self, _: u64, _: u64) -> bool {
+        fn free_spot(&mut self, _: u64, _: u64, _sim_world: &crate::World) -> bool {
             if self.became_animal {
                 self.is_animal = true;
                 self.load = (8, 2);
             }
             self.free
         }
-        fn has_gather_point(&mut self, unit: u64, probe: Probe) -> bool {
+        fn has_gather_point(&mut self, unit: u64, probe: Probe, _sim_world: &crate::World) -> bool {
             self.checked.push(probe);
             if self.change_class {
                 (unit, probe.tree, probe.class) == (UNIT, 10, 43)
@@ -438,20 +453,22 @@ mod tests {
     }
     #[test]
     fn another_resource_but_an_animal_is_gathered_directly() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: 1, load: (8, RESOURCE_WOOD), ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
         assert_eq!(h.load.0, 0);
         assert_eq!(h.gathered, Some(TREE));
         h.is_animal = true;
         h.gathered = None;
-        gather_next_tree(&mut h, UNIT, TREE);
+        gather_next_tree(&mut h, UNIT, TREE, sim_world);
         assert_eq!(h.gathered, None);
         assert_eq!(h.map_reads, 0);
     }
     #[test]
     fn a_tree_with_a_free_spot_is_kept() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: RESOURCE_WOOD, free: true, load: (5, RESOURCE_WOOD), ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
         assert_eq!(h.load.0, 5);
         assert!(h.forests.is_empty());
         assert_eq!(h.map_reads, 0);
@@ -459,22 +476,25 @@ mod tests {
     }
     #[test]
     fn a_spot_search_can_change_the_target_and_the_load_before_assignment() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: RESOURCE_WOOD, free: true, became_animal: true, ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
         assert_eq!(h.load, (8, 2));
         assert_eq!(h.gathered, None);
     }
     #[test]
     fn a_full_tree_gives_way_to_one_on_the_line() {
+        let sim_world = &mut crate::World::new();
         let mut h =
             Mock { kind: RESOURCE_WOOD, target: [10, 10], forest_size: 3, tree_forest: 4, ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 9);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 9);
         assert_eq!(h.tiles, [[5, 5], [6, 6], [7, 7]]);
         h.tree_forest = 5;
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
     }
     #[test]
     fn choosing_the_target_tile_as_drop_site_ends_after_one_map_read() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock {
             kind: RESOURCE_WOOD,
             target: [4, 0],
@@ -482,7 +502,7 @@ mod tests {
             forest_size: 2,
             ..Default::default()
         };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
         assert_eq!(h.map_reads, 1);
         assert_eq!(h.tried, [5, 4]);
         assert!(h.tiles.is_empty());
@@ -490,6 +510,7 @@ mod tests {
 
     #[test]
     fn the_last_friendly_drop_site_that_accepts_the_load_starts_the_line() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock {
             kind: RESOURCE_WOOD,
             target: [8, 12],
@@ -497,7 +518,7 @@ mod tests {
             forest_size: 2,
             ..Default::default()
         };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 0);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 0);
         assert_eq!(h.queries, [([8., 12.], 7.5)]);
         assert_eq!(h.tried, [5, 4]);
         assert_eq!(h.tiles[0], [4, 0]);
@@ -505,6 +526,7 @@ mod tests {
 
     #[test]
     fn callback_retains_the_tile_snapshot_but_refreshes_the_worker_class() {
+        let sim_world = &mut crate::World::new();
         let mut h = Mock {
             kind: RESOURCE_WOOD,
             target: [10, 10],
@@ -513,7 +535,7 @@ mod tests {
             change_class: true,
             ..Default::default()
         };
-        assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 10);
+        assert_eq!(gather_next_tree(&mut h, UNIT, TREE, sim_world), 10);
         assert_eq!(h.tiles, [[5, 5], [6, 6], [7, 7]]);
         assert_eq!(h.checked.iter().map(|p| (p.tree, p.class)).collect::<Vec<_>>(), [(9, 42), (10, 43)]);
         assert_eq!(h.map_reads, 3);

@@ -295,6 +295,7 @@ impl Members {
         self,
         #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
         #[cfg(test)] host: &mut (impl MsgHost + ?Sized),
+        sim_world: &mut crate::World,
     ) -> (Option<Pass>, Option<Feedback>) {
         let Self { mut orders, action } = self;
         let Some(action) = action else { return (None, Some(Feedback::Done(orders))) };
@@ -322,7 +323,7 @@ impl Members {
                     for _ in 0..step.repeats {
                         #[cfg(not(test))]
                         {
-                            orders.pending = command.apply(owner, step.unit).map(Pending::Replacement);
+                            orders.pending = command.apply(owner, step.unit, sim_world).map(Pending::Replacement);
                         }
                         #[cfg(test)]
                         host.unit_command(step.unit, command);
@@ -393,48 +394,48 @@ pub(super) enum Feedback {
 }
 
 impl Feedback {
-    fn deliver(self, h: &mut (impl MsgHost + ?Sized)) {
+    fn deliver(self, h: &mut (impl MsgHost + ?Sized), sim_world: &mut crate::World) {
         let orders = match self {
-            Self::Research(player) => return h.player_command(player, PlayerCommand::UpdateJit),
+            Self::Research(player) => return h.player_command(player, PlayerCommand::UpdateJit, sim_world),
             Self::Done(orders) => orders,
         };
         let player = orders.player;
         match orders.walk {
-            Walk::Jit { changed: true } => h.player_command(player, PlayerCommand::UpdateJit),
-            Walk::Disband if player == h.current() => h.sound(MessageSound::CashRegister),
+            Walk::Jit { changed: true } => h.player_command(player, PlayerCommand::UpdateJit, sim_world),
+            Walk::Disband if player == h.current(sim_world) => h.sound(MessageSound::CashRegister),
             Walk::Destruct => {
-                let unit = h.inspect(|v| v.group_unit(orders.group, 0));
-                h.player_command(player, PlayerCommand::Acknowledge { unit });
+                let unit = h.inspect(|v| v.group_unit(orders.group, 0), sim_world);
+                h.player_command(player, PlayerCommand::Acknowledge { unit }, sim_world);
             }
             Walk::Return { last, .. } if last != 0 => {
-                h.player_command(player, PlayerCommand::Acknowledge { unit: last })
+                h.player_command(player, PlayerCommand::Acknowledge { unit: last }, sim_world)
             }
-            _ if orders.no_room && player == h.current() => h.chat_text(ChatText::MayNotUnpack, true),
+            _ if orders.no_room && player == h.current(sim_world) => h.chat_text(ChatText::MayNotUnpack, true),
             _ => {}
         }
     }
 }
 
-pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>) -> bool {
+pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, sim_world: &mut crate::World) -> bool {
     #[cfg(not(test))]
     {
         let Some(pass) = Pass::decode(&b.m, b.slot, PlacementMap::Published) else { return false };
-        UnitPass::Members(pass).run(b.owner, |event| event.deliver(b.h));
+        UnitPass::Members(pass).run(b.owner, |event, sim_world| event.deliver(b.h, sim_world), sim_world);
     }
     #[cfg(test)]
     {
         let Some(input) = Input::decode(&b.m) else { return false };
-        let selection = if matches!(input, Input::Scramble { .. }) { (0, 0) } else { b.selection() };
-        let mut next = b.h.inspect(|v| Members::start(v, input, selection, PlacementMap::Published));
+        let selection = if matches!(input, Input::Scramble { .. }) { (0, 0) } else { b.selection(sim_world) };
+        let mut next = b.h.inspect(|v| Members::start(v, input, selection, PlacementMap::Published), sim_world);
         while let Some(mut members) = next {
             if members.action.is_none() && matches!(members.orders.walk, Walk::Jit { .. }) {
                 b.h.simulation_owner().update(|world| members.finish_jit(world));
             }
-            let (resume, notice) = members.deliver(b.h);
+            let (resume, notice) = members.deliver(b.h, sim_world);
             if let Some(event) = notice {
-                event.deliver(b.h);
+                event.deliver(b.h, sim_world);
             }
-            next = resume.map(|Pass::Next(orders)| b.h.inspect(|v| Members::next(orders, v)));
+            next = resume.map(|Pass::Next(orders)| b.h.inspect(|v| Members::next(orders, v), sim_world));
         }
     }
     true

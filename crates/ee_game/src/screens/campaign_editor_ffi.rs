@@ -12,8 +12,8 @@ use crate::screens::{campaign_model_ffi, game_calls, texts_calls, ui_objects_ffi
 struct Editor;
 
 /// Both the iced page and deferred events (posted saves, dialog answers) use the same host.
-pub(crate) fn dispatch(event: u32) -> Option<i32> {
-    crate::screens::campaign_editor::dispatch(&mut Editor, event)
+pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+    crate::screens::campaign_editor::dispatch(&mut Editor, event, sim_world)
 }
 
 /// `IDS_SE_MAP_NONE`: the background combo box's "none" line.
@@ -22,11 +22,11 @@ const IDS_NONE: u32 = 20009;
 const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
 impl CampaignEditorHost for Editor {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
         if op == EE_SCREENS_GAME_CE_CHANGED {
             // the edit box's first line against the model's field (`UWideString` `!=`)
             let edit = self.control(a, ControlOp::EditText).text();
-            let field = campaign_model_ffi::text(EE_SCREENS_TEXT_CE_FIELD, b).unwrap_or_default();
+            let field = campaign_model_ffi::text(EE_SCREENS_TEXT_CE_FIELD, b, sim_world).unwrap_or_default();
             return (edit != field) as u32;
         }
         if op == EE_SCREENS_OP_CLOSE_FORM {
@@ -35,21 +35,35 @@ impl CampaignEditorHost for Editor {
             return 0;
         }
         // The posted save and the two scenario editor startup calls use the game's event queue.
-        campaign_model_ffi::call(op).or_else(|| game_calls::call(&mut Ffi, 0, op, a, b, c, 0)).unwrap_or(0)
+        campaign_model_ffi::call(op, sim_world)
+            .or_else(|| {
+                game_calls::call(
+                    &mut Ffi,
+                    0,
+                    op,
+                    a,
+                    b,
+                    c,
+                    0,
+                    sim_world,
+                    crate::screens::ui_objects::ui().expect("active menu interface").owner,
+                )
+            })
+            .unwrap_or(0)
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
         let mut bytes = Vec::new();
         match which {
             EE_SCREENS_TEXT_STRING => return game_calls::string(arg),
             EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => Ffi.gt_campaign_extension(EeScreensShimOut::of(&mut bytes)),
             EE_SCREENS_TEXT_CE_TRANSLATED => Ffi.gt_campaign_editor_translated(EeScreensShimOut::of(&mut bytes)),
-            _ => return campaign_model_ffi::text(which, arg).unwrap_or_default(),
+            _ => return campaign_model_ffi::text(which, arg, sim_world).unwrap_or_default(),
         }
         bytes
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
-        campaign_model_ffi::put(which, arg, text)
-            .or_else(|| texts_calls::put(&mut Ffi, 0, which, arg, text))
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        campaign_model_ffi::put(which, arg, text, sim_world)
+            .or_else(|| texts_calls::put(&mut Ffi, 0, which, arg, text, sim_world))
             .unwrap_or(0)
     }
     // the form's controls are the screen's model's (nothing while the editor is not on the screen stack)

@@ -217,3 +217,13 @@ fn terrain_keeps_its_callers_colour_seed() {
     assert_eq!(capture.fractal_seed(), 1);
     assert_eq!(live.fractal_seed(), 1234);
 }
+
+#[test]
+fn visible_window_belongs_to_the_rendered_map() {
+    let first = TerrainField::new(5000);
+    let other = TerrainField::new(5000);
+    let window = VisibleWindow { origin: (4, 7), size: (24, 19), rows: 17 };
+    first.set_visible_window(window);
+    assert_eq!(first.visible_window(), window);
+    assert_eq!(other.visible_window(), VisibleWindow::default());
+}

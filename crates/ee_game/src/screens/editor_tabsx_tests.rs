@@ -22,8 +22,10 @@ fn run<R>(
         }
         r
     };
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4]| step('x', op, p, i, fl);
-    let mut y = |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4]| step('y', op, p, i, fl);
+    let mut x =
+        |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4], _: &mut ee_sim::World| step('x', op, p, i, fl);
+    let mut y =
+        |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4], _: &mut ee_sim::World| step('y', op, p, i, fl);
     let r = f(&mut x, &mut y);
     (r, log.into_inner())
 }
@@ -36,13 +38,14 @@ fn ops(log: &[Entry]) -> Vec<(char, u32)> {
 
 #[test]
 fn the_map_tabs_terrain() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::editor_map::*;
     // a table outside the editor: no more reads
     let ((r, i), log) = run(
         |_, op, _| (op == EE_SCREENS_SEMPX_TERRAIN_EXISTS) as i32,
         |_, y| {
             let mut i = [4, 0, 0, 0];
-            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i), i)
+            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i, sim_world), i)
         },
     );
     assert_eq!((r, i[1], log.len()), (Some(0), 0, 2));
@@ -54,7 +57,7 @@ fn the_map_tabs_terrain() {
         },
         |_, y| {
             let mut i = [4, 0, 0, 0];
-            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i), i)
+            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i, sim_world), i)
         },
     );
     assert_eq!((r, i[1], i[2]), (Some(1), 11, 22));
@@ -62,6 +65,7 @@ fn the_map_tabs_terrain() {
 
 #[test]
 fn the_map_seed() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::editor_map::*;
     let (r, log) = run(
         |_, op, _| match op {
@@ -69,7 +73,7 @@ fn the_map_seed() {
             EE_SCREENS_SEMPX_SEED => 4242,
             _ => 0,
         },
-        |_, y| semp(y, EE_SCREENS_SEMP_OP_SEED_DRAW, &mut [0; 4]),
+        |_, y| semp(y, EE_SCREENS_SEMP_OP_SEED_DRAW, &mut [0; 4], sim_world),
     );
     assert_eq!(r, Some(4242));
     assert_eq!(
@@ -81,11 +85,12 @@ fn the_map_seed() {
 
 #[test]
 fn the_elevation_highlight() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::editor_elevation::*;
     // outside the view: hidden only
     let (_, log) = run(
         |_, _, _| 0,
-        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]),
+        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0], sim_world),
     );
     assert_eq!(ops(&log), vec![('y', EE_SCREENS_SEELX_VIEW_HOLDS), ('y', EE_SCREENS_SEELX_HIGHLIGHT_SHOWN)]);
     // the tile's corner, as floats
@@ -96,7 +101,7 @@ fn the_elevation_highlight() {
             EE_SCREENS_SEELX_TILE_Y => -3,
             _ => 0,
         },
-        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]),
+        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0], sim_world),
     );
     let last = log.last().unwrap();
     assert_eq!((last.1, last.4[0], last.4[1], last.3[0]), (EE_SCREENS_SEELX_SET_HIGHLIGHT, 12.0, -3.0, 0));
@@ -104,17 +109,18 @@ fn the_elevation_highlight() {
 
 #[test]
 fn the_editor_events() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::scenario_editor::*;
     let (r, log) = run(
         |_, op, _| (op == EE_SCREENS_SEX_DEBUG_IDS) as i32,
-        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS, 0),
+        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS, 0, sim_world),
     );
     assert_eq!(r, Some(0));
     assert_eq!(log[1].3[0], 0);
     // the test action posted and released
     let (_, log) = run(
         |_, op, _| if op == EE_SCREENS_SEX_NEW_TEST_ACTION { MAKE } else { 0 },
-        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_POST_ACTION, EE_SCREENS_SE_ACTION_TEST),
+        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_POST_ACTION, EE_SCREENS_SE_ACTION_TEST, sim_world),
     );
     assert_eq!(
         ops(&log),
@@ -126,10 +132,10 @@ fn the_editor_events() {
     );
     assert_eq!(log[1].2[0], 0x1001);
     // no area screen: no centre
-    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_AREA_CENTER, 0));
+    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_AREA_CENTER, 0, sim_world));
     assert_eq!(r, Some(0));
     // the home rotation: a fresh turn as the view, then the editor's turn as the offset
-    let (_, log) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_HOME_ROTATION, 0));
+    let (_, log) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_HOME_ROTATION, 0, sim_world));
     assert_eq!(
         ops(&log),
         vec![
@@ -140,13 +146,14 @@ fn the_editor_events() {
         ]
     );
     // an op left to the C++
-    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_OPEN_CIV_BUILDER, 0));
+    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_OPEN_CIV_BUILDER, 0, sim_world));
     assert_eq!(r, None);
 }
 
 #[test]
 fn the_form_events() {
-    let (r, _) = run(|_, _, _| 0, |x, y| see(x, y, u32::MAX, [0; 3], &[0; 4], &[0.0; 4]));
+    let sim_world = &mut ee_sim::World::new();
+    let (r, _) = run(|_, _, _| 0, |x, y| see(x, y, u32::MAX, [0; 3], &[0; 4], &[0.0; 4], sim_world));
     assert_eq!(r, None);
 }
 

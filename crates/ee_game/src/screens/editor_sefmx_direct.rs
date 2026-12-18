@@ -41,7 +41,13 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
 /// `ee_screenscpp_sefmx` takes them); None for the C++ host's.
-pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn answer(
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     match op {
         EE_SCREENS_SEFMX_FORM_OPEN => {
@@ -50,9 +56,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
         }
         // ---- the events and actions
-        EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
-        EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0]),
+        EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2], sim_world))),
+        EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0], sim_world),
+        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0], sim_world),
         EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
         EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
         // ---- the form
@@ -74,7 +80,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             if let Some(owner) =
                 super::editor_form_ffi::editor_owner(p[1]).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))
             {
-                ee_sim::units::uu_cases::set_sight_updates_in(owner, false);
+                ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
             }
         }
         // ---- the world, the camera and the view
@@ -83,18 +89,18 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             if let Some(owner) =
                 super::editor_form_ffi::editor_owner(p[1]).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))
             {
-                crate::gamecpp::world::ee_gamecpp_world_sight_all(
-                    owner,
-                    crate::gamecpp::records::g_world() as *mut c_void,
-                    false,
-                );
+                crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, false, sim_world);
             }
         }
-        EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
-        EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {
-            crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::with_settings(|s| s.mZoomStyle))
+        EE_SCREENS_SEFMX_CAMERA_MODE => {
+            crate::gamecpp::camera_io::set_mode(i[0] as i32, sim_world, super::editor_form_ffi::editor_owner(0)?)
         }
-        EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(),
+        EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => crate::gamecpp::camera_io::set_mode(
+            crate::gamecpp::records::with_settings(|s| s.mZoomStyle),
+            sim_world,
+            super::editor_form_ffi::editor_owner(0)?,
+        ),
+        EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(sim_world),
         EE_SCREENS_SEFMX_VIEW_LEFT
         | EE_SCREENS_SEFMX_VIEW_TOP
         | EE_SCREENS_SEFMX_VIEW_RIGHT
@@ -110,20 +116,19 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         _ if op == seelx(EE_SCREENS_SEELX_MOUSE_X) => f[0] = crate::gamecpp::msg_direct::mouse_position().x,
         _ if op == seelx(EE_SCREENS_SEELX_MOUSE_Y) => f[0] = crate::gamecpp::msg_direct::mouse_position().y,
         // ---- the mini map
-        EE_SCREENS_SEFMX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
-        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(),
-        EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::screens::mini_map_calls::ffi::ee_screens_mm_update(),
-        EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
+        EE_SCREENS_SEFMX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
+        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(sim_world),
+        EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::screens::mini_map_calls::ffi::ee_screens_mm_update(sim_world),
+        EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
-            let placed = super::editor_form_ffi::editor_owner(p[1]).is_some_and(|owner| {
-                owner.inspect(std::panic::Location::caller(), |w| {
-                    w.units().get_by_handle(p[0] as u64).is_some_and(|u| u.rts.mTileNode.is_some())
-                })
+            let placed = super::editor_form_ffi::editor_owner(p[1]).is_some_and(|_owner| {
+                let w = &*sim_world;
+                w.units().get_by_handle(p[0] as u64).is_some_and(|u| u.rts.mTileNode.is_some())
             });
             return Some(placed as i32);
         }
-        _ => return objects(op, p, i, f),
+        _ => return objects(op, p, i, f, sim_world),
     }
     Some(0)
 }
@@ -175,18 +180,18 @@ fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
 }
 
 /// The world's camera's `SetOffsetTurn(sSefxTurn, immediate)` (`offset`) or `SetViewTurn(sSefxTurn, false)`.
-fn camera_turn(offset: bool, immediate: bool) {
+fn camera_turn(owner: &crate::sim_world::WorldCell, offset: bool, immediate: bool, sim_world: &mut ee_sim::World) {
     let t = *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
     if offset {
-        crate::gamecpp::camera_io::set_offset_turn(&t, immediate);
+        crate::gamecpp::camera_io::set_offset_turn(&t, immediate, sim_world, owner);
     } else {
-        crate::gamecpp::camera_io::set_view_turn(&t, immediate);
+        crate::gamecpp::camera_io::set_view_turn(&t, immediate, sim_world, owner);
     }
 }
 
 /// `new EESEARust(kind, NULL, a...)` (an `EEAction*`).
-fn sea_new(kind: u32, a: [i32; 4]) -> usize {
-    sys::ee_screenscpp_sea_new(kind, 0, a)
+fn sea_new(kind: u32, a: [i32; 4], sim_world: &mut ee_sim::World) -> usize {
+    sys::ee_screenscpp_sea_new(kind, 0, a, sim_world)
 }
 
 /// The trigger-only save's file (`SefxFile`): made by `_FILE_NEW`, freed by `_FILE_DELETE`; the save and the load
@@ -199,7 +204,7 @@ pub(crate) fn triggers_file() -> ee_base::fs::FileHandle {
 }
 
 /// Dispatch the editor form's object, input and camera operations.
-fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
+fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::screens::editor_tabsx::{
         EE_SCREENS_SEX_CENTER_LOCATION, EE_SCREENS_SEX_CENTER_UNIT, EE_SCREENS_SEX_NEW_CENTER,
         EE_SCREENS_SEX_NEW_SAVE_ACTION, EE_SCREENS_SEX_NEW_TEST_ACTION,
@@ -213,24 +218,28 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     match op {
         // ---- the actions and events
         EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(EE_SCREENS_GA_SCROLL))),
-        EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4]))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4]))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => return Some(out(i, sea_new(EE_SCREENS_SEW_TEST, [0; 4]))),
+        EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0], sim_world),
+        EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4], sim_world))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => {
+            return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4], sim_world)))
+        }
+        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => {
+            return Some(out(i, sea_new(EE_SCREENS_SEW_TEST, [0; 4], sim_world)))
+        }
         _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(EE_SCREENS_GA_CENTER_CAMERA))),
         _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
             let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
-            with_fields(p[0], |fields| crate::screens::game_actions_ffi::set_camera_unit(fields, id));
+            with_fields(p[0], |fields| crate::screens::game_actions_ffi::set_camera_unit(fields, id, sim_world));
         }
         _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
             with_fields(p[0], |fields| {
-                crate::screens::game_actions_ffi::ee_screens_ga_set_location(fields, i[0], i[1])
+                crate::screens::game_actions_ffi::ee_screens_ga_set_location(fields, i[0], i[1], sim_world)
             });
         }
         EE_SCREENS_SEFMX_SCROLL_UPDATE => {
             let at = crate::gamecpp::msg_direct::mouse_position();
             with_fields(p[0], |fields| {
-                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(fields, at.x, at.y)
+                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(fields, at.x, at.y, sim_world)
             });
         }
         EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
@@ -251,10 +260,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
         // ---- the units
         EE_SCREENS_SEFMX_RESOLVE => {
-            let unit = super::editor_form_ffi::editor_owner(p[1]).map_or(0, |owner| {
-                owner.inspect(std::panic::Location::caller(), |w| {
-                    ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i[0] as u32)
-                })
+            let unit = super::editor_form_ffi::editor_owner(p[1]).map_or(0, |_owner| {
+                let w = &*sim_world;
+                ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i[0] as u32)
             });
             SEFX_UNIT.store(unit, Ordering::Relaxed);
         }
@@ -264,18 +272,16 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 return Some(-1);
             }
             let id = super::editor_form_ffi::editor_owner(p[1])
-                .and_then(|owner| {
-                    owner.inspect(std::panic::Location::caller(), |w| {
-                        Some(w.units().get_by_handle(p[0] as u64)?.rts.mUnitID as i32)
-                    })
+                .and_then(|_owner| {
+                    (|w: &ee_sim::World| Some(w.units().get_by_handle(p[0] as u64)?.rts.mUnitID as i32))(sim_world)
                 })
                 .unwrap_or(-1);
             return Some(id);
         }
         EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
             let n = super::editor_form_ffi::editor_owner(p[1])
-                .and_then(|owner| {
-                    owner.inspect(std::panic::Location::caller(), |w| {
+                .and_then(|_owner| {
+                    (|w: &ee_sim::World| {
                         let unit = w.units().get_by_handle(p[0] as u64)?;
                         let c = w.units().get(unit.unit.mComplexUnit?)?;
                         Some(if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
@@ -283,7 +289,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                         } else {
                             c.complex.mCargo.len() as i64
                         })
-                    })
+                    })(sim_world)
                 })
                 .unwrap_or(0);
             return Some((n > 0) as i32);
@@ -296,6 +302,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 ptr::<c_void>(p[1]),
                 ptr::<c_void>(p[0]),
                 &mut index,
+                sim_world,
             );
             i[2] = index as i32;
             return Some(out(i, g));
@@ -317,8 +324,10 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             let mut t = SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
         }
-        EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
-        EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),
+        EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => {
+            camera_turn(super::editor_form_ffi::editor_owner(0)?, true, i[0] != 0, sim_world)
+        }
+        EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(super::editor_form_ffi::editor_owner(0)?, false, false, sim_world),
         // ---- the trigger-only save's files
         // (the opens answer their status: the statement's answer is a number)
         EE_SCREENS_SEFMX_FILE_NEW => TRIGGERS_FILE.set(Ffi.spec_new()),
@@ -333,7 +342,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(triggers_file()).code()),
         EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(triggers_file()),
         EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(TRIGGERS_FILE.take()),
-        _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
+        _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f, sim_world),
     }
     Some(0)
 }
@@ -356,6 +365,7 @@ pub(crate) fn seunx(
     i: &mut [i32; 4],
     f: &mut [f32; 4],
     out: &mut usize,
+    sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
@@ -366,21 +376,21 @@ pub(crate) fn seunx(
             crate::frame::request_redraw();
         }
         EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
-            crate::screens::editor_calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
+            crate::screens::editor_calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None, sim_world);
         }
         EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
             return Some(crate::screens::editor_calls::sefm_selected_count() as i32);
         }
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
-        EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
-        EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(owner),
+        EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1], sim_world),
+        EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(owner, sim_world),
         EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => session.camera.set_following(false),
         EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
-        EE_SCREENS_SEUNX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
-        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
+        EE_SCREENS_SEUNX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
+        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(sim_world),
         EE_SCREENS_SEUNX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }
@@ -394,21 +404,23 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_R_DOWN => return Some(Ffi.mouse_right_down() as i32),
         EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
-        EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
-        EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
-        _ => return crate::screens::editor_seunx_direct::seunx(owner, session, op, p, i, f, out),
+        EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64, sim_world)),
+        EE_SCREENS_SEUNX_PLAYER => {
+            slot(crate::gamecpp::records::player_at(&sim_world.shared, i[0] as u32 as usize) as usize)
+        }
+        _ => return crate::screens::editor_seunx_direct::seunx(owner, session, op, p, i, f, out, sim_world),
     }
     Some(0)
 }
 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
-pub(crate) fn see_on(kind: u32, object: usize) -> usize {
-    let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
+pub(crate) fn see_on(kind: u32, object: usize, sim_world: &mut ee_sim::World) -> usize {
+    let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void, sim_world);
     sys::ee_screenscpp_see_wrap(e)
 }
 
 /// Map table discovery, random seed and whole-map actions.
-pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
+pub(crate) fn sempx(op: u32, i: &[i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::screens::editor_map::EE_SCREENS_SEMP_OP_TERRAIN_COUNT;
     use crate::screens::editor_tabsx::*;
     use crate::screens::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
@@ -427,8 +439,12 @@ pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
                 crate::gamecpp::records::terrain_record(super::editor_setnx::table(row.table)).mNameID as i32
             })
         }
-        EE_SCREENS_SEMPX_BLANK_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0])),
-        EE_SCREENS_SEMPX_RANDOM_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0])),
+        EE_SCREENS_SEMPX_BLANK_MAP => {
+            Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0], sim_world), sim_world)
+        }
+        EE_SCREENS_SEMPX_RANDOM_MAP => {
+            Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0], sim_world), sim_world)
+        }
         EE_SCREENS_SEMPX_RANDOM_DRAW => return Some(map_seed(ee_base::time::current_time())),
         _ => return None,
     }
@@ -437,13 +453,13 @@ pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
 
 /// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases: p0 the control or the action, p1
 /// a label, a control or an event; a made object's handle into i0 and i1); None for the C++ host's.
-pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
+pub(crate) fn sepx(op: u32, p: [usize; 3], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     match op {
-        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0]),
-        EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEPX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
-        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
+        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0], sim_world),
+        EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0], sim_world),
+        EE_SCREENS_SEPX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
+        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
         _ => return None,
     }
     Some(0)

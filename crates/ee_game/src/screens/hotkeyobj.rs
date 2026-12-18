@@ -18,7 +18,7 @@ use ee_base::input::{
 /// carried as integers ([`Entity::to_raw`], 0 for none) so the golden trace can supply its own.
 pub trait HotKeyHost: std::fmt::Debug + Sync {
     fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall);
-    fn process(&self, key: HotKey, event: hotkey::Event);
+    fn process(&self, key: HotKey, event: hotkey::Event, sim_world: &mut ee_sim::World);
     /// `GetEntity`: the entity (0 for a code without a key) and the lookup's status (0, or the error's code).
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
         match Entity::key(scan) {
@@ -206,8 +206,8 @@ impl EeUiHotKey {
     }
 
     /// `FireEvents()`.
-    pub fn fire_events(&self) -> bool {
-        keys::fire_events(&mut Fire(self))
+    pub fn fire_events(&self, sim_world: &mut ee_sim::World) -> bool {
+        keys::fire_events(&mut Fire(self, sim_world))
     }
 
     pub fn key(&self) -> usize {
@@ -286,7 +286,7 @@ impl EventSlotHost for Slot<'_> {
 }
 
 /// `FireEvents`' view.
-struct Fire<'a>(&'a EeUiHotKey);
+struct Fire<'a>(&'a EeUiHotKey, &'a mut ee_sim::World);
 
 impl FireHost for Fire<'_> {
     fn enabled(&self) -> bool {
@@ -312,7 +312,7 @@ impl FireHost for Fire<'_> {
         self.0.host.key_test(self.0.key(), e)
     }
     fn process(&mut self, e: HotKeyEvent) {
-        self.0.host.process(self.0.handle(), self.0.event(e));
+        self.0.host.process(self.0.handle(), self.0.event(e), self.1);
     }
 }
 

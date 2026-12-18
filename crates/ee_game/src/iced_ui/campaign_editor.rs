@@ -111,7 +111,7 @@ pub trait CampaignEditorUiHost {
     fn list_selected(&mut self, control: u32) -> Option<usize>;
     fn combo_lines(&mut self, control: u32) -> Vec<String>;
     fn combo_selected(&mut self, control: u32) -> Option<usize>;
-    fn is_unlocked(&mut self) -> bool;
+    fn is_unlocked(&mut self, sim_world: &mut ee_sim::World) -> bool;
     /// Text of a read-only label on the locked campaign page.
     fn label(&mut self, _control: u32) -> String {
         String::new()
@@ -173,9 +173,9 @@ fn tr(host: &mut impl CampaignEditorUiHost, id: u32) -> String {
 
 impl Snapshot {
     /// Reads the live Campaign Editor state from `host`, providing clean fallbacks when lists are empty.
-    pub fn read(host: &mut impl CampaignEditorUiHost) -> Self {
+    pub fn read(host: &mut impl CampaignEditorUiHost, sim_world: &mut ee_sim::World) -> Self {
         let name = host.edit_text(CTL_NAME_EDIT);
-        let unlocked = host.is_unlocked();
+        let unlocked = host.is_unlocked(sim_world);
         let password = host.edit_text(CTL_PASSWORD_EDIT);
         // RefreshForm sets the labels separately. For example, the background label is empty
         // if no file matches, and a label is not subject to the edit box's character limit.

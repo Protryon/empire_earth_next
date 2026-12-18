@@ -12,7 +12,7 @@ mod schedule;
 #[cfg(not(test))]
 pub use creation::PendingStorm;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
-use ee_base::random::RandomStream;
+
 pub use schedule::StormSchedule;
 use std::ffi::CStr;
 
@@ -240,9 +240,9 @@ fn wind_rate(wind: f32, target: f32) -> f32 {
 
 /// The original successful roll consumes one further draw and looks up
 /// rain media. It does not create a storm.
-pub(super) fn roll_for_rain(random: &RandomStream, remaining: usize, max: u32) -> bool {
-    if remaining < max as usize && random.generate() * (1.0 - 0.0001) + 0.0001 <= 0.2 {
-        random.generate();
+pub(super) fn roll_for_rain(mut draw: impl FnMut() -> f32, remaining: usize, max: u32) -> bool {
+    if remaining < max as usize && draw() * (1.0 - 0.0001) + 0.0001 <= 0.2 {
+        draw();
         true
     } else {
         false
@@ -255,11 +255,11 @@ pub(super) enum WindChange {
     Target { target: f32, rate: Option<f32> },
 }
 
-pub(super) fn advance_wind(random: &RandomStream, wind: f32, target: f32, rate: f32) -> WindChange {
+pub(super) fn advance_wind(mut draw: impl FnMut() -> f32, wind: f32, target: f32, rate: f32) -> WindChange {
     if wind != target {
         return WindChange::Step(wind_toward(wind, target, rate));
     }
-    let target = random.generate() * (WIND_MAXIMUM - WIND_MINIMUM) + WIND_MINIMUM;
+    let target = draw() * (WIND_MAXIMUM - WIND_MINIMUM) + WIND_MINIMUM;
     WindChange::Target { target, rate: (wind != target).then(|| wind_rate(wind, target)) }
 }
 

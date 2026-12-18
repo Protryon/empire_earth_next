@@ -115,7 +115,9 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
         world.area_templates.push(template);
         AreaVariant::capture(world, 0)
     });
-    let effect = shared.areas.install_generated(&store, handle, variant).unwrap();
+    let effect = (&store as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| shared.areas.install_generated(&store, handle, variant, sim_world))
+        .unwrap();
     store.update(|world| {
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(effect));

@@ -293,12 +293,12 @@ pub(super) trait Triggers {
     type Aim;
     fn faces(&mut self, check: FacingCheck, aim: Self::Aim) -> bool;
     type Reach;
-    fn resolve_reach(&mut self, pending: Self::Reach) -> bool;
-    fn line_blocked(&mut self) -> bool;
-    fn base(&mut self) -> i32;
-    fn can_reach_tile(&mut self) -> bool;
+    fn resolve_reach(&mut self, pending: Self::Reach, sim_world: &mut crate::World) -> bool;
+    fn line_blocked(&mut self, sim_world: &crate::World) -> bool;
+    fn base(&mut self, sim_world: &mut crate::World) -> i32;
+    fn can_reach_tile(&mut self, sim_world: &mut crate::World) -> bool;
     type Surface;
-    fn finish_impact(&mut self, surface: Self::Surface) -> bool;
+    fn finish_impact(&mut self, surface: Self::Surface, sim_world: &mut crate::World) -> bool;
 }
 /// The record and the host: every lazy read goes through here, logged in order.
 struct Reads<'a, H> {
@@ -326,11 +326,11 @@ impl<H> Reads<'_, H> {
         self.record(tag, value.to_bits());
         value
     }
-    fn base(&mut self) -> i32
+    fn base(&mut self, sim_world: &mut crate::World) -> i32
     where
         H: Triggers,
     {
-        let result = self.host.base();
+        let result = self.host.base(sim_world);
         self.record(Read::Base, result as u32);
         result
     }
@@ -415,10 +415,13 @@ pub(super) fn condition<H: Triggers>(
     rec: &mut EeCombatConditionIn,
     host: &mut H,
     pending: Condition<H::Aim, H::Reach, H::Surface>,
+    sim_world: &mut crate::World,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
     match pending {
-        Condition::Reach(test, pending) => return goal_out(r.flag(test.tag(), |h| h.resolve_reach(pending))),
+        Condition::Reach(test, pending) => {
+            return goal_out(r.flag(test.tag(), |h| h.resolve_reach(pending, sim_world)))
+        }
         Condition::Done(answer) => return goal_out(answer),
         Condition::Facing(check, aim) => {
             let answer = r.flag(check.tag(), |h| h.faces(check, aim));
@@ -426,17 +429,17 @@ pub(super) fn condition<H: Triggers>(
         }
         Condition::Surface { water, sample } => {
             let tag = if water { Read::WaterImpact } else { Read::GroundImpact };
-            return goal_out(r.flag(tag, |h| h.finish_impact(sample)));
+            return goal_out(r.flag(tag, |h| h.finish_impact(sample, sim_world)));
         }
         Condition::Deferred => {}
     }
     match kind {
-        CombatGoal::AttackUnit => goal_out(attack_unit(&mut r)),
-        CombatGoal::AttackGround => goal_out(attack_ground(&mut r)),
-        CombatGoal::Heal => goal_out(heal(&mut r)),
-        CombatGoal::Projectile => shot(&mut r, false),
-        CombatGoal::Missile => shot(&mut r, true),
-        CombatGoal::Torpedo => torpedo(&mut r),
+        CombatGoal::AttackUnit => goal_out(attack_unit(&mut r, sim_world)),
+        CombatGoal::AttackGround => goal_out(attack_ground(&mut r, sim_world)),
+        CombatGoal::Heal => goal_out(heal(&mut r, sim_world)),
+        CombatGoal::Projectile => shot(&mut r, false, sim_world),
+        CombatGoal::Missile => shot(&mut r, true, sim_world),
+        CombatGoal::Torpedo => torpedo(&mut r, sim_world),
     }
 }
 
@@ -450,7 +453,7 @@ fn goal_base(event: u32) -> bool {
 }
 
 /// `EEUGAttackUnit::EvaluateCondition`.
-fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
         // a living target falls through to the hidden test (the original's switch)
@@ -462,7 +465,7 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
         T_TARGET_IS_NOT_DEFENSIVE_BUILDING => {
             i.has_target != 0 && i.target_land_building != 0 && i.target_attack == 0.0
         }
-        T_BLOCKED_BY_WALL => i.fire_over_walls == 0 && r.flag(Read::LineBlocked, H::line_blocked),
+        T_BLOCKED_BY_WALL => i.fire_over_walls == 0 && r.flag(Read::LineBlocked, |h| h.line_blocked(sim_world)),
         T_ENEMY_IS_BUILDING => i.target_family == FAMILY_BUILDING,
         T_CEASE_FIRE => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
         T_ENEMY_UNIT_MOVED => i.target_tile != i.goal_tile,
@@ -482,10 +485,10 @@ fn undetectable(i: &EeCombatConditionIn) -> bool {
 }
 
 /// `EEUGAttackGround::EvaluateCondition`.
-fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
-        T_LOCATION_IN_WEAPON_RANGE => r.flag(Read::CanReachTile, H::can_reach_tile),
+        T_LOCATION_IN_WEAPON_RANGE => r.flag(Read::CanReachTile, |h| h.can_reach_tile(sim_world)),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_READY_TO_FIRE_AGAIN => i.reload_timer == 0,
         T_FLY_OFF_MAP_AFTER_ATTACK => i.paratrooper_bomber != 0,
@@ -494,12 +497,12 @@ fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
 }
 
 /// `EEUGHealUnit::EvaluateCondition`.
-fn heal<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn heal<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
         T_HEALEE_DESTROYED => i.target_hp <= 0,
         T_GOAL_IS_HEAL => true,
-        _ => r.base() != 0,
+        _ => r.base(sim_world) != 0,
     }
 }
 
@@ -540,11 +543,11 @@ impl ImpactTest {
 }
 
 /// `EEUCProjectile::EvaluateCondition` (`missile` false) and `EEUCMissile::EvaluateCondition`.
-fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOut {
+fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate::World) -> EeCombatConditionOut {
     let i = *r.rec;
     let flag = match i.event {
         T_DYING_ANIMATION_FINISHED | T_RESOURCES_ROTTED_AWAY | T_UNIT_ROTTED_AWAY => {
-            i.goal_kind == GOAL_ATTACK_UNIT || r.base() != 0
+            i.goal_kind == GOAL_ATTACK_UNIT || r.base(sim_world) != 0
         }
         T_FLIGHT_TIME_ALARM if !missile => i.flight_time >= i.flight_time_max,
         T_UNIT_TARGET_NO_LONGER_VALID => {
@@ -553,16 +556,16 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
-        _ => return EeCombatConditionOut { result: r.base(), action: EE_COMBAT_CONDITION_NONE },
+        _ => return EeCombatConditionOut { result: r.base(sim_world), action: EE_COMBAT_CONDITION_NONE },
     };
     goal_out(flag)
 }
 
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).
-fn torpedo<H: Triggers>(r: &mut Reads<'_, H>) -> EeCombatConditionOut {
+fn torpedo<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> EeCombatConditionOut {
     let result = match r.rec.event {
         T_PROJECTILE_HIT_WATER => 0,
-        _ => r.base(),
+        _ => r.base(sim_world),
     };
     EeCombatConditionOut { result, action: EE_COMBAT_CONDITION_NONE }
 }
@@ -602,11 +605,11 @@ impl PathEnd {
 pub(super) trait Actions {
     /// Resolve the sampled aim after the stop. Return the current animation only when turning is needed.
     fn turn_animation(&mut self) -> Option<i32>;
-    fn set_animation(&mut self, arg: i32);
+    fn set_animation(&mut self, arg: i32, sim_world: &mut crate::World);
     fn drop_path(&mut self, end: PathEnd);
-    fn retarget_gate(&mut self);
+    fn retarget_gate(&mut self, sim_world: &mut crate::World);
     fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
-    fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32;
+    fn fire_or_reload(&mut self, sound: i32, reload: i32, sim_world: &mut crate::World) -> i32;
 }
 struct Plan<'a, H: Actions> {
     rec: &'a mut EeCombatStepIn,
@@ -634,23 +637,23 @@ impl<H: Actions> Plan<'_, H> {
             self.log(Step::PathAttempts, 0, 0);
         }
     }
-    fn set_animation(&mut self, set: i32) {
-        self.host.set_animation(set);
+    fn set_animation(&mut self, set: i32, sim_world: &mut crate::World) {
+        self.host.set_animation(set, sim_world);
         self.log(Step::SetAnimation, set, 0);
     }
-    fn face(&mut self) {
+    fn face(&mut self, sim_world: &mut crate::World) {
         let turn = self.host.turn_animation();
         self.log(Step::PhysicsAction, 1, 0);
         self.log(Step::Faces, 0, turn.is_none().into());
         if let Some(animation) = turn {
             self.log(Step::Animation, 0, animation);
             if animation != TURNING_ANIMATION {
-                self.set_animation(TURNING_ANIMATION);
+                self.set_animation(TURNING_ANIMATION, sim_world);
             }
         }
         self.drop_path(PathEnd::Turn);
     }
-    fn fire(&mut self, source: ShotSource) {
+    fn fire(&mut self, source: ShotSource, sim_world: &mut crate::World) {
         let (set, sound) = self.host.shot_frames(source);
         self.log(Step::PhysicsAction, 1, 0);
         match source {
@@ -661,8 +664,8 @@ impl<H: Actions> Plan<'_, H> {
             ShotSource::Ground { over_walls: false } => {}
         }
         self.log(Step::SoundFrame, set, sound);
-        self.set_animation(set);
-        let frame = self.host.fire_or_reload(sound, self.rec.reload_time);
+        self.set_animation(set, sim_world);
+        let frame = self.host.fire_or_reload(sound, self.rec.reload_time, sim_world);
         self.log(Step::Frame, 0, frame);
         if sound == frame {
             self.log(Step::FireShot, 0, 0);
@@ -708,15 +711,20 @@ impl StepAction {
     }
 }
 
-pub(super) fn step(action: StepAction, rec: &mut EeCombatStepIn, host: &mut impl Actions) {
+pub(super) fn step(
+    action: StepAction,
+    rec: &mut EeCombatStepIn,
+    host: &mut impl Actions,
+    sim_world: &mut crate::World,
+) {
     let mut p = Plan { rec, host };
     match action {
         StepAction::Retarget => {
-            p.host.retarget_gate();
+            p.host.retarget_gate(sim_world);
             p.log(Step::RetargetGate, 0, 0);
         }
-        StepAction::Face => p.face(),
-        StepAction::Fire(source) => p.fire(source),
+        StepAction::Face => p.face(sim_world),
+        StepAction::Fire(source) => p.fire(source, sim_world),
         StepAction::FaceGround => p.drop_path(PathEnd::FaceGround),
         StepAction::None => {}
     }

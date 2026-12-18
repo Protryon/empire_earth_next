@@ -554,7 +554,7 @@ mod game {
     }
 
     /// A lobby transition the user interface thread runs.
-    pub fn run_transition(transition: LobbyTransition) {
+    pub fn run_transition(transition: LobbyTransition, sim_world: &ee_sim::World) {
         match transition {
             LobbyTransition::Open => open(),
             LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => {
@@ -562,7 +562,7 @@ mod game {
                 return_from_game();
             }
             LobbyTransition::ReturnFromGame => {}
-            LobbyTransition::StartHostedGame => crate::lobby::launch::session::start_hosted_game(),
+            LobbyTransition::StartHostedGame => crate::lobby::launch::session::start_hosted_game(sim_world),
         }
     }
 }

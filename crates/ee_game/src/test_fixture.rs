@@ -38,22 +38,25 @@ fn cptr<T>(h: usize) -> *const T {
 
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
-pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
+pub fn fixture_direct(
+    owner: &crate::sim_world::WorldCell,
+    c: &mut EeFixtureCall,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     use ee_sim::units::goal_obj;
 
     use gc::records as rec;
     use EeFixtureOp as Op;
 
-    let owner = crate::sim_world::cell();
     let i = c.i;
     let r = match c.op {
         Op::CanGetTo => {
             if c.h == 0 {
                 return Some(0);
             }
-            owner.update(std::panic::Location::caller(), |world| {
+            (|world: &mut ee_sim::World| {
                 i64::from(ee_sim::astar::cm_unit::can_get_to_unit(world, c.h, i[0] as i32, i[1] as i32))
-            })
+            })(sim_world)
         }
         Op::FxMessageType => {
             if c.h == 0 {
@@ -65,10 +68,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            let cur = rec::world_current_player(rec::g_world());
+            let cur = crate::gamecpp::map::local_player(sim_world);
             if cur != 0 {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::ee_gamecpp_world_player_by_slot(ptr(rec::g_world()), slot) as usize;
+                let by_slot = gc::world::ee_gamecpp_world_player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)
             } else {
                 0
@@ -101,55 +104,57 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
+            i64::from(gc::map::tile_seen_by(c.h as usize, crate::gamecpp::map::local_player(sim_world)))
         }
         Op::CanDelete => {
             if c.h == 0 {
                 return Some(0);
             }
-            owner.inspect(std::panic::Location::caller(), |world| {
-                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
-            })
+            (|world: &ee_sim::World| i64::from(ee_sim::units::cu_world::can_delete(world, c.h)))(sim_world)
         }
         Op::Distance => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(owner, c.h, [c.f[0], c.f[1], c.f[2]]);
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(owner, c.h, [c.f[0], c.f[1], c.f[2]], sim_world);
             0
         }
-        Op::PatrolAction => rec::read_unit_in(owner, rec::UnitKey::Handle(c.h as usize), |world, unit| {
-            let class = world.class(unit.unit.mUnitClass?)?;
-            Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
-        })
+        Op::PatrolAction => rec::read_unit_in(
+            rec::UnitKey::Handle(c.h as usize),
+            |world, unit| {
+                let class = world.class(unit.unit.mUnitClass?)?;
+                Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+            },
+            sim_world,
+        )
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if crate::gamecpp::records::world_rts().mMap.is_null() {
+            if crate::gamecpp::records::world_rts(&sim_world.shared).mMap.is_null() {
                 0
             } else {
-                rec::world_map_rts().mSize as i64
+                rec::world_map_rts(sim_world).mSize as i64
             }
         }
-        Op::FxActiveGroup => owner.inspect(std::panic::Location::caller(), |world| {
+        Op::FxActiveGroup => (|world: &ee_sim::World| {
             let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
                 return 0;
             };
             ee_sim::units::player_lists::active_group(world, player.handle()).raw() as i64
-        }),
+        })(sim_world),
         Op::FxGroupUnitCount => {
             if c.h == 0 {
                 0
             } else {
-                i64::from(gc::message::group_len(owner, c.h as usize))
+                i64::from(gc::message::group_len(owner, c.h as usize, sim_world))
             }
         }
         Op::FxGroupUnit => {
             if c.h == 0 {
                 0
             } else {
-                gc::message::group_unit(owner, c.h as usize, i[0] as i32) as i64
+                gc::message::group_unit(owner, c.h as usize, i[0] as i32, sim_world) as i64
             }
         }
         Op::FxNearestTown => {
@@ -159,6 +164,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 ee_sim::units::cu_world::find_nearest_town(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                     c.h,
+                    sim_world,
                 ) as i64
             }
         }
@@ -166,7 +172,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::attack_of_for(owner, c.h).target as i64
+            ee_sim::combat::goal_attack::attack_of_for(owner, c.h, sim_world).target as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
@@ -177,10 +183,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                owner.inspect(std::panic::Location::caller(), |world| {
+                (|world: &ee_sim::World| {
                     ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
                         .map_or(0, |record| record.as_handle() as i64)
-                })
+                })(sim_world)
             }
         }
         #[cfg(test)]
@@ -189,9 +195,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(owner, c.h as usize, |u| {
-                u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64
-            })
+            rec::try_with_unit_in(
+                c.h as usize,
+                |u| u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64,
+                sim_world,
+            )
             .unwrap_or(0)
         }
         Op::Window => {
@@ -232,18 +240,18 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 return Some(0);
             }
             gc::game_actions_cpp_host::with_fields(c.h as usize, |r| {
-                crate::screens::game_actions_ffi::ee_screens_ga_set_location(r, i[0] as i32, i[1] as i32);
+                crate::screens::game_actions_ffi::ee_screens_ga_set_location(r, i[0] as i32, i[1] as i32, sim_world);
             });
             0
         }
         #[cfg(test)]
         Op::FxCenterCameraAt => 0,
-        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false) as i64,
+        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world) as i64,
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let mut tile: *mut c_void = null_mut();
             let mut out = Ge3DPoint { x: c.f[2], y: c.f[3], z: c.f[4] };
-            let ok = gc::utilities::point_unit_or_tile(&screen, &mut tile, &mut out, true);
+            let ok = gc::utilities::point_unit_or_tile(&screen, &mut tile, &mut out, true, sim_world);
             c.h2 = tile as usize as u64;
             c.f[2] = out.x;
             c.f[3] = out.y;
@@ -254,24 +262,23 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                gc::goal_kind(owner, c.h as usize) as i64
+                gc::goal_kind(c.h as usize, sim_world) as i64
             }
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
-        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units(owner, c.h).0 as i64,
+        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units(owner, c.h, sim_world).0 as i64,
         Op::FxGoalPatrolTarget => {
-            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0))
+            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0), sim_world)
         }
         Op::FxGoalPatrolGroup => {
-            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0))
+            goal_obj::invoke_in(owner, c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0), sim_world)
         }
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let session: &dyn ee_sim::world::game_hooks::GameWorld = owner;
-            let pt: Ge3DPoint = session.inspect(|world| ee_sim::units::goal_calls::location_goal_point_in(world, c.h));
+            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_in(sim_world, c.h);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -280,7 +287,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = sys::ground_target_point_for(owner, c.h);
+            let pt: Ge3DPoint = sys::ground_target_point_for(owner, c.h, sim_world);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -288,7 +295,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mCitizenBuildQueue.len()) as i64
+                crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mCitizenBuildQueue.len(), sim_world)
+                    as i64
             }
         }
         Op::FxBuildQueueAt => {
@@ -296,8 +304,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 return Some(0);
             }
             let index = i[0] as usize;
-            rec::with_unit(c.h as usize, |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten())
-                .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
+            rec::with_unit(c.h as usize, |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten(), sim_world)
+                .map_or(0, |id| rec::unit_handle_opt(Some(id), sim_world) as i64)
         }
 
         Op::FxLobbyOpen => i64::from(crate::lobby::shell::is_open()),
@@ -306,69 +314,78 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     Some(r)
 }
 
+pub(super) fn ally(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: usize,
+    other: usize,
+    sim_world: &mut ee_sim::World,
+) {
+    if player == 0 || other == 0 {
+        return;
+    }
+    let has_map = !gc::records::world_rts(&sim_world.shared).mMap.is_null();
+    let refs = ee_sim::units::player::ee_units_player_refs(owner, cptr(player));
+    ee_sim::units::player_diplomacy::set_stance(
+        owner,
+        &refs,
+        other as u64,
+        0,
+        has_map,
+        gc::minimap::ee_gamecpp_minimap_redraw,
+        sim_world,
+    );
+}
+pub(super) fn class_step(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    class: usize,
+    unit: usize,
+    sim_world: &mut ee_sim::World,
+) {
+    if class == 0 || unit == 0 {
+        return;
+    }
+    let model = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world).raw();
+    if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
+        sys::ee_units_pm_step0(owner, kind, ptr(unit), sim_world);
+    }
+}
+
 /// Direct Rust answers for [`EeSimDriverSim`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sim`.
-pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> Option<i64> {
+pub fn sim_direct(
+    op: EeSimDriverSim,
+    p: usize,
+    a: &[i64; 6],
+    _f: &[f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     use gc::records as rec;
     use EeSimDriverSim as O;
 
-    let owner = crate::sim_world::cell();
     let r = match op {
-        O::DmCxCommand => rec::read_unit_in(owner, rec::UnitKey::Handle(p), |world, unit| {
-            ee_sim::units::script::registered_command(world, unit.complex.mCommand)
-        })
+        O::DmCxCommand => rec::read_unit_in(
+            rec::UnitKey::Handle(p),
+            |world, unit| ee_sim::units::script::registered_command(world, unit.complex.mCommand),
+            sim_world,
+        )
         .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
-            let Some(effect) = unit_effect(owner, p, a[0], true) else { return Some(0) };
+            let Some(effect) = unit_effect(p, a[0], true, sim_world) else { return Some(0) };
             let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(effect.mUnit);
-            rec::try_with_unit_in(owner, unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
-        }
-        O::PlayerSetStance => {
-            if p == 0 || a[0] == 0 {
-                return Some(0);
-            }
-            let has_map = !crate::gamecpp::records::world_rts().mMap.is_null();
-            let refs = ee_sim::units::player::ee_units_player_refs(crate::sim_world::cell(), cptr(p));
-            {
-                ee_sim::units::player_diplomacy::set_stance(
-                    owner,
-                    &refs,
-                    a[0] as u64,
-                    0,
-                    has_map,
-                    crate::gamecpp::minimap::ee_gamecpp_minimap_redraw,
-                );
-            }
-            0
-        }
-        O::ClassStep => {
-            if p == 0 || a[0] == 0 {
-                return Some(0);
-            }
-            let model = crate::gamecpp::records::with_class(p, |rec| rec.links.mPhysicsModel).raw();
-            if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-                sys::ee_units_pm_step0(owner, kind, ptr(a[0] as usize));
-            }
-            0
+            rec::try_with_unit_in(unit, |u| i64::from(u.rts.mUnitID), sim_world).unwrap_or(0)
         }
         O::DmCxAeCount => {
             if p == 0 {
                 0
             } else {
-                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAreaEffects.len()) as i64
+                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAreaEffects.len(), sim_world) as i64
             }
         }
         O::DmCxAffectingCount => {
             if p == 0 {
                 0
             } else {
-                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAffectingAreaEffects.len()) as i64
+                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAffectingAreaEffects.len(), sim_world) as i64
             }
-        }
-        O::PlayerAddPendingUnits => {
-            if p != 0 {
-                ee_sim::units::player_units::add_pending_units(owner, p as u64, false, true);
-            }
-            0
         }
         O::SetScenarioDialogs => {
             gc::globals::set!(gScenarioSimDialogs, a[0] != 0);
@@ -378,19 +395,19 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(owner, p, |u| u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)).unwrap_or(0)
+            rec::try_with_unit_in(p, |u| u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64), sim_world).unwrap_or(0)
         }
         O::DmCxFrame => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(owner, p, |u| u.physical_model.frame as i64).unwrap_or(0)
+            rec::try_with_unit_in(p, |u| u.physical_model.frame as i64, sim_world).unwrap_or(0)
         }
         O::DmCxQueues | O::DmCxQueueSize | O::DmCxGoal => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit_in(owner, p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
+            rec::try_with_unit_in(p, |u| goal_probe(u, op, a[0], a[1]), sim_world).unwrap_or(0)
         }
         _ => return None,
     };
@@ -413,28 +430,31 @@ fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goa
 
 /// Resolve the unit and its effect together in the owning world.
 fn unit_effect(
-    owner: &crate::sim_world::WorldCell,
     unit: usize,
     index: i64,
     affecting: bool,
+    sim_world: &ee_sim::World,
 ) -> Option<ee_sim::tech::area_effect::EeAreaEffectFields> {
     let index = usize::try_from(index).ok()?;
     if unit == 0 {
         return None;
     }
-    gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(unit), |world, u| {
-        let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-        effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
-    })
+    gc::records::read_unit_in(
+        gc::records::UnitKey::Handle(unit),
+        |world, u| {
+            let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
+            effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
+        },
+        sim_world,
+    )
 }
 
 /// Floating-point simulation probes. Missing units and rows read as zero.
-pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f64> {
+pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6], sim_world: &ee_sim::World) -> Option<f64> {
     use EeSimDriverSim as O;
-    let owner = crate::sim_world::cell();
     Some(match op {
         O::DmCxAeX | O::DmCxAeY => {
-            let Some(effect) = unit_effect(owner, p, a[0], false) else { return Some(0.0) };
+            let Some(effect) = unit_effect(p, a[0], false, sim_world) else { return Some(0.0) };
             let point = effect.mLocation;
             f64::from(if op == O::DmCxAeX { point.x } else { point.y })
         }
@@ -442,16 +462,20 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            gc::records::try_with_unit_in(owner, p, |u| {
-                let wp = u.waypoints.as_deref()?.get(a[0] as usize)?;
-                Some(f64::from(match op {
-                    O::DmCxWpX => wp.location[0],
-                    O::DmCxWpY => wp.location[1],
-                    O::DmCxWpZ => wp.location[2],
-                    O::DmCxWpDistance => wp.distance,
-                    _ => wp.start_distance,
-                }))
-            })
+            gc::records::try_with_unit_in(
+                p,
+                |u| {
+                    let wp = u.waypoints.as_deref()?.get(a[0] as usize)?;
+                    Some(f64::from(match op {
+                        O::DmCxWpX => wp.location[0],
+                        O::DmCxWpY => wp.location[1],
+                        O::DmCxWpZ => wp.location[2],
+                        O::DmCxWpDistance => wp.distance,
+                        _ => wp.start_distance,
+                    }))
+                },
+                sim_world,
+            )
             .flatten()
             .unwrap_or(0.0)
         }
@@ -460,7 +484,15 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
 }
 
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
-pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
+pub fn sed_direct(
+    owner: &'static crate::sim_world::WorldCell,
+    op: EeSimDriverSed,
+    p: usize,
+    a: &[i64; 6],
+    f: &[f32; 4],
+    s: Option<&[u8]>,
+    sim_world: &mut ee_sim::World,
+) -> Option<i64> {
     use gc::records as rec;
     use EeSimDriverSed as O;
     // (the text is the quick save's name, a call the unit tests do not make)
@@ -480,13 +512,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             let r = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(action, &r);
+                crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(owner, action, &r, sim_world);
             });
             0
         }
         #[cfg(not(test))]
         O::PostAction => {
-            crate::screens::actions_ffi::ee_screens_actions_post(p);
+            crate::screens::actions_ffi::ee_screens_actions_post(p, sim_world);
             0
         }
         #[cfg(test)]
@@ -497,11 +529,11 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             0
         }
-        O::MapGetTile => gc::map::map_tile(gc::map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64) as i64,
+        O::MapGetTile => gc::map::map_tile(gc::map::map_in(sim_world), a[0] as i32 as i64, a[1] as i32 as i64) as i64,
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
             // The digest uses zero-based slots, while player_mut expects a one-based player ID.
             let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };
-            gc::global_objects::with_world_options(|options| {
+            gc::global_objects::with_world_options(&sim_world.shared, |options| {
                 options.player_mut(id).map_or(0, |slot| {
                     if op == O::OptionsPlayerColor {
                         slot.mColor as i64
@@ -515,21 +547,23 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
             } else {
-                rec::player_saved(p).mResourceCaps[a[0] as usize] as i64
+                rec::player_saved(p, sim_world).mResourceCaps[a[0] as usize] as i64
             }
         }
         O::PlayerEnemy => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
                 0
             } else {
-                rec::player_saved(p).mEnemies[a[0] as usize] as i32 as i64
+                rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
             }
         }
         #[cfg(not(test))]
-        O::SeaNew => {
-            gc::editor_actions_host::sea_new(a[0] as u32, p, [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32])
-                as i64
-        }
+        O::SeaNew => gc::editor_actions_host::sea_new(
+            a[0] as u32,
+            p,
+            [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32],
+            sim_world,
+        ) as i64,
         #[cfg(not(test))]
         O::ClickNew => {
             crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_CLICK)
@@ -552,6 +586,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             gc::game_actions_cpp_host::with_fields(p, |action| {
                 crate::screens::game_actions_ffi::ee_screens_ga_click_execute(
+                    owner,
                     action,
                     f[0],
                     f[1],
@@ -560,6 +595,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     a[0] != 0,
                     0.0,
                     false,
+                    sim_world,
                 );
             });
             0
@@ -570,7 +606,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                let msg = gc::msg_objs::ee_gamecpp_msg_select_units(rect, a[0] as i32, a[1] as u8);
+                let msg = gc::msg_objs::ee_gamecpp_msg_select_units(owner, rect, a[0] as i32, a[1] as u8, sim_world);
                 action.mMessage = core::num::NonZeroUsize::new(msg);
             });
             0
@@ -589,11 +625,11 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 
 /// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
 pub fn sed_direct_text(
-    owner: &crate::sim_world::WorldCell,
     op: EeSimDriverSed,
     p: usize,
     a: i64,
     s: Option<&str>,
+    sim_world: &ee_sim::World,
 ) -> Option<Vec<u8>> {
     use EeSimDriverSed as O;
 
@@ -604,13 +640,11 @@ pub fn sed_direct_text(
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => crate::civilization::profile::Text::Name.read(owner, p as u64),
-        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(owner, p as u64),
+        O::PlayerName => crate::civilization::profile::Text::Name.read(p as u64, sim_world),
+        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(p as u64, sim_world),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
-                owner.update(std::panic::Location::caller(), |world| {
-                    world.scenario_mut().manager_mut(mid).map(|mgr| mgr.media_strings.section(a as usize).bytes_vec())
-                })
+                sim_world.scenario().manager(mid).map(|mgr| mgr.media_strings.section_ref(a as usize).bytes_vec())
             })
             .unwrap_or_default(),
         O::StartupPath => {
@@ -627,9 +661,10 @@ mod tests {
 
     #[test]
     fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
+        let sim_world = &mut ee_sim::World::new();
         use EeSimDriverSed::{EditorSaveName, SaveTextName};
-        assert_eq!(sed_direct_text(crate::sim_world::cell(), EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
-        let name = |keep, text| sed_direct_text(crate::sim_world::cell(), SaveTextName, 0, keep, Some(text)).unwrap();
+        assert_eq!(sed_direct_text(EditorSaveName, 0, 0, None, sim_world).unwrap(), b"EEQuickSave.scn");
+        let name = |keep, text| sed_direct_text(SaveTextName, 0, keep, Some(text), sim_world).unwrap();
         assert_eq!(name(0, "a.scn"), b"a.txt");
         assert_eq!(name(0, "ab\0long"), b"abtxt");
         assert_eq!(name(1, "ab\0long"), b"ab");
@@ -661,8 +696,9 @@ mod tests {
 
     #[test]
     fn shift_modifier_direct() {
+        let sim_world = &mut ee_sim::World::new();
         let mut call = EeFixtureCall { op: EeFixtureOp::FxShiftModifier, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
-        assert_eq!(fixture_direct(&mut call), Some(1));
+        assert_eq!(fixture_direct(crate::sim_world::cell(), &mut call, sim_world), Some(1));
     }
 
     #[test]
@@ -694,6 +730,7 @@ mod tests {
 
     #[test]
     fn null_handles_return_defaults_without_panicking() {
+        let sim_world = &mut ee_sim::World::new();
         let mk = |op| EeFixtureCall { op, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
         for op in [
             EeFixtureOp::CanGetTo,
@@ -718,7 +755,7 @@ mod tests {
             EeFixtureOp::FxBuildQueueAt,
         ] {
             let mut c = mk(op);
-            assert_eq!(fixture_direct(&mut c), Some(0), "fixture_direct({op:?})");
+            assert_eq!(fixture_direct(crate::sim_world::cell(), &mut c, sim_world), Some(0), "fixture_direct({op:?})");
         }
 
         let zeros = [0i64; 6];
@@ -731,21 +768,21 @@ mod tests {
             EeSimDriverSim::DmCxQueueSize,
             EeSimDriverSim::DmCxGoal,
         ] {
-            assert_eq!(sim_direct(op, 0, &zeros, &fzeros), Some(0), "sim_direct({op:?})");
+            assert_eq!(sim_direct(op, 0, &zeros, &fzeros, sim_world), Some(0), "sim_direct({op:?})");
         }
-        assert_eq!(sim_direct(EeSimDriverSim::DmCxCommand, 0, &zeros, &fzeros), Some(-1));
-        assert_eq!(sim_direct_float(EeSimDriverSim::DmCxAeX, 0, &zeros), Some(0.0));
-        assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
+        assert_eq!(sim_direct(EeSimDriverSim::DmCxCommand, 0, &zeros, &fzeros, sim_world), Some(-1));
+        assert_eq!(sim_direct_float(EeSimDriverSim::DmCxAeX, 0, &zeros, sim_world), Some(0.0));
+        assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros, sim_world), Some(0.0));
 
         for op in [EeSimDriverSed::OptionsPlayerColor, EeSimDriverSed::PlayerResourceCap, EeSimDriverSed::PlayerEnemy] {
-            assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
+            assert_eq!(
+                sed_direct(crate::sim_world::cell(), op, 0, &zeros, &fzeros, None, sim_world),
+                Some(0),
+                "sed_direct({op:?})"
+            );
         }
         for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {
-            assert_eq!(
-                sed_direct_text(crate::sim_world::cell(), op, 0, 0, None),
-                Some(Vec::new()),
-                "sed_direct_text({op:?})"
-            );
+            assert_eq!(sed_direct_text(op, 0, 0, None, sim_world), Some(Vec::new()), "sed_direct_text({op:?})");
         }
     }
 }

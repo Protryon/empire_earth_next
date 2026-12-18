@@ -171,20 +171,21 @@ const CAMERA_UPDATES: u32 = 100;
 /// `camera`: the camera's focus at once at world point (x, y), following the terrain, and the camera's updates run
 /// until it has settled there (and at the zoom set before).
 #[cfg(not(test))]
-pub fn camera(x: f32, y: f32) {
+pub fn camera(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(ui) = crate::screens::ui_objects::ui() else { return };
-    let _ = super::host::with_read_lock(|_| {
+    if super::host::world_ready() {
         let point = ee_base::math::types::Ge3DPoint { x, y, z: 0.0 };
-        crate::gamecpp::camera_io::CameraIoHost::new(ui.owner, &ui.session.camera).set_location(point, true, true);
+        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.session.camera)
+            .set_location(point, true, true, sim_world);
         for _ in 0..CAMERA_UPDATES {
-            crate::gamecpp::camera_host::update(ui.owner, &ui.session, 1.0);
+            crate::gamecpp::camera_host::update(ui.owner, &ui.session, 1.0, sim_world);
         }
-    });
+    }
 }
 
 /// (tests: no camera)
 #[cfg(test)]
-pub fn camera(_x: f32, _y: f32) {}
+pub fn camera(_x: f32, _y: f32, _sim_world: &mut ee_sim::World) {}
 
 #[cfg(test)]
 mod tests {

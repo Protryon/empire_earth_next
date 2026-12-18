@@ -544,8 +544,8 @@ pub fn unit_drawn_facts(
 /// `GetUnitOpacity`'s calls that are not views.
 pub trait OpacityHost {
     /// the unit's `GetModel()->mModels[index]`: its centre point and its bounding radius at `frame`
-    fn model_center(&mut self, unit: UnitId, index: u32) -> ee_base::math::types::Ge3DPoint;
-    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32;
+    fn model_center(&mut self, unit: UnitId, index: u32, sim_world: &ee_sim::World) -> ee_base::math::types::Ge3DPoint;
+    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32, sim_world: &ee_sim::World) -> f32;
     /// The mesh's height.
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
@@ -622,6 +622,7 @@ pub fn unit_opacity_from_facts(
     orthographic: bool,
     viewport: &crate::ge::viewport::GeViewport,
     host: &mut impl OpacityHost,
+    sim_world: &ee_sim::World,
 ) -> UnitOpacity {
     let mut result = facts.translucent;
     let mut opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
@@ -634,7 +635,7 @@ pub fn unit_opacity_from_facts(
             index = anim;
             scale = physical.scale;
             frame = physical.frame;
-            center = apply_point(&physical.location.m, point3(host.model_center(facts.unit, index)));
+            center = apply_point(&physical.location.m, point3(host.model_center(facts.unit, index, sim_world)));
         } else {
             let (x, y) = facts.tile_xy;
             let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -644,9 +645,9 @@ pub fn unit_opacity_from_facts(
             index = 0;
             frame = 0;
             scale = facts.stats_scale;
-            center = apply_point(&m, point3(host.model_center(facts.unit, index)));
+            center = apply_point(&m, point3(host.model_center(facts.unit, index, sim_world)));
         }
-        let radius = host.model_radius(facts.unit, index, frame);
+        let radius = host.model_radius(facts.unit, index, frame, sim_world);
         let point = ee_base::math::types::Ge3DPoint { x: center[0], y: center[1], z: center[2] };
         (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
     }

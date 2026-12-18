@@ -829,7 +829,7 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
 
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
 impl super::object::ClassQuery for Catalog<'_> {
-    fn read_class(&mut self, op: ScenarioRead) -> i64 {
+    fn read_class(&mut self, op: ScenarioRead, _sim_world: &crate::World) -> i64 {
         self.query(op).expect("scenario class filter query")
     }
 }
@@ -842,6 +842,7 @@ pub(super) fn matching_player_units(
     offline_manager: Option<crate::ids::ScenarioManagerId>,
     players: &[i32],
     filter: &super::object::EeScenarioObjectFilter,
+    sim_world: &crate::World,
 ) -> Vec<u32> {
     // A missing publication alone does not select the installed roster.
     if view.is_none() && offline_manager.is_none() {
@@ -853,7 +854,7 @@ pub(super) fn matching_player_units(
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
             let class = unit.class_in(world).map_or(0, |k| k.unit_type() as u32);
-            if super::object::accepts_class(&mut catalog, filter, class) {
+            if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
                 matches.push(unit.id());
             }
         }
@@ -869,6 +870,7 @@ pub(super) fn matching_parent_units(
     fields: &super::fields::EeScenarioObjectFields,
     members: &[u32],
     owners: &[i32],
+    sim_world: &crate::World,
 ) -> Vec<u32> {
     let filter = super::object::EeScenarioObjectFilter::from(fields);
     let mut catalog = Catalog(world);
@@ -887,7 +889,7 @@ pub(super) fn matching_parent_units(
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
-            super::object::accepts_class(&mut catalog, &filter, class)
+            super::object::accepts_class(&mut catalog, &filter, class, sim_world)
                 && owners.contains(&unit.and_then(|u| u.player_in(world)).map_or(0, |player| player.id() as i32))
         })
         .collect()
@@ -1447,43 +1449,54 @@ fn published_choice(
     })
 }
 
-/// Only fixed, uncaptured conditions enter this path. The enclosing
-/// trigger already holds both the lists and the participating players.
-struct FixedPlayers<'a>(ScenarioRecords<'a>);
-
-impl super::host::Host for FixedPlayers<'_> {
-    fn read(&mut self, op: ScenarioRead) -> i64 {
-        match op {
-            ScenarioRead::CaptureSeed => -1,
-            ScenarioRead::Random(..) | ScenarioRead::PopulationLimit(_) => unreachable!("suspended player condition"),
-            _ => self.0.scalar(op).unwrap_or(0),
-        }
-    }
-
-    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
-        let choices = self.0.player_choice(kind);
-        choices.resolve(single, |_, _| unreachable!("random selector needs a callback"))
-    }
-}
-
-impl super::condition::ConditionHost for FixedPlayers<'_> {
-    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
-        self.0.matches_technology(players, technology, any)
-    }
-}
-
+/// Published fields and recursive queries never acquire the record arenas here.
+/// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn fixed_player_condition(
-    world: &crate::World,
+    world: &mut crate::World,
     scene: ScenarioContext<'_>,
     condition: &super::condition::EeScenarioCondition,
 ) -> bool {
-    let records = ScenarioRecords { world, view: scene.view, offline: scene.offline };
-    super::condition::evaluate_players(&mut FixedPlayers(records), condition)
+    struct FixedPlayers<'a>(ScenarioContext<'a>);
+    impl super::host::Host for FixedPlayers<'_> {
+        fn read(&mut self, op: ScenarioRead, world: &mut crate::World) -> i64 {
+            match op {
+                ScenarioRead::CaptureSeed => -1,
+                ScenarioRead::Random(..) | ScenarioRead::PopulationLimit(_) => {
+                    unreachable!("suspended player condition")
+                }
+                _ => self.0.records(|records| records.scalar(op).unwrap_or(0), world),
+            }
+        }
+        #[cfg(test)]
+        fn select_players(
+            &mut self,
+            kind: super::condition::PlayerSelector,
+            single: bool,
+            world: &mut crate::World,
+        ) -> (i32, Vec<i32>) {
+            self.0
+                .records(|r| r.player_choice(kind), world)
+                .resolve(single, |_, _| unreachable!("fixed player selector"))
+        }
+        #[cfg(not(test))]
+        fn select_players(
+            &mut self,
+            kind: super::condition::PlayerSelector,
+            single: bool,
+            world: &crate::World,
+        ) -> (i32, Vec<i32>) {
+            self.0.player_choice(kind, world).resolve(single, |_, _| unreachable!("random selector needs a callback"))
+        }
+    }
+    impl super::condition::ConditionHost for FixedPlayers<'_> {
+        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, world: &crate::World) -> bool {
+            self.0.records(|r| r.matches_technology(players, technology, any), world)
+        }
+    }
+    super::condition::evaluate_players(&mut FixedPlayers(scene), condition, world)
 }
 
-/// Published fields and recursive queries never acquire the record arenas here.
-/// The rest of a scalar query runs to completion on a single borrowed generation.
-pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
+pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world: &crate::World) -> Option<i64> {
     use super::area::AreaPoint;
     use ScenarioRead::*;
     let point = match op {
@@ -1515,21 +1528,24 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         _ if scene.offline.is_none() => return published_field(scene.view, op),
         _ => None,
     };
-    let (value, record) = scene.records(|records| {
-        let Some((index, point)) = point else { return (records.scalar(op), None) };
-        let mut geography = records.geography();
-        geography.continents = scene.inputs.continents;
-        let query = geography.query(&records.current_lists(), index, point);
-        let value = match op {
-            AreaContainsUnit(..) => super::object_reads::area_result(query.as_ref().map(|v| v.1)),
-            _ => i64::from(query.as_ref().expect("live area").1),
-        };
-        // Number the area against the retained lists before delivering capture.
-        let record = query
-            .filter(|_| scene.capturing())
-            .and_then(|(id, _, result)| super::sm_capture::area(scene.capture_scope, &records.lists(), id, result));
-        (Some(value), record)
-    });
+    let (value, record) = scene.records(
+        |records| {
+            let Some((index, point)) = point else { return (records.scalar(op), None) };
+            let mut geography = records.geography();
+            geography.continents = scene.inputs.continents;
+            let query = geography.query(&records.current_lists(), index, point);
+            let value = match op {
+                AreaContainsUnit(..) => super::object_reads::area_result(query.as_ref().map(|v| v.1)),
+                _ => i64::from(query.as_ref().expect("live area").1),
+            };
+            // Number the area against the retained lists before delivering capture.
+            let record = query
+                .filter(|_| scene.capturing())
+                .and_then(|(id, _, result)| super::sm_capture::area(scene.capture_scope, &records.lists(), id, result));
+            (Some(value), record)
+        },
+        sim_world,
+    );
     scene.deliver_area(record);
     value
 }
@@ -1732,6 +1748,7 @@ impl ScenarioRecords<'_> {
         &self,
         mut index: u32,
         geography: &mut super::area::Geography<'_, '_>,
+        sim_world: &crate::World,
     ) -> Option<RebuildCandidates> {
         use super::condition::PlayerChoice;
         let lists = self.current_lists();
@@ -1756,8 +1773,15 @@ impl ScenarioRecords<'_> {
         for (fields, include_dead) in chain.into_iter().rev() {
             let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
             let mut ids = match source {
-                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners),
-                None => matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into()),
+                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners, sim_world),
+                None => matching_player_units(
+                    self.world,
+                    None,
+                    Some(self.offline?.manager),
+                    &owners,
+                    &fields.into(),
+                    sim_world,
+                ),
             };
             self.filter_candidates(fields, include_dead, &mut ids, geography);
             if ids.len().min(limit) < fields.mMinCount as usize || fields.mMaxCount == 0 {
@@ -1778,6 +1802,7 @@ impl ScenarioRecords<'_> {
         &self,
         current: &super::store::ScenarioLists<'_>,
         mut index: u32,
+        sim_world: &crate::World,
     ) -> super::object::ClassPick {
         use super::object::{ClassPick, EeScenarioObjectFilter};
         let published = self.lists();
@@ -1785,7 +1810,7 @@ impl ScenarioRecords<'_> {
             let fields = &current.object(index as usize).expect("live object").mFields;
             let filter = EeScenarioObjectFilter::from(fields);
             let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
-                return ClassPick::filtered(&mut self.catalog(), filter);
+                return ClassPick::filtered(&mut self.catalog(), filter, sim_world);
             };
             if parent.mFields.mIsSelectOnMap {
                 return ClassPick::Fixed(self.first_unit_type(parent));
@@ -1864,14 +1889,15 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
-    pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
-        self.owner().update(|world| {
+    pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R, sim_world: &mut crate::World) -> R {
+        {
+            let world = &mut *sim_world;
             apply(ScenarioEdit {
                 continents: self.inputs.continents,
                 offline: self.offline,
                 ..ScenarioEdit::new(world, self.view)
             })
-        })
+        }
     }
 
     #[cfg(not(test))]
@@ -1891,8 +1917,8 @@ impl<'w> ScenarioContext<'w> {
     }
     /// Read from the retained publication, even when a nested operation
     /// changes the World's current publication. No record outlives this phase.
-    pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R) -> R {
-        self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view, offline: self.offline }))
+    pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R, sim_world: &crate::World) -> R {
+        read(ScenarioRecords { world: sim_world, view: self.view, offline: self.offline })
     }
 
     #[cfg(not(test))]
@@ -1904,8 +1930,13 @@ impl<'w> ScenarioContext<'w> {
         self.owner.expect("live scenario effect requires its session owner")
     }
 
-    pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
-        self.edit(|mut phase| phase.unit(source.into(), edit))
+    pub(super) fn edit_unit<E: UnitMutation>(
+        self,
+        source: impl Into<ScenarioUnit>,
+        edit: E,
+        sim_world: &mut crate::World,
+    ) -> E::Output {
+        self.edit(|mut phase| phase.unit(source.into(), edit), sim_world)
     }
 
     pub(super) fn for_object(self) -> Self {
@@ -1924,6 +1955,11 @@ impl<'w> ScenarioContext<'w> {
 
     pub fn seed(self) -> u32 {
         self.shared.map_or(0, |session| session.random.seed())
+    }
+    pub fn draw_in(self, low: i32, high: i32, world: &mut crate::World) -> i32 {
+        let (draw, notice) = self.shared.expect("scenario execution requires its session").random.begin_draw();
+        notice.deliver_in(world);
+        ee_base::random::RandomStream::integer_from_draw(draw, low, high)
     }
     pub fn draw(self, low: i32, high: i32) -> i32 {
         self.shared.expect("scenario execution requires its session").random.generate_int(low, high)
@@ -1947,9 +1983,13 @@ impl<'w> ScenarioContext<'w> {
     /// Read every eligible controller before releasing the roster for
     /// shuffling. Published games use the player links, standalone sessions
     /// use the controller kind installed on each simulation player.
-    pub(super) fn player_choice(self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
+    pub(super) fn player_choice(
+        self,
+        kind: super::condition::PlayerSelector,
+        sim_world: &crate::World,
+    ) -> super::condition::PlayerChoice {
         if self.offline.is_some() {
-            return self.records(|r| r.player_choice(kind));
+            return self.records(|r| r.player_choice(kind), sim_world);
         }
         published_choice(self.view, kind)
     }
@@ -1960,9 +2000,9 @@ impl<'w> ScenarioContext<'w> {
     ) -> super::condition::PlayerChoice {
         ScenarioRecords { world, view: self.view, offline: self.offline }.player_choice(kind)
     }
-    pub fn players(self) -> usize {
+    pub fn players(self, sim_world: &crate::World) -> usize {
         if self.offline.is_some() {
-            return self.records(|r| installed_player_count(r.world));
+            return self.records(|r| installed_player_count(r.world), sim_world);
         }
         self.view.map_or(0, |view| view.num_players() as usize)
     }

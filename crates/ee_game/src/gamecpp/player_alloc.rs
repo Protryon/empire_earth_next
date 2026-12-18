@@ -8,28 +8,37 @@ pub use ee_sim::units::player_body::NewKind;
 
 use ee_sim::units::player_body::game::{Construction, PlayerRetirement};
 use std::ops::ControlFlow::{Break, Continue};
-use std::panic::Location;
 
-fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction) -> P {
+fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction, sim_world: &mut ee_sim::World) -> P {
     loop {
-        step = match owner.update(Location::caller(), |world| step.advance(world)) {
+        step = match {
+            let world = &mut *sim_world;
+            step.advance(world)
+        } {
             Break(player) => return player.report() as P,
-            Continue(pause) => pause.resume(owner),
+            Continue(pause) => pause.resume(owner, sim_world),
         };
     }
 }
 
-fn retire(owner: &crate::sim_world::WorldCell, mut step: PlayerRetirement) -> Option<Box<ee_sim::world::Player>> {
+fn retire(
+    owner: &crate::sim_world::WorldCell,
+    mut step: PlayerRetirement,
+    sim_world: &mut ee_sim::World,
+) -> Option<Box<ee_sim::world::Player>> {
     loop {
-        step = match owner.update(Location::caller(), |world| step.advance(world)) {
+        step = match {
+            let world = &mut *sim_world;
+            step.advance(world)
+        } {
             Break(player) => return player,
-            Continue(pause) => pause.resume(owner)?,
+            Continue(pause) => pause.resume(owner, sim_world)?,
         };
     }
 }
 
-pub(crate) fn reset_scripts(owner: &crate::sim_world::WorldCell, player: u64) {
-    drop(retire(owner, PlayerRetirement::reset_scripts(player)));
+pub(crate) fn reset_scripts(owner: &crate::sim_world::WorldCell, player: u64, sim_world: &mut ee_sim::World) {
+    drop(retire(owner, PlayerRetirement::reset_scripts(player), sim_world));
 }
 
 #[cfg(not(test))]
@@ -38,7 +47,13 @@ mod game {
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
-    pub fn new(owner: &crate::sim_world::WorldCell, kind: NewKind, name: P, id: u32) -> P {
+    pub fn new(
+        owner: &crate::sim_world::WorldCell,
+        kind: NewKind,
+        name: P,
+        id: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> P {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.mSlot = 0xff;
@@ -54,16 +69,16 @@ mod game {
             player.rts.mPlayerID = id;
             player.rts.mSaveVisMap = id != 0;
         }
-        super::construct(owner, super::Construction::new(player, kind, name != 0))
+        super::construct(owner, super::Construction::new(player, kind, name != 0), sim_world)
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(owner: &crate::sim_world::WorldCell, p: P) {
+    pub fn delete(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
         if p == 0 {
             return;
         }
-        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(p as u64)) else {
+        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(p as u64), sim_world) else {
             return;
         };
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
@@ -75,37 +90,48 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(_: &crate::sim_world::WorldCell, kind: NewKind, _: P, _: u32) -> P {
+pub fn new(_: &crate::sim_world::WorldCell, kind: NewKind, _: P, _: u32, _sim_world: &mut ee_sim::World) -> P {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: &crate::sim_world::WorldCell, _: P) {
+pub fn delete(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
     panic!("no players in the tests")
 }
 
 #[test]
 fn script_reset_keeps_the_staged_player_and_controller_registered() {
+    let sim_world = &mut ee_sim::World::new();
     let owner = crate::sim_world::WorldCell::isolated();
-    let player = owner.update(Location::caller(), |world| {
+    let player = {
+        let world = &mut *sim_world;
         world.register_unplaced_player(Box::new(ee_sim::world::Player::new_computer()))
+    };
+    reset_scripts(&owner, player, sim_world);
+    ({
+        let world = &*sim_world;
+        assert!(world.player_by_handle(player).unwrap().computer().is_some())
     });
-    reset_scripts(&owner, player);
-    owner.inspect(Location::caller(), |world| assert!(world.player_by_handle(player).unwrap().computer().is_some()));
-    assert!(retire(&owner, PlayerRetirement::destroy(0)).is_none());
+    assert!(retire(&owner, PlayerRetirement::destroy(0), sim_world).is_none());
 }
 
 #[test]
 fn create_and_destroy_publish_the_same_allocation() {
+    let sim_world = &mut ee_sim::World::new();
     let owner = crate::sim_world::WorldCell::isolated();
     let player =
-        construct(&owner, Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true)) as u64;
-    owner.inspect(Location::caller(), |world| {
+        construct(&owner, Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true), sim_world)
+            as u64;
+    ({
+        let world = &*sim_world;
         let p = world.player_by_handle(player).unwrap();
         assert!(p.is_human());
         let tree = p.objects.mTechnologies.unwrap();
         assert_eq!(world.tech().tree_fields(tree).mPlayer.raw(), player as usize);
     });
-    let released = retire(&owner, PlayerRetirement::destroy(player)).unwrap();
+    let released = retire(&owner, PlayerRetirement::destroy(player), sim_world).unwrap();
     assert_eq!(released.as_handle(), player);
-    owner.inspect(Location::caller(), |world| assert!(world.player_by_handle(player).is_none()));
+    ({
+        let world = &*sim_world;
+        assert!(world.player_by_handle(player).is_none())
+    });
 }

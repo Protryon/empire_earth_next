@@ -129,6 +129,8 @@ pub struct EeGfxEffectShield {
 /// An effect's plain state: `EEEffect`'s, `EEEffect3D`'s, `EEEffect2D`'s and the leaves' that moved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectRecord {
+    /// The originating map's region table. Rebound on load, never serialized.
+    pub(crate) region_table: Option<ee_sim::world::map::EffectRegionsId>,
     /// `mKind`
     pub kind: EffectKind,
     /// `mHandle` (saved)
@@ -225,6 +227,7 @@ impl EeGfxEffectRecord {
     /// A new effect's record: `Init`'s values (no handle, on no tile, everyone's, saved), the identity, no position.
     pub fn new(kind: EffectKind) -> EeGfxEffectRecord {
         EeGfxEffectRecord {
+            region_table: None,
             kind,
             handle: 0,
             player: 0,

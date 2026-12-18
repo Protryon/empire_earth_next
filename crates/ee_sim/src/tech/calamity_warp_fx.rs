@@ -63,10 +63,11 @@ impl Target {
 
     /// The intermediate flash retains no handle. A child spawned by effect
     /// setup must be allowed to reserve its handle before the parent.
-    fn flash(&self, owner: &dyn GameWorld, graphic_effect: u64) {
+    fn flash(&self, owner: &dyn GameWorld, graphic_effect: u64, sim_world: &mut crate::World) {
         if graphic_effect != 0 {
             let at = Ge3DPoint { z: self.height * 0.5 + self.at.z, ..self.at };
-            MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } }).submit(owner);
+            MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } })
+                .submit(owner, sim_world);
         }
     }
 }
@@ -119,13 +120,13 @@ impl Visual {
         }
     }
 
-    fn run(mut self, owner: &dyn GameWorld, graphic_effect: u64) -> Option<u32> {
+    fn run(mut self, owner: &dyn GameWorld, graphic_effect: u64, sim_world: &mut crate::World) -> Option<u32> {
         loop {
-            match owner.update(|world| self.advance(world, graphic_effect))? {
+            match self.advance(sim_world, graphic_effect)? {
                 Effect::Resolve(caster, pose) => {
                     let target = pose.resolve();
                     if caster.is_some() && target.capture {
-                        OrderObservation::StartPoint(target.above()).emit(owner);
+                        OrderObservation::StartPoint(target.above()).emit(owner, sim_world);
                     }
                     self = Self::Reserve { caster, target, tint: false };
                 }
@@ -137,12 +138,21 @@ impl Visual {
 
 /// A missing caster leaves the saved effect handle alone. A missing
 /// target after the halt replaces it with the empty handle.
-pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
+pub(super) fn launch(
+    owner: &dyn GameWorld,
+    links: &EeCalamityLinks,
+    class: &ClassSnapshot,
+    sim_world: &mut crate::World,
+) -> Option<u32> {
     let graphic_effect = class.effects[0];
     if graphic_effect == 0 {
         return None;
     }
-    Visual::Launch { caster: links.mCasterUnit as u64, target: links.mTargetUnit as u64 }.run(owner, graphic_effect)
+    Visual::Launch { caster: links.mCasterUnit as u64, target: links.mTargetUnit as u64 }.run(
+        owner,
+        graphic_effect,
+        sim_world,
+    )
 }
 
 pub(super) enum Status {
@@ -162,12 +172,17 @@ pub(super) fn status(world: &crate::World, target: UnitKey, tint_due: bool) -> S
     }
 }
 
-pub(super) fn tint(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> Option<u32> {
+pub(super) fn tint(
+    owner: &dyn GameWorld,
+    pose: Pose,
+    class: &ClassSnapshot,
+    sim_world: &mut crate::World,
+) -> Option<u32> {
     let target = pose.resolve();
     if target.capture {
-        OrderObservation::WarpTint.emit(owner);
+        OrderObservation::WarpTint.emit(owner, sim_world);
     }
-    Visual::Reserve { caster: None, target, tint: true }.run(owner, class.effects[1])
+    Visual::Reserve { caster: None, target, tint: true }.run(owner, class.effects[1], sim_world)
 }
 
 pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &ClassSnapshot) -> Option<Pose> {
@@ -178,19 +193,25 @@ pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &Clas
     Some(Pose::read(world, id, unit, None))
 }
 
-pub(super) fn away(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) {
-    pose.resolve().flash(owner, class.effects[3]);
+pub(super) fn away(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot, sim_world: &mut crate::World) {
+    pose.resolve().flash(owner, class.effects[3], sim_world);
 }
 
-pub(super) fn arrival(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> Option<u32> {
+pub(super) fn arrival(
+    owner: &dyn GameWorld,
+    pose: Pose,
+    class: &ClassSnapshot,
+    sim_world: &mut crate::World,
+) -> Option<u32> {
     let target = pose.resolve();
     let visual = if class.effects[3] == 0 {
         Visual::Reserve { caster: None, target, tint: false }
     } else {
-        target.flash(owner, class.effects[3]);
+        target.flash(owner, class.effects[3], sim_world);
+        owner.flush_outputs_in(sim_world);
         Visual::Refresh(target)
     };
-    visual.run(owner, class.effects[2])
+    visual.run(owner, class.effects[2], sim_world)
 }
 
 pub(super) fn blink(world: &mut crate::World, id: UnitId) {
@@ -228,17 +249,23 @@ mod tests {
 
     impl OutputSink for Scene {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world));
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
             for output in batch.into_records() {
                 match &output {
                     Output::ObserveOrder(OrderObservation::WarpTint) => {
-                        assert!(!self.store.inspect(|world| world.units().get(self.id).unwrap().complex.mIsTinted));
+                        assert!(!sim_world.units().get(self.id).unwrap().complex.mIsTinted);
                     }
                     Output::Effect { reserved: None, .. } => {
                         // The return flash changes the model height before
                         // the next effect resolves the original unit again.
-                        self.store.update(|world| {
-                            world.units_mut().get_mut(self.id).unwrap().physical_model.location.m[2][3] += 2.;
-                        });
+                        {
+                            let world = &mut *sim_world;
+                            {
+                                world.units_mut().get_mut(self.id).unwrap().physical_model.location.m[2][3] += 2.;
+                            }
+                        };
                     }
                     _ => {}
                 }
@@ -287,26 +314,32 @@ mod tests {
         assert!(matches!(status(UnitKey::ComplexOf(target), false), Status::Alive));
         let mut missing = links;
         missing.mCasterUnit = 0;
-        assert_eq!(launch(&scene, &missing, &class), None);
+        assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), None);
         missing.mCasterUnit = links.mCasterUnit;
         missing.mTargetUnit = 0;
-        assert_eq!(launch(&scene, &missing, &class), Some(0));
+        assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), Some(0));
         assert!(matches!(status(UnitKey::ComplexOf(0), true), Status::Dead));
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
             let mut head = CalamityHead::empty();
             head.links = links;
             let mut step = super::super::calamity_record::UnitSpell::read(&scene, class, 1, &head, true);
-            assert_eq!(launch(&scene, &links, &class), Some(1));
+            assert_eq!(scene.store.update(|sim_world| launch(&scene, &links, &class, sim_world)), Some(1));
             let Status::Tint(pose) = status(UnitKey::ComplexOf(target), true) else { panic!("live tint target") };
-            assert_eq!(tint(&scene, pose, &class), Some(2));
+            assert_eq!(scene.store.update(|sim_world| tint(&scene, pose, &class, sim_world)), Some(2));
             assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.mIsTinted));
-            super::super::calamity_warp::observed_blink(&mut step);
+            scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor { red: 0.484375, green: 0., blue: 0.734375 });
-            super::super::calamity_warp::observed_blink(&mut step);
+            scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor::default());
             let pose = scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(target), &class)).unwrap();
-            away(&scene, pose, &class);
-            assert_eq!(arrival(&scene, arrival_pose(Ge3DPoint::new(9., 1., 2.)), &class), Some(3));
+            (&scene as &dyn GameWorld).update(|sim_world| away(&scene, pose, &class, sim_world));
+            assert_eq!(
+                {
+                    let pose = arrival_pose(Ge3DPoint::new(9., 1., 2.));
+                    (&scene as &dyn GameWorld).update(|sim_world| arrival(&scene, pose, &class, sim_world))
+                },
+                Some(3)
+            );
         });
         let placed = |index: usize, at, reserved| Output::Effect {
             request: EffectRequest { graphic_effect: class.effects[index], place: EffectPlace::Placed { at } },
@@ -332,9 +365,22 @@ mod tests {
                 placed(2, Ge3DPoint::new(9., 1., 10.2), Some(EffectHandle(3))),
             ]
         );
-        assert_eq!(arrival(&scene, arrival_pose(at), &ClassSnapshot::default()), None);
+        assert_eq!(
+            {
+                let pose = arrival_pose(at);
+                (&scene as &dyn GameWorld)
+                    .update(|sim_world| arrival(&scene, pose, &ClassSnapshot::default(), sim_world))
+            },
+            None
+        );
         let mut denied = ClassSnapshot::default();
         denied.effects[2] = class.effects[0];
-        assert_eq!(arrival(&scene, arrival_pose(at), &denied), Some(0));
+        assert_eq!(
+            {
+                let pose = arrival_pose(at);
+                (&scene as &dyn GameWorld).update(|sim_world| arrival(&scene, pose, &denied, sim_world))
+            },
+            Some(0)
+        );
     }
 }

@@ -32,7 +32,7 @@ struct Replay<'a> {
 }
 
 impl SeHost for Replay<'_> {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match self.calls.next() {
             Some(Call::Op(want)) => {
                 assert_eq!([op, a, b], want[..3], "{}", self.case);
@@ -79,6 +79,7 @@ fn blocks() -> Vec<(&'static str, Vec<Call>)> {
 
 #[test]
 fn replays_the_golden() {
+    let sim_world = &mut ee_sim::World::new();
     let blocks = blocks();
     let mut seen = std::collections::BTreeMap::new();
     let mut sets = 0;
@@ -92,18 +93,18 @@ fn replays_the_golden() {
             use crate::screens::{editor_effects_tests::replay_effect_radio, editor_tscreen::RadioAction};
             // Those two radios used to post form events. Replay their captured
             // entity and expected result through the direct effect handler.
-            assert_eq!(dispatch(&mut h, code), None, "{header}");
-            let first = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == 0x988;
+            assert_eq!(dispatch(&mut h, code, sim_world), None, "{header}");
+            let first = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0, sim_world) == 0x988;
             if code == 0x2426 {
-                let visible = u32::from(replay_effect_radio(RadioAction::Message, first));
-                h.call(27, 0x983, visible);
-                h.call(27, 0x96d, visible);
+                let visible = u32::from(replay_effect_radio(RadioAction::Message, first, sim_world));
+                h.call(27, 0x983, visible, sim_world);
+                h.call(27, 0x96d, visible, sim_world);
             } else {
-                let areas = replay_effect_radio(RadioAction::Place, first);
-                h.call(36, u32::from(areas), 0);
+                let areas = replay_effect_radio(RadioAction::Place, first, sim_world);
+                h.call(36, u32::from(areas), 0, sim_world);
             }
         } else {
-            assert_eq!(dispatch(&mut h, code), Some(want), "{header}");
+            assert_eq!(dispatch(&mut h, code, sim_world), Some(want), "{header}");
         }
         assert!(h.calls.next().is_none(), "{header}: calls left");
         *seen.entry(code).or_insert(0) += 1;
@@ -122,7 +123,7 @@ struct Find {
 }
 
 impl SeHost for Find {
-    fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
+    fn call(&mut self, op: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> u32 {
         assert_eq!(op, EE_SCREENS_SE_OP_EDIT_LINES);
         self.lines.len() as u32
     }
@@ -138,19 +139,20 @@ impl SeHost for Find {
     }
 }
 
-fn find(lines: &[&'static [u8]]) -> Option<String> {
+fn find(lines: &[&'static [u8]], sim_world: &mut ee_sim::World) -> Option<String> {
     let mut h = Find { lines: lines.to_vec(), set: None };
-    dispatch(&mut h, EE_SCREENS_SE_FIND_TEXT);
+    dispatch(&mut h, EE_SCREENS_SE_FIND_TEXT, sim_world);
     h.set.map(|s| String::from_utf8(s).unwrap())
 }
 
 #[test]
 fn the_expansion_reads_ids_across_lines_and_stops_at_another_character() {
-    assert_eq!(find(&[b"///12,3"]).as_deref(), Some("<12><3>"));
-    assert_eq!(find(&[b"///1", b"2,", b"3"]).as_deref(), Some("<12><3>"));
-    assert_eq!(find(&[b"///7,x,9"]).as_deref(), Some("<7>"));
-    assert_eq!(find(&[b"///,"]).as_deref(), Some("<0>"));
-    assert_eq!(find(&[b"///99999999999"]).as_deref(), Some("<2147483647>"));
-    assert_eq!(find(&[b"//12"]), None);
-    assert_eq!(find(&[b"///"]), None);
+    let sim_world = &mut ee_sim::World::new();
+    assert_eq!(find(&[b"///12,3"], sim_world).as_deref(), Some("<12><3>"));
+    assert_eq!(find(&[b"///1", b"2,", b"3"], sim_world).as_deref(), Some("<12><3>"));
+    assert_eq!(find(&[b"///7,x,9"], sim_world).as_deref(), Some("<7>"));
+    assert_eq!(find(&[b"///,"], sim_world).as_deref(), Some("<0>"));
+    assert_eq!(find(&[b"///99999999999"], sim_world).as_deref(), Some("<2147483647>"));
+    assert_eq!(find(&[b"//12"], sim_world), None);
+    assert_eq!(find(&[b"///"], sim_world), None);
 }

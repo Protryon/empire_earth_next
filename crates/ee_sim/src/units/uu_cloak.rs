@@ -266,8 +266,8 @@ fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
 #[cfg(not(test))]
-pub fn add_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    super::uu_cases::UnitGraphic::Cloak.create(owner, unit);
+pub fn add_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    super::uu_cases::UnitGraphic::Cloak.create(owner, unit, sim_world);
 }
 
 /// Fixed results do not emit a region capture. Only a land candidate

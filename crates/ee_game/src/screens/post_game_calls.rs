@@ -4,14 +4,14 @@ use crate::screens::game_cpp::Cpp;
 use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, EE_SCREENS_TEXT_PGS_CAMPAIGN};
 
 /// The original view reads the first NUL-terminated field of the requested text group.
-pub(crate) fn history_text(c: &mut impl Cpp, which: u32, record: u32) -> Vec<u8> {
+pub(crate) fn history_text(c: &mut impl Cpp, which: u32, record: u32, sim_world: &ee_sim::World) -> Vec<u8> {
     use crate::screens::game_view::{EE_SCREENS_VIEW_TEXTS_RECORD, EE_SCREENS_VIEW_TEXTS_WORLD};
     let (group, arg) = if which == EE_SCREENS_TEXT_PGS_CAMPAIGN {
         (EE_SCREENS_VIEW_TEXTS_WORLD, 0)
     } else {
         (EE_SCREENS_VIEW_TEXTS_RECORD, record)
     };
-    let mut text = crate::screens::game_view_calls::texts(c, group, arg);
+    let mut text = crate::screens::game_view_calls::texts(c, group, arg, sim_world);
     if let Some(end) = text.iter().position(|&b| b == 0) {
         text.truncate(end);
     }
@@ -24,7 +24,7 @@ const PR_SERIES_TERRITORY: u32 = 0x18;
 const PR_SERIES_INCREASES: u32 = 0x0f;
 
 /// `gWorld.mStatistics` as the summary reads it.
-pub(crate) fn history<C: Cpp + ?Sized>(c: &mut C) -> EeScreensPgsHistory {
+pub(crate) fn history<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World) -> EeScreensPgsHistory {
     let mut h = EeScreensPgsHistory {
         records: c.pgs_records(),
         start_time: c.pgs_start_time(),
@@ -41,7 +41,7 @@ pub(crate) fn history<C: Cpp + ?Sized>(c: &mut C) -> EeScreensPgsHistory {
         h.current_slot = c.pgs_current_slot();
     }
     for (i, level) in h.levels.iter_mut().enumerate() {
-        *level = c.pgs_level(i as u32);
+        *level = c.pgs_level(i as u32, sim_world);
     }
     h
 }
@@ -83,14 +83,15 @@ mod tests {
 
     #[test]
     fn post_game_reads_campaign_and_player_names_without_a_form() {
+        let sim_world = &mut ee_sim::World::new();
         use crate::screens::post_game::EE_SCREENS_TEXT_PGS_NAME;
         let mut f = Fake::default();
         f.text("gt_world_campaign_name", b"Roman")
             .answer("gt_record_count", &[2, 2])
             .text("gt_record_name", b"Ann\0unused");
-        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_CAMPAIGN, 0), b"Roman");
-        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 1), b"Ann");
-        assert!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 2).is_empty());
+        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_CAMPAIGN, 0, sim_world), b"Roman");
+        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 1, sim_world), b"Ann");
+        assert!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 2, sim_world).is_empty());
         assert_eq!(
             f.calls(),
             "gt_world_campaign_name([])\ngt_record_count()\ngt_record_name(1, [])\ngt_record_count()"
@@ -102,11 +103,11 @@ mod tests {
         let mut f = Fake::default();
         f.answer("pgs_records", &[3]).answer("pgs_current_record", &[2]).answer("pgs_current_slot", &[5]);
         f.answer("pgs_level", &[1, 2, 3, 4, 5]);
-        let h = history(&mut f);
+        let h = history(&mut f, &ee_sim::World::new());
         assert_eq!((h.records, h.current_slot, h.levels), (3, 5, [1, 2, 3, 4, 5]));
         let mut f = Fake::default();
         f.answer("pgs_records", &[3]).answer("pgs_current_record", &[-1]);
-        assert_eq!(history(&mut f).current_slot, 0);
+        assert_eq!(history(&mut f, &ee_sim::World::new()).current_slot, 0);
         assert!(!f.calls().contains("pgs_current_slot"));
     }
 

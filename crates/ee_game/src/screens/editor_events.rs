@@ -60,21 +60,43 @@ pub const EE_SCREENS_SEE_OP_TERRAIN_CHANGE: u32 = 4000;
 
 /// The form, the controls and the actions.
 pub trait SeeHost {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32;
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32;
 }
 
-fn call<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: usize, ints: [i32; 2], floats: [f32; 4]) -> i32 {
-    call3(h, op, [p, 0, 0], [ints[0], ints[1], 0, 0], floats)
+fn call<H: SeeHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    ints: [i32; 2],
+    floats: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    call3(h, op, [p, 0, 0], [ints[0], ints[1], 0, 0], floats, sim_world)
 }
 
 #[cfg(test)]
-fn call2<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: usize, q: usize, ints: [i32; 2], floats: [f32; 4]) -> i32 {
-    call3(h, op, [p, q, 0], [ints[0], ints[1], 0, 0], floats)
+fn call2<H: SeeHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: usize,
+    q: usize,
+    ints: [i32; 2],
+    floats: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    call3(h, op, [p, q, 0], [ints[0], ints[1], 0, 0], floats, sim_world)
 }
 
-fn call3<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
+fn call3<H: SeeHost + ?Sized>(
+    h: &mut H,
+    op: u32,
+    p: [usize; 3],
+    ints: [i32; 4],
+    floats: [f32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let (mut i, mut f) = (ints, floats);
-    h.op(op, p, &mut i, &mut f)
+    h.op(op, p, &mut i, &mut f, sim_world)
 }
 
 /// Shared state owned by a scenario event and its viewport updates.
@@ -117,7 +139,12 @@ pub enum SeeKind {
 
 impl SeeKind {
     /// The event of `kind` (`object`: the quick save/load action, referenced); None for an unknown kind.
-    pub fn new<H: SeeHost + ?Sized>(h: &mut H, kind: u32, object: usize) -> Option<SeeKind> {
+    pub fn new<H: SeeHost + ?Sized>(
+        h: &mut H,
+        kind: u32,
+        object: usize,
+        sim_world: &mut ee_sim::World,
+    ) -> Option<SeeKind> {
         Some(match kind {
             #[cfg(test)]
             EE_SCREENS_SEE_HIDE_UI => SeeKind::HideUi { unchecked: [0.0; 4], checked: [0.0; 4] },
@@ -136,7 +163,7 @@ impl SeeKind {
             },
             crate::screens::editor_form::EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY => SeeKind::SaveTriggersOnly,
             EE_SCREENS_SEE_QUICK_LOAD | EE_SCREENS_SEE_QUICK_SAVE => {
-                call(h, EE_SCREENS_SEE_OP_REFERENCE, object, [0; 2], [0.0; 4]);
+                call(h, EE_SCREENS_SEE_OP_REFERENCE, object, [0; 2], [0.0; 4], sim_world);
                 if kind == EE_SCREENS_SEE_QUICK_LOAD {
                     SeeKind::QuickLoad { owner: object }
                 } else {
@@ -165,43 +192,43 @@ impl SeeKind {
     }
 
     /// `ProcessEvent(form, entity)` for the events that do not read their form.
-    pub fn process<H: SeeHost + ?Sized>(&self, h: &mut H, entity: usize) -> i32 {
+    pub fn process<H: SeeHost + ?Sized>(&self, h: &mut H, entity: usize, sim_world: &mut ee_sim::World) -> i32 {
         #[cfg(not(test))]
         let _ = entity;
         match self {
             #[cfg(test)]
             SeeKind::HideUi { unchecked, checked } => {
-                let is_checked = call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4]) != 0;
+                let is_checked = call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4], sim_world) != 0;
                 let rectangle = if is_checked { *checked } else { *unchecked };
                 // the check box read again for the flag, as the original's second GetIsChecked
-                let hidden = call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4]);
-                call(h, EE_SCREENS_SEE_OP_POST_VIEWPORT, 0, [hidden, 0], rectangle)
+                let hidden = call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4], sim_world);
+                call(h, EE_SCREENS_SEE_OP_POST_VIEWPORT, 0, [hidden, 0], rectangle, sim_world)
             }
             SeeKind::ChangeViewport { rectangle, hidden } => {
-                if call(h, EE_SCREENS_SEE_OP_HAS_EDITOR, 0, [0; 2], [0.0; 4]) != 0 {
-                    call(h, EE_SCREENS_SEE_OP_SET_GAME_VIEW, 0, [i32::from(!*hidden), 0], *rectangle);
-                    call(h, EE_SCREENS_SEE_OP_REDRAW_ALL, 0, [0; 2], [0.0; 4]);
+                if call(h, EE_SCREENS_SEE_OP_HAS_EDITOR, 0, [0; 2], [0.0; 4], sim_world) != 0 {
+                    call(h, EE_SCREENS_SEE_OP_SET_GAME_VIEW, 0, [i32::from(!*hidden), 0], *rectangle, sim_world);
+                    call(h, EE_SCREENS_SEE_OP_REDRAW_ALL, 0, [0; 2], [0.0; 4], sim_world);
                 }
                 0
             }
             SeeKind::QuickLoad { owner } => {
-                call(h, EE_SCREENS_SEE_OP_SHOW_LOADED, *owner, [0; 2], [0.0; 4]);
+                call(h, EE_SCREENS_SEE_OP_SHOW_LOADED, *owner, [0; 2], [0.0; 4], sim_world);
                 0
             }
             SeeKind::QuickSave { owner } => {
-                call(h, EE_SCREENS_SEE_OP_QUICK_SAVE, *owner, [0; 2], [0.0; 4]);
+                call(h, EE_SCREENS_SEE_OP_QUICK_SAVE, *owner, [0; 2], [0.0; 4], sim_world);
                 0
             }
             #[cfg(test)]
             SeeKind::MapType { map } => {
                 // the original's unsigned `selection > 0` (none reads as -1: shown)
-                let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]) as u32;
-                call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4]);
+                let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4], sim_world) as u32;
+                call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4], sim_world);
                 0
             }
             #[cfg(test)]
             SeeKind::TerrainChange { group, what } => {
-                call2(h, EE_SCREENS_SEE_OP_TERRAIN_CHANGE, *group, entity, [*what as i32, 0], [0.0; 4]);
+                call2(h, EE_SCREENS_SEE_OP_TERRAIN_CHANGE, *group, entity, [*what as i32, 0], [0.0; 4], sim_world);
                 0
             }
             // the editor form's host runs it (`ee_screens_see_process`)
@@ -210,9 +237,9 @@ impl SeeKind {
     }
 
     /// The event freed: the quick save/load action released.
-    pub fn free<H: SeeHost + ?Sized>(&self, h: &mut H) {
+    pub fn free<H: SeeHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if let SeeKind::QuickLoad { owner } | SeeKind::QuickSave { owner } = self {
-            call(h, EE_SCREENS_SEE_OP_DEREFERENCE, *owner, [0; 2], [0.0; 4]);
+            call(h, EE_SCREENS_SEE_OP_DEREFERENCE, *owner, [0; 2], [0.0; 4], sim_world);
         }
     }
 }
@@ -229,7 +256,14 @@ mod tests {
     }
 
     impl SeeHost for Rec {
-        fn op(&mut self, op: u32, ptrs: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            op: u32,
+            ptrs: [usize; 3],
+            i: &mut [i32; 4],
+            f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             let [p, q, r] = ptrs;
             match op {
                 EE_SCREENS_SEE_OP_COMBO_SELECTION => {
@@ -258,45 +292,48 @@ mod tests {
 
     #[test]
     fn hide_ui_posts_the_view_of_the_check_state() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
-        let e = SeeKind::new(&mut h, EE_SCREENS_SEE_HIDE_UI, 0).unwrap();
-        assert_eq!(e.process(&mut h, 2), 5);
+        let e = SeeKind::new(&mut h, EE_SCREENS_SEE_HIDE_UI, 0, sim_world).unwrap();
+        assert_eq!(e.process(&mut h, 2, sim_world), 5);
         h.checked = true;
-        e.process(&mut h, 2);
+        e.process(&mut h, 2, sim_world);
         assert_eq!(h.log, ["post [0.0, 0.0, 0.0, 0.0] 0", "post [0.0, 0.0, 0.0, 0.0] 1"]);
         // the trigger tab's views: unchecked the first, checked the second
         let mut e = e;
         e.set_hide_ui_views([0.0, 0.0, 1024.0, 606.0], [0.0, 0.0, 1024.0, 447.0]);
         h.log.clear();
-        e.process(&mut h, 2);
+        e.process(&mut h, 2, sim_world);
         h.checked = false;
-        e.process(&mut h, 2);
+        e.process(&mut h, 2, sim_world);
         assert_eq!(h.log, ["post [0.0, 0.0, 1024.0, 447.0] 1", "post [0.0, 0.0, 1024.0, 606.0] 0"]);
     }
 
     #[test]
     fn viewport_change_sets_the_view_when_the_editor_is_open() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CHANGE_VIEWPORT, 0).unwrap();
+        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CHANGE_VIEWPORT, 0, sim_world).unwrap();
         e.set_viewport([1.0, 2.0, 3.0, 4.0], true);
-        e.process(&mut h, 0);
+        e.process(&mut h, 0, sim_world);
         assert_eq!(h.log, ["6 p0 [0, 0] [1.0, 2.0, 3.0, 4.0]", "7 p0 [0, 0] [0.0, 0.0, 0.0, 0.0]"]);
         h.log.clear();
         h.editor = false;
-        e.process(&mut h, 0);
+        e.process(&mut h, 0, sim_world);
         assert!(h.log.is_empty());
-        assert_eq!(SeeKind::new(&mut h, 99, 0), None);
+        assert_eq!(SeeKind::new(&mut h, 99, 0, sim_world), None);
     }
 
     #[test]
     fn quick_load_and_save_hold_their_action() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
-        let l = SeeKind::new(&mut h, EE_SCREENS_SEE_QUICK_LOAD, 0x40).unwrap();
-        let s = SeeKind::new(&mut h, EE_SCREENS_SEE_QUICK_SAVE, 0x40).unwrap();
-        l.process(&mut h, 0);
-        s.process(&mut h, 0);
-        l.free(&mut h);
-        s.free(&mut h);
+        let l = SeeKind::new(&mut h, EE_SCREENS_SEE_QUICK_LOAD, 0x40, sim_world).unwrap();
+        let s = SeeKind::new(&mut h, EE_SCREENS_SEE_QUICK_SAVE, 0x40, sim_world).unwrap();
+        l.process(&mut h, 0, sim_world);
+        s.process(&mut h, 0, sim_world);
+        l.free(&mut h, sim_world);
+        s.free(&mut h, sim_world);
         let ops: Vec<&str> = h.log.iter().map(|x| x.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["1", "1", "8", "9", "2", "2"]);
         assert!(h.log.iter().all(|x| x.contains("p64")));
@@ -304,11 +341,12 @@ mod tests {
 
     #[test]
     fn map_type_shows_the_elevation_boxes_for_a_file() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
-        let e = SeeKind::new(&mut h, EE_SCREENS_SEE_MAP_TYPE, 0x40).unwrap();
+        let e = SeeKind::new(&mut h, EE_SCREENS_SEE_MAP_TYPE, 0x40, sim_world).unwrap();
         for selection in [0, 2, -1] {
             h.selection = selection;
-            e.process(&mut h, 1);
+            e.process(&mut h, 1, sim_world);
         }
         let shows: Vec<&str> = h.log.iter().map(|x| &x[..9]).collect();
         assert_eq!(shows, ["23 p64 [0", "23 p64 [1", "23 p64 [1"]);
@@ -316,12 +354,13 @@ mod tests {
 
     #[test]
     fn terrain_changes_tell_the_tab_of_the_list() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = rec();
-        let t = SeeKind::new(&mut h, EE_SCREENS_SEE_TERRAIN_TYPE, 0x50).unwrap();
-        let c = SeeKind::new(&mut h, EE_SCREENS_SEE_TERRAIN_COLOR, 0x50).unwrap();
-        assert_eq!(t.process(&mut h, 0x60), 0);
-        c.process(&mut h, 0x70);
-        t.free(&mut h);
+        let t = SeeKind::new(&mut h, EE_SCREENS_SEE_TERRAIN_TYPE, 0x50, sim_world).unwrap();
+        let c = SeeKind::new(&mut h, EE_SCREENS_SEE_TERRAIN_COLOR, 0x50, sim_world).unwrap();
+        assert_eq!(t.process(&mut h, 0x60, sim_world), 0);
+        c.process(&mut h, 0x70, sim_world);
+        t.free(&mut h, sim_world);
         let op = EE_SCREENS_SEE_OP_TERRAIN_CHANGE;
         assert_eq!(h.log, [format!("{op} p80 q96 r0 [5, 0, 0, 0]"), format!("{op} p80 q112 r0 [6, 0, 0, 0]")]);
     }

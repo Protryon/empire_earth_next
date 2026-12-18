@@ -120,25 +120,25 @@ pub type CameraGrabs = [CameraGrab; 2];
 
 /// The camera's, the mouse's and the settings' calls of the camera events.
 pub trait CameraHost {
-    fn revolve(&mut self, yaw: f32, pitch: f32);
-    fn rotate(&mut self, yaw: f32, pitch: f32);
-    fn scroll(&mut self, dx: f32, dy: f32);
-    fn set_zoom(&mut self, zoom: f32);
-    fn reset_zoom(&mut self);
+    fn revolve(&mut self, yaw: f32, pitch: f32, sim_world: &ee_sim::World);
+    fn rotate(&mut self, yaw: f32, pitch: f32, sim_world: &ee_sim::World);
+    fn scroll(&mut self, dx: f32, dy: f32, sim_world: &mut ee_sim::World);
+    fn set_zoom(&mut self, zoom: f32, sim_world: &mut ee_sim::World);
+    fn reset_zoom(&mut self, sim_world: &mut ee_sim::World);
     fn set_changed(&mut self);
 
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to two arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32;
 }
 
-fn op<H: CameraHost + ?Sized>(h: &mut H, op: u32) -> u32 {
-    h.call(op, 0, 0)
+fn op<H: CameraHost + ?Sized>(h: &mut H, op: u32, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(op, 0, 0, sim_world)
 }
-fn float<H: CameraHost + ?Sized>(h: &mut H, op: u32) -> f32 {
-    f32::from_bits(h.call(op, 0, 0))
+fn float<H: CameraHost + ?Sized>(h: &mut H, op: u32, sim_world: &mut ee_sim::World) -> f32 {
+    f32::from_bits(h.call(op, 0, 0, sim_world))
 }
-fn value<H: CameraHost + ?Sized>(h: &mut H, axis: u32, normalized: bool) -> i32 {
-    h.call(EE_SCREENS_GAME_CAM_MOUSE_VALUE, axis, normalized as u32) as i32
+fn value<H: CameraHost + ?Sized>(h: &mut H, axis: u32, normalized: bool, sim_world: &mut ee_sim::World) -> i32 {
+    h.call(EE_SCREENS_GAME_CAM_MOUSE_VALUE, axis, normalized as u32, sim_world) as i32
 }
 /// `<windows.h>`'s `max` and `min` (the original's: `a > b ? a : b`, `a < b ? a : b`).
 fn max(a: f32, b: f32) -> f32 {
@@ -157,10 +157,12 @@ fn min(a: f32, b: f32) -> f32 {
 }
 
 /// Mode 3 outside a cinematic: the camera back to mode 0 at the default zoom (the zoom events' first step).
-fn leave_zoom_mode<H: CameraHost + ?Sized>(h: &mut H) -> bool {
-    if op(h, EE_SCREENS_GAME_CAM_CINEMATIC) == 0 && op(h, EE_SCREENS_GAME_MG_CAMERA_MODE) == MODE_ZOOM {
-        h.call(EE_SCREENS_GAME_MG_SET_CAMERA_MODE, 0, 0);
-        h.reset_zoom();
+fn leave_zoom_mode<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    if op(h, EE_SCREENS_GAME_CAM_CINEMATIC, sim_world) == 0
+        && op(h, EE_SCREENS_GAME_MG_CAMERA_MODE, sim_world) == MODE_ZOOM
+    {
+        h.call(EE_SCREENS_GAME_MG_SET_CAMERA_MODE, 0, 0, sim_world);
+        h.reset_zoom(sim_world);
         h.set_changed();
         return true;
     }
@@ -169,32 +171,33 @@ fn leave_zoom_mode<H: CameraHost + ?Sized>(h: &mut H) -> bool {
 
 /// `EEUIERevolveCamera` / `EEUIERotateCamera`: the free camera turned by the mouse's motion, half a degree a unit
 /// (the revolve inverted; the rotate inverted at zoom 0).
-fn turn<H: CameraHost + ?Sized>(h: &mut H, revolve: bool) {
-    let x = value(h, AXIS_X, false);
-    let y = value(h, AXIS_Y, false);
+fn turn<H: CameraHost + ?Sized>(h: &mut H, revolve: bool, sim_world: &mut ee_sim::World) {
+    let x = value(h, AXIS_X, false, sim_world);
+    let y = value(h, AXIS_Y, false, sim_world);
     let (mut ax, mut ay) = if revolve {
         // (the original negates the integer, then converts it)
         (x.wrapping_neg() as f32 * HALF_DEGREE, y.wrapping_neg() as f32 * HALF_DEGREE)
     } else {
         (x as f32 * HALF_DEGREE, y as f32 * HALF_DEGREE)
     };
-    if !revolve && float(h, EE_SCREENS_GAME_CAM_ZOOM) == 0.0 {
+    if !revolve && float(h, EE_SCREENS_GAME_CAM_ZOOM, sim_world) == 0.0 {
         ax = -ax;
         ay = -ay;
     }
-    if op(h, EE_SCREENS_GAME_MG_CAMERA_MODE) == MODE_FREE && op(h, EE_SCREENS_GAME_CAM_FREE) != 0 {
+    if op(h, EE_SCREENS_GAME_MG_CAMERA_MODE, sim_world) == MODE_FREE && op(h, EE_SCREENS_GAME_CAM_FREE, sim_world) != 0
+    {
         if revolve {
-            h.revolve(ax, ay);
+            h.revolve(ax, ay, sim_world);
         } else {
-            h.rotate(ax, ay);
+            h.rotate(ax, ay, sim_world);
         }
     }
 }
 
 /// `EEUIEKeyboardScroll`: one step up, down, left or right, scaled by the zoom and the grab scroll speed.
-fn keyboard_scroll<H: CameraHost + ?Sized>(h: &mut H, direction: u32) {
-    let speed = float(h, EE_SCREENS_GAME_CAM_GRAB_SPEED);
-    let zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM);
+fn keyboard_scroll<H: CameraHost + ?Sized>(h: &mut H, direction: u32, sim_world: &mut ee_sim::World) {
+    let speed = float(h, EE_SCREENS_GAME_CAM_GRAB_SPEED, sim_world);
+    let zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM, sim_world);
     let (mut dx, mut dy) = (0.0f32, 0.0f32);
     match direction {
         0 => dy = (speed + 0.5) * (zoom + 0.5) * KEYBOARD_SCROLL_FACTOR,
@@ -202,92 +205,106 @@ fn keyboard_scroll<H: CameraHost + ?Sized>(h: &mut H, direction: u32) {
         2 => dx = -((zoom + 0.5) * ((speed + 0.5) * KEYBOARD_SCROLL_FACTOR)),
         _ => dx = (speed + 0.5) * (zoom + 0.5) * KEYBOARD_SCROLL_FACTOR,
     }
-    h.scroll(dx, dy);
+    h.scroll(dx, dy, sim_world);
 }
 
 /// `EEUIEHotKeyZoom`: one step in or out (the step grows with the zoom), clamped to 0..the farthest zoom; in mode 3
 /// outside a cinematic the camera's mode left instead; nothing with the zoom off.
-fn hot_key_zoom<H: CameraHost + ?Sized>(h: &mut H, out: bool) {
-    let mut zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM);
+fn hot_key_zoom<H: CameraHost + ?Sized>(h: &mut H, out: bool, sim_world: &mut ee_sim::World) {
+    let mut zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM, sim_world);
     let angle = zoom * HALF_PI;
-    let cos = f32::from_bits(h.call(EE_SCREENS_GAME_CAM_COS, (HALF_PI - angle).to_bits(), 0));
+    let cos = f32::from_bits(h.call(EE_SCREENS_GAME_CAM_COS, (HALF_PI - angle).to_bits(), 0, sim_world));
     let mut step = min(max(cos, 0.0), 1.0);
-    if h.call(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 0, 0) == 0 || leave_zoom_mode(h) {
+    if h.call(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 0, 0, sim_world) == 0 || leave_zoom_mode(h, sim_world) {
         return;
     }
     step = step * ZOOM_STEP_SCALE + ZOOM_STEP_MINIMUM;
     zoom = if out { zoom + step } else { zoom - step };
-    zoom = min(max(zoom, 0.0), float(h, EE_SCREENS_GAME_CAM_MAX_ZOOM));
-    h.set_zoom(zoom);
+    zoom = min(max(zoom, 0.0), float(h, EE_SCREENS_GAME_CAM_MAX_ZOOM, sim_world));
+    h.set_zoom(zoom, sim_world);
 }
 
 /// `EEUIEWheelZoom`: the wheel's motion zooms (clamped to 0..the farthest zoom); in mode 3 outside a cinematic the
 /// camera's mode left instead; nothing with the zoom off or no wheel.
-fn wheel_zoom<H: CameraHost + ?Sized>(h: &mut H) {
-    let mut zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM);
-    if h.call(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 1, 0) == 0
-        || h.call(EE_SCREENS_GAME_CAM_MOUSE_PRESENT, WHEEL, 0) == 0
-        || leave_zoom_mode(h)
+fn wheel_zoom<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let mut zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM, sim_world);
+    if h.call(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 1, 0, sim_world) == 0
+        || h.call(EE_SCREENS_GAME_CAM_MOUSE_PRESENT, WHEEL, 0, sim_world) == 0
+        || leave_zoom_mode(h, sim_world)
     {
         return;
     }
-    zoom -= value(h, WHEEL, true) as f32 * WHEEL_ZOOM_STEP;
-    let farthest = float(h, EE_SCREENS_GAME_CAM_MAX_ZOOM);
+    zoom -= value(h, WHEEL, true, sim_world) as f32 * WHEEL_ZOOM_STEP;
+    let farthest = float(h, EE_SCREENS_GAME_CAM_MAX_ZOOM, sim_world);
     if zoom < 0.0 {
         zoom = 0.0;
     } else if zoom > farthest {
         zoom = farthest;
     }
-    h.set_zoom(zoom);
+    h.set_zoom(zoom, sim_world);
 }
 
 /// `EEUIEGrabScroll`: while the middle button is held the camera scrolls by the mouse's motion (scaled by the zoom
 /// and the grab speed), the grab taking the form's mouse move events with the cursor frozen; the release gives them
 /// back. Its form's record is locked only around its own reads and writes.
-fn grab_scroll<H: CameraHost + ?Sized>(h: &mut H, grabs: &Mutex<CameraGrabs>, form: usize) {
-    if h.call(EE_SCREENS_GAME_CAM_MOUSE_PRESENT, MIDDLE_BUTTON, 0) == 0 {
+fn grab_scroll<H: CameraHost + ?Sized>(
+    h: &mut H,
+    grabs: &Mutex<CameraGrabs>,
+    form: usize,
+    sim_world: &mut ee_sim::World,
+) {
+    if h.call(EE_SCREENS_GAME_CAM_MOUSE_PRESENT, MIDDLE_BUTTON, 0, sim_world) == 0 {
         return;
     }
     let grabbing = grabs.lock().unwrap()[form].grabbing;
     if grabbing {
-        let x = value(h, AXIS_X, false);
-        let speed = float(h, EE_SCREENS_GAME_CAM_GRAB_SPEED);
-        let zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM);
+        let x = value(h, AXIS_X, false, sim_world);
+        let speed = float(h, EE_SCREENS_GAME_CAM_GRAB_SPEED, sim_world);
+        let zoom = float(h, EE_SCREENS_GAME_CAM_ZOOM, sim_world);
         let dx = x as f32 * (zoom + 0.5) * (speed + 0.5) * GRAB_SCROLL_FACTOR;
-        let y = value(h, AXIS_Y, false);
+        let y = value(h, AXIS_Y, false, sim_world);
         let dy = -(y as f32 * (speed + 0.5) * (zoom + 0.5) * GRAB_SCROLL_FACTOR);
         if dx != 0.0 || dy != 0.0 {
-            h.scroll(dx, dy);
+            h.scroll(dx, dy, sim_world);
         }
-        if value(h, MIDDLE_BUTTON, false) == 0 {
+        if value(h, MIDDLE_BUTTON, false, sim_world) == 0 {
             grabs.lock().unwrap()[form].grabbing = false;
             #[cfg(test)]
-            h.call(EE_SCREENS_OP_CAM_GRAB_END, form as u32, 0);
-            h.call(EE_SCREENS_GAME_CAM_FREEZE, 0, 0);
+            h.call(EE_SCREENS_OP_CAM_GRAB_END, form as u32, 0, sim_world);
+            h.call(EE_SCREENS_GAME_CAM_FREEZE, 0, 0, sim_world);
         }
-    } else if value(h, MIDDLE_BUTTON, false) == 1 {
+    } else if value(h, MIDDLE_BUTTON, false, sim_world) == 1 {
         grabs.lock().unwrap()[form].grabbing = true;
         #[cfg(test)]
-        h.call(EE_SCREENS_OP_CAM_GRAB_BEGIN, form as u32, 0);
-        h.call(EE_SCREENS_GAME_CAM_FREEZE, 1, 0);
+        h.call(EE_SCREENS_OP_CAM_GRAB_BEGIN, form as u32, 0, sim_world);
+        h.call(EE_SCREENS_GAME_CAM_FREEZE, 1, 0, sim_world);
     }
 }
 
 /// One of the camera events; `None` for another form's, else its `ProcessEvent` result (always 0).
-pub fn dispatch<H: CameraHost + ?Sized>(h: &mut H, grabs: &Mutex<CameraGrabs>, event: u32) -> Option<i32> {
+pub fn dispatch<H: CameraHost + ?Sized>(
+    h: &mut H,
+    grabs: &Mutex<CameraGrabs>,
+    event: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<i32> {
     match event {
         EE_SCREENS_CAM_DISABLE_MOUSE_MOVE | EE_SCREENS_CAM_ENABLE_MOUSE_MOVE => {
-            if op(h, EE_SCREENS_GAME_MG_CAMERA_MODE) == MODE_FREE {
-                h.call(EE_SCREENS_GAME_CAM_FREEZE, (event == EE_SCREENS_CAM_DISABLE_MOUSE_MOVE) as u32, 0);
+            if op(h, EE_SCREENS_GAME_MG_CAMERA_MODE, sim_world) == MODE_FREE {
+                h.call(EE_SCREENS_GAME_CAM_FREEZE, (event == EE_SCREENS_CAM_DISABLE_MOUSE_MOVE) as u32, 0, sim_world);
             }
         }
-        EE_SCREENS_CAM_REVOLVE => turn(h, true),
-        EE_SCREENS_CAM_ROTATE => turn(h, false),
-        EE_SCREENS_CAM_SCROLL_UP..=EE_SCREENS_CAM_SCROLL_RIGHT => keyboard_scroll(h, event - EE_SCREENS_CAM_SCROLL_UP),
-        EE_SCREENS_CAM_ZOOM_IN | EE_SCREENS_CAM_ZOOM_OUT => hot_key_zoom(h, event == EE_SCREENS_CAM_ZOOM_OUT),
-        EE_SCREENS_CAM_WHEEL_ZOOM => wheel_zoom(h),
+        EE_SCREENS_CAM_REVOLVE => turn(h, true, sim_world),
+        EE_SCREENS_CAM_ROTATE => turn(h, false, sim_world),
+        EE_SCREENS_CAM_SCROLL_UP..=EE_SCREENS_CAM_SCROLL_RIGHT => {
+            keyboard_scroll(h, event - EE_SCREENS_CAM_SCROLL_UP, sim_world)
+        }
+        EE_SCREENS_CAM_ZOOM_IN | EE_SCREENS_CAM_ZOOM_OUT => {
+            hot_key_zoom(h, event == EE_SCREENS_CAM_ZOOM_OUT, sim_world)
+        }
+        EE_SCREENS_CAM_WHEEL_ZOOM => wheel_zoom(h, sim_world),
         EE_SCREENS_CAM_GRAB_MAIN | EE_SCREENS_CAM_GRAB_EDITOR => {
-            grab_scroll(h, grabs, (event - EE_SCREENS_CAM_GRAB_MAIN) as usize)
+            grab_scroll(h, grabs, (event - EE_SCREENS_CAM_GRAB_MAIN) as usize, sim_world)
         }
         _ => return None,
     }

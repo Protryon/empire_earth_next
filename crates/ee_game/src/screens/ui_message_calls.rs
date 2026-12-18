@@ -24,17 +24,25 @@ pub(super) fn main_form<C: Cpp + ?Sized>(c: &mut C) -> usize {
 }
 
 /// The message host's op `op` on the UI object `ui` (an `EEUserInterface*`); 0 for an op that is none of these.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b: i64, _cc: i64) -> i64 {
+pub(crate) fn ui_message<C: Cpp + ?Sized>(
+    c: &mut C,
+    ui: usize,
+    op: u32,
+    a: i64,
+    b: i64,
+    _cc: i64,
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     let p = a as usize;
     match op {
         EE_SCREENS_UI_OP_PAUSE => c.uim_pause(ui),
         EE_SCREENS_UI_OP_RESUME => c.uim_resume(ui),
-        EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(ui),
-        EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(ui),
-        EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(),
+        EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(ui, sim_world),
+        EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(ui, sim_world),
+        EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(sim_world),
         EE_SCREENS_UI_OP_BACKGROUND_MEDIA => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_UPDATE_MEDIA, 1);
+            c.uim_main_rust(main, EE_SCREENS_MF_DO_UPDATE_MEDIA, 1, sim_world);
         }
         EE_SCREENS_UI_OP_GFX_POST_PAUSE => return c.uim_gfx_post_pause() as i64,
         EE_SCREENS_UI_OP_GFX_PAUSED => return c.uim_gfx_paused() as i64,
@@ -55,31 +63,37 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64,
         }
         EE_SCREENS_UI_OP_POST_GFX_ALL => c.uim_post_gfx_all(),
         EE_SCREENS_UI_OP_ERROR_HAS_CALLBACK => return c.uim_error_has_callback(p) as i64,
-        EE_SCREENS_UI_OP_ERROR_CALLBACK => c.uim_error_callback(p),
-        EE_SCREENS_UI_OP_DELETE_FORM => c.uim_delete_form(p),
+        EE_SCREENS_UI_OP_ERROR_CALLBACK => c.uim_error_callback(p, sim_world),
+        EE_SCREENS_UI_OP_DELETE_FORM => c.uim_delete_form(p, sim_world),
         EE_SCREENS_UI_OP_DELETE_ERROR_DATA => c.uim_delete_error_data(p),
         EE_SCREENS_UI_OP_SHOW_INFORMATION => {
             let main = main_form(c);
-            c.uim_show_information(main, p);
+            c.uim_show_information(main, p, sim_world);
         }
         EE_SCREENS_UI_OP_DELETE_DIALOG => c.uim_delete_dialog(p),
         EE_SCREENS_UI_OP_UPDATE_ICON_BAR => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_ICON_BAR, 0);
+            c.uim_main_rust(main, EE_SCREENS_MF_DO_ICON_BAR, 0, sim_world);
             c.uim_icon_bar_posted_clear(ui);
         }
         EE_SCREENS_UI_OP_INFORMATION => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_INFO_PAUSE, (a != 0) as i64);
+            c.uim_main_rust(main, EE_SCREENS_MF_DO_INFO_PAUSE, (a != 0) as i64, sim_world);
         }
         EE_SCREENS_UI_OP_POST_EVENT => c.uim_post_event(p),
         EE_SCREENS_UI_OP_HIDE_MESSAGES => {
             let main = main_form(c);
-            c.uim_main_rust(main, EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
+            c.uim_main_rust(main, EE_SCREENS_MF_DO_HIDE_MESSAGES, 0, sim_world);
         }
-        EE_SCREENS_UI_OP_SELECT_TAB => c.uim_select_tab(a as u8, b),
+        EE_SCREENS_UI_OP_SELECT_TAB => c.uim_select_tab(a as u8, b, sim_world),
         EE_SCREENS_UI_OP_SAVED_GROUP => {
-            crate::screens::shells_saved::refresh(c, a as u32, false, crate::iced_ui::hud_model::record_saved_group);
+            crate::screens::shells_saved::refresh(
+                c,
+                a as u32,
+                false,
+                crate::iced_ui::hud_model::record_saved_group,
+                sim_world,
+            );
         }
         // The original server picker (form 38) has no sender in the current lobby.
         EE_SCREENS_UI_OP_SELECT_SERVER => {}
@@ -97,25 +111,27 @@ mod tests {
 
     #[test]
     fn the_capture_waits_then_frees_its_surface_unless_none() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0);
+        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert_eq!(
             fake.calls(),
             "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
              uim_capture_width(5)\nuim_capture_delete(5)"
         );
         let mut fake = Fake::default();
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0);
+        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
         assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
         assert!(fake.calls().contains("uim_capture_surface_release(5)"));
     }
 
     #[test]
     fn the_icon_bar_update_clears_its_post() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_has_manager", &[1]).answer("uim_main_form", &[8]);
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0);
+        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_UPDATE_ICON_BAR, 0, 0, 0, sim_world);
         assert_eq!(
             fake.calls(),
             format!(
@@ -127,23 +143,26 @@ mod tests {
 
     #[test]
     fn lobby_announcement_forwards_game_then_system() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_MOTD, 100, 200, 0);
+        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_MOTD, 100, 200, 0, sim_world);
         assert_eq!(fake.calls(), "uim_motd(1, 100, 200)");
     }
 
     #[test]
     fn retired_server_picker_message_does_not_touch_the_lobby() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0), 0);
+        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0, sim_world), 0);
         assert!(fake.log.is_empty());
     }
 
     #[test]
     fn the_answers_and_an_unknown_op() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_gfx_paused", &[1]);
-        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_GFX_PAUSED, 0, 0, 0), 1);
-        assert_eq!(ui_message(&mut fake, 1, 9999, 0, 0, 0), 0);
+        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_GFX_PAUSED, 0, 0, 0, sim_world), 1);
+        assert_eq!(ui_message(&mut fake, 1, 9999, 0, 0, 0, sim_world), 0);
     }
 }

@@ -52,27 +52,37 @@ fn media_index<C: AreaCpp + ?Sized>(c: &mut C, media: usize) -> i64 {
 }
 
 /// An effect as its owner's id and its index in the owner's own list (the last match), and its kind.
-fn reference<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
-    let snapshot = world.inspect(std::panic::Location::caller(), |w| w.area_effects.snapshot(effect));
+fn reference<C: AreaCpp + ?Sized>(
+    _world: &crate::sim_world::WorldCell,
+    c: &mut C,
+    r: &mut Record,
+    effect: usize,
+    sim_world: &ee_sim::World,
+) {
+    let snapshot = {
+        let w = &*sim_world;
+        w.area_effects.snapshot(effect)
+    };
     let owner = ee_sim::ids::AreaOwnerHandle::opt_raw(snapshot.fields.mUnit);
     let mut index: i64 = -1;
     if owner != 0 {
         let mut i = 0;
-        while i < c.aes_own_count(owner) {
-            if c.aes_own_at(owner, i) == effect {
+        while i < c.aes_own_count(owner, sim_world) {
+            if c.aes_own_at(owner, i, sim_world) == effect {
                 index = i as i64;
             }
             i += 1;
         }
     }
-    r.u32(if owner != 0 { c.aes_unit_id(owner) as u32 } else { 0xffff_ffff });
+    r.u32(if owner != 0 { c.aes_unit_id(owner, sim_world) as u32 } else { 0xffff_ffff });
     r.i32(index);
     r.i32(snapshot.template.mKind as i64);
 }
 
 /// An own effect's state.
-fn own(world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize) {
-    world.inspect(std::panic::Location::caller(), |w| {
+fn own(_world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize, sim_world: &ee_sim::World) {
+    ({
+        let w = &*sim_world;
         let records = &w.area_effects;
         let snapshot = records.snapshot(effect);
         let e = snapshot.fields;
@@ -113,13 +123,19 @@ fn own(world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize) {
 }
 
 /// AETP: every template.
-fn templates<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
-    let slots = world.inspect(std::panic::Location::caller(), |w| {
+fn templates<C: AreaCpp + ?Sized>(
+    _world: &crate::sim_world::WorldCell,
+    c: &mut C,
+    commit: &mut impl FnMut(u32, &[u8]),
+    sim_world: &ee_sim::World,
+) {
+    let slots = {
+        let w = &*sim_world;
         w.area_templates
             .iter()
             .map(|slot| slot.as_ref().map(|template| w.shared.areas.capture_template(template)))
             .collect::<Vec<_>>()
-    });
+    };
     for (i, slot) in slots.into_iter().enumerate() {
         let mut r = Record::default();
         r.u32(i as u32);
@@ -162,44 +178,46 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
     elapsed: f32,
     mode: AreaTick,
     commit: &mut impl FnMut(u32, &[u8]),
+    sim_world: &ee_sim::World,
 ) {
     match mode {
         AreaTick::Inactive => return,
-        AreaTick::WithTemplates => templates(world, c, commit),
+        AreaTick::WithTemplates => templates(world, c, commit, sim_world),
         AreaTick::EffectsOnly => {}
     }
     let mut r = Record::default();
     r.f32(elapsed);
     let mut units = 0u32;
-    for p in 1..c.cbh_num_players() {
-        let mut unit = c.civh_first_unit(p as i32);
+    for p in 1..c.cbh_num_players(sim_world) {
+        let mut unit = c.civh_first_unit(p as i32, sim_world);
         while unit != 0 {
-            let u = c.aes_unit_complex(unit);
-            if u != 0 && (c.aes_own_count(u) != 0 || c.aes_affecting_count(u) != 0) {
+            let u = c.aes_unit_complex(unit, sim_world);
+            if u != 0 && (c.aes_own_count(u, sim_world) != 0 || c.aes_affecting_count(u, sim_world) != 0) {
                 units += 1;
-                r.u32(c.aes_unit_id(u) as u32);
-                r.i32(c.aeh_hit_points(u) as i64);
-                r.u32(c.aec_cloakable(u) as u32 | (c.aec_cloaked(u) as u32) << 1);
-                let n = c.aes_own_count(u);
+                r.u32(c.aes_unit_id(u, sim_world) as u32);
+                r.i32(c.aeh_hit_points(u, sim_world) as i64);
+                r.u32(c.aec_cloakable(u, sim_world) as u32 | (c.aec_cloaked(u, sim_world) as u32) << 1);
+                let n = c.aes_own_count(u, sim_world);
                 r.u32(n as u32);
                 for i in 0..n {
-                    let effect = c.aes_own_at(u, i);
-                    own(world, &mut r, effect);
+                    let effect = c.aes_own_at(u, i, sim_world);
+                    own(world, &mut r, effect, sim_world);
                 }
-                let n = c.aes_affecting_count(u);
+                let n = c.aes_affecting_count(u, sim_world);
                 r.u32(n as u32);
                 for i in 0..n {
-                    let effect = c.aes_affecting_at(u, i);
-                    reference(world, c, &mut r, effect);
+                    let effect = c.aes_affecting_at(u, i, sim_world);
+                    reference(world, c, &mut r, effect, sim_world);
                 }
             }
-            unit = c.aec_next_unit(unit);
+            unit = c.aec_next_unit(unit, sim_world);
         }
     }
     r.u32(units);
     // Capture and save share the same active list, including duplicates and
     // the last matching index in each owner's generated list.
-    let state = world.inspect(std::panic::Location::caller(), |world| {
+    let state = {
+        let world = &*sim_world;
         let state = world.shared.areas.running(world);
         r.u32(state.active.len() as u32);
         for (&handle, saved) in world.active_area_effects.items().iter().zip(&state.active) {
@@ -208,7 +226,7 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
             r.i32(i64::from(world.area_effects.affecting_template(handle).0));
         }
         state
-    });
+    };
     let mut file = ee_base::fs::field_io::FileFieldIo(ee_base::fs::MemoryBuffer::new(256, true, 1));
     state.save_to(&mut file);
     let bytes = file.0.contents();
@@ -224,10 +242,16 @@ mod tests {
 
     #[test]
     fn off_it_records_nothing() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| {
-            panic!("no record")
-        });
+        tick(
+            &crate::sim_world::WorldCell::isolated(),
+            &mut fake,
+            2000.0,
+            AreaTick::Inactive,
+            &mut |_, _: &[u8]| panic!("no record"),
+            sim_world,
+        );
         assert_eq!(fake.calls(), "");
     }
 
@@ -238,7 +262,9 @@ mod tests {
         world.update(std::panic::Location::caller(), |w| w.area_templates.push(None));
         let mut records = Vec::new();
         for mode in [AreaTick::WithTemplates, AreaTick::EffectsOnly] {
-            tick(&world, &mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
+            (&world as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| {
+                tick(&world, &mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())), sim_world)
+            });
         }
         assert_eq!(records.len(), 3);
         assert_eq!(records[0], (tag(b"AETP"), vec![0; 8]));
@@ -267,7 +293,16 @@ mod tests {
         });
         let mut fake = Fake::default();
         let mut frames = Vec::new();
-        tick(&world, &mut fake, 1., AreaTick::EffectsOnly, &mut |tag, bytes| frames.push((tag, bytes.to_vec())));
+        (&world as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| {
+            tick(
+                &world,
+                &mut fake,
+                1.,
+                AreaTick::EffectsOnly,
+                &mut |tag, bytes| frames.push((tag, bytes.to_vec())),
+                sim_world,
+            )
+        });
         let words = [1f32.to_bits(), 0, 2, 77, 1, 3, 77, 1, 3, 24, 0, 2, 77, 1, 77, 1];
         let expected: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
         assert_eq!(frames, [(tag(b"AEFX"), expected)]);
@@ -285,12 +320,18 @@ mod tests {
 
     #[test]
     fn an_empty_world_records_its_counts_and_the_save() {
+        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
         let mut records = Vec::new();
-        tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| {
-            records.push((t, p.to_vec()))
-        });
+        tick(
+            &crate::sim_world::WorldCell::isolated(),
+            &mut fake,
+            2000.0,
+            AreaTick::EffectsOnly,
+            &mut |t, p: &[u8]| records.push((t, p.to_vec())),
+            sim_world,
+        );
         assert_eq!(fake.calls(), "cbh_num_players()\ncivh_first_unit(1)");
         let mut want = 2000.0f32.to_le_bytes().to_vec();
         want.extend_from_slice(&[0; 8]);
@@ -315,7 +356,8 @@ mod tests {
         });
         fake.answer("aes_unit_id", &[77]).answer("aes_own_at", &[40, effect.raw() as i64]);
         let mut r = Record::default();
-        reference(&world, &mut fake, &mut r, effect.raw());
+        (&world as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| reference(&world, &mut fake, &mut r, effect.raw(), sim_world));
         assert_eq!(r.0, [77, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]);
     }
 
@@ -336,7 +378,8 @@ mod tests {
             fixture::effect(w, template, ae::init(ae::EE_AREA_EFFECT_MORALE, 4, 0))
         });
         let mut record = Record::default();
-        own(&world, &mut record, effect.raw());
+        (&world as &dyn ee_sim::world::game_hooks::GameWorld)
+            .update(|sim_world| own(&world, &mut record, effect.raw(), sim_world));
         let (words, trailing) = record.0.as_chunks::<4>();
         assert!(trailing.is_empty());
         let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();

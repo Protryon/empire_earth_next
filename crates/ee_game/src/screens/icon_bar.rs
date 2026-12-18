@@ -106,7 +106,7 @@ const RHOMBUS_GREEN: i64 = 2;
 pub trait IconBarHost {
     fn select_these(&mut self, ids: &[i32]);
     /// `EE_SCREENS_IB_OP_*` with its arguments and floats; its answer.
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], sim_world: &ee_sim::World) -> i64;
 }
 
 /// A rectangle as the toolkit's (left, top, right, bottom).
@@ -194,9 +194,9 @@ fn mac_max(a: f32, b: f32) -> f32 {
     }
 }
 
-fn read_rect<H: IconBarHost + ?Sized>(h: &mut H, op: u32) -> Rect {
+fn read_rect<H: IconBarHost + ?Sized>(h: &mut H, op: u32, sim_world: &ee_sim::World) -> Rect {
     let mut f = [0.0f32; 4];
-    h.op(op, 0, 0, &mut f);
+    h.op(op, 0, 0, &mut f, sim_world);
     Rect { left: f[0], top: f[1], right: f[2], bottom: f[3] }
 }
 
@@ -237,38 +237,38 @@ impl IconBar {
 #[cfg(test)]
 impl IconBar {
     /// The destructor's work: releases the snapshot's buttons.
-    pub fn release<H: IconBarHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn release<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) {
         for &b in &self.copied_buttons {
-            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut [], sim_world);
         }
         self.copied_buttons.clear();
     }
 
     /// `CopyData`: the snapshot (the old buttons released, the new acquired), then the control's.
-    pub fn copy_data<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
+    pub fn copy_data<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
         for &b in &self.copied_buttons {
-            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_RELEASE, b, 0, &mut [], sim_world);
         }
         self.copied_buttons.clear();
         self.copied_health.clear();
         self.copied_select_icons.clear();
         for &b in &self.buttons {
             self.copied_buttons.push(b);
-            h.op(EE_SCREENS_IB_OP_ACQUIRE, b, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_ACQUIRE, b, 0, &mut [], sim_world);
         }
         self.copied_health.extend_from_slice(&self.health);
         self.copied_select_icons.extend_from_slice(&self.selection.select_icons);
         self.copied_spacing = self.spacing;
         self.copied_icon = self.icon;
-        h.op(EE_SCREENS_IB_OP_COPY_BASE, 0, 0, &mut [])
+        h.op(EE_SCREENS_IB_OP_COPY_BASE, 0, 0, &mut [], sim_world)
     }
 
     /// `DrawPolygons`: up to 35 icons left to right from the copied rectangle's corner, each with its black, red
     /// and green (health) bar above, the frame, and a red outline when marked; the result of the last frame or
     /// outline drawn (the control's when none).
-    pub fn draw<H: IconBarHost + ?Sized>(&self, h: &mut H) -> i64 {
-        let mut result = h.op(EE_SCREENS_IB_OP_DRAW_BASE, 0, 0, &mut []);
-        let draw = read_rect(h, EE_SCREENS_IB_OP_DRAW_RECT);
+    pub fn draw<H: IconBarHost + ?Sized>(&self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
+        let mut result = h.op(EE_SCREENS_IB_OP_DRAW_BASE, 0, 0, &mut [], sim_world);
+        let draw = read_rect(h, EE_SCREENS_IB_OP_DRAW_RECT, sim_world);
         let offset = draw.height() * 0.1;
         let step = self.copied_icon.width() * self.copied_spacing;
         let (mut x, y) = (draw.left, draw.top);
@@ -293,17 +293,17 @@ impl IconBar {
                 Rect { left, top: bar_top, right: width * 0.8 * self.copied_health[i] + left, bottom: bar_bottom };
             let red = Rect { left: green.right, top: bar_top, right: width * 0.9 + x, bottom: bar_bottom };
             let r = icon.floats();
-            h.op(EE_SCREENS_IB_OP_ICON, self.copied_buttons[i], 0, &mut [x, icon_y, r[0], r[1], r[2], r[3]]);
-            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_BLACK, 0, &mut black.floats());
-            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_RED, 0, &mut red.floats());
-            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_GREEN, 0, &mut green.floats());
-            result = h.op(EE_SCREENS_IB_OP_FRAME, 0, 0, &mut [x, y]);
+            h.op(EE_SCREENS_IB_OP_ICON, self.copied_buttons[i], 0, &mut [x, icon_y, r[0], r[1], r[2], r[3]], sim_world);
+            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_BLACK, 0, &mut black.floats(), sim_world);
+            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_RED, 0, &mut red.floats(), sim_world);
+            h.op(EE_SCREENS_IB_OP_RHOMBUS, RHOMBUS_GREEN, 0, &mut green.floats(), sim_world);
+            result = h.op(EE_SCREENS_IB_OP_FRAME, 0, 0, &mut [x, y], sim_world);
             if self.copied_select_icons.iter().any(|&s| s as u32 == i as u32) {
                 let (right, bottom) = (width + x, height + y);
-                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [x, y, right, y]);
-                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [x, y, x, bottom]);
-                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [right, bottom, x, bottom]);
-                result = h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [right, bottom, right, y]);
+                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [x, y, right, y], sim_world);
+                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [x, y, x, bottom], sim_world);
+                h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [right, bottom, x, bottom], sim_world);
+                result = h.op(EE_SCREENS_IB_OP_LINE, 0, 0, &mut [right, bottom, right, y], sim_world);
             }
             x = x + step + 1.0;
             icon_y = draw.height() * 0.18 + y + offset;
@@ -312,41 +312,41 @@ impl IconBar {
     }
 
     /// `GetIconIndex`: the icon under the mouse (its x from the bar's left over the icon pitch), 100 when empty.
-    fn icon_index<H: IconBarHost + ?Sized>(&self, h: &mut H) -> i32 {
+    fn icon_index<H: IconBarHost + ?Sized>(&self, h: &mut H, sim_world: &ee_sim::World) -> i32 {
         if self.buttons.is_empty() {
             return NO_ICON;
         }
         let mut m = [0.0f32; 1];
-        h.op(EE_SCREENS_IB_OP_MOUSE, 0, 0, &mut m);
-        let rect = read_rect(h, EE_SCREENS_IB_OP_RECT);
+        h.op(EE_SCREENS_IB_OP_MOUSE, 0, 0, &mut m, sim_world);
+        let rect = read_rect(h, EE_SCREENS_IB_OP_RECT, sim_world);
         cvtt((m[0] - rect.left) / (self.icon.width() * self.spacing + 1.0))
     }
 
     /// `MouseLButtonUp`: on an icon, selects its unit (Ctrl: all of its type; Shift or collecting: marks it), or
     /// unloads the cargo unit, or scrambles the idle aircraft from the air base; the mouse released.
-    pub fn mouse_l_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
-        if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
-            let index = self.icon_index(h);
-            self.selection.left_click(h, self.buttons.len(), index, None);
+    pub fn mouse_l_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
+        if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut [], sim_world) != 0 {
+            let index = self.icon_index(h, sim_world);
+            self.selection.left_click(h, self.buttons.len(), index, None, sim_world);
         }
-        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
+        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut [], sim_world);
         0
     }
 
     /// `MouseRButtonUp`: on an icon, drops its unit from the selection, or unloads the cargo unit; the mouse
     /// released.
-    pub fn mouse_r_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
-        if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
-            let index = self.icon_index(h);
-            self.selection.right_click(h, index);
+    pub fn mouse_r_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
+        if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut [], sim_world) != 0 {
+            let index = self.icon_index(h, sim_world);
+            self.selection.right_click(h, index, sim_world);
         }
-        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
+        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut [], sim_world);
         0
     }
 
     /// `MouseMove`: while collecting, sends the marked units as the selection once Shift is up.
-    pub fn mouse_move<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
-        if self.selection.selecting && h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut []) == 0 {
+    pub fn mouse_move<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) -> i64 {
+        if self.selection.selecting && h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut [], sim_world) == 0 {
             self.selection.finish(h);
         }
         0
@@ -356,17 +356,18 @@ impl IconBar {
 impl IconBar {
     /// `Update`: the icons from the selection (or the lone selected transport's cargo), their health, the spacing
     /// that fits up to 35 in the bar; the collected selection dropped; dirty.
-    pub fn update<H: IconBarHost + ?Sized>(&mut self, h: &mut H) {
+    pub fn update<H: IconBarHost + ?Sized>(&mut self, h: &mut H, sim_world: &ee_sim::World) {
         // (the original reads a missing group; it never is: the player always has one)
-        let count = h.op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, &mut []).max(0);
-        let first = if count > 0 { h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []) } else { 0 };
-        let cargo = if count == 1 && first != 0 { h.op(EE_SCREENS_IB_OP_CARGO_COUNT, first, 0, &mut []) } else { 0 };
+        let count = h.op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, &mut [], sim_world).max(0);
+        let first = if count > 0 { h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut [], sim_world) } else { 0 };
+        let cargo =
+            if count == 1 && first != 0 { h.op(EE_SCREENS_IB_OP_CARGO_COUNT, first, 0, &mut [], sim_world) } else { 0 };
         let shown = if count == 1 && first != 0 && cargo != 0 {
             cargo.min(MAX_ICONS as i64)
         } else {
             count.min(MAX_ICONS as i64)
         };
-        let width = read_rect(h, EE_SCREENS_IB_OP_RECT).width();
+        let width = read_rect(h, EE_SCREENS_IB_OP_RECT, sim_world).width();
         let icon = self.icon.width();
         self.spacing = mac_min(1.0, ((width - icon - 25.0 + 1.0) / icon - 1.0) / (shown as u32 as f32 - 1.0));
         self.buttons.clear();
@@ -375,69 +376,82 @@ impl IconBar {
         self.selection.select_icons.clear();
         self.selection.show_cargo = false;
         for i in 0..count {
-            let unit = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, i, 0, &mut []);
-            let cargo = if count == 1 { h.op(EE_SCREENS_IB_OP_CARGO_COUNT, unit, 0, &mut []) } else { 0 };
+            let unit = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, i, 0, &mut [], sim_world);
+            let cargo = if count == 1 { h.op(EE_SCREENS_IB_OP_CARGO_COUNT, unit, 0, &mut [], sim_world) } else { 0 };
             if count == 1 && cargo != 0 {
                 for j in 0..cargo {
-                    let c = h.op(EE_SCREENS_IB_OP_CARGO, unit, j, &mut []);
-                    self.buttons.push(h.op(EE_SCREENS_IB_OP_BUTTON, c, 0, &mut []));
-                    let health = h.op(EE_SCREENS_IB_OP_HIT_POINTS, c, 0, &mut []) as i32 as f32
-                        / h.op(EE_SCREENS_IB_OP_MAX_HIT_POINTS, c, 0, &mut []) as i32 as f32;
+                    let c = h.op(EE_SCREENS_IB_OP_CARGO, unit, j, &mut [], sim_world);
+                    self.buttons.push(h.op(EE_SCREENS_IB_OP_BUTTON, c, 0, &mut [], sim_world));
+                    let health = h.op(EE_SCREENS_IB_OP_HIT_POINTS, c, 0, &mut [], sim_world) as i32 as f32
+                        / h.op(EE_SCREENS_IB_OP_MAX_HIT_POINTS, c, 0, &mut [], sim_world) as i32 as f32;
                     self.health.push(mac_max(mac_min(health, 1.0), 0.0));
                     self.selection.show_cargo = true;
                 }
             } else {
-                self.buttons.push(h.op(EE_SCREENS_IB_OP_BUTTON, unit, 0, &mut []));
+                self.buttons.push(h.op(EE_SCREENS_IB_OP_BUTTON, unit, 0, &mut [], sim_world));
                 self.health.push(
-                    h.op(EE_SCREENS_IB_OP_HIT_POINTS, unit, 0, &mut []) as i32 as f32
-                        / h.op(EE_SCREENS_IB_OP_MAX_HIT_POINTS, unit, 0, &mut []) as i32 as f32,
+                    h.op(EE_SCREENS_IB_OP_HIT_POINTS, unit, 0, &mut [], sim_world) as i32 as f32
+                        / h.op(EE_SCREENS_IB_OP_MAX_HIT_POINTS, unit, 0, &mut [], sim_world) as i32 as f32,
                 );
             }
         }
-        h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut []);
+        h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut [], sim_world);
     }
 }
 
 impl IconSelection {
     /// `GetUnit`: icon `index`'s unit (a cargo unit of the selected transport, or a selected unit); 0 for none.
-    fn unit<H: IconBarHost + ?Sized>(&self, h: &mut H, index: u32) -> i64 {
+    fn unit<H: IconBarHost + ?Sized>(&self, h: &mut H, index: u32, sim_world: &ee_sim::World) -> i64 {
         if index == NO_ICON as u32 {
             return 0;
         }
-        let count = h.op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, &mut []);
+        let count = h.op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, &mut [], sim_world);
         if count <= 0 {
             return 0;
         }
-        let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
-        if self.show_cargo && (index as i64) < h.op(EE_SCREENS_IB_OP_CARGO_COUNT, first, 0, &mut []) {
-            h.op(EE_SCREENS_IB_OP_CARGO, first, index as i64, &mut [])
+        let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut [], sim_world);
+        if self.show_cargo && (index as i64) < h.op(EE_SCREENS_IB_OP_CARGO_COUNT, first, 0, &mut [], sim_world) {
+            h.op(EE_SCREENS_IB_OP_CARGO, first, index as i64, &mut [], sim_world)
         } else if (index as i64) < count {
-            h.op(EE_SCREENS_IB_OP_GROUP_UNIT, index as i64, 0, &mut [])
+            h.op(EE_SCREENS_IB_OP_GROUP_UNIT, index as i64, 0, &mut [], sim_world)
         } else {
             0
         }
     }
 
     /// `GetUnitIDs`: the ids of the listed units of `unit_type`.
-    fn unit_ids<H: IconBarHost + ?Sized>(&self, h: &mut H, count: usize, unit_type: i64, ids: &mut Vec<i32>) {
+    fn unit_ids<H: IconBarHost + ?Sized>(
+        &self,
+        h: &mut H,
+        count: usize,
+        unit_type: i64,
+        ids: &mut Vec<i32>,
+        sim_world: &ee_sim::World,
+    ) {
         for i in 0..count {
-            let unit = self.unit(h, i as u32);
-            if unit != 0 && h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut []) == unit_type {
-                ids.push(h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []) as i32);
+            let unit = self.unit(h, i as u32, sim_world);
+            if unit != 0 && h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut [], sim_world) == unit_type {
+                ids.push(h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world) as i32);
             }
         }
     }
 
     /// The HUD has already resolved the icon, even for overlapping slots. Ignore a stale
     /// index after the selection shrinks. The toolkit path retains its own hit test and capture.
-    pub(crate) fn hud_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, count: usize, click: UnitIconClick) {
+    pub(crate) fn hud_click<H: IconBarHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        count: usize,
+        click: UnitIconClick,
+        sim_world: &ee_sim::World,
+    ) {
         if click.slot >= count.min(MAX_ICONS) {
             return;
         }
         if click.right_button {
-            self.right_click(h, click.slot as i32);
+            self.right_click(h, click.slot as i32, sim_world);
         } else {
-            self.left_click(h, count, click.slot as i32, Some(click));
+            self.left_click(h, count, click.slot as i32, Some(click), sim_world);
         }
     }
 
@@ -447,81 +461,82 @@ impl IconSelection {
         count: usize,
         index: i32,
         click: Option<UnitIconClick>,
+        sim_world: &ee_sim::World,
     ) {
-        let unit = self.unit(h, index as u32);
+        let unit = self.unit(h, index as u32, sim_world);
         if unit != 0 {
-            let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
+            let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut [], sim_world);
             if !self.show_cargo {
-                if click.map_or_else(|| h.op(EE_SCREENS_IB_OP_CTRL, 0, 0, &mut []) != 0, |c| c.ctrl) {
+                if click.map_or_else(|| h.op(EE_SCREENS_IB_OP_CTRL, 0, 0, &mut [], sim_world) != 0, |c| c.ctrl) {
                     let mut ids = Vec::new();
-                    let unit_type = h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut []);
-                    self.unit_ids(h, count, unit_type, &mut ids);
-                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+                    let unit_type = h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut [], sim_world);
+                    self.unit_ids(h, count, unit_type, &mut ids, sim_world);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
                     h.select_these(&ids);
                 } else if !self.selecting
-                    && !click.map_or_else(|| h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut []) != 0, |c| c.shift)
+                    && !click.map_or_else(|| h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut [], sim_world) != 0, |c| c.shift)
                 {
-                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                    h.op(EE_SCREENS_IB_OP_SELECT, id, 0, &mut []);
+                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
+                    h.op(EE_SCREENS_IB_OP_SELECT, id, 0, &mut [], sim_world);
                 } else {
                     self.selecting = true;
-                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
+                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world);
                     self.select_ids.push(id as i32);
                     self.select_icons.push(index);
-                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_UP, 0, &mut []);
-                    h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_UP, 0, &mut [], sim_world);
+                    h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut [], sim_world);
                 }
             } else {
-                let class = h.op(EE_SCREENS_IB_OP_CLASS, first, 0, &mut []);
+                let class = h.op(EE_SCREENS_IB_OP_CLASS, first, 0, &mut [], sim_world);
                 if class & EE_SCREENS_IB_CLASS_TRANSPORT != 0 {
                     let (transport, cargo) = (
-                        h.op(EE_SCREENS_IB_OP_UNIT_ID, first, 0, &mut []),
-                        h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
+                        h.op(EE_SCREENS_IB_OP_UNIT_ID, first, 0, &mut [], sim_world),
+                        h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world),
                     );
-                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                    h.op(EE_SCREENS_IB_OP_UNLOAD, transport, cargo, &mut []);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
+                    h.op(EE_SCREENS_IB_OP_UNLOAD, transport, cargo, &mut [], sim_world);
                 } else if class & EE_SCREENS_IB_CLASS_AIR_BASE != 0 {
-                    let class = h.op(EE_SCREENS_IB_OP_CLASS, unit, 0, &mut []);
+                    let class = h.op(EE_SCREENS_IB_OP_CLASS, unit, 0, &mut [], sim_world);
                     let family = class >> 8;
                     let goal = if family == FAMILY_AIRCRAFT || family == FAMILY_SPACE_FIGHTER {
-                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 1, &mut []) != 0
+                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 1, &mut [], sim_world) != 0
                     } else if family == FAMILY_BOMBER {
                         class & EE_SCREENS_IB_CLASS_PARATROOPER_BOMBER == 0
-                            && h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 2, &mut []) != 0
+                            && h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 2, &mut [], sim_world) != 0
                     } else if family == FAMILY_ATOMIC_BOMBER {
-                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 3, &mut []) != 0
+                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 3, &mut [], sim_world) != 0
                     } else {
                         false
                     };
-                    if !goal && h.op(EE_SCREENS_IB_OP_NO_GOALS, unit, 0, &mut []) != 0 {
-                        let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                        let tile = h.op(EE_SCREENS_IB_OP_TILE, first, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_SCRAMBLE, id, tile, &mut []);
+                    if !goal && h.op(EE_SCREENS_IB_OP_NO_GOALS, unit, 0, &mut [], sim_world) != 0 {
+                        let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world);
+                        let tile = h.op(EE_SCREENS_IB_OP_TILE, first, 0, &mut [], sim_world);
+                        h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
+                        h.op(EE_SCREENS_IB_OP_SCRAMBLE, id, tile, &mut [], sim_world);
                     }
                 }
             }
         }
     }
 
-    fn right_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32) {
-        let unit = self.unit(h, index as u32);
+    fn right_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32, sim_world: &ee_sim::World) {
+        let unit = self.unit(h, index as u32, sim_world);
         if unit != 0 && !self.show_cargo {
-            let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-            h.op(EE_SCREENS_IB_OP_REMOVE, id, 0, &mut []);
-            h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+            let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world);
+            h.op(EE_SCREENS_IB_OP_REMOVE, id, 0, &mut [], sim_world);
+            h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
         } else if self.show_cargo && unit != 0 {
-            let transport = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
+            let transport = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut [], sim_world);
             if transport != 0
-                && h.op(EE_SCREENS_IB_OP_CLASS, transport, 0, &mut []) & EE_SCREENS_IB_CLASS_TRANSPORT != 0
+                && h.op(EE_SCREENS_IB_OP_CLASS, transport, 0, &mut [], sim_world) & EE_SCREENS_IB_CLASS_TRANSPORT != 0
             {
                 let (t, c) = (
-                    h.op(EE_SCREENS_IB_OP_UNIT_ID, transport, 0, &mut []),
-                    h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
+                    h.op(EE_SCREENS_IB_OP_UNIT_ID, transport, 0, &mut [], sim_world),
+                    h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut [], sim_world),
                 );
-                h.op(EE_SCREENS_IB_OP_UNLOAD, t, c, &mut []);
-                h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+                h.op(EE_SCREENS_IB_OP_UNLOAD, t, c, &mut [], sim_world);
+                h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut [], sim_world);
             }
         }
     }

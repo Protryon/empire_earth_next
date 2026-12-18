@@ -13,7 +13,7 @@ impl IconBarHost for Bar {
         super::ui14a_direct::ib_send(super::ui15a_direct::ib_select_these(ids));
     }
 
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32], sim_world: &ee_sim::World) -> i64 {
         if let Self::Refresh(width) = self {
             if op == EE_SCREENS_IB_OP_RECT {
                 f[2] = *width;
@@ -23,13 +23,13 @@ impl IconBarHost for Bar {
         if op == EE_SCREENS_IB_OP_DIRTY {
             return 0;
         }
-        if let Some(r) = super::hud_views::icon_bar(op, a, b) {
+        if let Some(r) = super::hud_views::icon_bar(op, a, b, sim_world) {
             return r;
         }
         if let Some(m) = super::hud_sends::icon_bar(op, a, b) {
             super::hud_sends::send(&m);
             return 0;
         }
-        super::icon_bar_ops::op(&mut super::game_cpp::Ffi, op, a, b).expect("unknown icon bar operation")
+        super::icon_bar_ops::op(&mut super::game_cpp::Ffi, op, a, b, sim_world).expect("unknown icon bar operation")
     }
 }

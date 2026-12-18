@@ -68,10 +68,12 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     let view = read.view().unwrap();
 
     let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
-    assert!(matches!(round.run(), Continue(RoundAction::Dialog)));
+    assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
     header.fields.mInCinematic = false;
-    let Break(check) = round.run() else { panic!("expected a result after the dialog") };
+    let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
+        panic!("expected a result after the dialog")
+    };
     assert!(!shared.clock.saved().mGameOver);
     assert_eq!(owner.update(|world| check.resolve_offline(world)), 1);
     assert!(shared.clock.saved().mGameOver);
@@ -130,7 +132,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_eq!(world.scenario().manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
-    startup.apply(first);
+    owner.update(|sim_world| startup.apply(first, sim_world));
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), Some(1));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
@@ -144,7 +146,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
     });
     while let Some(step) = owner.update(|world| startup.resume(world)) {
-        startup.apply(step);
+        owner.update(|sim_world| startup.apply(step, sim_world));
     }
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
@@ -154,7 +156,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_eq!(manager.fields.mTriggerTimer, TRIGGER_INTERVAL);
     });
 
-    let tick = || run_offline_round(id, 1, view, &owner, &shared, 1., 0.1);
+    let tick = || owner.update(|sim_world| run_offline_round(id, 1, view, &owner, &shared, 1., 0.1, sim_world));
     tick();
     assert_eq!(view.fields().get().mTimeOfDay, 0.25);
     let first = owner.inspect(|world| {
@@ -210,7 +212,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         let read = WorldRead::from_store(&owner, &publication);
         let view = read.view().unwrap();
         let shared = owner.shared();
-        let tick = || run_offline_round(id, 1, view, &owner, &shared, 1., 0.1);
+        let tick = || owner.update(|sim_world| run_offline_round(id, 1, view, &owner, &shared, 1., 0.1, sim_world));
         assert_eq!(tick(), 0);
         assert!(!shared.clock.saved().mGameOver);
         owner.update(|world| {
@@ -348,13 +350,13 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
         store.update(|world| world.fixups.restore_terrain(vec![7]));
     }
     offline.update(|world| world.fixups.discard());
-    assert!(LoadQueue::records_for(&live).next().is_none());
-    assert!(LoadQueue::records_for(&offline).next().is_none());
+    assert!(live.update(|sim_world| LoadQueue::records_for(&live, sim_world).next().is_none()));
+    assert!(offline.update(|sim_world| LoadQueue::records_for(&offline, sim_world).next().is_none()));
     assert_eq!(terrain(&live, published), [(1, 7)]);
     assert_eq!(terrain(&live, staging), [(1, 2)]);
     assert_eq!(terrain(&offline, other), [(1, 3)]);
     offline.update(|world| world.fixups.restore_terrain(vec![9]));
-    assert!(LoadQueue::records_for(&offline).next().is_none());
+    assert!(offline.update(|sim_world| LoadQueue::records_for(&offline, sim_world).next().is_none()));
     assert_eq!(terrain(&offline, other), [(1, 9)]);
     assert_eq!(terrain(&live, published), [(1, 7)]);
 }
@@ -404,22 +406,25 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     let input = OfflineTrigger { manager, difficulty: 2, cinematic: false, time_of_day: 0. };
     let fields = || session.inspect(|world| world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields);
     let time = |ms| session.update(|world| world.scenario_mut().manager_mut(manager).unwrap().fields.mTime = ms);
-    assert_eq!(input.evaluate(&session, 1), Err(TriggerError::MissingTrigger));
-    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 1, sim_world)), Err(TriggerError::MissingTrigger));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(false));
     assert_eq!(fields().mConditionStartTime, 1000);
     // Selecting the wrong difficulty reaches the unsupported OR branch.
     // Do not reset the duration or spend the random group draw on error.
     time(1500.);
     assert_eq!(
-        OfflineTrigger { difficulty: 1, ..input }.evaluate(&session, 0),
+        session.update(|sim_world| OfflineTrigger { difficulty: 1, ..input }.evaluate(&session, 0, sim_world)),
         Err(TriggerError::UnsupportedCondition { index: 1, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
     );
     assert_eq!(fields().mConditionStartTime, 1000);
     time(2000.);
-    assert_eq!(OfflineTrigger { cinematic: true, ..input }.evaluate(&session, 0), Ok(false));
+    assert_eq!(
+        session.update(|sim_world| OfflineTrigger { cinematic: true, ..input }.evaluate(&session, 0, sim_world)),
+        Ok(false)
+    );
     assert_eq!(session.shared().random.seed(), 17);
-    assert_eq!(input.evaluate(&session, 0), Ok(true));
-    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(true));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(false));
     assert!(fields().mHasFired);
     assert!(!fields().mIsOn);
     assert_eq!(fields().mConditionStartTime, 0);
@@ -502,15 +507,15 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     entries.set_condition(1, false, 1);
     let owner = WorldStore::new(world);
     let input = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
-    assert_eq!(input.evaluate(&owner, 0), Ok(false));
+    assert_eq!(owner.update(|sim_world| input.evaluate(&owner, 0, sim_world)), Ok(false));
     owner.update(|w| {
         w.player_mut(first).unwrap().saved.mResourceCaps[5] = 22;
         w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 51;
     });
-    assert_eq!(input.evaluate(&owner, 0), Ok(false));
+    assert_eq!(owner.update(|sim_world| input.evaluate(&owner, 0, sim_world)), Ok(false));
     owner.update(|w| w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 50);
-    assert_eq!(input.evaluate(&owner, 0), Ok(true));
-    assert_eq!(input.evaluate(&owner, 0), Ok(false));
+    assert_eq!(owner.update(|sim_world| input.evaluate(&owner, 0, sim_world)), Ok(true));
+    assert_eq!(owner.update(|sim_world| input.evaluate(&owner, 0, sim_world)), Ok(false));
 }
 
 #[test]
@@ -606,19 +611,22 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     islands.height = 4;
     islands.continent_ids = Some(vec![1; 16].into_boxed_slice());
     // Reject the dependency cycle before entering either scan.
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), unavailable);
+    assert_eq!(
+        session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)),
+        unavailable
+    );
     session.update(|w| w.scenario_mut().element_mut(b).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0);
-    assert_eq!(input.evaluate(&session, 0), unavailable);
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), unavailable);
+    assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
     // Two tiles apart fails the adjacency test even when visible.
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
     session.update(|w| w.units_mut().get_mut(key).unwrap().rts.mTileX = 2);
     islands.continent_ids.as_mut().unwrap()[5] = 2;
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
     islands.continent_ids.as_mut().unwrap()[5] = 1;
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 1 << 16));
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
     use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
     use ee_sim::units::game_over::OfflineVictory;
@@ -634,23 +642,24 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         ee_sim::astar::pm::install_standalone(w, installed);
         assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
     });
-    assert_eq!(input.evaluate(&session, 0), unavailable);
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), unavailable);
     session.update(|w| {
         w.set_standalone_rate(2, 1.);
         let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
         assert!(cache.contains_tile((0, 0)));
         assert!(!cache.contains_tile((1, 1)));
     });
-    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(false));
     // An explicit input still overrides installed terrain for the round.
     let victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(seat), wonders: 0 };
     let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
     let inputs = OfflineInputs { continents: Some(&islands), ..Default::default() };
-    assert_eq!(round.run_with_inputs(&session, inputs), Ok(0));
+    assert_eq!(session.update(|sim_world| round.run_with_inputs(&session, inputs, sim_world)), Ok(0));
     assert!(session.inspect(|w| w.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields.mHasFired));
     assert_eq!(round.time_of_day, 0.125);
-    assert_eq!(input.evaluate(&session, 0), Ok(false)); // fired once, no borrowed grid retained
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(false));
+    // fired once, no borrowed grid retained
 }
 
 #[test]
@@ -730,16 +739,23 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     let input = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
     let rules = PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 0 };
     let test = |rules| {
-        input.evaluate_with_inputs(&session, 0, OfflineInputs { population: Some(rules), ..Default::default() })
+        session.update(|sim_world| {
+            input.evaluate_with_inputs(
+                &session,
+                0,
+                OfflineInputs { population: Some(rules), ..Default::default() },
+                sim_world,
+            )
+        })
     };
     let cap = || session.inspect(|w| w.player(rival).unwrap().computer().unwrap().fields.mPopulationCap);
     assert_eq!(
-        input.evaluate(&session, 0),
+        session.update(|sim_world| input.evaluate(&session, 0, sim_world)),
         Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
     );
     assert_eq!(test(PopulationRules { player_limit: 99, ..rules }), Ok(false));
     session.update(|world| world.population_rules = Some(rules));
-    assert_eq!(input.evaluate(&session, 0), Ok(true));
+    assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(true));
     assert_eq!(cap(), 0);
     session.update(|w| {
         let store = w.scenario_mut();
@@ -805,14 +821,11 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         entries.set_condition(0, false, 0);
         entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
         let session = Arc::new(WorldStore::new(world));
-        let callback = Arc::downgrade(&session);
-        session.shared().random.set_trace(Some(Arc::new(move |_, _| {
-            callback.upgrade().unwrap().update(|world| {
-                let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
-                assert_eq!(*slot, original);
-                *slot = replacement;
-            });
-        })));
+        session.shared().random.set_trace_in(move |_, _, world: &mut World| {
+            let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
+            assert_eq!(*slot, original);
+            *slot = replacement;
+        });
         if whole_round {
             let victory = OfflineVictory {
                 manager,
@@ -823,10 +836,16 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
                 wonders: 0,
             };
             let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
-            assert_eq!(round.run(session.as_ref()), Err(RoundError::Trigger(TriggerError::MissingTrigger)));
+            assert_eq!(
+                session.update(|sim_world| round.run(session.as_ref(), sim_world)),
+                Err(RoundError::Trigger(TriggerError::MissingTrigger))
+            );
         } else {
             let trigger = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
-            assert_eq!(trigger.evaluate(session.as_ref(), 0), Err(TriggerError::MissingTrigger));
+            assert_eq!(
+                session.update(|sim_world| trigger.evaluate(session.as_ref(), 0, sim_world)),
+                Err(TriggerError::MissingTrigger)
+            );
         }
         session.inspect(|world| {
             let store = world.scenario();
@@ -903,22 +922,19 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     let mut victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(local), wonders: 0 };
     assert_eq!(
-        apply_offline(owner.as_ref(), &mut victory, attack, false, &mut 0.),
+        owner.update(|sim_world| apply_offline(owner.as_ref(), &mut victory, attack, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 6, action: 5 })
     );
     assert_eq!(owner.shared().random.seed(), 17);
     let slots = [PlayerId::new(2).unwrap(), PlayerId::new(5).unwrap()];
-    let weak = Arc::downgrade(&owner);
-    owner.shared().random.set_trace(Some(Arc::new(move |_, _| {
-        weak.upgrade().unwrap().update(|w| {
-            let mut clock = w.physics_snapshot(None);
-            let slot = if clock.mGameTime == 12_345 { slots[0] } else { slots[1] };
-            let f = &w.player(slot).unwrap().computer().unwrap().fields;
-            assert_eq!((f.mAttackFrequencyMin, f.mAttackFrequencyMax), (2, 5));
-            clock.mGameTime += 1_000;
-            w.install_legacy_physics(clock);
-        });
-    })));
+    owner.shared().random.set_trace_in(move |_, _, w: &mut World| {
+        let mut clock = w.physics_snapshot(None);
+        let slot = if clock.mGameTime == 12_345 { slots[0] } else { slots[1] };
+        let f = &w.player(slot).unwrap().computer().unwrap().fields;
+        assert_eq!((f.mAttackFrequencyMin, f.mAttackFrequencyMax), (2, 5));
+        clock.mGameTime += 1_000;
+        w.install_legacy_physics(clock);
+    });
     let options = EeAppOptionsFields {
         mResources: 4,
         mIsScenarioGame: false,
@@ -931,12 +947,20 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     let invalid = EeAppOptionsFields { mEpochStart: 7, ..options };
     let inputs = OfflineInputs { game_options: Some(&invalid), ..Default::default() };
     assert_eq!(
-        apply_offline_with_inputs(owner.as_ref(), &mut victory, attack, false, &mut 0., inputs),
+        owner.update(|sim_world| apply_offline_with_inputs(
+            owner.as_ref(),
+            &mut victory,
+            attack,
+            false,
+            &mut 0.,
+            inputs,
+            sim_world
+        )),
         Err(EffectError::Unsupported { kind: 6, action: 5 })
     );
     assert_eq!(owner.shared().random.seed(), 17);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    assert_eq!(round.run(owner.as_ref()), Ok(0));
+    assert_eq!(owner.update(|sim_world| round.run(owner.as_ref(), sim_world)), Ok(0));
     owner.shared().random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     owner.inspect(|w| {
@@ -995,7 +1019,7 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
             e.mDiplomacyPlayer = target;
             e.mDiplomacy = stance;
         });
-        apply_offline(&owner, v, id, false, &mut 0.)
+        owner.update(|sim_world| apply_offline(&owner, v, id, false, &mut 0., sim_world))
     };
     let seed = owner.shared().random.seed();
     assert_eq!(issue(&mut victory, 6, 6, 3), Err(EffectError::Unsupported { kind: 2, action: 3 }));
@@ -1099,7 +1123,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
     let owner = WorldStore::new(world);
     let inputs = OfflineInputs { sound_prefix: b"mission_", ..Default::default() };
-    assert_eq!(round.run_with_inputs(&owner, inputs), Ok(0));
+    assert_eq!(owner.update(|sim_world| round.run_with_inputs(&owner, inputs, sim_world)), Ok(0));
     assert!(round.victory.cinematic);
     owner.inspect(|w| {
         assert!(WorldView::from_world(w).is_none());
@@ -1114,13 +1138,13 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
         assert_eq!(m.timed.entries.len(), 2);
         assert!(!m.timed.entries[0].mHasRun);
     });
-    assert_eq!(round.run(&owner), Ok(0));
+    assert_eq!(owner.update(|sim_world| round.run(&owner, sim_world)), Ok(0));
     assert!(round.victory.cinematic);
     owner.update(|w| {
         let dialog = w.scenario().manager(id).unwrap().fields.mShowingDialog.unwrap();
         assert!(round.complete_dialog(w, dialog, false));
     });
-    assert_eq!(round.run(&owner), Ok(0));
+    assert_eq!(owner.update(|sim_world| round.run(&owner, sim_world)), Ok(0));
     assert!(!round.victory.cinematic);
     let outputs = owner.update(World::take_outputs).unwrap();
     use ee_sim::world::outputs::{
@@ -1144,7 +1168,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
         assert_eq!((m.timed.entries[0].mEffectIndex, m.timed.entries[0].mTime), (3, 5000));
     });
     for _ in 0..7 {
-        assert_eq!(round.run(&owner), Ok(0));
+        assert_eq!(owner.update(|sim_world| round.run(&owner, sim_world)), Ok(0));
     }
     assert_eq!(round.time_of_day, 0.25);
 }
@@ -1207,7 +1231,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
         let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0.5 };
         restored.storms.install_manager(1);
         let owner = Session { store: WorldStore::new(restored), accesses: AtomicUsize::new(0) };
-        round.start_saved(&owner, Default::default()).unwrap();
+        support_session::update(&owner, |sim_world| round.start_saved(&owner, Default::default(), sim_world).unwrap());
         // One session admission and one edit, including both empty media
         // passes and any pending daylight change. A weather projection
         // releases the borrow before the replay cursor can finish.
@@ -1223,7 +1247,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
             state.fields.mTriggerTimer = 4.;
         });
         round.time_of_day = 0.125;
-        round.start_saved(&owner, Default::default()).unwrap();
+        support_session::update(&owner, |sim_world| round.start_saved(&owner, Default::default(), sim_world).unwrap());
         assert_eq!(round.time_of_day, 0.125);
         assert_eq!(owner.store.inspect(|w| w.scenario().manager(manager).unwrap().fields.mTriggerTimer), 4.);
     }
@@ -1249,14 +1273,17 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
 
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
+            self.store.update(|world| self.deliver_in(batch, world))
+        }
+        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
             let [Output::ScenarioWeather(change)] = batch.records() else { panic!("expected one weather change") };
             assert!(!change.enabled);
-            self.store.update(|world| {
+            {
                 assert_eq!(world.storms.enabled_manager(), None);
                 assert!(world.saved_physics().mTimeOfDayRuns);
                 let next = world.scenario_mut().element_mut(self.next).unwrap().as_effect_mut().unwrap();
                 next.mFields.mCycleTime = 1;
-            });
+            }
         }
     }
 
@@ -1296,7 +1323,9 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     let owner = Session { store: WorldStore::new(world), next };
     let read = WorldRead::from_store(&owner.store, &publication);
     let shared = owner.store.shared();
-    run_offline_round(id, 1, read.view().unwrap(), &owner, &shared, 1., 0.1);
+    support_session::update(&owner, |sim_world| {
+        run_offline_round(id, 1, read.view().unwrap(), &owner, &shared, 1., 0.1, sim_world)
+    });
     assert!(shared.clock.saved().mTimeOfDayRuns);
     owner.store.inspect(|world| {
         assert!(world.scenario().manager(id).unwrap().timed.entries.is_empty());
@@ -1304,3 +1333,6 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
         assert_eq!(effect.mFields.mCycleTime, 1);
     });
 }
+
+#[path = "support/session.rs"]
+mod support_session;

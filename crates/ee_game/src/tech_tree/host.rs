@@ -26,42 +26,60 @@ fn refresh_group() {
     });
 }
 
-pub(crate) fn tree(tree: P) -> ee_sim::tech::nodes::TreeWalk<'static> {
-    let cell = ob::owner_cell();
+pub(crate) fn tree(cell: &crate::sim_world::WorldCell, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
     ee_sim::tech::nodes::BoundTree::live(&cell.shared(), ob::live_tree(tree)).walk_in(cell)
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
 /// epoch range reset to all epochs.
-pub(crate) fn load_database(cell: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) -> i32 {
-    let tree = cell.update(std::panic::Location::caller(), |w| w.tech_mut().global_tree());
+pub(crate) fn load_database(
+    cell: &crate::sim_world::WorldCell,
+    file: ee_base::fs::FileHandle,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let tree = {
+        let w = &mut *sim_world;
+        w.tech_mut().global_tree()
+    };
     let mut result = TK_OK;
     let _ = crate::gamecpp::db_text::file_open_read(file);
     let length = file.length().unwrap_or(0);
     let mut count = 0;
-    cell.update(std::panic::Location::caller(), |w| w.tech_mut().begin_database());
+    ({
+        let w = &mut *sim_world;
+        w.tech_mut().begin_database()
+    });
     while result == TK_OK && file.position().is_ok_and(|position| (position as u32) < length) {
-        result = load::load_epoch(cell, tree, count, crate::gamecpp::persistent::Pf(file));
+        result = load::load_epoch(cell, tree, count, crate::gamecpp::persistent::Pf(file), sim_world);
         count += 1;
     }
-    cell.update(std::panic::Location::caller(), |w| w.tech_mut().finish_database(tree, count as i32));
+    ({
+        let w = &mut *sim_world;
+        w.tech_mut().finish_database(tree, count as i32)
+    });
     let _ = crate::gamecpp::db_text::file_close(file);
     result as i32
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
-pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
+pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_sim::World) -> Vec<i32> {
     let tree = ob::live_tree(tree);
-    ob::read_tech(|w| w.tech().node_keys(tree, (!all).then_some(epoch)).collect())
+    sim_world.tech().node_keys(tree, (!all).then_some(epoch)).collect()
 }
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
 /// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
-pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32, out: *mut c_void) {
-    let (carbon, price) = ob::read_tech(|world| {
-        let carbon = ee_sim::world::WorldView::from_world(world).is_some_and(|v| v.using_carbon());
-        (carbon, PreparedCost::in_world(world, node, unit_class))
-    });
+pub fn ee_gamecpp_tech_cost_string(
+    node: TechNodeId,
+    unit_class: i32,
+    scale: f32,
+    out: *mut c_void,
+    sim_world: &ee_sim::World,
+) {
+    let (carbon, price) = {
+        let carbon = ee_sim::world::WorldView::from_world(sim_world).is_some_and(|v| v.using_carbon());
+        (carbon, PreparedCost::in_world(sim_world, node, unit_class))
+    };
     let mut cost = |r: i32, s: f32| price.resource(r, s);
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
@@ -70,8 +88,8 @@ pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.
-pub fn node_ids(tree: P) -> Vec<i32> {
-    ee_gamecpp_tech_node_ids(tree, true, 0)
+pub fn node_ids(tree: P, sim_world: &ee_sim::World) -> Vec<i32> {
+    ee_gamecpp_tech_node_ids(tree, true, 0, sim_world)
 }
 
 /// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),
@@ -81,16 +99,18 @@ pub(super) fn ee_gamecpp_tech_epoch_load_media(
     epoch: TechNodeId,
     player: P,
     nodes: Vec<TechNodeId>,
+    sim_world: &mut ee_sim::World,
 ) {
     for node in nodes {
-        if let Some(unit_class) = owner.inspect(|world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
-            crate::preload::set_unit_class_media(owner, player, unit_class as i64);
-            owner.update(|world| world.tech_mut().lists_mut(epoch).expect("an epoch's lists").loaded.push(unit_class));
+        if let Some(unit_class) = ee_sim::tech::tree_objects::needed_unit_media(sim_world, node) {
+            crate::preload::set_unit_class_media(owner, player, unit_class as i64, sim_world);
+            sim_world.tech_mut().lists_mut(epoch).expect("an epoch's lists").loaded.push(unit_class);
         }
     }
-    let media = owner.inspect(|world| {
+    let media = {
+        let world = &*sim_world;
         world.tech().fields(epoch).mTree.expect("a live tech tree");
         ee_sim::tech::node_media::NodeMedia::read(world.tech(), epoch)
-    });
-    media.apply(owner, player, true);
+    };
+    media.apply(owner, player, true, sim_world);
 }

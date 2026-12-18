@@ -6,14 +6,19 @@ use ee_base::math::types::Ge3DPoint;
 const RESOURCE_STONE: u64 = 4;
 /// The carrier and destination belong to the same simulation tick. Release
 /// both records before depositing, which can change the load and play audio.
-pub(super) fn deposit_allowed(owner: &dyn GameWorld, unit: u64, container: u64) -> bool {
-    super::rec::with_world_unit_in(owner, unit, |world, _, carrier| {
-        carrier.unit.mResourceAmount > 0
-            && world.units().get_by_handle(container).is_some_and(|target| {
-                let accepted = target.unit.mResourceType;
-                u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.mResourceType
-            })
-    })
+pub(super) fn deposit_allowed(owner: &dyn GameWorld, unit: u64, container: u64, sim_world: &crate::World) -> bool {
+    super::rec::with_world_unit_in(
+        owner,
+        unit,
+        |world, _, carrier| {
+            carrier.unit.mResourceAmount > 0
+                && world.units().get_by_handle(container).is_some_and(|target| {
+                    let accepted = target.unit.mResourceType;
+                    u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.mResourceType
+                })
+        },
+        sim_world,
+    )
     .unwrap_or(false)
 }
 

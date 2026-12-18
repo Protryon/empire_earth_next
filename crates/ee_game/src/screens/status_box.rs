@@ -12,9 +12,9 @@ use crate::screens::hud::{self, EeScreensHudIcon, EeScreensHudUnit};
 
 /// The host: one op with up to three arguments and its answer.
 pub trait BoxHost {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &ee_sim::World) -> i64;
     /// `EEStatusBoxView` of the call's unit (`fill`: whether the owner's friendliness is read).
-    fn view(&mut self, fill: bool) -> EeScreensHudUnit;
+    fn view(&mut self, fill: bool, sim_world: &ee_sim::World) -> EeScreensHudUnit;
 }
 
 /// The icons `mIcons[0..9]` are controls 0..8.
@@ -188,334 +188,357 @@ const BACKGROUNDS: [i64; 5] = [100, 111, 112, 113, 124];
 struct H<'a, T: BoxHost + ?Sized>(&'a mut T);
 
 impl<T: BoxHost + ?Sized> H<'_, T> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-        self.0.op(op, a, b, c)
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &ee_sim::World) -> i64 {
+        self.0.op(op, a, b, c, sim_world)
     }
-    fn get(&mut self, field: i64) -> i64 {
-        self.op(EE_SCREENS_BOX_OP_GET, field, 0, 0)
+    fn get(&mut self, field: i64, sim_world: &ee_sim::World) -> i64 {
+        self.op(EE_SCREENS_BOX_OP_GET, field, 0, 0, sim_world)
     }
-    fn set(&mut self, field: i64, v: i64) {
-        self.op(EE_SCREENS_BOX_OP_SET, field, v, 0);
+    fn set(&mut self, field: i64, v: i64, sim_world: &ee_sim::World) {
+        self.op(EE_SCREENS_BOX_OP_SET, field, v, 0, sim_world);
     }
-    fn present(&mut self, ctl: i64) -> bool {
-        self.op(EE_SCREENS_BOX_OP_PRESENT, ctl, 0, 0) != 0
+    fn present(&mut self, ctl: i64, sim_world: &ee_sim::World) -> bool {
+        self.op(EE_SCREENS_BOX_OP_PRESENT, ctl, 0, 0, sim_world) != 0
     }
-    fn mode(&mut self, ctl: i64, mode: i64) {
-        self.op(EE_SCREENS_BOX_OP_SET_MODE, ctl, mode, 0);
+    fn mode(&mut self, ctl: i64, mode: i64, sim_world: &ee_sim::World) {
+        self.op(EE_SCREENS_BOX_OP_SET_MODE, ctl, mode, 0, sim_world);
     }
-    fn hidden(&mut self, ctl: i64) -> bool {
-        self.op(EE_SCREENS_BOX_OP_MODE, ctl, 0, 0) == BOX_HIDDEN
+    fn hidden(&mut self, ctl: i64, sim_world: &ee_sim::World) -> bool {
+        self.op(EE_SCREENS_BOX_OP_MODE, ctl, 0, 0, sim_world) == BOX_HIDDEN
     }
-    fn queued(&mut self, ctl: i64, n: i64) {
-        self.op(EE_SCREENS_BOX_OP_QUEUED, ctl, n, 0);
+    fn queued(&mut self, ctl: i64, n: i64, sim_world: &ee_sim::World) {
+        self.op(EE_SCREENS_BOX_OP_QUEUED, ctl, n, 0, sim_world);
     }
-    fn a(&mut self, op: u32, a: i64) -> i64 {
-        self.op(op, a, 0, 0)
+    fn a(&mut self, op: u32, a: i64, sim_world: &ee_sim::World) -> i64 {
+        self.op(op, a, 0, 0, sim_world)
     }
-    fn ab(&mut self, op: u32, a: i64, b: i64) -> i64 {
-        self.op(op, a, b, 0)
+    fn ab(&mut self, op: u32, a: i64, b: i64, sim_world: &ee_sim::World) -> i64 {
+        self.op(op, a, b, 0, sim_world)
     }
-    fn format(&mut self, fmt: i64, a: i32, b: i32) {
-        self.op(EE_SCREENS_BOX_OP_FORMAT, fmt, a as i64, b as i64);
+    fn format(&mut self, fmt: i64, a: i32, b: i32, sim_world: &ee_sim::World) {
+        self.op(EE_SCREENS_BOX_OP_FORMAT, fmt, a as i64, b as i64, sim_world);
     }
-    fn cost(&mut self, ctl: i64) {
-        self.a(EE_SCREENS_BOX_OP_UPDATE_COST, ctl);
+    fn cost(&mut self, ctl: i64, sim_world: &ee_sim::World) {
+        self.a(EE_SCREENS_BOX_OP_UPDATE_COST, ctl, sim_world);
     }
     /// The name label (and the civilization's, when the box has it): set (`Fill`) or set when changed
     /// (`Refresh`).
-    fn names(&mut self, refresh: bool) {
-        self.a(EE_SCREENS_BOX_OP_NAME, refresh as i64);
+    fn names(&mut self, refresh: bool, sim_world: &ee_sim::World) {
+        self.a(EE_SCREENS_BOX_OP_NAME, refresh as i64, sim_world);
         if !refresh {
-            self.a(EE_SCREENS_BOX_OP_SET_TEXT, NAME);
-            self.mode(NAME, BOX_SHOWN);
-        } else if self.a(EE_SCREENS_BOX_OP_TEXT_DIFFERS, NAME) != 0 {
-            self.a(EE_SCREENS_BOX_OP_SET_TEXT, NAME);
+            self.a(EE_SCREENS_BOX_OP_SET_TEXT, NAME, sim_world);
+            self.mode(NAME, BOX_SHOWN, sim_world);
+        } else if self.a(EE_SCREENS_BOX_OP_TEXT_DIFFERS, NAME, sim_world) != 0 {
+            self.a(EE_SCREENS_BOX_OP_SET_TEXT, NAME, sim_world);
         }
-        if self.present(CIV) {
-            self.a(EE_SCREENS_BOX_OP_CIV, 0);
+        if self.present(CIV, sim_world) {
+            self.a(EE_SCREENS_BOX_OP_CIV, 0, sim_world);
             if !refresh {
-                self.a(EE_SCREENS_BOX_OP_SET_TEXT, CIV);
-                self.mode(CIV, BOX_SHOWN);
-            } else if self.a(EE_SCREENS_BOX_OP_TEXT_DIFFERS, CIV) != 0 {
-                self.a(EE_SCREENS_BOX_OP_SET_TEXT, CIV);
+                self.a(EE_SCREENS_BOX_OP_SET_TEXT, CIV, sim_world);
+                self.mode(CIV, BOX_SHOWN, sim_world);
+            } else if self.a(EE_SCREENS_BOX_OP_TEXT_DIFFERS, CIV, sim_world) != 0 {
+                self.a(EE_SCREENS_BOX_OP_SET_TEXT, CIV, sim_world);
             }
         }
     }
     /// One bar's two value labels as `Refresh` updates them: "%ld/%ld" (`first`) and the second text (`second`),
     /// each set with the bar's value (and range) only when changed, then the second text as the bar's cost.
-    fn bar_texts(&mut self, bar: i64, first: [i32; 2], second: Option<i32>, max: i32, current: i32) {
-        self.format(EE_SCREENS_BOX_FMT_PAIR, first[0], first[1]);
-        if self.ab(EE_SCREENS_BOX_OP_VALUE_DIFFERS, bar, 0) != 0 {
-            self.ab(EE_SCREENS_BOX_OP_SET_VALUE, bar, 0);
-            self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64);
+    fn bar_texts(
+        &mut self,
+        bar: i64,
+        first: [i32; 2],
+        second: Option<i32>,
+        max: i32,
+        current: i32,
+        sim_world: &ee_sim::World,
+    ) {
+        self.format(EE_SCREENS_BOX_FMT_PAIR, first[0], first[1], sim_world);
+        if self.ab(EE_SCREENS_BOX_OP_VALUE_DIFFERS, bar, 0, sim_world) != 0 {
+            self.ab(EE_SCREENS_BOX_OP_SET_VALUE, bar, 0, sim_world);
+            self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64, sim_world);
         }
         match second {
-            Some(bonus) => self.format(EE_SCREENS_BOX_FMT_BONUS, bonus, 0),
-            None => self.format(EE_SCREENS_BOX_FMT_EMPTY, 0, 0),
+            Some(bonus) => self.format(EE_SCREENS_BOX_FMT_BONUS, bonus, 0, sim_world),
+            None => self.format(EE_SCREENS_BOX_FMT_EMPTY, 0, 0, sim_world),
         }
-        if self.ab(EE_SCREENS_BOX_OP_VALUE_DIFFERS, bar, 1) != 0 {
-            self.ab(EE_SCREENS_BOX_OP_SET_VALUE, bar, 1);
-            self.ab(EE_SCREENS_BOX_OP_BAR_RANGE, bar, max as i64);
-            self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64);
+        if self.ab(EE_SCREENS_BOX_OP_VALUE_DIFFERS, bar, 1, sim_world) != 0 {
+            self.ab(EE_SCREENS_BOX_OP_SET_VALUE, bar, 1, sim_world);
+            self.ab(EE_SCREENS_BOX_OP_BAR_RANGE, bar, max as i64, sim_world);
+            self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64, sim_world);
         }
-        self.cost(bar);
+        self.cost(bar, sim_world);
     }
     /// A bar's icon, colour, range and value as `Fill` sets them up.
-    fn bar_setup(&mut self, bar: i64, bitmap: i64, color: Option<i64>, max: i32, current: i32) {
-        self.ab(EE_SCREENS_BOX_OP_BAR_ICON, bar, bitmap);
+    fn bar_setup(
+        &mut self,
+        bar: i64,
+        bitmap: i64,
+        color: Option<i64>,
+        max: i32,
+        current: i32,
+        sim_world: &ee_sim::World,
+    ) {
+        self.ab(EE_SCREENS_BOX_OP_BAR_ICON, bar, bitmap, sim_world);
         if let Some(c) = color {
-            self.ab(EE_SCREENS_BOX_OP_BAR_COLOR, bar, c);
+            self.ab(EE_SCREENS_BOX_OP_BAR_COLOR, bar, c, sim_world);
         }
-        self.ab(EE_SCREENS_BOX_OP_BAR_RANGE, bar, max as i64);
-        self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64);
+        self.ab(EE_SCREENS_BOX_OP_BAR_RANGE, bar, max as i64, sim_world);
+        self.ab(EE_SCREENS_BOX_OP_BAR_VALUE, bar, current as i64, sim_world);
     }
 }
 
 /// `EEStatusBoxShowIcon`: one attribute icon of a `Fill` plan.
-fn show_icon<T: BoxHost + ?Sized>(h: &mut H<T>, i: &EeScreensHudIcon) {
-    h.set(EE_SCREENS_BOX_FIELD_ATTRIBUTES + i.slot as i64, i.icon as i64);
+fn show_icon<T: BoxHost + ?Sized>(h: &mut H<T>, i: &EeScreensHudIcon, sim_world: &ee_sim::World) {
+    h.set(EE_SCREENS_BOX_FIELD_ATTRIBUTES + i.slot as i64, i.icon as i64, sim_world);
     if i.icon == -1 {
         return;
     }
     let ctl = icon(i.icon as i64);
     let rect = icon(i.rect_icon as i64);
     let bitmap = i.bitmap as i64;
-    h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap, rect, ctl);
-    h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap + 1, rect, ctl);
-    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, 0, bitmap);
-    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, 1, bitmap + 1);
-    h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, ctl, i.improvement as i64);
-    h.queued(ctl, 0);
-    h.mode(ctl, BOX_SHOWN);
-    h.ab(EE_SCREENS_BOX_OP_COST_LABEL, ctl, label(i.icon as i64));
+    h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap, rect, ctl, sim_world);
+    h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap + 1, rect, ctl, sim_world);
+    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, 0, bitmap, sim_world);
+    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, 1, bitmap + 1, sim_world);
+    h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, ctl, i.improvement as i64, sim_world);
+    h.queued(ctl, 0, sim_world);
+    h.mode(ctl, BOX_SHOWN, sim_world);
+    h.ab(EE_SCREENS_BOX_OP_COST_LABEL, ctl, label(i.icon as i64), sim_world);
 }
 
 /// `EEUIFMGStatusBox::FillArmorAttributes` (`unit`: the call's unit is set).
-pub fn fill_armor_attributes<T: BoxHost + ?Sized>(host: &mut T, unit: bool) {
+pub fn fill_armor_attributes<T: BoxHost + ?Sized>(host: &mut T, unit: bool, sim_world: &ee_sim::World) {
     let mut h = H(host);
-    let count = h.get(EE_SCREENS_BOX_FIELD_COUNT);
-    h.set(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, count);
+    let count = h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world);
+    h.set(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, count, sim_world);
     if unit {
-        let view = h.0.view(false);
+        let view = h.0.view(false, sim_world);
         let icons = hud::armor_icons(count as i32, view.upgrades_armor);
         for i in &icons.icons[..icons.count as usize] {
-            show_icon(&mut h, i);
+            show_icon(&mut h, i, sim_world);
         }
-        h.set(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, icons.next as i64);
+        h.set(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, icons.next as i64, sim_world);
     }
-    let armor = h.get(EE_SCREENS_BOX_FIELD_ARMOR_COUNT);
-    h.set(EE_SCREENS_BOX_FIELD_COUNT, armor);
+    let armor = h.get(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, sim_world);
+    h.set(EE_SCREENS_BOX_FIELD_COUNT, armor, sim_world);
     if armor as i32 as u32 > 9 {
-        h.a(EE_SCREENS_BOX_OP_VERIFY, 367);
+        h.a(EE_SCREENS_BOX_OP_VERIFY, 367, sim_world);
     }
 }
 
 /// `EEUIFMGStatusBox::Fill` (`unit`: the call's unit is set; without one the box is cleared).
-pub fn fill<T: BoxHost + ?Sized>(host: &mut T, unit: bool) {
+pub fn fill<T: BoxHost + ?Sized>(host: &mut T, unit: bool, sim_world: &ee_sim::World) {
     let mut h = H(host);
-    h.set(EE_SCREENS_BOX_FIELD_COUNT, 0);
-    h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 0);
+    h.set(EE_SCREENS_BOX_FIELD_COUNT, 0, sim_world);
+    h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 0, sim_world);
     for bar in [LEFT, MIDDLE] {
-        h.mode(bar, BOX_HIDDEN);
-        h.queued(bar, 0);
+        h.mode(bar, BOX_HIDDEN, sim_world);
+        h.queued(bar, 0, sim_world);
     }
     for bar in [THIRD, FOURTH] {
-        if h.present(bar) {
-            h.mode(bar, BOX_HIDDEN);
-            h.queued(bar, 0);
+        if h.present(bar, sim_world) {
+            h.mode(bar, BOX_HIDDEN, sim_world);
+            h.queued(bar, 0, sim_world);
         }
     }
-    h.mode(PORTRAIT, BOX_HIDDEN);
-    h.mode(NAME, BOX_HIDDEN);
-    if h.present(CIV) {
-        h.mode(CIV, BOX_HIDDEN);
+    h.mode(PORTRAIT, BOX_HIDDEN, sim_world);
+    h.mode(NAME, BOX_HIDDEN, sim_world);
+    if h.present(CIV, sim_world) {
+        h.mode(CIV, BOX_HIDDEN, sim_world);
     }
-    h.mode(EE_SCREENS_BOX_CTL_ARMOR_TITLE, BOX_HIDDEN);
+    h.mode(EE_SCREENS_BOX_CTL_ARMOR_TITLE, BOX_HIDDEN, sim_world);
     for i in 0..9 {
-        h.mode(icon(i), BOX_HIDDEN);
-        h.mode(label(i), BOX_HIDDEN);
+        h.mode(icon(i), BOX_HIDDEN, sim_world);
+        h.mode(label(i), BOX_HIDDEN, sim_world);
     }
     if unit {
-        h.names(false);
-        let view = h.0.view(true);
+        h.names(false, sim_world);
+        let view = h.0.view(true, sim_world);
         let bars = hud::fill_bars(&view);
         if bars.hit_points {
-            h.bar_setup(LEFT, 24, None, view.max_hit_points, view.hit_points);
-            h.a(EE_SCREENS_BOX_OP_DIRTY, LEFT);
-            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, LEFT, EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS);
-            h.mode(LEFT, BOX_SHOWN);
+            h.bar_setup(LEFT, 24, None, view.max_hit_points, view.hit_points, sim_world);
+            h.a(EE_SCREENS_BOX_OP_DIRTY, LEFT, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, LEFT, EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS, sim_world);
+            h.mode(LEFT, BOX_SHOWN, sim_world);
         }
         let icons = hud::fill_icons(&view);
         for i in &icons.icons[..icons.count as usize] {
-            show_icon(&mut h, i);
+            show_icon(&mut h, i, sim_world);
         }
-        h.set(EE_SCREENS_BOX_FIELD_COUNT, icons.next as i64);
-        h.set(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 11, -1);
-        fill_armor_attributes(h.0, true);
-        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT);
+        h.set(EE_SCREENS_BOX_FIELD_COUNT, icons.next as i64, sim_world);
+        h.set(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 11, -1, sim_world);
+        fill_armor_attributes(h.0, true, sim_world);
+        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world);
         let icons = hud::transport_icon(count as i32, &view);
-        show_icon(&mut h, &icons.icons[0]);
-        h.set(EE_SCREENS_BOX_FIELD_COUNT, icons.next as i64);
-        h.mode(PORTRAIT, BOX_SHOWN);
-        h.a(EE_SCREENS_BOX_OP_PORTRAIT, 1);
+        show_icon(&mut h, &icons.icons[0], sim_world);
+        h.set(EE_SCREENS_BOX_FIELD_COUNT, icons.next as i64, sim_world);
+        h.mode(PORTRAIT, BOX_SHOWN, sim_world);
+        h.a(EE_SCREENS_BOX_OP_PORTRAIT, 1, sim_world);
         if bars.kind == 1 {
-            h.bar_setup(MIDDLE, 26, Some(3), bars.max, bars.current);
-            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, MIDDLE, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER);
-            h.mode(MIDDLE, BOX_SHOWN);
-            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, MIDDLE, 1);
+            h.bar_setup(MIDDLE, 26, Some(3), bars.max, bars.current, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, MIDDLE, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, sim_world);
+            h.mode(MIDDLE, BOX_SHOWN, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, MIDDLE, 1, sim_world);
         } else if bars.kind == 2 {
             let bar = BARS[bars.bar as usize];
-            h.bar_setup(bar, 42, Some(1), bars.max, bars.current);
-            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, bar, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER);
-            h.mode(bar, BOX_SHOWN);
-            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, bar, 1);
-            h.ab(EE_SCREENS_BOX_OP_STRING_ID, bar, EE_SCREENS_BOX_IDS_GARRISON);
+            h.bar_setup(bar, 42, Some(1), bars.max, bars.current, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, bar, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, sim_world);
+            h.mode(bar, BOX_SHOWN, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, bar, 1, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_STRING_ID, bar, EE_SCREENS_BOX_IDS_GARRISON, sim_world);
         }
         if bars.garrison {
-            h.bar_setup(MIDDLE, 44, Some(2), bars.garrison_max, bars.garrison_current);
-            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, MIDDLE, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT);
-            h.mode(MIDDLE, BOX_SHOWN);
-            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, MIDDLE, 0);
-            h.ab(EE_SCREENS_BOX_OP_STRING_ID, MIDDLE, EE_SCREENS_BOX_IDS_GARRISON);
+            h.bar_setup(MIDDLE, 44, Some(2), bars.garrison_max, bars.garrison_current, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, MIDDLE, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT, sim_world);
+            h.mode(MIDDLE, BOX_SHOWN, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_BAR_ENABLED, MIDDLE, 0, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_STRING_ID, MIDDLE, EE_SCREENS_BOX_IDS_GARRISON, sim_world);
         }
-        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT) as i32 as u32;
+        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world) as i32 as u32;
         if count > 9 {
-            h.a(EE_SCREENS_BOX_OP_VERIFY, 708);
+            h.a(EE_SCREENS_BOX_OP_VERIFY, 708, sim_world);
         }
         for j in count..5 {
-            h.mode(icon(j as i64), BOX_HIDDEN);
-            h.mode(label(j as i64), BOX_HIDDEN);
-            h.ab(EE_SCREENS_BOX_OP_COST_LABEL, icon(j as i64), -1);
+            h.mode(icon(j as i64), BOX_HIDDEN, sim_world);
+            h.mode(label(j as i64), BOX_HIDDEN, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_COST_LABEL, icon(j as i64), -1, sim_world);
         }
-        refresh(h.0);
+        refresh(h.0, sim_world);
     }
-    if h.a(EE_SCREENS_BOX_OP_IN_CINEMATIC, 0) == 0 {
+    if h.a(EE_SCREENS_BOX_OP_IN_CINEMATIC, 0, sim_world) == 0 {
         for id in BACKGROUNDS {
-            h.ab(EE_SCREENS_BOX_OP_BACKGROUND, id, (unit || id == 124) as i64);
+            h.ab(EE_SCREENS_BOX_OP_BACKGROUND, id, (unit || id == 124) as i64, sim_world);
         }
         if !unit {
-            h.a(EE_SCREENS_BOX_OP_PORTRAIT, 0);
+            h.a(EE_SCREENS_BOX_OP_PORTRAIT, 0, sim_world);
         }
     }
 }
 
 /// `EEUIFMGStatusBox::HideBackgrounds`: the status box's panels hidden, all but 124.
-pub fn hide_backgrounds<T: BoxHost + ?Sized>(host: &mut T) {
+pub fn hide_backgrounds<T: BoxHost + ?Sized>(host: &mut T, sim_world: &ee_sim::World) {
     for id in BACKGROUNDS {
-        host.op(EE_SCREENS_BOX_OP_BACKGROUND, id, (id == 124) as i64, 0);
+        host.op(EE_SCREENS_BOX_OP_BACKGROUND, id, (id == 124) as i64, 0, sim_world);
     }
 }
 
 /// `EEUIFMGStatusBox::UpdateArmorTexts`: the armor icons' "base+bonus".
-pub fn update_armor_texts<T: BoxHost + ?Sized>(host: &mut T) {
+pub fn update_armor_texts<T: BoxHost + ?Sized>(host: &mut T, sim_world: &ee_sim::World) {
     let mut h = H(host);
     for i in 0..6 {
-        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 4 + i as i64);
+        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 4 + i as i64, sim_world);
         if index == -1 {
             continue;
         }
         let kind = hud::ARMOR_KINDS[i] as i64;
-        let stat = f32::from_bits(h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 0) as u32);
-        let class = h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 1) as i32;
-        let stats_class = h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 2) as i32;
+        let stat = f32::from_bits(h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 0, sim_world) as u32);
+        let class = h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 1, sim_world) as i32;
+        let stats_class = h.ab(EE_SCREENS_BOX_OP_ARMOR, kind, 2, sim_world) as i32;
         let (base, bonus) = hud::armor_attribute(stat, class, stats_class);
         let (base, bonus) = hud::attribute_text(base, bonus);
-        h.format(EE_SCREENS_BOX_FMT_SUM, base, bonus);
-        h.cost(icon(index));
+        h.format(EE_SCREENS_BOX_FMT_SUM, base, bonus, sim_world);
+        h.cost(icon(index), sim_world);
     }
 }
 
 /// `EEUIFMGStatusBox::Refresh`: the texts and bars of the same selection.
-pub fn refresh<T: BoxHost + ?Sized>(host: &mut T) {
+pub fn refresh<T: BoxHost + ?Sized>(host: &mut T, sim_world: &ee_sim::World) {
     let mut h = H(host);
-    h.names(true);
-    update_armor_texts(h.0);
-    let view = h.0.view(false);
+    h.names(true, sim_world);
+    update_armor_texts(h.0, sim_world);
+    let view = h.0.view(false, sim_world);
     let plan = hud::refresh(&view);
     if plan.hit_points {
-        h.bar_texts(LEFT, plan.hit_points_text, Some(plan.hit_points_bonus), view.max_hit_points, view.hit_points);
+        h.bar_texts(
+            LEFT,
+            plan.hit_points_text,
+            Some(plan.hit_points_bonus),
+            view.max_hit_points,
+            view.hit_points,
+            sim_world,
+        );
     }
     for (i, slot) in [0, 1, 2, 3, 10].into_iter().enumerate() {
-        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + slot);
+        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + slot, sim_world);
         if index != -1 {
-            h.format(EE_SCREENS_BOX_FMT_SUM, plan.attributes[i][0], plan.attributes[i][1]);
-            h.cost(icon(index));
+            h.format(EE_SCREENS_BOX_FMT_SUM, plan.attributes[i][0], plan.attributes[i][1], sim_world);
+            h.cost(icon(index), sim_world);
         }
     }
-    h.a(EE_SCREENS_BOX_OP_PORTRAIT_UPDATE, 0);
+    h.a(EE_SCREENS_BOX_OP_PORTRAIT_UPDATE, 0, sim_world);
     if view.complex {
-        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 12);
+        let index = h.get(EE_SCREENS_BOX_FIELD_ATTRIBUTES + 12, sim_world);
         if index != -1 {
-            h.format(EE_SCREENS_BOX_FMT_PAIR, plan.cargo[0], plan.cargo[1]);
-            h.cost(icon(index));
+            h.format(EE_SCREENS_BOX_FMT_PAIR, plan.cargo[0], plan.cargo[1], sim_world);
+            h.cost(icon(index), sim_world);
         }
         if plan.kind != 0 {
             let bar = BARS[plan.bar as usize];
-            h.bar_texts(bar, plan.bar_text, Some(plan.bar_bonus), plan.bar_max, plan.bar_current);
+            h.bar_texts(bar, plan.bar_text, Some(plan.bar_bonus), plan.bar_max, plan.bar_current, sim_world);
         }
         if plan.garrison {
-            h.bar_texts(MIDDLE, plan.garrison_text, None, plan.garrison_max, plan.garrison_current);
+            h.bar_texts(MIDDLE, plan.garrison_text, None, plan.garrison_max, plan.garrison_current, sim_world);
         }
     }
     if plan.resource {
-        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT);
+        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world);
         let ctl = icon(count);
-        if h.get(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN) == 0 {
-            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, ctl, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT);
-            h.ab(EE_SCREENS_BOX_OP_COST_LABEL, ctl, label(count));
-            h.mode(ctl, BOX_SHOWN);
-            h.mode(label(count), BOX_SHOWN);
-            h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 1);
+        if h.get(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, sim_world) == 0 {
+            h.ab(EE_SCREENS_BOX_OP_SET_ATTRIBUTE, ctl, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT, sim_world);
+            h.ab(EE_SCREENS_BOX_OP_COST_LABEL, ctl, label(count), sim_world);
+            h.mode(ctl, BOX_SHOWN, sim_world);
+            h.mode(label(count), BOX_SHOWN, sim_world);
+            h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 1, sim_world);
         }
         let bitmap = plan.resource_bitmap as i64;
         if bitmap != -1 {
-            h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap, ctl, ctl);
-            h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap + 1, ctl, ctl);
+            h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap, ctl, ctl, sim_world);
+            h.op(EE_SCREENS_BOX_OP_STRETCH, bitmap + 1, ctl, ctl, sim_world);
             for (which, b) in [(0, bitmap), (1, bitmap + 1)] {
-                if h.op(EE_SCREENS_BOX_OP_BITMAP_IS, ctl, which, b) == 0 {
-                    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, which, b);
+                if h.op(EE_SCREENS_BOX_OP_BITMAP_IS, ctl, which, b, sim_world) == 0 {
+                    h.op(EE_SCREENS_BOX_OP_SET_BITMAP, ctl, which, b, sim_world);
                 }
             }
         }
         if plan.resource_pair {
-            h.format(EE_SCREENS_BOX_FMT_PAIR, plan.resource_text[0], plan.resource_text[1]);
+            h.format(EE_SCREENS_BOX_FMT_PAIR, plan.resource_text[0], plan.resource_text[1], sim_world);
         } else {
-            h.format(EE_SCREENS_BOX_FMT_ONE, plan.resource_text[0], 0);
+            h.format(EE_SCREENS_BOX_FMT_ONE, plan.resource_text[0], 0, sim_world);
         }
-        h.cost(ctl);
-    } else if h.get(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN) != 0 {
-        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT);
-        h.mode(icon(count), BOX_HIDDEN);
-        h.mode(label(count), BOX_HIDDEN);
-        h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 0);
+        h.cost(ctl, sim_world);
+    } else if h.get(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, sim_world) != 0 {
+        let count = h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world);
+        h.mode(icon(count), BOX_HIDDEN, sim_world);
+        h.mode(label(count), BOX_HIDDEN, sim_world);
+        h.set(EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 0, sim_world);
     }
 }
 
 /// `EEUIFMGStatusBox::UpdateQueuedCounts`: each shown improvement button's queued count.
-pub fn update_queued_counts<T: BoxHost + ?Sized>(host: &mut T) {
+pub fn update_queued_counts<T: BoxHost + ?Sized>(host: &mut T, sim_world: &ee_sim::World) {
     let mut h = H(host);
-    let kind = h.a(EE_SCREENS_BOX_OP_UNIT_TYPE, 0);
-    let one = |h: &mut H<T>, ctl: i64| {
-        let attribute = h.a(EE_SCREENS_BOX_OP_ATTRIBUTE, ctl);
-        let level = h.ab(EE_SCREENS_BOX_OP_COUNT_QUEUED, kind, attribute);
-        h.queued(ctl, level);
+    let kind = h.a(EE_SCREENS_BOX_OP_UNIT_TYPE, 0, sim_world);
+    let one = |h: &mut H<T>, ctl: i64, sim_world: &ee_sim::World| {
+        let attribute = h.a(EE_SCREENS_BOX_OP_ATTRIBUTE, ctl, sim_world);
+        let level = h.ab(EE_SCREENS_BOX_OP_COUNT_QUEUED, kind, attribute, sim_world);
+        h.queued(ctl, level, sim_world);
     };
     for bar in [LEFT, MIDDLE, THIRD, FOURTH] {
-        if (bar == LEFT || bar == MIDDLE || h.present(bar)) && !h.hidden(bar) {
-            one(&mut h, bar);
+        if (bar == LEFT || bar == MIDDLE || h.present(bar, sim_world)) && !h.hidden(bar, sim_world) {
+            one(&mut h, bar, sim_world);
         }
     }
     let mut i: u32 = 0;
-    while i < h.get(EE_SCREENS_BOX_FIELD_COUNT) as i32 as u32 {
-        if !h.hidden(icon(i as i64)) {
-            one(&mut h, icon(i as i64));
+    while i < h.get(EE_SCREENS_BOX_FIELD_COUNT, sim_world) as i32 as u32 {
+        if !h.hidden(icon(i as i64), sim_world) {
+            one(&mut h, icon(i as i64), sim_world);
         }
         i += 1;
     }
     let mut i: u32 = 5;
-    while i < h.get(EE_SCREENS_BOX_FIELD_ARMOR_COUNT) as i32 as u32 {
-        if !h.hidden(icon(i as i64)) {
-            one(&mut h, icon(i as i64));
+    while i < h.get(EE_SCREENS_BOX_FIELD_ARMOR_COUNT, sim_world) as i32 as u32 {
+        if !h.hidden(icon(i as i64), sim_world) {
+            one(&mut h, icon(i as i64), sim_world);
         }
         i += 1;
     }
@@ -599,29 +622,34 @@ pub fn pack(lo: f32, hi: f32) -> i64 {
 
 /// `EEUIFMGStatusBox::LoadIcons`.
 #[cfg(test)]
-pub fn load_icons<T: BoxHost + ?Sized>(host: &mut T) {
+pub fn load_icons<T: BoxHost + ?Sized>(host: &mut T, sim_world: &ee_sim::World) {
     let mut h = H(host);
     for i in 0..50 {
-        h.a(EE_SCREENS_BOX_OP_NEW_BITMAP, i);
+        h.a(EE_SCREENS_BOX_OP_NEW_BITMAP, i, sim_world);
     }
-    h.a(EE_SCREENS_BOX_OP_DESCRIPTION, 0);
+    h.a(EE_SCREENS_BOX_OP_DESCRIPTION, 0, sim_world);
     for t in 1..=3 {
-        h.a(EE_SCREENS_BOX_OP_LOAD_TEXTURE, t);
+        h.a(EE_SCREENS_BOX_OP_LOAD_TEXTURE, t, sim_world);
     }
     for (j, cell) in CELLS.iter().enumerate() {
         let (l, t) = cell.top_left;
         let (r, b) = cell.bottom_right;
-        h.op(EE_SCREENS_BOX_OP_SET_RECT, j as i64, pack(l, t), pack(r, b));
+        h.op(EE_SCREENS_BOX_OP_SET_RECT, j as i64, pack(l, t), pack(r, b), sim_world);
         let texture = cell_texture(j);
-        let size = h.a(EE_SCREENS_BOX_OP_TEXTURE_SIZE, texture);
+        let size = h.a(EE_SCREENS_BOX_OP_TEXTURE_SIZE, texture, sim_world);
         let width = (size >> 32) as i32 as f32;
         let height = size as i32 as f32;
         let top_left = pack(l / width, t / height);
         let bottom_right = pack(r / width, b / height);
-        h.op(EE_SCREENS_BOX_OP_BITMAP_TEXTURE, j as i64 | texture << 8, top_left, bottom_right);
-        h.ab(EE_SCREENS_BOX_OP_BITMAP_SCALE, j as i64, pack(cell.size.0 as f32 / width, cell.size.1 as f32 / height));
+        h.op(EE_SCREENS_BOX_OP_BITMAP_TEXTURE, j as i64 | texture << 8, top_left, bottom_right, sim_world);
+        h.ab(
+            EE_SCREENS_BOX_OP_BITMAP_SCALE,
+            j as i64,
+            pack(cell.size.0 as f32 / width, cell.size.1 as f32 / height),
+            sim_world,
+        );
     }
-    h.a(EE_SCREENS_BOX_OP_ICONS_LOADED, 0);
+    h.a(EE_SCREENS_BOX_OP_ICONS_LOADED, 0, sim_world);
 }
 
 #[cfg(test)]
@@ -642,13 +670,13 @@ mod tests {
     }
 
     impl BoxHost for Replay<'_> {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &ee_sim::World) -> i64 {
             let (o, ea, eb, ec, r) =
                 self.ops.next().unwrap_or_else(|| panic!("extra op {op} {a} {b} {c}: {}", self.line));
             assert_eq!((o, ea, eb, ec), (op, a, b, c), "{}", self.line);
             r
         }
-        fn view(&mut self, _fill: bool) -> EeScreensHudUnit {
+        fn view(&mut self, _fill: bool, _sim_world: &ee_sim::World) -> EeScreensHudUnit {
             if let Some(o) = self.ops.next() {
                 assert_eq!(o.0, 0, "view expected: {}", self.line);
             }
@@ -733,6 +761,7 @@ mod tests {
     /// the C++ golden driver (`build/sc23/box`) whose original side is the status box before hud.rs (efa5c5ad^).
     #[test]
     fn golden_status_box() {
+        let sim_world = &mut ee_sim::World::new();
         let text = include_str!("golden_status_box.txt");
         let mut n = 0;
         for line in text.lines() {
@@ -753,12 +782,12 @@ mod tests {
             let mut h = Replay { ops: ops.into_iter(), views: views.into_iter(), line };
             for c in call.chars() {
                 match c {
-                    'F' => fill(&mut h, true),
-                    'f' => fill(&mut h, false),
-                    'R' => refresh(&mut h),
-                    'Q' => update_queued_counts(&mut h),
-                    'H' => hide_backgrounds(&mut h),
-                    'L' => load_icons(&mut h),
+                    'F' => fill(&mut h, true, sim_world),
+                    'f' => fill(&mut h, false, sim_world),
+                    'R' => refresh(&mut h, sim_world),
+                    'Q' => update_queued_counts(&mut h, sim_world),
+                    'H' => hide_backgrounds(&mut h, sim_world),
+                    'L' => load_icons(&mut h, sim_world),
                     _ => panic!("call {c}"),
                 }
             }
@@ -770,7 +799,7 @@ mod tests {
 
     struct Count(Vec<u32>);
     impl BoxHost for Count {
-        fn op(&mut self, op: u32, a: i64, _b: i64, _c: i64) -> i64 {
+        fn op(&mut self, op: u32, a: i64, _b: i64, _c: i64, _sim_world: &ee_sim::World) -> i64 {
             self.0.push(op);
             match op {
                 EE_SCREENS_BOX_OP_TEXTURE_SIZE => 256 << 32 | 256,
@@ -778,17 +807,18 @@ mod tests {
                 _ => 0,
             }
         }
-        fn view(&mut self, _fill: bool) -> EeScreensHudUnit {
+        fn view(&mut self, _fill: bool, _sim_world: &ee_sim::World) -> EeScreensHudUnit {
             EeScreensHudUnit::default()
         }
     }
 
     #[test]
     fn the_cells_textures_and_coordinates() {
+        let sim_world = &mut ee_sim::World::new();
         assert_eq!((0..50).filter(|&i| cell_texture(i) == 2).count(), 10);
         assert_eq!((0..50).filter(|&i| cell_texture(i) == 3).count(), 12);
         let mut h = Count(vec![]);
-        load_icons(&mut h);
+        load_icons(&mut h, sim_world);
         assert_eq!(h.0.iter().filter(|&&o| o == EE_SCREENS_BOX_OP_NEW_BITMAP).count(), 50);
         assert_eq!(h.0.iter().filter(|&&o| o == EE_SCREENS_BOX_OP_BITMAP_SCALE).count(), 50);
         assert_eq!(*h.0.last().unwrap(), EE_SCREENS_BOX_OP_ICONS_LOADED);
@@ -797,8 +827,9 @@ mod tests {
 
     #[test]
     fn an_empty_fill_shows_only_the_last_panel() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Count(vec![]);
-        fill(&mut h, false);
+        fill(&mut h, false, sim_world);
         assert_eq!(h.0.iter().filter(|&&o| o == EE_SCREENS_BOX_OP_BACKGROUND).count(), 5);
         assert_eq!(*h.0.last().unwrap(), EE_SCREENS_BOX_OP_PORTRAIT);
         assert!(!h.0.contains(&EE_SCREENS_BOX_OP_NAME));

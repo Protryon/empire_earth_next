@@ -46,7 +46,7 @@ struct FakePostGameHost {
 }
 
 impl PostGameHost for FakePostGameHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
             EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
@@ -63,7 +63,7 @@ impl PostGameHost for FakePostGameHost {
         0
     }
 
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         match which {
             EE_SCREENS_TEXT_PGS_SERVER => self.server.clone(),
             EE_SCREENS_TEXT_PGS_CAMPAIGN => Some(b"Greek".to_vec()),
@@ -73,19 +73,19 @@ impl PostGameHost for FakePostGameHost {
         }
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         assert_eq!(which, EE_SCREENS_TEXT_PGS_SEND);
         self.actions.push(CampaignAction::Send(arg, text.to_vec()));
         0
     }
 
-    fn reload_campaign(&mut self, campaign: &[u8]) -> bool {
+    fn reload_campaign(&mut self, campaign: &[u8], _sim_world: &mut ee_sim::World) -> bool {
         assert_eq!(campaign, b"Greek");
         self.actions.push(CampaignAction::Load);
         self.campaign_loads
     }
 
-    fn history(&mut self) -> EeScreensPgsHistory {
+    fn history(&mut self, _sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         self.history
     }
 
@@ -239,6 +239,7 @@ fn next_graph_wraps_around_three_graphs() {
 
 #[test]
 fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
+    let sim_world = &mut ee_sim::World::new();
     let mut rec1 = EeScreensPgsRecord {
         colour: [0.1, 0.5, 0.9],
         result: 1,
@@ -279,7 +280,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
         saved_page: 4, // Economy -> clamped to Summary in scenario mode
         ..Default::default()
     };
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert!(t.victory);
     assert_eq!(t.initial_tab, Tab::Summary);
     assert_eq!(t.players.len(), 1);
@@ -295,6 +296,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
 
 #[test]
 fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
+    let sim_world = &mut ee_sim::World::new();
     let mut first = EeScreensPgsRecord::default();
     first.values[12] = 3;
     let mut host = FakePostGameHost {
@@ -313,7 +315,7 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
     put(1, 14, &[(0, 4), (20, 9), (30, 2)]);
     put(2, 13, &[(5, 8)]);
 
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.players[0].epoch_times, [Some(0), Some(30), None, Some(50)]);
     assert_eq!(t.players[1].epoch_times, [None; 4]);
     let graphs = &t.timeline_graphs;
@@ -325,6 +327,7 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
 
 #[test]
 fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_form_events() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { is_campaign: true, ..Default::default() },
@@ -332,7 +335,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
         ..Default::default()
     };
     let event = screen(true).update(Message::Exit).unwrap();
-    assert_eq!(dispatch_model(&mut host, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
     assert_eq!(host.actions, [Load, Setup, Open(ScreenId::CampaignScenario)]);
 
     // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
@@ -348,12 +351,13 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 
     host.campaign_loads = false;
     host.actions.clear();
-    assert_eq!(dispatch_model(&mut host, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
     assert_eq!(host.actions, [Load, Clear, Close]);
 }
 
 #[test]
 fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
+    let sim_world = &mut ee_sim::World::new();
     use crate::screens::post_game::EE_SCREENS_PGS_CLOSE;
     use CampaignAction::*;
     let mut host = FakePostGameHost {
@@ -368,7 +372,7 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
         EE_SCREENS_PGS_UNCHECKED,
         EE_SCREENS_PGS_CLOSE,
     ] {
-        assert_eq!(dispatch_model(&mut host, ev), Some(0));
+        assert_eq!(dispatch_model(&mut host, ev, sim_world), Some(0));
     }
     assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
 }
@@ -394,6 +398,7 @@ fn reporting_host() -> FakePostGameHost {
 
 #[test]
 fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut host = reporting_host();
     for (record, kills, losses) in [(1, 7, 3), (2, 5, 6), (3, 4, 1)] {
@@ -414,7 +419,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
         bytes.extend_from_slice(tail);
         Send(1234, bytes)
     };
-    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
     assert_eq!(
         host.actions,
         [
@@ -431,6 +436,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
 
 #[test]
 fn summary_skips_report_graphs_when_no_report_will_be_sent() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut hosts = std::array::from_fn::<_, 5, _>(|_| reporting_host());
     hosts[0].history.victory_enabled = false;
@@ -439,7 +445,7 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
     hosts[3].records[2].result = 0;
     hosts[4].server = None;
     for mut host in hosts {
-        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
         assert!(host.series_reads.is_empty());
         assert_eq!(host.actions, [Page(1), Cleanup]);
     }
@@ -462,16 +468,17 @@ fn summary_navigation_uses_the_original_control_events() {
 
 #[test]
 fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { is_scenario: true, ..Default::default() },
         saved_page: 4,
         ..Default::default()
     };
     let mut s = screen(true);
-    s.set_texts(Texts::read(&mut host));
+    s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.update(Message::SelectTab(Tab::Economy)), None);
     assert_eq!(s.active_tab(), Tab::Summary);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
     assert!(host.actions.is_empty());
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
@@ -497,9 +504,9 @@ fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
 
     // Reopening after a random map restores the full tab layout and the saved Economy page.
     host.history.is_scenario = false;
-    s.set_texts(Texts::read(&mut host));
+    s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.active_tab(), Tab::Economy);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
     assert_eq!(host.actions, [CampaignAction::Page(4)]);
     let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     for def in TABS {

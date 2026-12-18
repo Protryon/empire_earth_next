@@ -33,8 +33,9 @@ pub(super) fn can_place(
     ty: i32,
     x: i32,
     y: i32,
+    sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true)
+    crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -73,6 +74,7 @@ pub(super) fn facts(
     own_id: Option<i32>,
     u: &UnitView<'_>,
     f: &mut EeAiUnitsFacts,
+    sim_world: &mut crate::World,
 ) -> Option<i32> {
     f.reset();
     let g = u.goal_handle();
@@ -83,57 +85,63 @@ pub(super) fn facts(
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
-        crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true);
+        crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true, sim_world);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
     }
-    state.read(|w, st| {
-        let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
-        if let Some(waiting) = goal.gather_waiting {
-            let r = u.resource_type() as i32 - 2;
-            if (0..5).contains(&r) {
-                f.gathers = r;
+    state.read_in(
+        |w, st| {
+            let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
+            if let Some(waiting) = goal.gather_waiting {
+                let r = u.resource_type() as i32 - 2;
+                if (0..5).contains(&r) {
+                    f.gathers = r;
+                }
+                f.waiting = waiting && u.complex_fields().mCurrentPhysicsAction != 0;
             }
-            f.waiting = waiting && u.complex_fields().mCurrentPhysicsAction != 0;
-        }
-        let target = goal.unit;
-        let units = w.units();
-        let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
-        if let Some(index) = w.data.behavior_index(behavior as usize) {
-            f.stance = index as i32;
-        }
-        f.held = own_id.is_some_and(|id| st.held.contains(&id));
-        f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
-        let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
-        let unbuilt = goal.is_build()
-            && u.command_type() == k::ACTION_WAIT_FOR_SITE
-            && target_u
-                .and_then(|v| v.unit.mComplexUnit)
-                .and_then(|cid| units.get(cid))
-                .is_some_and(|cu| !cu.complex.mIsBuilt);
-        let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
-        let home_base_id =
-            u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
-        let moving_class =
-            u.class_in(w).filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0).map(|k| k.handle());
-        if unbuilt {
-            f.stalled = goal.site_taken(w);
-        }
-        if let Some(id) = target_id {
-            f.target = id;
-        }
-        if let Some(id) = home_base_id {
-            f.home_base = id;
-        }
-        f.garrisoned = u.complex_fields().mGarrisonCount as i32;
-        if let Some(class) = moving_class {
-            f.moves = true;
-            let crosses = crate::units::gather_spot::class_terrain_flags_in(w, class, u.handle());
-            f.crosses_forest = crosses[k::TILE_FOREST];
-            f.crosses_cliff = crosses[k::TILE_CLIFF];
-        }
-        seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
-    })
+            let target = goal.unit;
+            let units = w.units();
+            let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
+            if let Some(index) = w.data.behavior_index(behavior as usize) {
+                f.stance = index as i32;
+            }
+            f.held = own_id.is_some_and(|id| st.held.contains(&id));
+            f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
+            let target_u =
+                (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
+            let unbuilt = goal.is_build()
+                && u.command_type() == k::ACTION_WAIT_FOR_SITE
+                && target_u
+                    .and_then(|v| v.unit.mComplexUnit)
+                    .and_then(|cid| units.get(cid))
+                    .is_some_and(|cu| !cu.complex.mIsBuilt);
+            let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+            let home_base_id =
+                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+            let moving_class = u
+                .class_in(w)
+                .filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0)
+                .map(|k| k.handle());
+            if unbuilt {
+                f.stalled = goal.site_taken(w);
+            }
+            if let Some(id) = target_id {
+                f.target = id;
+            }
+            if let Some(id) = home_base_id {
+                f.home_base = id;
+            }
+            f.garrisoned = u.complex_fields().mGarrisonCount as i32;
+            if let Some(class) = moving_class {
+                f.moves = true;
+                let crosses = crate::units::gather_spot::class_terrain_flags_in(w, class, u.handle());
+                f.crosses_forest = crosses[k::TILE_FOREST];
+                f.crosses_cliff = crosses[k::TILE_CLIFF];
+            }
+            seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
+        },
+        sim_world,
+    )
 }
 
 /// ai.tuning's values beyond the computer player's record.
@@ -218,11 +226,13 @@ pub(super) fn tuning(
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
 /// wall pieces on the line excepted.
-pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> bool {
+pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64, sim_world: &crate::World) -> bool {
     // Keep the noted ring queries outside the state borrow. The original
     // line stays in the script for the own-wall exception below.
-    let (recording, mut all) =
-        state.read(|w, st| (w.shared.recording.clone(), st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>()));
+    let (recording, mut all) = state.read_in(
+        |w, st| (w.shared.recording.clone(), st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>()),
+        sim_world,
+    );
     for i in 0..all.len() {
         let p = all[i];
         for radius in 1..=2 {
@@ -232,20 +242,23 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
     // U2DPoint's order: lower y first, then larger x
     all.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
     all.dedup();
-    let ((units, blocked), session) = state.read(|world, st| {
-        let result = crate::ai::wall_scan::scan(world, published, &all, |v, class| {
-            if !class.land_building() {
-                return None;
-            }
-            let (x, y) = v.tile_xy();
-            let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0)
-                && class.wall()
-                && class.category() != k::CATEGORY_GATE
-                && st.tiles.contains(&(x as i32, y as i32));
-            (!own_wall).then_some(())
-        });
-        (result, crate::units::uu_note::Session::from_world(world))
-    });
+    let ((units, blocked), session) = state.read_in(
+        |world, st| {
+            let result = crate::ai::wall_scan::scan(world, published, &all, |v, class| {
+                if !class.land_building() {
+                    return None;
+                }
+                let (x, y) = v.tile_xy();
+                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0)
+                    && class.wall()
+                    && class.category() != k::CATEGORY_GATE
+                    && st.tiles.contains(&(x as i32, y as i32));
+                (!own_wall).then_some(())
+            });
+            (result, crate::units::uu_note::Session::from_world(world))
+        },
+        sim_world,
+    );
     let n = crate::units::uu_note::Note::for_session(42, Some(session));
     n.t(&all).ids(std::iter::empty());
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());

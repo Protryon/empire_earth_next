@@ -122,7 +122,7 @@ pub(super) enum ImpactEffect {
 
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
-fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
+fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact, sim_world: &mut crate::World) -> Flight {
     let z = flight.location[2];
     let effect = if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
@@ -132,76 +132,76 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
     } else {
         None
     };
-    shot.animate(ShotAnimation::Impact(effect))
+    shot.animate(ShotAnimation::Impact(effect), sim_world)
 }
 
-fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) -> ShotEnd {
+fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crate::World) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
         A_UNIT_ROTTING => {
-            shot.animate(ShotAnimation::Rotting);
+            shot.animate(ShotAnimation::Rotting, sim_world);
         }
         A_HIT_TARGET => {
-            let current = hit(shot, initial, start.impact);
+            let current = hit(shot, initial, start.impact, sim_world);
             if current.unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
-                shot.unload(x as i32, y as i32);
+                shot.unload(x as i32, y as i32, sim_world);
                 // CargoLoss reads the live tail after unloading and stops on an empty hold.
-                shot.kill_cargo();
+                shot.kill_cargo(sim_world);
             } else {
-                shot.fire();
+                shot.fire(sim_world);
             }
-            let goal = shot.settle_projectile();
+            let goal = shot.settle_projectile(sim_world);
             let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
-            shot.start_action(action);
-            shot.action_changed();
-            shot.create_remains();
+            shot.start_action(action, sim_world);
+            shot.action_changed(sim_world);
+            shot.create_remains(sim_world);
         }
         A_SELECT_NEW_TARGET => {
             let target = start.target;
             if target.health < 1 {
-                shot.attack_ground(target.tile);
+                shot.attack_ground(target.tile, sim_world);
             } else {
-                shot.retarget(target.goal, target.container);
+                shot.retarget(target.goal, target.container, sim_world);
             }
         }
-        _ => shot.base_action(),
+        _ => shot.base_action(sim_world),
     }
     ShotEnd::Action
 }
 
-fn missile_action(shot: &mut Shot<'_>, start: ShotStart) -> ShotEnd {
+fn missile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crate::World) -> ShotEnd {
     let initial = start.flight;
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
-            shot.switch_to_ground(start.target.goal);
-            shot.start_action(A_ADVANCE);
-            shot.action_changed();
+            shot.switch_to_ground(start.target.goal, sim_world);
+            shot.start_action(A_ADVANCE, sim_world);
+            shot.action_changed(sim_world);
         }
         A_HIT_TARGET => {
-            let mut current = hit(shot, initial, start.impact);
+            let mut current = hit(shot, initial, start.impact, sim_world);
             if current.health > 0 {
-                shot.fire();
-                current = shot.flight();
+                shot.fire(sim_world);
+                current = shot.flight(sim_world);
             }
             if current.goal == GOAL_ATTACK_UNIT
                 || (current.unit_type == TYPE_ICBM && current.goal == GOAL_ATTACK_GROUND)
             {
-                shot.start_action(A_DEAD);
-                shot.action_changed();
+                shot.start_action(A_DEAD, sim_world);
+                shot.action_changed(sim_world);
                 return ShotEnd::Retire;
             }
         }
         A_SELECT_NEW_TARGET => {
             let target = start.target;
             if target.health < 1 {
-                shot.start_action(A_DYING);
-                shot.action_changed();
+                shot.start_action(A_DYING, sim_world);
+                shot.action_changed(sim_world);
             } else {
-                shot.retarget(target.goal, target.container);
+                shot.retarget(target.goal, target.container, sim_world);
             }
         }
-        _ => shot.base_action(),
+        _ => shot.base_action(sim_world),
     }
     ShotEnd::Action
 }
@@ -212,15 +212,15 @@ pub(super) enum ShotEnd {
     Motion(FlightTimer),
 }
 
-fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer) -> ShotEnd {
+fn advance(shot: &mut Shot<'_>, tile_x: i32, timer: FlightTimer, sim_world: &mut crate::World) -> ShotEnd {
     if tile_x != OFF_MAP {
-        shot.step_physics();
+        shot.step_physics(sim_world);
     }
     if matches!(timer, FlightTimer::Projectile) {
-        shot.orbitals();
+        shot.orbitals(sim_world);
     }
-    shot.effects();
-    shot.refresh_sound();
+    shot.effects(sim_world);
+    shot.refresh_sound(sim_world);
     ShotEnd::Motion(timer)
 }
 
@@ -365,15 +365,18 @@ pub(crate) mod game {
             unit: u64,
             entry: &ActionEntry,
             kind: Action,
+            sim_world: &mut crate::World,
         ) {
             let (capture, outer) = scope.shot(false);
             let mut shot = Shot { owner, unit, class, capture, action: Some(entry) };
             let (func, end) = match kind {
-                Action::Missile => (EE_COMBAT_SO_MISSILE_ACTION, missile_action(&mut shot, self.start)),
-                Action::Projectile => (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start)),
+                Action::Missile => (EE_COMBAT_SO_MISSILE_ACTION, missile_action(&mut shot, self.start, sim_world)),
+                Action::Projectile => {
+                    (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start, sim_world))
+                }
             };
             let recording = if outer { entry.capture.as_deref() } else { None };
-            finish(&shot, end, recording, func, self.before);
+            finish(&shot, end, recording, func, self.before, sim_world);
         }
     }
 
@@ -385,16 +388,17 @@ pub(crate) mod game {
             unit: u64,
             recording: Option<&crate::app::capture::Recording>,
             timer: FlightTimer,
+            sim_world: &mut crate::World,
         ) {
             let (capture, _) = CaptureScope::default().shot(true);
             let mut shot = Shot { owner, unit, class, capture, action: None };
-            let end = advance(&mut shot, self.tile_x, timer);
+            let end = advance(&mut shot, self.tile_x, timer, sim_world);
             let func = match timer {
                 FlightTimer::Missile => EE_COMBAT_SO_MISSILE_UPDATE,
                 FlightTimer::Torpedo => EE_COMBAT_SO_TORPEDO_UPDATE,
                 FlightTimer::Projectile => EE_COMBAT_SO_PROJECTILE_UPDATE,
             };
-            finish(&shot, end, recording, func, self.before);
+            finish(&shot, end, recording, func, self.before, sim_world);
         }
     }
 
@@ -404,15 +408,16 @@ pub(crate) mod game {
         recording: Option<&crate::app::capture::Recording>,
         func: u32,
         before: u32,
+        sim_world: &mut crate::World,
     ) {
         use crate::combat::capture_units::game::ShotCapture;
-        let sample = shot.finish(end, recording.is_some());
+        let sample = shot.finish(end, recording.is_some(), sim_world);
         if let Some(transform) = sample.water {
-            shot.water_plane(transform);
+            shot.water_plane(transform, sim_world);
         }
         if let Some(recording) = recording {
             let capture = ShotCapture { func, unit: shot.unit, before };
-            capture.commit(shot.owner, recording, sample.facts);
+            capture.commit(shot.owner, recording, sample.facts, sim_world);
         }
     }
 }

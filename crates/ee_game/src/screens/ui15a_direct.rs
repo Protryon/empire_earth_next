@@ -77,9 +77,9 @@ use crate::campaign_host::editor_campaign;
 // ---- hot keys (EEScreens.cpp)
 
 /// Resolve the aircraft target under the viewport centre.
-pub(crate) fn hk_location_at() -> bool {
+pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
     let center = viewport_center();
-    let map = crate::gamecpp::records::world_rts().mMap.cast();
+    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap.cast();
     let mut point = geometry::HOT_KEY_TARGET.get();
     let tile = crate::gamecpp::map_more::ee_gamecpp_mx_location_at(map, &center, &mut point, true);
     geometry::HOT_KEY_TARGET.set(point);
@@ -87,24 +87,24 @@ pub(crate) fn hk_location_at() -> bool {
 }
 
 /// `ee_gamecpp_map_tile_at(gWorld.mMap, (gU4E8F08.GetXCenter(), GetYCenter()), inX, inY)`.
-pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
+pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
     let center = viewport_center();
-    let map = crate::gamecpp::records::world_rts().mMap.cast();
+    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap.cast();
     crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &center, x.0, y.0);
 }
 
 // ---- campaign editor (EEScreens.cpp)
 
 /// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
-pub(crate) fn cem_load(file: EeScreensShimText) -> u32 {
+pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_load(editor_campaign(), file.bytes(), err as usize, true) as u32
+    crate::campaign::campaign_load(editor_campaign(), file.bytes(), err as usize, true, sim_world) as u32
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
-pub(crate) fn cem_save() -> u32 {
+pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_save(editor_campaign(), err as usize) as u32
+    crate::campaign::campaign_save(editor_campaign(), err as usize, sim_world) as u32
 }
 
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
@@ -209,10 +209,10 @@ pub(crate) fn open_civ_builder() {
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
 
 /// `gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions()`.
-pub(crate) fn options_from_last_game() {
-    let dst = r::lobby_options_ptr();
+pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
+    let dst = r::lobby_options_ptr(&sim_world.shared);
     let src = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    options::assign(r::user_interface().owner, dst, src);
+    options::assign(r::user_interface().owner, dst, src, sim_world);
 }
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
@@ -257,16 +257,16 @@ pub(crate) fn player_event_new() -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new(EE_SCREENS_GA_PLAYER_EVENT) as usize
 }
 
-pub(crate) fn new_local_server() {
-    crate::gamecpp::h(crate::gamecpp::O::EntryNewServer, 0, &[]);
+pub(crate) fn new_local_server(owner: &'static crate::sim_world::WorldCell) {
+    crate::gamecpp::entry_new_server(owner);
 }
 
-pub(crate) fn new_client() {
-    crate::gamecpp::h(crate::gamecpp::O::EntryNewClient, 0, &[]);
+pub(crate) fn new_client(owner: &'static crate::sim_world::WorldCell) {
+    crate::gamecpp::entry_new_client(owner);
 }
 
-pub(crate) fn uim_delete_form(form: usize) {
-    crate::screens::ui_make::drop_form(ptr::<c_void>(form));
+pub(crate) fn uim_delete_form(form: usize, sim_world: &mut ee_sim::World) {
+    crate::screens::ui_make::drop_form(ptr::<c_void>(form), sim_world);
 }
 
 /// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
@@ -276,15 +276,16 @@ pub(crate) fn preview_wall_rust(
     tiles: &[[i32; 2]],
     technology: i32,
     player: i32,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     let mut corners = vec![0 as i32; long_tiles.len()];
-    let world = r::world_rts();
+    let world = r::world_rts(&sim_world.shared);
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners);
+    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -292,6 +293,7 @@ pub(crate) fn preview_wall_rust(
         i64::from(technology),
         world_player as usize as u64,
         0.0,
+        sim_world,
     );
 }
 
@@ -334,19 +336,19 @@ pub(crate) fn mf_tiles_add() {
     MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
 }
 
-pub(crate) fn mf_preview_wall_call(rec: &FormCallHead) {
+pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
-pub(crate) fn mf_preview_wall_form(rec: &FormCallHead) {
+pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let form = rec.o.mForm;
     let Some(wall) = super::main_form_fields::wall(form as usize).map(|p| p.snapshot()) else { return };
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(owner, session, &tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
 fn copy_intro_media(media: [Vec<u8>; 7]) {
@@ -365,8 +367,14 @@ pub(crate) fn intro_media_from_header(header: usize) {
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
-pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) {
-    cheats::parse(text.bytes(), code.0, parameter.0);
+pub(crate) fn parse_cheat(
+    text: EeScreensShimText,
+    code: EeScreensShimLongOut,
+    parameter: EeScreensShimLongOut,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
+    cheats::parse(owner, text.bytes(), code.0, parameter.0, sim_world);
 }
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
@@ -391,10 +399,10 @@ pub(crate) fn rc_si_post_load() {
 }
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
-pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
+pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let err = str_direct::scratch_handle(S::kScratchCampaignError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false)
+    crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false, sim_world)
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -432,29 +440,26 @@ pub(crate) fn tt_adapters_protocol() {
 }
 
 /// `ee_gamecpp_world_move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
-pub(crate) fn world_move_player_to_editor() {
+pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = super::ui_objects::ui().expect("active UI").owner;
-    let slot = crate::gamecpp::records::player_rts(es_direct::current_player()).mSlot;
+    let slot = crate::gamecpp::records::player_rts(es_direct::current_player(sim_world), sim_world).mSlot;
     let addr = server_direct::local_address(slots::SHIM_PROTOCOL.get());
-    crate::gamecpp::world::ee_gamecpp_world_move_to_slot(owner, 0xfe, slot, 1, ptr::<c_void>(addr as usize));
+    crate::gamecpp::world::ee_gamecpp_world_move_to_slot(owner, 0xfe, slot, 1, ptr::<c_void>(addr as usize), sim_world);
 }
 
 /// The unit shown in the command panel.
-pub(crate) fn main_group_selected_unit() -> usize {
+pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> usize {
     let group = super::main_form_fields::main_group_key(super::ui_objects::main_game_form() as usize);
-    crate::sim_world::WorldScope::with_current(|scope| {
-        super::main_group::selected_unit(&mut super::main_group_ffi::Panel { group, scope })
-    }) as usize
+    super::main_group::selected_unit(&mut super::main_group_ffi::Panel { group }, sim_world) as usize
 }
 
 /// The group selected after posting takes the menu's initial reference.
-pub(crate) fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) {
+pub(crate) fn selected_group_take_formation(
+    formation: ee_sim::formations::units::Formation,
+    sim_world: &mut ee_sim::World,
+) {
     use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
-    set_player_formation_in(
-        &ee_sim::units::group_host::GameGroups::for_owner(ui15_owner()),
-        es_direct::current_player() as u64,
-        FormationOrder::Menu(formation),
-    );
+    set_player_formation_in(es_direct::current_player(sim_world) as u64, FormationOrder::Menu(formation), sim_world);
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
@@ -463,31 +468,41 @@ type OptionsSlot = Object<core::mem::MaybeUninit<GameOptionsM>>;
 static LOBBY_OPTIONS: OptionsSlot = Object::new();
 static CURRENT_OPTIONS: OptionsSlot = Object::new();
 
-fn options_slot(slot: &OptionsSlot) -> usize {
+fn options_slot(slot: &OptionsSlot, sim_world: &ee_sim::World) -> usize {
     slot.get(|| {
         let mut storage = Box::<GameOptionsM>::new_zeroed();
-        options::construct_in_place(storage.as_mut_ptr() as usize);
+        options::construct_in_place(storage.as_mut_ptr() as usize, sim_world);
         storage
     }) as usize
 }
 
 /// `EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions`.
-pub(crate) fn lobby_copy_new() {
+pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = Box::into_raw(Box::new(core::mem::MaybeUninit::<GameOptionsM>::zeroed())) as usize;
-    options::construct_in_place(p);
+    options::construct_in_place(p, sim_world);
     slots::LOBBY_COPY.set(p);
 }
 
-pub(crate) fn lobby_copy_from_options() {
-    options::assign(r::user_interface().owner, es_direct::lobby_copy(), r::lobby_options_ptr());
+pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
+    options::assign(
+        r::user_interface().owner,
+        es_direct::lobby_copy(),
+        r::lobby_options_ptr(&sim_world.shared),
+        sim_world,
+    );
 }
 
 pub(crate) fn lobby_copy_clear_load_type() {
     crate::gamecpp::records::edit_options(es_direct::lobby_copy(), |r| r.mLoadType = 0);
 }
 
-pub(crate) fn options_from_lobby_copy() {
-    options::assign(r::user_interface().owner, r::lobby_options_ptr(), es_direct::lobby_copy());
+pub(crate) fn options_from_lobby_copy(sim_world: &ee_sim::World) {
+    options::assign(
+        r::user_interface().owner,
+        r::lobby_options_ptr(&sim_world.shared),
+        es_direct::lobby_copy(),
+        sim_world,
+    );
 }
 
 pub(crate) fn lobby_header_options(header: usize) -> usize {
@@ -508,35 +523,47 @@ pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimTex
     open_into(file, directory, &slots::LL_CHECK)
 }
 
-pub(crate) fn ll_options_from_header(header: usize) {
-    options::assign(r::user_interface().owner, options_slot(&LOBBY_OPTIONS), persist_parts::hdr_options(header));
+pub(crate) fn ll_options_from_header(header: usize, sim_world: &ee_sim::World) {
+    options::assign(
+        r::user_interface().owner,
+        options_slot(&LOBBY_OPTIONS, sim_world),
+        persist_parts::hdr_options(header),
+        sim_world,
+    );
 }
 
 fn header_max_players(header: usize) -> i32 {
     persist_parts::with_header(header, |f| f.mNumPlayers).wrapping_sub(1) as i32
 }
 
-pub(crate) fn ll_check_start(header: usize) -> bool {
+pub(crate) fn ll_check_start(header: usize, sim_world: &ee_sim::World) -> bool {
     persist_save::ee_gamecpp_ps_check_saved_options(
-        options_slot(&LOBBY_OPTIONS) as *mut c_void,
-        r::lobby_options_ptr() as *mut c_void,
+        options_slot(&LOBBY_OPTIONS, sim_world) as *mut c_void,
+        r::lobby_options_ptr(&sim_world.shared) as *mut c_void,
         true,
         header_max_players(header),
     )
 }
 
-pub(crate) fn ll_current_from_game() {
-    options::assign(r::user_interface().owner, options_slot(&CURRENT_OPTIONS), r::lobby_options_ptr());
+pub(crate) fn ll_current_from_game(sim_world: &ee_sim::World) {
+    options::assign(
+        r::user_interface().owner,
+        options_slot(&CURRENT_OPTIONS, sim_world),
+        r::lobby_options_ptr(&sim_world.shared),
+        sim_world,
+    );
 }
 
-pub(crate) fn ll_current_load_type(load_type: u32) {
-    crate::gamecpp::records::edit_options(options_slot(&CURRENT_OPTIONS) as usize, |r| r.mLoadType = load_type);
+pub(crate) fn ll_current_load_type(load_type: u32, sim_world: &ee_sim::World) {
+    crate::gamecpp::records::edit_options(options_slot(&CURRENT_OPTIONS, sim_world) as usize, |r| {
+        r.mLoadType = load_type
+    });
 }
 
-pub(crate) fn ll_check_load(header: usize) -> bool {
+pub(crate) fn ll_check_load(header: usize, sim_world: &ee_sim::World) -> bool {
     persist_save::ee_gamecpp_ps_check_saved_options(
-        options_slot(&LOBBY_OPTIONS) as *mut c_void,
-        options_slot(&CURRENT_OPTIONS) as *mut c_void,
+        options_slot(&LOBBY_OPTIONS, sim_world) as *mut c_void,
+        options_slot(&CURRENT_OPTIONS, sim_world) as *mut c_void,
         false,
         header_max_players(header),
     )
@@ -556,25 +583,25 @@ pub(crate) fn disp_game_size(
 }
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
-pub(crate) fn sc_hk_reset_saved() {
-    ui15_owner().update(std::panic::Location::caller(), ee_sim::units::player_stats::record_hotkey);
+pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
+    ee_sim::units::player_stats::record_hotkey(sim_world);
 }
 
 /// `MGF(form)->SetUIState(state)`.
-pub(crate) fn sc_mg_set_ui_state(form: usize, state: i32) {
-    main_form_ffi::set_ui_state_of(ptr::<c_void>(form as usize), state as i32 as i64);
+pub(crate) fn sc_mg_set_ui_state(form: usize, state: i32, sim_world: &mut ee_sim::World) {
+    main_form_ffi::set_ui_state_of(ptr::<c_void>(form as usize), state as i32 as i64, sim_world);
 }
 
 /// `MGF(form)->SetEntityGroup(group)`.
-pub(crate) fn sc_mg_entity_group(form: usize, group: u32) {
-    super::ui14a_direct::with_form_call(ptr(form), |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64);
+pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim::World) {
+    super::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), ptr(form), |call| {
+        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64, sim_world);
     });
 }
 
 /// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
-pub(crate) fn sc_unit_next(unit: usize) -> usize {
-    r::unit_tile_next(unit)
+pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
+    r::unit_tile_next(unit, sim_world)
 }
 
 const SCREENS_AXES: [u32; 4] =
@@ -594,23 +621,25 @@ pub(crate) fn sc_mouse_entity_normalized() -> i64 {
     i64::from(SCREEN_AXIS.normalized_value())
 }
 
-fn dsu_model_sound(second: bool, index: usize) {
+fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::DSU_UNIT.get();
-    let model = r::try_with_unit_class(r::complex_of(unit), |class| class.links.mModel.as_ptr() as usize).unwrap_or(0);
+    let model =
+        r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.as_ptr() as usize, sim_world)
+            .unwrap_or(0);
     slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
 }
 
-pub(crate) fn sc_dsu_sound7() {
-    dsu_model_sound(false, 0);
+pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
+    dsu_model_sound(false, 0, sim_world);
 }
-pub(crate) fn sc_dsu_sound8() {
-    dsu_model_sound(true, 0);
+pub(crate) fn sc_dsu_sound8(sim_world: &ee_sim::World) {
+    dsu_model_sound(true, 0, sim_world);
 }
-pub(crate) fn sc_dsu_sound9() {
-    dsu_model_sound(false, 13);
+pub(crate) fn sc_dsu_sound9(sim_world: &ee_sim::World) {
+    dsu_model_sound(false, 13, sim_world);
 }
-pub(crate) fn sc_dsu_sound10() {
-    dsu_model_sound(true, 13);
+pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
+    dsu_model_sound(true, 13, sim_world);
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
@@ -619,20 +648,20 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 }
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
-pub(crate) fn tp_pgs_campaign_load() -> u32 {
+pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
     let file = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchPgsFileName));
     let name = file.as_cstr().to_bytes().to_vec();
     let err = str_direct::scratch_handle(S::kScratchPgsError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false) as u32
+    crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
 }
 
-pub(crate) fn tt_cs_progress_load() -> i64 {
+pub(crate) fn tt_cs_progress_load(sim_world: &mut ee_sim::World) -> i64 {
     let mut name = Vec::new();
     es_direct::gt_campaign_name(EeScreensShimOut::of(&mut name));
     let checksum = es_direct::gv_campaign_checksum();
     // The load can reenter the UI. Release the lock before invoking the archive host.
     let mut progress = fs_direct::TEXT_PROGRESS.lock().unwrap().take().expect("live campaign progress");
-    let result = progress.load(b"default", &name, checksum, false);
+    let result = progress.load(b"default", &name, checksum, false, sim_world);
     *fs_direct::TEXT_PROGRESS.lock().unwrap() = Some(progress);
     result as i64
 }
@@ -656,9 +685,9 @@ pub(crate) fn ui_close_form(form: Cpp) {
 }
 
 /// `(new EESEARust(kind, NULL, args[0..4]))->Dereference()`.
-fn sea_new_and_release(kind: u32, args: [i32; 4]) {
-    let action = sys::ee_screenscpp_sea_new(kind, 0, args);
-    crate::gamecpp::game_actions_cpp_host::release(action);
+fn sea_new_and_release(kind: u32, args: [i32; 4], sim_world: &mut ee_sim::World) {
+    let action = sys::ee_screenscpp_sea_new(kind, 0, args, sim_world);
+    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
 }
 
 /// Live camera bounds in editor coordinate order.
@@ -679,17 +708,17 @@ pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, botto
     });
 }
 
-pub(crate) fn copy_first_player_to_all() {
-    se_player_call(|tab, h| tab.copy_first_to_all(h));
+pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
+    se_player_call(|tab, h| tab.copy_first_to_all(h, sim_world));
 }
 
-pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
-    se_player_call(|tab, h| tab.select_page(h, page));
+pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
+    se_player_call(|tab, h| tab.select_page(h, page, sim_world));
 }
 
-pub(crate) fn choose_player_count(line: usize) {
+pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
     if line < 15 {
-        se_player_call(|tab, h| tab.choose_count(h, line as u32 + 2));
+        se_player_call(|tab, h| tab.choose_count(h, line as u32 + 2, sim_world));
     }
 }
 
@@ -704,8 +733,8 @@ fn se_player_call(
 
 // ---- icon bar shims
 
-pub(crate) fn ib_queued_goal(unit: usize, goal: u64) -> bool {
-    ee_sim::units::goals::queued_goal_in(crate::sim_world::cell(), unit as u64, goal as u32 as usize) != 0
+pub(crate) fn ib_queued_goal(unit: usize, goal: u64, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::goals::queued_goal_in(unit as u64, goal as u32 as usize, sim_world) != 0
 }
 
 pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
@@ -720,8 +749,8 @@ pub(crate) fn shim_tile_height() -> f32 {
     geometry::PICK_HEIGHT.get().unwrap_or_default()
 }
 
-pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32) -> bool {
-    let map = crate::gamecpp::records::world_rts().mMap as usize;
+pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
+    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
     let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64);
     if tile == 0 {
         return false;
@@ -731,7 +760,11 @@ pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32) -> bool {
 }
 
 /// Resolve the live list on every repeat so the previous transfer can change its selection.
-pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players::TechArrow) {
+pub(crate) fn move_technology(
+    form: usize,
+    arrow: crate::screens::editor_players::TechArrow,
+    sim_world: &mut ee_sim::World,
+) {
     let from_enabled = arrow.moves_from_enabled();
     let Some((lists, owner, _, _)) = crate::screens::editor_form_ffi::technologies(form) else { return };
     let list = &lists[usize::from(!from_enabled)];
@@ -743,20 +776,21 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
         sea_new_and_release(
             crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE,
             [first, last, player + 1, i32::from(from_enabled)],
+            sim_world,
         );
     }
 }
 
-pub(crate) fn sh_tree_mark_player(tree: usize) {
+pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
-    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex) as u32;
+    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex, sim_world) as u32;
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
-pub(crate) fn remove_cargo(shell: usize) {
+pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
     let cargo = crate::screens::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
-        sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id as i32, 0, 0, 0]);
+        sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id as i32, 0, 0, 0], sim_world);
     }
 }
 
@@ -777,20 +811,19 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
     super::editor_form_ffi::selected_unit_count()
 }
 
-pub(crate) fn sh_editor_selected(index: u32) -> usize {
-    super::editor_form_ffi::selected_unit(index)
+pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize {
+    super::editor_form_ffi::selected_unit(index, sim_world)
 }
 
-pub(crate) fn sh_tr_from_unit(unit: usize) {
-    let owner = super::editor_form_ffi::editor_owner(0).unwrap_or_else(ui15_owner);
-    let loc = r::complex_location_in(owner, unit);
+pub(crate) fn sh_tr_from_unit(unit: usize, sim_world: &ee_sim::World) {
+    let loc = r::complex_location_in(unit, sim_world);
     *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
 }
 
-pub(crate) fn sh_tr_to_unit(unit: usize) {
-    let cx = r::complex_ptr(unit);
+pub(crate) fn sh_tr_to_unit(unit: usize, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
+    let cx = r::complex_ptr(unit, sim_world);
     let m = PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).m;
-    ee_sim::units::u12a_small::game::set_transformation_of(crate::sim_world::cell(), cx as usize as u64, &m, true);
+    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as usize as u64, &m, true, sim_world);
 }
 
 const SH_KEYS: [u32; 3] = [
@@ -824,52 +857,65 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     geometry::SCREEN_LINE.set(line);
 }
 
-fn ui15_owner() -> &'static crate::sim_world::WorldCell {
-    crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell)
-}
-
-pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
-    let fields = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit as usize), |world, u| {
-        let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-        Some(world.class(upgrade.class_id()?)?.fields)
-    })?;
+pub(crate) fn improvement_name(unit: i64, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+    let fields = r::read_unit_in(
+        r::UnitKey::Handle(unit as usize),
+        |world, u| {
+            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(world.class(upgrade.class_id()?)?.fields)
+        },
+        sim_world,
+    )?;
     ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
 }
 
-pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32) -> String {
-    r::read_unit_in(ui15_owner(), unit, |world, u| {
-        let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-        let class = world.class(up.class_id()?)?;
-        let table = class.links.mImprovements;
-        let table = (!table.is_null()).then(|| r::ref_of(table.as_ptr()));
-        Some(ee_sim::units::improve::ee_units_improve_gain_records(
-            &class.fields,
-            table,
-            &up.fields,
-            up.levels(),
-            level,
-            attr,
-        ))
-    })
+pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
+    r::read_unit_in(
+        unit,
+        |world, u| {
+            let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let class = world.class(up.class_id()?)?;
+            let table = class.links.mImprovements;
+            let table = (!table.is_null()).then(|| r::ref_of(table.as_ptr()));
+            Some(ee_sim::units::improve::ee_units_improve_gain_records(
+                &class.fields,
+                table,
+                &up.fields,
+                up.levels(),
+                level,
+                attr,
+            ))
+        },
+        sim_world,
+    )
     .map(|gain| format!(" + {gain}"))
     .unwrap_or_default()
 }
 
-pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool) {
+pub(crate) fn begin_improvement(
+    owner: &'static crate::sim_world::WorldCell,
+    unit: i64,
+    attribute: i32,
+    buy: bool,
+    game: bool,
+    sim_world: &mut ee_sim::World,
+) {
     let action =
         crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE);
     crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
+        owner,
         &mut action.fields(),
         unit as usize,
         attribute,
         buy,
         game,
+        sim_world,
     );
 }
 
-pub(crate) fn delete_unit(unit: usize) {
-    let id = crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID) as i32;
-    sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0]);
+pub(crate) fn delete_unit(unit: usize, sim_world: &mut ee_sim::World) {
+    let id = crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world) as i32;
+    sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0], sim_world);
 }
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
@@ -885,11 +931,15 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
         model
     })
 }
-pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
-    r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, u| {
-        let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-        upgrade.levels().get(kind as i32 as usize).copied()
-    })
+pub(crate) fn pt_improvement_level(unit: usize, kind: i64, sim_world: &ee_sim::World) -> i64 {
+    r::read_unit_in(
+        r::UnitKey::Handle(unit),
+        |world, u| {
+            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            upgrade.levels().get(kind as i32 as usize).copied()
+        },
+        sim_world,
+    )
     .map_or(0, i64::from)
 }
 
@@ -905,90 +955,116 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
     ee_data::tables::world_entry_or_default(row).mLongValue2 as u32 as i64
 }
 
-pub(crate) fn pt_total_cost(unit: usize) -> i64 {
-    r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, u| {
-        Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64)
-    })
+pub(crate) fn pt_total_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
+    r::read_unit_in(
+        r::UnitKey::Handle(unit),
+        |world, u| Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64),
+        sim_world,
+    )
     .unwrap_or_default()
 }
 
-pub(crate) fn portrait_unit_building(unit: usize) -> bool {
-    let uc = r::unit_class_in(ui15_owner(), unit);
-    let cat = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mCategory) as usize;
+pub(crate) fn portrait_unit_building(unit: usize, sim_world: &ee_sim::World) -> bool {
+    let uc = r::unit_class_in(unit, sim_world);
+    let cat = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mCategory, sim_world) as usize;
     ee_sim::units::cls_dispatch::is_building(cat)
 }
 
-pub(crate) fn portrait_improvement_name(u: usize) {
-    let name = super::hud_views::unit_owner(r::UnitKey::Handle(u), |w, unit, owner| {
-        let stats = w.upgrade(unit.unit.mStats?.raw() as u64)?;
-        let base = w.class(stats.class_id()?)?;
-        let kind = w.class(unit.unit.mUnitClass?)?.fields.mUnitType;
-        let improvement = owner.player().fields.mQueued.first_improvement(kind);
-        ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
-    });
+pub(crate) fn portrait_improvement_name(u: usize, sim_world: &ee_sim::World) {
+    let name = super::hud_views::unit_owner(
+        r::UnitKey::Handle(u),
+        |w, unit, owner| {
+            let stats = w.upgrade(unit.unit.mStats?.raw() as u64)?;
+            let base = w.class(stats.class_id()?)?;
+            let kind = w.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+            let improvement = owner.player().fields.mQueued.first_improvement(kind);
+            ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
+        },
+        sim_world,
+    );
     if let Some(name) = name {
         str_direct::assign_shim_text(str_direct::scratch(S::kScratchPTName), EeScreensShimText::of(&name));
     }
 }
 
-pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
+pub(super) fn select_visible_type(
+    owner: &'static crate::sim_world::WorldCell,
+    lasso: &mut super::game_actions::EeScreensGaFields,
+    unit: usize,
+    mode: i64,
+    sim_world: &mut ee_sim::World,
+) {
     let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
-    let Some((unit_type, unit_id)) = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, unit| {
-        let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
-        Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
-    }) else {
+    let Some((unit_type, unit_id)) = r::read_unit_in(
+        r::UnitKey::Handle(unit),
+        |world, unit| {
+            let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+            Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
+        },
+        sim_world,
+    ) else {
         return;
     };
-    crate::screens::game_actions_ffi::ee_screens_ga_select_units(lasso, &rect, mode as i32, unit_type, unit_id);
+    crate::screens::game_actions_ffi::ee_screens_ga_select_units(
+        owner,
+        lasso,
+        &rect,
+        mode as i32,
+        unit_type,
+        unit_id,
+        sim_world,
+    );
 }
 
-pub(super) fn selection_point(p: Ge2DPoint) {
-    let (_, _, point) = super::uit_pick::ground_point(p, false);
+pub(super) fn selection_point(p: Ge2DPoint, sim_world: &ee_sim::World) {
+    let (_, _, point) = super::uit_pick::ground_point(p, false, sim_world);
     geometry::UNIT_POINT.set(point);
 }
 
-pub(crate) fn uh_point(x: f32, y: f32) -> bool {
-    let (found, _, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true);
+pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+    let (found, _, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true, sim_world);
     geometry::UNIT_POINT.set(point);
     found
 }
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
-fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>) -> bool {
-    let Some(owner) = ctx.owner else { return false };
-    owner
-        .inspect(std::panic::Location::caller(), |world| {
-            let group = crate::gamecpp::message::group(ctx.group as usize);
-            let selected = *ee_sim::units::group_obj::members(world, group).get(index as usize)?;
-            let units = world.units();
-            let unit = units.get_by_handle(selected)?;
-            let mut attacker = units.get(unit.unit.mComplexUnit?)?;
-            if let Some(index) = cargo {
-                attacker = units.get(attacker.complex.mCargo.get(index as usize).copied().flatten()?)?;
-            }
-            let target = units.get_by_handle(ctx.target as usize as u64)?;
-            let class = world.class(target.unit.mUnitClass?)?;
-            let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
-            Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
-        })
-        .unwrap_or(false)
+fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world: &ee_sim::World) -> bool {
+    (|world: &ee_sim::World| {
+        let group = crate::gamecpp::message::group(ctx.group as usize);
+        let selected = *ee_sim::units::group_obj::members(world, group).get(index as usize)?;
+        let units = world.units();
+        let unit = units.get_by_handle(selected)?;
+        let mut attacker = units.get(unit.unit.mComplexUnit?)?;
+        if let Some(index) = cargo {
+            attacker = units.get(attacker.complex.mCargo.get(index as usize).copied().flatten()?)?;
+        }
+        let target = units.get_by_handle(ctx.target as usize as u64)?;
+        let class = world.class(target.unit.mUnitClass?)?;
+        let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
+        Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
+    })(sim_world)
+    .unwrap_or(false)
 }
 
 /// Copy the two cursor properties while the target's graphic object is live.
 /// A missing model has no aim point.
-fn cursor_model(ctx: &CursorRead) -> Option<Ge3DPoint> {
+fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target as usize;
-    let object = crate::gamecpp::gameops_direct::un_get_model(target, &[], &[]) as usize;
+    let object = crate::gamecpp::gameops_direct::un_get_model(target, &[], &[], sim_world) as usize;
     crate::preload_media::graphic_default_point(object)
 }
 
-pub(crate) fn cur_t_has_model(ctx: &CursorRead) -> bool {
-    cursor_model(ctx).is_some()
+pub(crate) fn cur_t_has_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
+    cursor_model(ctx, sim_world).is_some()
 }
 
-pub(crate) fn cur_t_default_point(ctx: &CursorRead, point: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let p = cursor_model(ctx).unwrap_or_default();
+pub(crate) fn cur_t_default_point(
+    ctx: &CursorRead,
+    point: crate::screens::game_cpp::EeScreensShimF32Out,
+    sim_world: &ee_sim::World,
+) {
+    let p = cursor_model(ctx, sim_world).unwrap_or_default();
     *point.0 = [p.x, p.y, p.z];
 }
 
@@ -998,168 +1074,202 @@ pub(crate) fn cur_t_place(
     y: f32,
     z: f32,
     aim: crate::screens::game_cpp::EeScreensShimF32Out,
+    sim_world: &ee_sim::World,
 ) {
     let target = ctx.target as u64;
-    let owner = match ctx.owner {
-        Some(owner) => owner,
-        None => ui15_owner(),
-    };
-    let loc = r::complex_location_in(owner, target as usize);
+    let loc = r::complex_location_in(target as usize, sim_world);
     let p = loc.apply_point(Ge3DPoint { x, y, z });
     *aim.0 = [p.x, p.y, p.z];
 }
 
-pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
-    let Some(owner) = ctx.owner else { return false };
+pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::World) -> bool {
     let group = crate::gamecpp::message::group(ctx.group as usize);
     let target = ctx.target as usize;
-    r::read_unit_in(owner, r::UnitKey::Handle(target), |world, unit| {
-        let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
-        let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
-        Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target as u64), tile, (false, false)).is_some())
-    })
+    r::read_unit_in(
+        r::UnitKey::Handle(target),
+        |world, unit| {
+            let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
+            let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
+            Some(
+                ee_sim::units::eu_body::gather_class_in(world, (worker, target as u64), tile, (false, false)).is_some(),
+            )
+        },
+        sim_world,
+    )
     .expect("live unit")
 }
 
-pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
+pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
     let grp = ctx.group as usize;
-    let target_cx = r::complex_ptr(ctx.target as usize);
+    let target_cx = r::complex_ptr(ctx.target as usize, sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
-    let u = crate::gamecpp::message::group_unit(owner, grp, index as i32) as *mut c_void;
+    let u = crate::gamecpp::message::group_unit(owner, grp, index as i32, sim_world) as *mut c_void;
     let mut shielded = super::obj_direct::cur_shielded();
-    let result = sys::ee_units_ucp_can_convert(owner, u, target_cx, &mut shielded);
+    let result = sys::ee_units_ucp_can_convert(owner, u, target_cx, &mut shielded, sim_world);
     super::obj_direct::cur_set_shielded(shielded);
     result
 }
 
-pub(crate) fn cur_seen(ctx: &CursorRead) -> bool {
+pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     ctx.owner.is_some_and(|owner| {
-        ee_sim::combat::cg_query::is_seen_by_for(owner, ctx.target as usize as u64, ctx.player as usize as u64, true)
+        ee_sim::combat::cg_query::is_seen_by_for(
+            owner,
+            ctx.target as usize as u64,
+            ctx.player as usize as u64,
+            true,
+            sim_world,
+        )
     })
 }
 
-pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
-    let target_cx = r::complex_of(ctx.target as usize) as u64;
-    ctx.owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, ctx.first as usize as u64, target_cx) != 0)
+pub(crate) fn cur_can_heal(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
+    let target_cx = r::complex_of(ctx.target as usize, sim_world) as u64;
+    ctx.owner
+        .is_some_and(|owner| sys::ee_units_lf_can_heal(owner, ctx.first as usize as u64, target_cx, sim_world) != 0)
 }
 
-pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool {
-    can_attack_class(ctx, index, None)
+pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
+    can_attack_class(ctx, index, None, sim_world)
 }
 
-pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> bool {
-    can_attack_class(ctx, index, Some(cargo))
+pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32, sim_world: &ee_sim::World) -> bool {
+    can_attack_class(ctx, index, Some(cargo), sim_world)
 }
 
 // ---- Batch 2: MainGame shims (mf_*, mff_*, md_*, mfb_*, gate/mouse/bitmap)
 
-pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
-    let picked = r::unit_handle_opt(call.o.mPicked) as u64;
-    let player = es_direct::current_player() as u64;
+pub(crate) fn picked_seen_by_current(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
+    let picked = r::unit_handle_opt(call.o.mPicked, sim_world) as u64;
+    let player = es_direct::current_player(sim_world) as u64;
     call.owner
         .or(call.scope.owner)
-        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, picked, player, true))
+        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, picked, player, true, sim_world))
 }
 
-pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
+pub(crate) fn mf_first_selected(call: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
     let first = crate::gamecpp::utilities::first_selected_unit(
         call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
+        sim_world,
     );
     if let Some(first) = first {
-        call.o.mFirst = r::arena_unit_id(first);
+        call.o.mFirst = r::arena_unit_id(first, sim_world);
     }
     first.is_some()
 }
 
-pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {
+pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32, sim_world: &ee_sim::World) -> f32 {
     let owner = call.owner.or(call.scope.owner).expect("selected unit requires world owner");
-    let cx = owner.inspect(std::panic::Location::caller(), |w| {
+    let cx = (|w: &ee_sim::World| {
         let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
         w.units().handle_of_opt(first.unit.mComplexUnit)
-    });
-    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z])
+    })(sim_world);
+    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
 }
 
-pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
-    let pl = es_direct::current_player();
+pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
+    let pl = es_direct::current_player(sim_world);
     let Some(ui) = super::ui_objects::ui() else { return };
     let batch = ee_sim::units::player_events::EventBatch::message(pl as u64, (x as i32, y as i32), kind);
-    crate::gamecpp::player_hosts::deliver_events(ui.owner, batch);
+    crate::gamecpp::player_hosts::deliver_events(ui.owner, batch, sim_world);
 }
 
-pub(crate) fn cinematic_ending() -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::world_fields().mScenarioManager as usize as u64)
-        .and_then(|mid| {
-            ui15_owner().inspect(std::panic::Location::caller(), |world| {
-                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
-            })
-        })
-        .unwrap_or(false)
+pub(crate) fn cinematic_ending(sim_world: &ee_sim::World) -> bool {
+    ee_sim::ids::ScenarioManagerId::from_raw(
+        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
+    )
+    .and_then(|mid| {
+        let world = &*sim_world;
+        world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
+    })
+    .unwrap_or(false)
 }
 
-pub(crate) fn mf_start_selection(call: &FormCallHead) {
+pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     crate::screens::ui14a_direct::update_selection(
         call.owner.or(call.scope.owner).expect("selection world"),
         call.o.mForm,
         true,
+        sim_world,
     );
 }
 
-pub(crate) fn mf_start_command(call: &FormCallHead) {
-    if let (Some(owner), Some(session)) = (call.owner.or(call.scope.owner), call.session.as_deref()) {
-        crate::screens::ui14a_direct::update_command(call.o.mForm, Some((owner, &session.camera)));
+pub(crate) fn mf_start_command(call: &FormCallHead, sim_world: &mut ee_sim::World) {
+    if let Some(session) = call.session.as_deref() {
+        crate::screens::ui14a_direct::update_command(
+            call.owner.or(call.scope.owner).expect("command session"),
+            call.o.mForm,
+            Some(&session.camera),
+            sim_world,
+        );
     }
 }
 
-pub(crate) fn gate_preview(rec: &FormCallHead, x: f32, y: f32, direction: EeScreensShimLongOut) {
+pub(crate) fn gate_preview(
+    rec: &FormCallHead,
+    x: f32,
+    y: f32,
+    direction: EeScreensShimLongOut,
+    sim_world: &mut ee_sim::World,
+) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(owner, session, Ge2DPoint { x, y }, direction.0);
+    sys::preview_gate_at(owner, session, Ge2DPoint { x, y }, direction.0, sim_world);
 }
 
-pub(crate) fn mf_wall_update(call: &FormCallHead) {
+pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let form = call.o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let Some(wall) = super::main_form_fields::wall(form as usize) else { return };
     super::ui14a_direct::with_form_args(
+        crate::sim_world::WorldScope::outputs(sim_world),
         super::ui_objects::main_game_form(),
         |o| o.mWall = Some(wall),
-        |c| main_form_ffi::ee_screens_wall_update(c, x, y),
+        |c| main_form_ffi::ee_screens_wall_update(c, x, y, sim_world),
     );
 }
 
-pub(crate) fn mf_gate_update(call: &FormCallHead) {
+pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let form = call.o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let Some(gate) = super::main_form_fields::gate(form as usize) else { return };
     super::ui14a_direct::with_form_args(
+        crate::sim_world::WorldScope::outputs(sim_world),
         super::ui_objects::main_game_form(),
         |o| o.mGate = Some(gate),
-        |c| main_form_ffi::ee_screens_gate_update(c, x, y),
+        |c| main_form_ffi::ee_screens_gate_update(c, x, y, sim_world),
     );
 }
 
-pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
-    super::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true);
+pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
+    super::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true, sim_world);
 }
 
-pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShimLongOut) {
+pub(crate) fn gate_preview_at_mouse(
+    rec: &FormCallHead,
+    direction: EeScreensShimLongOut,
+    sim_world: &mut ee_sim::World,
+) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0);
+    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0, sim_world);
 }
 
-fn dialog_portrait(call: &FormCallHead) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
-    let owner = call.owner.or(call.scope.owner)?;
+fn dialog_portrait(
+    call: &FormCallHead,
+    sim_world: &ee_sim::World,
+) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
     let kind = call.o.mMessage.as_ref().map_or(0, |m| m.mFields.mUnitType);
-    owner.inspect(std::panic::Location::caller(), |w| ee_sim::scenario::store::dialog_portrait_in(w, kind))
+    {
+        let w = &*sim_world;
+        ee_sim::scenario::store::dialog_portrait_in(w, kind)
+    }
 }
 
-pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
-    dialog_portrait(call).is_some()
+pub(crate) fn mf_info_has_button(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
+    dialog_portrait(call, sim_world).is_some()
 }
 
 /// Recheck the player's upgrade after any intervening UI action.
-pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
-    dialog_portrait(call).map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
+pub(crate) fn mf_info_portrait_id(call: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+    dialog_portrait(call, sim_world).map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
@@ -1178,35 +1288,37 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
     }
 }
 
-pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32) {
-    call.o.mUnit = super::hud_views::local_unit(call.scope, unit).map(|(_, generation)| generation);
+pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32, sim_world: &ee_sim::World) {
+    call.o.mUnit = super::hud_views::local_unit(call.scope, unit, sim_world).map(|(_, generation)| generation);
 }
 
-pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
+pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let node = call.o.mNode.expect("the form's tech node");
-    let unit_class = crate::tech_tree::objects::nd(node).mUnitClass as i64;
-    let pl = es_direct::current_player() as u64;
+    let unit_class = crate::tech_tree::objects::nd(node, sim_world).mUnitClass as i64;
+    let pl = es_direct::current_player(sim_world) as u64;
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
         pl,
         0.0,
         false,
+        sim_world,
     );
 }
 
-pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
+pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let kl = call.o.mCalamity as usize;
     let unit_class = crate::gamecpp::records::calamity_class(kl).mUnitClassIndex as i64;
-    let pl = es_direct::current_player() as u64;
+    let pl = es_direct::current_player(sim_world) as u64;
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
         pl,
         0.0,
         false,
+        sim_world,
     );
 }
 
@@ -1223,10 +1335,14 @@ pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
     file.write_bool(value).code() as i64
 }
 
-pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
+pub(crate) fn mf_find_gate_wall(
+    direction: EeScreensShimLongOut,
+    sim_world: &ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
+) -> bool {
     use ee_sim::units::ucb_gate::{self, game::OwnedGate};
-    let Some(dir) = ucb_gate::find_gate_wall(&mut OwnedGate(crate::sim_world::cell()), geometry::WALL_TILE.get())
-        .filter(|d| *d >= 0)
+    let Some(dir) =
+        ucb_gate::find_gate_wall(&mut OwnedGate(world_cell), geometry::WALL_TILE.get(), sim_world).filter(|d| *d >= 0)
     else {
         return false;
     };
@@ -1234,24 +1350,24 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
     true
 }
 
-pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
+pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, crate::rts::mouse::position());
+    sys::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
 }
 
-pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
-    let owner = rec.owner.or(rec.scope.owner).expect("population query requires world");
-    owner.update(std::panic::Location::caller(), |world| {
+pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::World) -> i64 {
+    {
+        let world = &mut *sim_world;
         let player = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .expect("live current player")
             .handle();
         i64::from(ee_sim::cp::player_game::production_limit(world, player))
-    })
+    }
 }
 
-pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {
-    crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize));
+pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
+    crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize, sim_world));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -1286,8 +1402,8 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
     out
 }
 
-pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64) {
-    let name = crate::gamecpp::player_name(player as usize);
+pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
+    let name = crate::gamecpp::player_name(player as usize, sim_world);
     let fmt = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchMFFormat));
     let text = format_str_ulong(fmt.bytes(), &name, time as u32);
     call.text.assign_bytes(&text);
@@ -1298,28 +1414,29 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
     call.text.assign_bytes(time.as_bytes());
 }
 
-pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64) {
-    let pl = r::world_player(r::g_world(), player as usize);
-    let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl) };
+pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
+    let pl = r::player_at(&sim_world.shared, player as usize);
+    let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl, sim_world) };
     crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
 }
 
-pub(crate) fn mf_has_instructions() -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::world_fields().mScenarioManager as usize as u64)
-        .and_then(|mid| {
-            ui15_owner().inspect(std::panic::Location::caller(), |world| {
-                world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
-            })
-        })
-        .unwrap_or(false)
+pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
+    ee_sim::ids::ScenarioManagerId::from_raw(
+        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
+    )
+    .and_then(|mid| {
+        let world = &*sim_world;
+        world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
+    })
+    .unwrap_or(false)
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
     call.o.mCalamity = sbt_calamity_class(calamity) as *mut c_void;
 }
 
-pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32) -> bool {
-    let (found, tile, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true);
+pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+    let (found, tile, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true, sim_world);
     call.o.mTile = tile;
     geometry::MOUSE_POINT.set(point);
     found
@@ -1331,68 +1448,84 @@ pub(crate) fn md_point_xy(
     y: f32,
     tile_x: EeScreensShimLongOut,
     tile_y: EeScreensShimLongOut,
+    sim_world: &ee_sim::World,
 ) -> bool {
-    let (found, tile) = super::uit_pick::ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, true);
+    let (found, tile) = super::uit_pick::ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, true, sim_world);
     call.o.mTile = tile;
     found
 }
 
-pub(crate) fn md_tile_seen(call: &FormCallHead) -> bool {
+pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let tile = call.o.mTile as usize;
-    let pl = es_direct::current_player();
-    let player = r::player_rts(pl);
+    let pl = es_direct::current_player(sim_world);
+    let player = r::player_rts(pl, sim_world);
     player.mSeesAll || crate::gamecpp::map::tile_visibility(tile, player.mPlayerID as usize) > 1
 }
 
-pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
-    let pl = es_direct::current_player();
+pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> bool {
+    let pl = es_direct::current_player(sim_world);
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
-    let u = crate::gamecpp::message::with_selected_members(owner, pl, |members| {
-        members.get(unit as u32 as usize).copied().unwrap_or(0) as usize as *mut c_void
-    });
-    let picked_cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked));
+    let u = crate::gamecpp::message::with_selected_members(
+        pl,
+        |members| members.get(unit as u32 as usize).copied().unwrap_or(0) as usize as *mut c_void,
+        sim_world,
+    );
+    let picked_cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked, sim_world), sim_world);
     let mut in_range = super::obj_direct::md_in_range();
-    let result = sys::ee_units_ucp_can_convert(owner, u, picked_cx, &mut in_range);
+    let result = sys::ee_units_ucp_can_convert(owner, u, picked_cx, &mut in_range, sim_world);
     super::obj_direct::md_in_range_set(in_range);
     result
 }
 
-pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
+pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, r::unit_handle_opt_in(owner, call.o.mPicked));
+    crate::gamecpp::utilities::order_at_cursor(
+        owner,
+        &session,
+        &p,
+        r::unit_handle_opt_in(call.o.mPicked, sim_world),
+        sim_world,
+    );
 }
 
-pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
+pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    let cx = r::complex_of_in(owner, r::unit_handle_opt_in(owner, call.o.mPicked));
-    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, cx);
+    let cx = r::complex_of_in(r::unit_handle_opt_in(call.o.mPicked, sim_world), sim_world);
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, cx, sim_world);
 }
 
-pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
+pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32, sim_world: &mut ee_sim::World) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge3DPoint { x, y, z };
-    crate::gamecpp::utilities::make_click_effect(owner, &session, &p, r::unit_handle_opt_in(owner, call.o.mPicked));
+    crate::gamecpp::utilities::make_click_effect(
+        owner,
+        &session,
+        &p,
+        r::unit_handle_opt_in(call.o.mPicked, sim_world),
+        sim_world,
+    );
 }
 
-pub(crate) fn md_preview(call: &FormCallHead) {
+pub(crate) fn md_preview(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(call.o.mForm);
-    sys::preview_at(owner, session, Ge2DPoint { x, y });
+    sys::preview_at(owner, session, Ge2DPoint { x, y }, sim_world);
 }
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
 /// Latest value of the local player’s statistics series 5.
-pub(crate) fn group_conversions() -> i32 {
+pub(crate) fn group_conversions(sim_world: &ee_sim::World) -> i32 {
     crate::gamecpp::world_stats::player_last(
         crate::gamecpp::records::user_interface().owner,
-        es_direct::current_player(),
+        es_direct::current_player(sim_world),
         [5],
+        sim_world,
     )[0] as i32
 }
 
@@ -1412,9 +1545,13 @@ pub(crate) fn mg_remove_hot_keys(group: usize) {
     }
 }
 
-pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
-    let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mID;
-    crate::gamecpp::records::with_unit(complex, |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id))
+pub(crate) fn mg_research_queued(complex: usize, node: usize, sim_world: &ee_sim::World) -> bool {
+    let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mID;
+    crate::gamecpp::records::with_unit(
+        complex,
+        |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id),
+        sim_world,
+    )
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
@@ -1423,29 +1560,38 @@ pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
     }
 }
 
-pub(crate) fn mg_saved_groups_reset() {
-    sc_hk_reset_saved();
+pub(crate) fn mg_saved_groups_reset(sim_world: &mut ee_sim::World) {
+    sc_hk_reset_saved(sim_world);
 }
 
-fn with_box_call(box_: StatusFields, unit: usize, complex: usize, f: impl FnOnce(&mut BoxCallHead)) {
-    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner);
-    let cell = owner.unwrap_or_else(crate::sim_world::cell);
+fn with_box_call(
+    box_: StatusFields,
+    unit: usize,
+    complex: usize,
+    f: impl FnOnce(&mut BoxCallHead),
+    sim_world: &ee_sim::World,
+) {
     f(&mut BoxCallHead {
-        owner,
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: box_,
-            mUnit: r::arena_unit_id_in(cell, unit as u64),
-            mComplex: r::arena_unit_id_in(cell, complex as u64),
+            mUnit: r::arena_unit_id_in(unit as u64, sim_world),
+            mComplex: r::arena_unit_id_in(complex as u64, sim_world),
         },
         text: Default::default(),
     });
 }
 
-pub(crate) fn mg_box_fill(group: usize, unit: usize) {
+pub(crate) fn mg_box_fill(group: usize, unit: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
-    with_box_call(box_, unit, 0, |c| {
-        crate::screens::status_box_ffi::ee_screens_status_box_fill(c, unit != 0);
-    });
+    with_box_call(
+        box_,
+        unit,
+        0,
+        |c| {
+            crate::screens::status_box_ffi::ee_screens_status_box_fill(c, unit != 0, sim_world);
+        },
+        sim_world,
+    );
 }
 
 pub(crate) fn mfb_group_main(form: usize) {
@@ -1456,33 +1602,55 @@ pub(crate) fn mfb_group_delete(form: usize) {
     super::main_form_fields::replace_group(form, false);
 }
 
-pub(crate) fn mg_box_refresh(group: usize, unit: usize) {
+pub(crate) fn mg_box_refresh(group: usize, unit: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
-    with_box_call(box_, unit, 0, |c| {
-        crate::screens::status_box_ffi::ee_screens_status_box_refresh(c);
-    });
+    with_box_call(
+        box_,
+        unit,
+        0,
+        |c| {
+            crate::screens::status_box_ffi::ee_screens_status_box_refresh(c, sim_world);
+        },
+        sim_world,
+    );
 }
 
-pub(crate) fn mg_box_hide(group: usize) {
+pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
-    with_box_call(box_, 0, 0, |c| {
-        crate::screens::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
-    });
+    with_box_call(
+        box_,
+        0,
+        0,
+        |c| {
+            crate::screens::status_box_ffi::ee_screens_status_box_hide_backgrounds(c, sim_world);
+        },
+        sim_world,
+    );
 }
 
-pub(crate) fn mg_box_queued(group: usize, unit: usize) {
+pub(crate) fn mg_box_queued(group: usize, unit: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
-    let cx = r::complex_of(unit);
-    with_box_call(box_, 0, cx, |c| {
-        crate::screens::status_box_ffi::ee_screens_status_box_update_queued(c);
-    });
+    let cx = r::complex_of(unit, sim_world);
+    with_box_call(
+        box_,
+        0,
+        cx,
+        |c| {
+            crate::screens::status_box_ffi::ee_screens_status_box_update_queued(c, sim_world);
+        },
+        sim_world,
+    );
 }
 
-pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
-    r::read_unit_in(r::user_interface().owner, r::UnitKey::Handle(unit), |world, unit| {
-        let cx = world.units().get(unit.unit.mComplexUnit?)?;
-        Some(ee_sim::world::unit_fields::behavior_matches(world, cx.complex.mBehavior, behavior as usize))
-    })
+pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64, sim_world: &ee_sim::World) -> bool {
+    r::read_unit_in(
+        r::UnitKey::Handle(unit),
+        |world, unit| {
+            let cx = world.units().get(unit.unit.mComplexUnit?)?;
+            Some(ee_sim::world::unit_fields::behavior_matches(world, cx.complex.mBehavior, behavior as usize))
+        },
+        sim_world,
+    )
     .unwrap_or(false)
 }
 
@@ -1494,35 +1662,39 @@ pub(crate) fn mg_verify(line: i64) {
     ee_base::error::verify("EEUserInterface.cpp", line as i32 as u32, "false");
 }
 
-fn box_unit(call: &BoxCallHead) -> usize {
-    r::unit_handle_opt_in(call.owner(), call.o.mUnit)
+fn box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> usize {
+    r::unit_handle_opt_in(call.o.mUnit, sim_world)
 }
 
 /// Resolve the generation-checked unit and its live upgrade together.
-fn box_upgrade_name(call: &BoxCallHead) -> Option<Vec<u8>> {
-    r::read_unit_in(call.owner(), r::UnitKey::Id(call.o.mUnit?), |world, unit| {
-        let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
-        Some(upgrade.name().bytes_vec())
-    })
+fn box_upgrade_name(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+    r::read_unit_in(
+        r::UnitKey::Id(call.o.mUnit?),
+        |world, unit| {
+            let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
+            Some(upgrade.name().bytes_vec())
+        },
+        sim_world,
+    )
 }
 
-pub(crate) fn sb_name_empty_fill(call: &BoxCallHead) -> bool {
-    box_upgrade_name(call).is_none_or(|name| name.is_empty())
+pub(crate) fn sb_name_empty_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool {
+    box_upgrade_name(call, sim_world).is_none_or(|name| name.is_empty())
 }
 
-pub(crate) fn sb_name_empty(call: &BoxCallHead) -> bool {
-    sb_name_empty_fill(call)
+pub(crate) fn sb_name_empty(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool {
+    sb_name_empty_fill(call, sim_world)
 }
 
-pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead) {
-    let name = box_upgrade_name(call).unwrap_or_default();
+pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
+    let name = box_upgrade_name(call, sim_world).unwrap_or_default();
     call.text.assign_bytes(&name);
 }
 
-pub(crate) fn sb_text_civ(call: &mut BoxCallHead) {
-    let pl = r::unit_player_in(call.owner(), box_unit(call));
+pub(crate) fn sb_text_civ(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
+    let pl = r::unit_player_in(box_unit(call, sim_world), sim_world);
     let mut name = Vec::new();
-    es_direct::gt_player_civilization(pl, EeScreensShimOut(&mut name));
+    es_direct::gt_player_civilization(pl, EeScreensShimOut(&mut name), sim_world);
     call.text.assign_bytes(&name);
 }
 
@@ -1534,21 +1706,22 @@ pub(crate) fn sb_verify_count() {
     ee_base::error::verify("EEUserInterface.cpp", 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
-pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
-    let cx = r::complex_of(unit);
+pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
+    let cx = r::complex_of(unit, sim_world);
     let base = ee_data::tables::world_entry_or_default(
         ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
     )
     .mLongValue;
     let power = crate::gamecpp::records::with_upgrade(
-        ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats)),
+        ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats, sim_world)),
         |rec| rec.fields.mPower,
+        sim_world,
     ) as i32;
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
 }
 
-pub(crate) fn sbt_node_calamity_class(node: usize) -> usize {
-    let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mCalamity;
+pub(crate) fn sbt_node_calamity_class(node: usize, sim_world: &ee_sim::World) -> usize {
+    let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mCalamity;
     sbt_calamity_class(i64::from(cal))
 }
 
@@ -1561,19 +1734,26 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
     })
 }
 
-fn class_upgrade_name(owner: &crate::sim_world::WorldCell, key: ee_sim::units::rec::ClassRef) -> Option<Vec<u8>> {
-    owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::player::current_upgrade_name(world, key))
+fn class_upgrade_name(
+    _owner: &crate::sim_world::WorldCell,
+    key: ee_sim::units::rec::ClassRef,
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
+    {
+        let world = &*sim_world;
+        ee_sim::units::player::current_upgrade_name(world, key)
+    }
 }
 
-pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
-    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(class as u64))
+pub(crate) fn sbt_class_upgrade_named(class: usize, sim_world: &ee_sim::World) -> bool {
+    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(class as u64), sim_world)
         .is_some_and(|name| !name.is_empty())
 }
 
-pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64) {
+pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_world: &ee_sim::World) {
     let owner = call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner);
     let name = ee_sim::units::rec::ClassRef::at(class as usize)
-        .and_then(|key| class_upgrade_name(owner, key))
+        .and_then(|key| class_upgrade_name(owner, key, sim_world))
         .unwrap_or_default();
     call.text.assign_bytes(&name);
 }
@@ -1596,16 +1776,16 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: usize) {
+pub(crate) fn um_load_database(manager: usize, sim_world: &mut ee_sim::World) {
     use crate::gamecpp::db_text;
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
         db_text::find_in_data_path,
-        |table, file| match table {
+        |table, file, sim_world| match table {
             database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
                 Ok(Some(layout)) => {
                     let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
-                    super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
+                    super::ui_make::new_hud(layout, owner.owner, owner.session.clone(), sim_world);
                     0
                 }
                 Ok(None) => 0,
@@ -1618,6 +1798,7 @@ pub(crate) fn um_load_database(manager: usize) {
         },
         db_text::file_delete,
         |line, expression| ee_base::error::verify_bytes(b"User Interface.cpp", line, expression),
+        sim_world,
     );
 }
 
@@ -1628,8 +1809,8 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().mPlayers[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(slot: u32) {
-    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(), slot);
+pub(crate) fn lobby_player_reset(slot: u32, sim_world: &ee_sim::World) {
+    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(&sim_world.shared), slot);
     crate::gamecpp::records::edit_options_player(player, |r| *r = crate::app::game_options::player_default());
     es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
 }
@@ -1642,8 +1823,8 @@ pub(crate) fn uh_in_game_form() -> bool {
 // ---- EEUserInterface.cpp's UI thread game host (ug_*)
 
 /// `gPathManager.Reset()`.
-pub(crate) fn ug_path_reset() {
-    crate::gamecpp::app_direct::path_manager_call(2);
+pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
+    crate::gamecpp::app_direct::path_manager_call(2, sim_world, world_cell);
 }
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
@@ -1665,7 +1846,7 @@ fn scen_default_name() -> UString {
 }
 
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
-pub(crate) fn ug_save_scenario() -> i64 {
+pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = super::ui_objects::ui().expect("active UI").owner;
     let name = scen_default_name();
     persist_save::ee_gamecpp_ps_save_game(
@@ -1674,6 +1855,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
         ee_base::time::current_time() as u32,
         true,
         b"data\\Scenarios\\",
+        sim_world,
     ) as i64
 }
 
@@ -1700,9 +1882,20 @@ pub(crate) fn ug_sim_run() -> bool {
 }
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
-pub(crate) fn ug_load_scendefault() -> i64 {
+pub(crate) fn ug_load_scendefault(
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) -> i64 {
     let name = scen_default_name();
-    persist_save::ee_gamecpp_ps_load_from_directory(name.bytes(), true, true, b"data\\Scenarios\\", false) as i64
+    persist_save::ee_gamecpp_ps_load_from_directory(
+        name.bytes(),
+        true,
+        true,
+        b"data\\Scenarios\\",
+        false,
+        sim_world,
+        world_cell,
+    ) as i64
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
@@ -1739,20 +1932,21 @@ pub(crate) fn uim_verify(line: u32) {
 }
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
-pub(crate) fn uim_show_information(main: usize, info: usize) {
+pub(crate) fn uim_show_information(main: usize, info: usize, sim_world: &mut ee_sim::World) {
     let Some(message) = super::ui_objects::ui().and_then(|ui| ui.dialog(info)) else { return };
     crate::iced_ui::hud_model::dialog::select(info);
     super::ui14a_direct::with_form_args(
+        crate::sim_world::WorldScope::outputs(sim_world),
         ptr::<c_void>(main as usize),
         |fc| fc.mMessage = Some(message),
-        crate::screens::main_form_ffi::ee_screens_main_form_show_information,
+        |call| crate::screens::main_form_ffi::ee_screens_main_form_show_information(call, sim_world),
     );
 }
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
-pub(crate) fn uim_select_tab(tab: u8, page: i64) {
+pub(crate) fn uim_select_tab(tab: u8, page: i64, sim_world: &mut ee_sim::World) {
     if let Ok(index) = usize::try_from(page) {
-        crate::screens::editor_form_ffi::select_group(tab.into(), index);
+        crate::screens::editor_form_ffi::select_group(tab.into(), index, sim_world);
     }
 }
 
@@ -1769,8 +1963,12 @@ pub(crate) fn conductor_volume() -> f32 {
 }
 
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
-pub(crate) fn rasterizer_release_screen(owner: &crate::sim_world::WorldCell, index: u32) {
-    crate::gamecpp::app_direct_ops::release_window_on(&owner.graphics(), index);
+pub(crate) fn rasterizer_release_screen(
+    owner: &crate::sim_world::WorldCell,
+    index: u32,
+    sim_world: &mut ee_sim::World,
+) {
+    crate::gamecpp::app_direct_ops::release_window_on(&owner.graphics(), index, sim_world);
 }
 
 /// `ESVERIFY_AT(result == keseOK, 252)`.
@@ -1790,8 +1988,8 @@ pub(crate) fn rasterizer_select(index: i32) {
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
-pub(crate) fn options_map_type_from_file(file: FileHandle) {
-    es_direct::lobby_options_map_type_from_spec(file);
+pub(crate) fn options_map_type_from_file(file: FileHandle, sim_world: &ee_sim::World) {
+    es_direct::lobby_options_map_type_from_spec(file, sim_world);
 }
 
 /// `gMusicManager->Pause()`.
@@ -1800,15 +1998,16 @@ pub(crate) fn music_pause() {
 }
 
 /// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
-pub(crate) fn uh_intro_media_copy() {
+pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
-        crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
     ) else {
         return;
     };
-    let media = ui15_owner().inspect(std::panic::Location::caller(), |world| {
+    let media = {
+        let world = &*sim_world;
         world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
-    });
+    };
     if let Some(media) = media {
         copy_intro_media(media);
     }
@@ -1856,11 +2055,12 @@ pub(crate) fn cem_set_scenarios() {
 pub(crate) fn cem_lines_clear() {
     EDITOR_LINES.lock().unwrap().clear();
 }
-pub(crate) fn cem_list() -> u32 {
+pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept);
     // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
     let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
-    let result = crate::campaign::list_scenario_files(editor_campaign(), &mut lines, err as usize, false, false);
+    let result =
+        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, err as usize, false, false, sim_world);
     *EDITOR_LINES.lock().unwrap() = lines;
     result as u32
 }
@@ -1928,11 +2128,11 @@ pub(crate) fn tt_cs_progress_completed() {
     *TEXT_LIST.lock().unwrap() = names;
 }
 
-pub(crate) fn mg_research_count(unit: usize) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies().len() as i64).unwrap_or(0)
+pub(crate) fn mg_research_count(unit: usize, sim_world: &ee_sim::World) -> i64 {
+    r::try_with_unit_class(unit, |class| class.research_technologies().len() as i64, sim_world).unwrap_or(0)
 }
 
-pub(crate) fn mg_research_tech(unit: usize, index: i64) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies()[index as usize] as i64)
+pub(crate) fn mg_research_tech(unit: usize, index: i64, sim_world: &ee_sim::World) -> i64 {
+    r::try_with_unit_class(unit, |class| class.research_technologies()[index as usize] as i64, sim_world)
         .expect("live research unit class")
 }

@@ -62,8 +62,8 @@ pub(crate) mod live {
             }
         }
 
-        pub(crate) fn dispatch(mut self) {
-            hotkey::fire_hot_keys(&mut self);
+        pub(crate) fn dispatch(self, world: &mut ee_sim::World) {
+            hotkey::fire_hot_keys(&mut Dispatch(self, world));
         }
 
         fn publish(&self, group: usize, key: HotKey) {
@@ -170,21 +170,22 @@ pub(crate) mod live {
         }
     }
 
-    impl HotKeyGroups for Owner<'_> {
+    struct Dispatch<'a, 'w>(Owner<'a>, &'w mut ee_sim::World);
+    impl HotKeyGroups for Dispatch<'_, '_> {
         fn groups(&self) -> usize {
-            self.with(|keys| keys.0.len())
+            self.0.with(|keys| keys.0.len())
         }
         fn hot_keys(&self, group: usize) -> usize {
-            self.with(|keys| keys.group(group).len())
+            self.0.with(|keys| keys.group(group).len())
         }
         fn hot_key(&self, group: usize, index: usize) -> HotKey {
-            self.with(|keys| keys.group(group).get(index).map(|b| b.key).unwrap_or_default())
+            self.0.with(|keys| keys.group(group).get(index).map(|b| b.key).unwrap_or_default())
         }
         fn always_fire(&self, key: HotKey) -> bool {
             lookup(key).is_some_and(|k| k.always_fire())
         }
         fn fire(&mut self, key: HotKey) -> bool {
-            lookup(key).is_some_and(|k| k.fire_events())
+            lookup(key).is_some_and(|k| k.fire_events(self.1))
         }
     }
 }

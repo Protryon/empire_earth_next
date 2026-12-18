@@ -158,16 +158,28 @@ pub trait PlayerHost {
     }
     #[cfg(not(test))]
     fn live(&self) -> &EeUnitsPlayerRefs<'_>;
-    fn request_sharing(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+    fn request_sharing(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        other: u64,
+        add: bool,
+        sim_world: &mut crate::World,
+    ) {
         let h = self.live();
         if let Some(refs) = refs_of(owner, h.resolve(other)) {
-            with_ref(&refs, |p| p.sight_sharer(owner, h.player as u64, add));
+            with_ref(&refs, |p| p.sight_sharer(owner, h.player as u64, add, sim_world));
         }
     }
-    fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64, on: bool) {
+    fn complex_sight(
+        &mut self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        on: bool,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(not(test))]
         {
-            super::unit_calls::game::sight_here_in(session, unit, on);
+            super::unit_calls::game::sight_here_in(session, unit, on, sim_world);
         }
         #[cfg(test)]
         {
@@ -463,11 +475,12 @@ impl PlayerEdit<'_> {
     }
 
     pub(crate) fn run<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        _owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
         edit: impl FnOnce(&mut PlayerEdit<'_>) -> R,
+        sim_world: &mut crate::World,
     ) -> R {
-        owner.update(|world| edit(&mut PlayerEdit { world, player }))
+        edit(&mut PlayerEdit { world: sim_world, player })
     }
 }
 
@@ -523,9 +536,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.fields_ref(|fl| f(&fl.mQueued))
     }
     #[cfg(test)]
-    fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R) -> R {
+    fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R, sim_world: &mut crate::World) -> R {
         match &self.backing {
-            PlayerBacking::World(player) => PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue())),
+            PlayerBacking::World(player) => {
+                PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue()), sim_world)
+            }
             #[cfg(test)]
             PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().mQueued),
             #[cfg(not(test))]
@@ -585,14 +600,20 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         candidate.check(self.h, price, wonder_mode, reason)
     }
 
-    fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
+    fn settle(
+        &mut self,
+        price: Price,
+        payment: Payment,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        sim_world: &mut crate::World,
+    ) {
         match &self.backing {
             PlayerBacking::World(player) => {
                 let owner = match owner {
                     Some(owner) => owner,
                     None => self.h.live().owner,
                 };
-                PlayerEdit::run(owner, *player, |edit| edit.settle(price, payment))
+                PlayerEdit::run(owner, *player, |edit| edit.settle(price, payment), sim_world)
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => payment.apply(&mut TestAccount { player: self, price }),
@@ -602,23 +623,28 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// Test and debit a single reservation against the same player ledger.
-    pub fn try_pay(&mut self, node: u64, unit_class: i32) -> bool {
+    pub fn try_pay(&mut self, node: u64, unit_class: i32, sim_world: &mut crate::World) -> bool {
         if node == 0 {
             return false;
         }
         let session = self.h.live();
-        PlayerEdit::run(session.owner, session.player as u64, |edit| {
-            let price = Price { node, unit_class };
-            if !price.can_afford(edit.world, edit.player, 1) {
-                return false;
-            }
-            edit.settle(price, Payment::Technology(1.));
-            true
-        })
+        PlayerEdit::run(
+            session.owner,
+            session.player as u64,
+            |edit| {
+                let price = Price { node, unit_class };
+                if !price.can_afford(edit.world, edit.player, 1) {
+                    return false;
+                }
+                edit.settle(price, Payment::Technology(1.));
+                true
+            },
+            sim_world,
+        )
     }
-    pub fn pay(&mut self, node: u64, unit_class: i32, fraction: f32) {
+    pub fn pay(&mut self, node: u64, unit_class: i32, fraction: f32, sim_world: &mut crate::World) {
         if node != 0 {
-            self.settle(Price { node, unit_class }, Payment::Technology(fraction), None);
+            self.settle(Price { node, unit_class }, Payment::Technology(fraction), None, sim_world);
         }
     }
 
@@ -628,8 +654,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         node: u64,
         unit_class: i32,
         fraction: f32,
+        sim_world: &mut crate::World,
     ) {
-        self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None }, Some(owner));
+        self.settle(
+            Price { node, unit_class },
+            Payment::Refund { fraction, improvement: None },
+            Some(owner),
+            sim_world,
+        );
     }
 
     /// The node and the cost scale of unit type `unit_type`'s improvement at its queued level (`PayImprovement`'s
@@ -654,21 +686,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     #[cfg(test)]
-    pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32) -> u32 {
+    pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32, sim_world: &mut crate::World) -> u32 {
         let session = self.h.live();
-        PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index))
+        PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index), sim_world)
     }
 
-    pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32) {
+    pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32, sim_world: &mut crate::World) {
         if let PlayerBacking::World(player) = self.backing {
             let order = Order { unit_type, index: improvement };
-            PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order));
+            PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order), sim_world);
             #[cfg(test)]
             return;
         }
         #[cfg(test)]
         if let Some((node, scale)) = self.improvement_scale(unit_type, improvement) {
-            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
+            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None, sim_world);
         }
     }
 
@@ -679,9 +711,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         unit_type: u32,
         improvement: i32,
         fraction: f32,
+        sim_world: &mut crate::World,
     ) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
-        self.settle(Price { node, unit_class: 0 }, Payment::Refund { fraction, improvement: Some(scale) }, Some(owner));
+        self.settle(
+            Price { node, unit_class: 0 },
+            Payment::Refund { fraction, improvement: Some(scale) },
+            Some(owner),
+            sim_world,
+        );
     }
 
     // ---- the improvements
@@ -774,10 +812,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         improvement: u32,
         front: bool,
         charge: Option<&dyn crate::world::game_hooks::GameWorld>,
+        sim_world: &mut crate::World,
     ) {
         let order = Order { unit_type, index: improvement as i32 };
         if let (PlayerBacking::World(player), None) = (&self.backing, charge) {
-            return PlayerEdit::run(self.h.live().owner, *player, |edit| edit.enqueue_if_available(order, front));
+            return PlayerEdit::run(
+                self.h.live().owner,
+                *player,
+                |edit| edit.enqueue_if_available(order, front),
+                sim_world,
+            );
         }
         if self.purchase_class(order, &mut None).is_none() {
             return;
@@ -785,7 +829,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if let Some(owner) = charge {
             self.h.pay_upgrade(owner, unit_type, order.index);
         }
-        self.queued_mut(|q| order.enqueue(q, front));
+        self.queued_mut(|q| order.enqueue(q, front), sim_world);
     }
 
     /// `RemoveQueuedImprovement`: the first queued `improvement` (past the running one with `not_running`) dropped and
@@ -797,27 +841,28 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         unit_type: u32,
         improvement: i32,
         not_running: bool,
+        sim_world: &mut crate::World,
     ) {
         let order = Order { unit_type, index: improvement };
         if let PlayerBacking::World(player) = self.backing {
             // A caller may explicitly direct the refund to another session.
             // Keep that split path in its original order.
             if std::ptr::addr_eq(self.h.live().owner, owner) {
-                return PlayerEdit::run(owner, player, |edit| edit.cancel(order, not_running));
+                return PlayerEdit::run(owner, player, |edit| edit.cancel(order, not_running), sim_world);
             }
         }
-        let Some(at) = self.queued_mut(|queue| order.remove(queue, not_running)) else { return };
-        self.refund_improvement(owner, unit_type, improvement, 1.0);
-        self.queued_mut(|queue| order.finish_removal(queue, at));
+        let Some(at) = self.queued_mut(|queue| order.remove(queue, not_running), sim_world) else { return };
+        self.refund_improvement(owner, unit_type, improvement, 1.0, sim_world);
+        self.queued_mut(|queue| order.finish_removal(queue, at), sim_world);
     }
 
     /// `AdvanceImprovement`: the queue's first improvement started when it can be done (instantly with instant build,
     /// else the world's time for its level); true when the queue is empty.
     #[cfg(test)]
-    pub fn advance(&mut self, unit_type: u32) -> bool {
+    pub fn advance(&mut self, unit_type: u32, sim_world: &mut crate::World) -> bool {
         match &self.backing {
             PlayerBacking::World(player) => {
-                match PlayerEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type)) {
+                match PlayerEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type), sim_world) {
                     improvement::Advance::Missing => false,
                     improvement::Advance::Empty => true,
                     improvement::Advance::Started(ui) => {
@@ -843,7 +888,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     let second = self.h.level(unit_type, improvement as i32) != Some(1);
                     self.h.improvement_time(improvement, second) as f32
                 };
-                self.queued_mut(|q| q.entry(unit_type).0 = time);
+                self.queued_mut(|q| q.entry(unit_type).0 = time, sim_world);
                 if self.h.local() {
                     self.h.refresh_group();
                 }
@@ -856,20 +901,24 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `RepairPointers`' requeue: each entry's improvements queued again (already paid), an entry left empty erased.
     #[cfg(test)]
-    fn requeue(&mut self) {
-        let keys: Vec<u32> = self.queued_mut(|q| q.map.keys().copied().collect());
+    fn requeue(&mut self, sim_world: &mut crate::World) {
+        let keys: Vec<u32> = self.queued_mut(|q| q.map.keys().copied().collect(), sim_world);
         for key in keys {
-            let Some(list) = self.queued_mut(|q| q.map.get_mut(&key).map(|e| std::mem::take(&mut e.1))) else {
+            let Some(list) = self.queued_mut(|q| q.map.get_mut(&key).map(|e| std::mem::take(&mut e.1)), sim_world)
+            else {
                 continue;
             };
             for improvement in list {
-                self.queue_improvement(key, improvement, false, None);
+                self.queue_improvement(key, improvement, false, None, sim_world);
             }
-            self.queued_mut(|q| {
-                if q.map.get(&key).is_some_and(|e| e.1.is_empty()) {
-                    q.map.remove(&key);
-                }
-            });
+            self.queued_mut(
+                |q| {
+                    if q.map.get(&key).is_some_and(|e| e.1.is_empty()) {
+                        q.map.remove(&key);
+                    }
+                },
+                sim_world,
+            );
         }
     }
 }

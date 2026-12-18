@@ -114,7 +114,7 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool);
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool, sim_world: &mut crate::World);
 }
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
@@ -237,10 +237,10 @@ impl LoadUnits {
 
 #[cfg(not(test))]
 impl FoundationReload {
-    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
-        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
+        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload, sim_world);
         unit
     }
 }
@@ -620,10 +620,10 @@ fn restore_epochs(
 
 /// Only these operations can reenter the simulation during editor reload.
 trait ReloadHost {
-    fn copy_database(&mut self, tree: crate::ids::TechTreeId);
-    fn deliver_upgrade(&mut self, action: super::selection::UpgradeAction);
-    fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool);
-    fn unload_player_class(&mut self, player: u64, class: i32);
+    fn copy_database(&mut self, tree: crate::ids::TechTreeId, sim_world: &mut crate::World);
+    fn deliver_upgrade(&mut self, action: super::selection::UpgradeAction, sim_world: &mut crate::World);
+    fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool, sim_world: &mut crate::World);
+    fn unload_player_class(&mut self, player: u64, class: i32, sim_world: &mut crate::World);
 }
 
 #[derive(Clone, Copy)]
@@ -734,14 +734,24 @@ impl TechTreeReload {
     }
 
     #[cfg(not(test))]
-    pub fn apply(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, work: ReloadWork) -> ReloadProgress {
-        self.apply_with(&mut game::Reload(owner), work)
+    pub fn apply(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        work: ReloadWork,
+        sim_world: &mut crate::World,
+    ) -> ReloadProgress {
+        self.apply_with(&mut game::Reload(owner), work, sim_world)
     }
 
-    fn apply_with(&mut self, host: &mut impl ReloadHost, work: ReloadWork) -> ReloadProgress {
+    fn apply_with(
+        &mut self,
+        host: &mut impl ReloadHost,
+        work: ReloadWork,
+        sim_world: &mut crate::World,
+    ) -> ReloadProgress {
         self.step = match work {
             ReloadWork::Copy(tree) => {
-                host.copy_database(tree);
+                host.copy_database(tree, sim_world);
                 ReloadStep::Bind
             }
             ReloadWork::Refresh => {
@@ -749,22 +759,22 @@ impl TechTreeReload {
                     self.step = ReloadStep::Load;
                     return ReloadProgress::RefreshPurchased;
                 };
-                host.deliver_upgrade(action);
+                host.deliver_upgrade(action, sim_world);
                 ReloadStep::Refresh
             }
             ReloadWork::Apply(tree) => {
                 if let Some(tree) = tree {
-                    host.apply_research(tree, !self.skip_research);
+                    host.apply_research(tree, !self.skip_research, sim_world);
                 }
-                return self.finish(host);
+                return self.finish(host, sim_world);
             }
         };
         ReloadProgress::Continue
     }
 
-    fn finish(&mut self, host: &mut impl ReloadHost) -> ReloadProgress {
+    fn finish(&mut self, host: &mut impl ReloadHost, sim_world: &mut crate::World) -> ReloadProgress {
         for class in self.media.drain(..) {
-            host.unload_player_class(self.player, class);
+            host.unload_player_class(self.player, class, sim_world);
         }
         ReloadProgress::Finished
     }
@@ -882,9 +892,9 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u6
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool) {
+pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool, sim_world: &mut crate::World) {
     for &u in members.iter().rev() {
-        h.kill_herd_unit(u, killed);
+        h.kill_herd_unit(u, killed, sim_world);
     }
 }
 
@@ -1077,7 +1087,7 @@ mod clearance {
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
             let tile = if active { tile.handle() } else { 0 };
-            crate::units::uu_note::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
+            crate::units::uu_note::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile, &*self)
                 .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
@@ -1111,6 +1121,7 @@ mod clearance {
                 &self.shared.recording,
                 bounds,
                 units,
+                &*self,
             );
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
@@ -1153,15 +1164,19 @@ mod clearance {
 
     #[cfg(not(test))]
     impl Displacement {
-        pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        pub(in crate::units) fn run(
+            self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            sim_world: &mut crate::World,
+        ) {
             use crate::units::cu_body::{CommandChange, MovementCommand};
             let Self { unit, matrix, idle } = self;
             if let Some(matrix) = matrix {
                 let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
-                crate::units::u12a_small::set_transformation(game, unit, &matrix, true);
+                crate::units::u12a_small::set_transformation(game, unit, &matrix, true, sim_world);
             }
             if idle {
-                CommandChange::Movement { unit, command: MovementCommand::Displaced }.run(owner);
+                CommandChange::Movement { unit, command: MovementCommand::Displaced }.run(owner, sim_world);
             }
         }
     }
@@ -1230,22 +1245,28 @@ pub mod game {
     pub(super) struct Reload<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
 
     impl ReloadHost for Reload<'_> {
-        fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
-            crate::tech::tree_objects::copy_database_in(self.0, tree);
+        fn copy_database(&mut self, tree: crate::ids::TechTreeId, sim_world: &mut crate::World) {
+            crate::tech::tree_objects::copy_database_in(self.0, tree, sim_world);
         }
-        fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool) {
-            tree.walk_in(self.0).apply_saved_state(true, research);
+        fn apply_research(
+            &mut self,
+            tree: crate::tech::nodes::BoundTree,
+            research: bool,
+            sim_world: &mut crate::World,
+        ) {
+            tree.walk_in(self.0).apply_saved_state(true, research, sim_world);
         }
-        fn unload_player_class(&mut self, player: u64, class: i32) {
+        fn unload_player_class(&mut self, player: u64, class: i32, sim_world: &mut crate::World) {
             crate::units::host_fwd::player_class_media(
                 self.0,
                 player,
                 class,
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                sim_world,
             );
         }
-        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
-            action.deliver(self.0);
+        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction, sim_world: &mut crate::World) {
+            action.deliver(self.0, sim_world);
         }
     }
 
@@ -1280,9 +1301,9 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
+        fn kill_herd_unit(&mut self, unit: u64, killed: bool, sim_world: &mut crate::World) {
             use crate::units::unit_calls as vc;
-            vc::game::kill_for(self.0, unit, killed, false, false);
+            vc::game::kill_for(self.0, unit, killed, false, false, sim_world);
         }
     }
 }

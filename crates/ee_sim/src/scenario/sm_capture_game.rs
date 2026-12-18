@@ -69,17 +69,17 @@ impl CaptureWorld for Game<'_> {
             cinematic: self.scene.cinematic(),
         }
     }
-    fn player_count(&mut self) -> usize {
-        self.scene.players()
+    fn player_count(&mut self, sim_world: &crate::World) -> usize {
+        self.scene.players(sim_world)
     }
-    fn commit_effect(&mut self, mut record: crate::app::capture_record::Record) {
+    fn commit_effect(&mut self, mut record: crate::app::capture_record::Record, sim_world: &mut crate::World) {
         use crate::world::{game_hooks::Access, outputs::Output};
         // Sample the two presentation-only words at the original commit
         // point, after any camera command from the effect has completed.
         let owner = self.scene.owner();
         if self.scene.view.is_some() && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
         {
-            owner.deliver_immediate(Output::ScenarioEffectTrace(record.data));
+            owner.deliver_immediate(Output::ScenarioEffectTrace(record.data), sim_world);
         } else {
             record.u32(0);
             record.u32(0);
@@ -94,8 +94,9 @@ pub(crate) fn ee_scenario_cap_condition(
     condition: crate::ids::ScenarioElementId,
     result: bool,
     seed: u32,
+    sim_world: &crate::World,
 ) {
-    sm_capture::condition(&mut Game::new(scene), condition.to_raw(), result, seed);
+    sm_capture::condition(&mut Game::new(scene), condition.to_raw(), result, seed, sim_world);
 }
 
 /// SMOB.
@@ -105,8 +106,9 @@ pub(crate) fn ee_scenario_cap_object_end(
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
+    sim_world: &crate::World,
 ) {
-    sm_capture::object_end(&mut Game::new(scene), object, include_dead, result, before);
+    sm_capture::object_end(&mut Game::new(scene), object, include_dead, result, before, sim_world);
 }
 
 /// SMCP. The caller owns the optional list throughout capture.
@@ -117,8 +119,9 @@ pub(crate) fn ee_scenario_cap_players(
     result: i32,
     players: Option<&[i32]>,
     seed: u32,
+    sim_world: &crate::World,
 ) {
-    sm_capture::players(&mut Game::new(scene), scene.capture_scope, kind, single, result, players, seed);
+    sm_capture::players(&mut Game::new(scene), scene.capture_scope, kind, single, result, players, seed, sim_world);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.
@@ -128,8 +131,9 @@ pub(crate) fn ee_scenario_cap_effect(
     cinematic: bool,
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
-    sm_capture::effect(&mut Game::new(scene), effect.to_raw(), cinematic, seed, version);
+    sm_capture::effect(&mut Game::new(scene), effect.to_raw(), cinematic, seed, version, sim_world);
 }
 
 /// SMPA.
@@ -141,8 +145,9 @@ pub(crate) fn ee_scenario_cap_player_attribute(
     amount: i32,
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
-    sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version);
+    sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version, sim_world);
 }
 
 /// SMTK (the texts as byte slices).
@@ -159,8 +164,9 @@ pub(crate) fn ee_scenario_cap_placement(
     result: bool,
     position: [f32; 2],
     seed: u32,
+    sim_world: &crate::World,
 ) {
-    sm_capture::placement(&mut Game::new(scene), object, unit_type, random, result, position, seed);
+    sm_capture::placement(&mut Game::new(scene), object, unit_type, random, result, position, seed, sim_world);
 }
 
 /// Capture against the same published scenario as the operation itself.
@@ -170,6 +176,7 @@ pub(crate) fn ee_scenario_cap_unit_change(
     args: &[i32; 7],
     seed: u32,
     version: EeScenarioCapVersion,
+    sim_world: &mut crate::World,
 ) {
-    sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version);
+    sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version, sim_world);
 }

@@ -71,8 +71,8 @@ pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::G
 
 impl RegionOwner<'_> {
     #[track_caller]
-    pub(super) fn update<R>(self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.0.update(edit)
+    pub(super) fn update<R>(self, edit: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
+        edit(sim_world)
     }
 }
 
@@ -2168,7 +2168,7 @@ mod tests {
         };
         let mut scan = KindScan::new(&pass, PATH_LAND_MASS);
         let mut cm = Cm(Arc::new(record));
-        while let Some(capture) = RegionOwner(owner.as_ref()).update(|world| scan.advance(world, &mut cm, &pass)) {
+        while let Some(capture) = RegionOwner(owner.as_ref()).0.update(|world| scan.advance(world, &mut cm, &pass)) {
             scan.commit(capture);
         }
         assert_eq!(*tiles.lock().unwrap(), [(1, 1), (1, 0), (0, 1), (0, 0)]);
@@ -2485,7 +2485,9 @@ mod tests {
                 assert_eq!(world.areas().len(), 1);
             }
         }
-        let handle = objects::publish(RegionOwner(&Isolated), AreaPayload::Hill(Default::default()));
+        let handle = RegionOwner(&Isolated).0.update(|sim_world| {
+            objects::publish(RegionOwner(&Isolated), AreaPayload::Hill(Default::default()), sim_world)
+        });
         assert_ne!(handle, 0);
     }
 
@@ -2524,7 +2526,7 @@ mod tests {
         area.rec.kind = TILE_FOREST;
         scan.pending = Some(PathGeometry::Path(area));
         let mut cm = Cm(Arc::new(EeAStarCmRecord::new()));
-        let step = RegionOwner(&owner).update(|world| scan.advance(world, &mut cm, &pass));
+        let step = RegionOwner(&owner).0.update(|world| scan.advance(world, &mut cm, &pass));
         let std::ops::ControlFlow::Continue(RegionCapture::Forest) = step else {
             panic!("forest hull must see the path");
         };
@@ -2537,7 +2539,7 @@ mod tests {
         });
         scan.capture(&pass, RegionCapture::Forest);
         let pf = scan.paths.as_mut().unwrap();
-        RegionOwner(&owner).update(|world| {
+        RegionOwner(&owner).0.update(|world| {
             assert!(!pf.publish(world, scan.pending.take().unwrap()));
             assert_eq!(pf.fill.state_ref().next_id, 4);
             assert_eq!(pf.fill.state_ref().path_area.next_forest_id, 8);
@@ -2556,13 +2558,17 @@ mod tests {
         let mut cm = Cm(Arc::new(record));
         let owner = crate::world::game_hooks::TestOwner::default();
         let session = RegionOwner(&owner);
-        let land = objects::publish(session, AreaPayload::Continent(Default::default()));
-        let second = objects::publish(session, AreaPayload::Hill(Default::default()));
-        let first = objects::publish(session, AreaPayload::Hill(Default::default()));
+        let land = session
+            .0
+            .update(|sim_world| objects::publish(session, AreaPayload::Continent(Default::default()), sim_world));
+        let second =
+            session.0.update(|sim_world| objects::publish(session, AreaPayload::Hill(Default::default()), sim_world));
+        let first =
+            session.0.update(|sim_world| objects::publish(session, AreaPayload::Hill(Default::default()), sim_world));
         cm.resize(EeAStarCmTable::Continents, 2);
         cm.set(EeAStarCmTable::Continents, 1, land);
         cm.resize(EeAStarCmTable::Hills, 4);
-        session.update(|w| {
+        session.0.update(|w| {
             cm.register_areas(
                 w.areas_mut(),
                 BTreeMap::from([(3, (second, 1)), (1, (first, 1))]),
@@ -2580,7 +2586,7 @@ mod tests {
         });
         assert_eq!(ids, Some(vec![1, 3]));
         for handle in [first, second, land] {
-            session.update(|w| assert!(w.areas_mut().free_by_handle(handle)));
+            session.0.update(|w| assert!(w.areas_mut().free_by_handle(handle)));
         }
     }
 
@@ -2619,7 +2625,7 @@ mod tests {
         };
         assert_eq!(next(&mut rows, pass.bounds()), Some(((1, 1), 0.)));
         // A capture can edit either the current row or one we haven't read yet.
-        RegionOwner(&owner).update(|world| {
+        RegionOwner(&owner).0.update(|world| {
             let map = world.map_by_handle_mut(published).unwrap();
             map.tile_mut(1, 0).unwrap().set_height(1.);
             map.tile_mut(0, 1).unwrap().set_height(2.);
@@ -2662,7 +2668,7 @@ mod tests {
             edges: Default::default(),
             step: 1.,
         };
-        RegionOwner(&owner).update(|w| {
+        RegionOwner(&owner).0.update(|w| {
             let mut row = Vec::new();
             pass.row_in(w, 0, &mut row);
             assert!(row[0].is_none());

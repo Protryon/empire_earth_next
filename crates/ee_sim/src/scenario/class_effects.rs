@@ -6,12 +6,26 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
 pub trait ClassEffects {
-    fn change_class(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: Option<u32>);
+    fn change_class(
+        &mut self,
+        slot: i32,
+        ty: Option<u32>,
+        change: AttributeChange,
+        seed: Option<u32>,
+        sim_world: &mut crate::World,
+    );
 }
 
 #[cfg(test)]
 impl<T: super::host::Host> ClassEffects for T {
-    fn change_class(&mut self, slot: i32, ty: Option<u32>, c: AttributeChange, seed: Option<u32>) {
+    fn change_class(
+        &mut self,
+        slot: i32,
+        ty: Option<u32>,
+        c: AttributeChange,
+        seed: Option<u32>,
+        _sim_world: &mut crate::World,
+    ) {
         use super::effect_trace::Trace;
         let ty = ty.filter(|&ty| {
             let args = [
@@ -336,16 +350,32 @@ impl Phase {
 
 #[cfg(not(test))]
 impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
-    fn change_class(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: Option<u32>) {
+    fn change_class(
+        &mut self,
+        slot: i32,
+        ty: Option<u32>,
+        change: AttributeChange,
+        seed: Option<u32>,
+        sim_world: &mut crate::World,
+    ) {
         let owner = self.scene.owner();
         let mut record = seed.map(|_| ClassRecord::default());
         let mut phase = Phase::Start;
-        while let Some(action) = self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut())) {
-            phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on));
+        while let Some(action) =
+            self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut()), sim_world)
+        {
+            phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world));
         }
         if let Some((seed, record)) = seed.zip(record) {
             let args = capture_args(change, record.id, record.unit_type);
-            crate::scenario::entry::capture_class_change(self.scene, &args, record.id, record.fields.as_ref(), seed);
+            crate::scenario::entry::capture_class_change(
+                self.scene,
+                &args,
+                record.id,
+                record.fields.as_ref(),
+                seed,
+                sim_world,
+            );
         }
     }
 }
@@ -394,7 +424,8 @@ mod tests {
 
     #[test]
     fn sight_is_removed_from_owners_then_restored_on_matching_nodes() {
-        let f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let f = crate::world::view_tests::fixture(sim_world);
         let arena = crate::scenario::world_views::fixture_scene(None).owner();
         let class = crate::ids::ClassId::new(0);
         let (soldier, cargo) = arena.update(|w| {

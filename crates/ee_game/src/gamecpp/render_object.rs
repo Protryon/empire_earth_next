@@ -29,8 +29,8 @@ use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::Renderer;
 
-use super::map::world_terrain;
-use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut};
+use super::map::terrain_in;
+use super::rast::{game_viewport, rast};
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{
     insert, object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools, Layer,
@@ -51,21 +51,21 @@ fn pointer_position() -> Ge2DPoint {
 }
 
 /// A player's colour (`mColor`).
-fn player_color(player: P) -> [f32; 3] {
-    super::pcolor(player)
+fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
+    super::pcolor(player, sim_world)
 }
 
 /// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
 /// 0 for a class without one.
-fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usize) -> P {
+fn scaffolding_model(_owner: &crate::sim_world::WorldCell, class: P, player: usize, sim_world: &ee_sim::World) -> P {
     let Some(scaffolding) = super::records::uc_links(class).mScaffoldingClass else {
         return 0;
     };
-    owner.inspect(std::panic::Location::caller(), |world| {
+    (|world: &ee_sim::World| {
         let Some(owner) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.player(player)) else { return 0 };
         let upgrade = ee_sim::units::player_upgrades::at(world, owner.handle(), usize::from(scaffolding.raw()));
         world.upgrade(upgrade).map_or(0, |u| u.links.mModel.raw())
-    })
+    })(sim_world)
 }
 
 /// A render unit of the pool by its address (`unit_at`).
@@ -262,8 +262,9 @@ fn picker_add(
     unit: P,
     t: &GeTransformation,
     size: f32,
+    sim_world: &ee_sim::World,
 ) {
-    super::picker::add_unit(owner, camera, unit, t, size);
+    super::picker::add_unit(owner, camera, unit, t, size, sim_world);
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -289,8 +290,8 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 }
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
-fn camera_direction() -> GeVector {
-    let t = crate::gamecpp::records::world_rts().mTransformation;
+fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
+    let t = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
@@ -313,7 +314,7 @@ fn model_in_view(
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -322,7 +323,7 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     with_env(SceneEnvironment::reset_scene);
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
-    ee_render::gfx::effect_obj::queues_clear(false);
+    ee_render::gfx::effect_obj::queues_clear(false, sim_world);
     super::globals::set!(gB529066, false);
     camera.set_following(false);
     super::globals::set!(gB529068, false);
@@ -337,12 +338,12 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
-pub fn release_scene(owner: &crate::sim_world::WorldCell) {
+pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if !SCENE_INITIALISED.load(Relaxed) {
         return;
     }
     super::world_read_lock(true);
-    ee_render::gfx::effect_obj::queues_clear(true);
+    ee_render::gfx::effect_obj::queues_clear(true, sim_world);
     unload_render_objects();
     unload_render_units();
     clear_lists();
@@ -434,8 +435,9 @@ pub fn frame_clocks_and_camera(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
 ) {
-    let time_of_day = crate::gamecpp::records::world_fields().mTimeOfDay;
+    let time_of_day = crate::gamecpp::records::world_fields(&sim_world.shared).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -447,7 +449,7 @@ pub fn frame_clocks_and_camera(
     let elapsed = now.wrapping_sub(last) as f32;
     *SCENE_LAST.lock().unwrap() = Some(now);
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let manager = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
+    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mEnvironmentManager as P;
     let wind = crate::gamecpp::records::with_environment(manager, |e| e.mWind);
     let grid = super::globals::get!(gU4E9330);
     let zoom = super::globals::get!(gF4BE374);
@@ -479,16 +481,16 @@ pub fn frame_clocks_and_camera(
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(true);
+            super::gfxops_direct::show_all_backgrounds(true, sim_world);
             crate::frame::request_redraw();
         }
         if step.hide_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(false);
+            super::gfxops_direct::show_all_backgrounds(false, sim_world);
             crate::frame::request_redraw();
         }
     }
     super::globals::set!(gF4BE374, step.zoom);
-    let transformation = crate::gamecpp::records::world_rts().mTransformation;
+    let transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
     let game = super::rast::update_game_viewport(|game| {
         game.set_camera(&transformation);
         *game
@@ -497,8 +499,8 @@ pub fn frame_clocks_and_camera(
     rast().set_viewport_in(g, &game);
     super::rast::scene_viewport(g.renderer(), &game);
     camera.frame.publish(game);
-    let direction = camera_direction();
-    let wind = crate::gamecpp::records::world_fields().mWindDirection;
+    let direction = camera_direction(sim_world);
+    let wind = crate::gamecpp::records::world_fields(&sim_world.shared).mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
     let changed = with_env(|e| {
         e.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -510,8 +512,8 @@ pub fn frame_clocks_and_camera(
     if changed {
         let (ambient, sun, moon) = (
             with_env(|e| e.ambient),
-            crate::gamecpp::records::world_fields().mSunDirection,
-            crate::gamecpp::records::world_fields().mMoonDirection,
+            crate::gamecpp::records::world_fields(&sim_world.shared).mSunDirection,
+            crate::gamecpp::records::world_fields(&sim_world.shared).mMoonDirection,
         );
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
         let mut tables = scene::initial_tables();
@@ -542,7 +544,7 @@ pub fn frame_clocks_and_camera(
     }
     if (changed || step.fade_changed) && camera.following() {
         let ops = lighting_ops(EeGfxLighting::Terrain);
-        let rows = world_render_terrain(owner).visible_rows().len();
+        let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
             apply_lighting(r, &ops);
@@ -561,6 +563,7 @@ pub fn terrain_setup(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
+    sim_world: &mut ee_sim::World,
 ) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
@@ -570,23 +573,23 @@ pub fn terrain_setup(
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
-        frame_clocks_and_camera(g, owner, camera);
-        if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && world_render_terrain(owner).space_cliff_texture_count() < 1
+        frame_clocks_and_camera(g, owner, camera, sim_world);
+        if super::map::terrain_in(sim_world).is_space_map()
+            && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
         {
             load_cliff_textures(&g.renderer().media().textures);
         }
-        let need_cliffs = crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && world_render_terrain(owner).space_cliff_texture_count() < 1;
-        let mut render = world_render_terrain_mut(owner);
+        let need_cliffs = super::map::terrain_in(sim_world).is_space_map()
+            && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1;
+        let mut render = owner.terrain_views.write(super::map::map_in(sim_world));
         if need_cliffs {
             render.set_space_cliff_textures(&CLIFF_TEXTURES.lock().unwrap());
         }
-        render.update_visible_terrain(world_terrain(), &viewport, orthographic());
+        render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
         drop(render);
         let ops = lighting_ops(EeGfxLighting::Terrain);
-        let rows = world_render_terrain(owner).visible_rows().len();
+        let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
             apply_lighting(r, &ops);
@@ -596,8 +599,12 @@ pub fn terrain_setup(
     }
     if !camera.following() || elapsed >= 100 {
         let following = camera.following();
-        let ripple =
-            super::rast::transform_to_camera(g, &world_render_terrain(owner), elapsed as f32 / 1000.0, following);
+        let ripple = super::rast::transform_to_camera(
+            g,
+            &owner.terrain_views.read(super::map::map_in(sim_world)),
+            elapsed as f32 / 1000.0,
+            following,
+        );
         super::ro_views::te_terrain_ripple(g, ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
@@ -635,15 +642,16 @@ pub fn queue_effects(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     // Release the mesh before replacing the queues, which can reenter rendering.
-    let rows = world_render_terrain(owner).visible_rows().to_vec();
+    let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     let resources = session.effect_resources();
     let graphics = owner.graphics();
-    crate::sim_world::WorldScope::with_current(|scope| {
+    crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let token =
             ee_render::gfx::effect_reads::EffectScope { graphics: &graphics, world: scope.token(), session: resources };
-        ee_render::gfx::effect_obj::queues_fill(g, token, &rows)
+        ee_render::gfx::effect_obj::queues_fill(g, token, &rows, sim_world)
     });
 }
 
@@ -768,19 +776,19 @@ impl<'a> GameFill<'a> {
 
 impl FillHost for GameFill<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
+        terrain_in(self.0).mesh_z(x, y)
     }
     fn model_frames(&mut self, object: u64, index: u64) -> u64 {
         super::gfxops_direct::gobj_frame_count(&self.0.shared, object as P, index as usize) as u64
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::gamecpp::map::world_terrain().is_water_tile(x as u32, y as u32)
+        terrain_in(self.0).is_water_tile(x as u32, y as u32)
     }
     fn valid_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
+        terrain_in(self.0).is_valid_tile(x as u32, y as u32)
     }
     fn ground_z(&mut self, point: [f32; 3]) -> f32 {
-        ground_z(point)
+        ground_z(self.0, point)
     }
     fn physical_scale(&mut self, unit: UnitId) -> f32 {
         self.complex_rec(unit).physical_model.scale
@@ -899,23 +907,27 @@ impl FillHost for GameFill<'_> {
 }
 
 /// `theMap->GetGroundPoint(point)`'s z.
-fn ground_z(point: [f32; 3]) -> f32 {
+fn ground_z(sim_world: &ee_sim::World, point: [f32; 3]) -> f32 {
     let p = Ge3DPoint::new(point[0], point[1], point[2]);
-    super::map::world_ground_point(&p).z
+    super::map::ground_point(super::map::map_in(sim_world), &p).z
 }
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
-fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &FrameInfo) -> EeGfxFillFrame {
+fn fill_frame(
+    sim_world: &ee_sim::World,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    info: &FrameInfo,
+) -> EeGfxFillFrame {
     let picked = with_pools(|p| p.picked.clone());
     let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
         free_camera: camera.free(),
         sway_clock: SWAY_CLOCK.load(Relaxed),
-        player: crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
-        map: crate::gamecpp::records::world_rts().mMap as u64,
+        player: crate::gamecpp::map::local_player(sim_world) as u64,
+        map: crate::gamecpp::records::world_rts(&sim_world.shared).mMap as u64,
         picked,
-        world_player: crate::gamecpp::records::g_player(0) as u64,
+        world_player: crate::gamecpp::records::player_at(&sim_world.shared, 0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
         collision_spheres: super::globals::get!(gCollisionSphereMode) != 0,
@@ -930,9 +942,10 @@ fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     candidate: &DrawnUnit,
+    sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden)
+    super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world)
 }
 
 /// Fill one live entry. Ambient counting and the primary model load precede
@@ -942,6 +955,7 @@ fn fill_live(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     candidate: &DrawnUnit,
     info: &mut FrameInfo,
+    sim_world: &ee_sim::World,
 ) {
     enum Filled {
         Tree { selected: bool, transformation: GeTransformation },
@@ -952,24 +966,24 @@ fn fill_live(
     let (pool_index, out, layer) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
-        let seen = unit_opacity(owner, camera, candidate);
+        let seen = unit_opacity(owner, camera, candidate, sim_world);
         fill_object_at(out).opacity = seen.opacity;
         (index, out, Layer::drawn(seen.translucent))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
-        let seen = unit_opacity(owner, camera, candidate);
+        let seen = unit_opacity(owner, camera, candidate, sim_world);
         list_unit_at(out).head.opacity = seen.opacity;
         (index, out, Layer::drawn(seen.translucent))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
-            super::ambient_io::game_count_tree(owner, unit);
+            super::ambient_io::game_count_tree(owner, unit, sim_world);
         } else {
-            super::ambient_io::game_count_unit(complex);
+            super::ambient_io::game_count_unit(complex, sim_world);
         }
     }
-    let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
+    let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[], sim_world) as usize;
     let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
     if candidate.tree {
         fill_object_at(out).object = source as u64;
@@ -977,48 +991,52 @@ fn fill_live(
         list_unit_at(out).head.source = source as u64;
     }
     super::media_load(source, true);
-    let frame = fill_frame(camera, info);
-    let filled = read_unit_in(owner, UnitKey::Id(candidate.id), |sim_world, record| {
-        let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
-        if candidate.tree {
-            let mut transformation = GeTransformation::default();
-            let selected = fill_object_fields(
-                sim_world,
-                view,
-                fill_object_at(out),
-                &frame,
-                &mut transformation,
-                &mut GameFill(sim_world),
-            );
-            return Some(Filled::Tree { selected, transformation });
-        }
-        let cls = view.class_in(sim_world).expect("a unit's class");
-        let list_u = list_unit_at(out);
-        list_u.inner_collision_sphere = cls.inner_collision_sphere();
-        list_u.class_scale = cls.unit_class().fields.mScale;
-        list_u.air = cls.domains() & 1 != 0;
-        let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut GameFill(sim_world));
-        // A normal complex unit is its own physical model. Keep the
-        // original draw target for circles even if a callback changed links.
-        let circle_draw = r.circle.then(|| {
-            let owner = if complex == unit {
-                record
-            } else {
-                sim_world.units().get_by_handle(complex as u64).expect("complex unit")
-            };
-            (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
-        });
-        let is_foundation = complex != 0
-            && record.unit.mComplexUnit.is_some_and(|id| {
-                if id == candidate.id {
-                    record.complex.mIsFoundation
+    let frame = fill_frame(sim_world, camera, info);
+    let filled = read_unit_in(
+        UnitKey::Id(candidate.id),
+        |sim_world, record| {
+            let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
+            if candidate.tree {
+                let mut transformation = GeTransformation::default();
+                let selected = fill_object_fields(
+                    sim_world,
+                    view,
+                    fill_object_at(out),
+                    &frame,
+                    &mut transformation,
+                    &mut GameFill(sim_world),
+                );
+                return Some(Filled::Tree { selected, transformation });
+            }
+            let cls = view.class_in(sim_world).expect("a unit's class");
+            let list_u = list_unit_at(out);
+            list_u.inner_collision_sphere = cls.inner_collision_sphere();
+            list_u.class_scale = cls.unit_class().fields.mScale;
+            list_u.air = cls.domains() & 1 != 0;
+            let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut GameFill(sim_world));
+            // A normal complex unit is its own physical model. Keep the
+            // original draw target for circles even if a callback changed links.
+            let circle_draw = r.circle.then(|| {
+                let owner = if complex == unit {
+                    record
                 } else {
-                    sim_world.units().get(id).is_some_and(|u| u.complex.mIsFoundation)
-                }
+                    sim_world.units().get_by_handle(complex as u64).expect("complex unit")
+                };
+                (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
             });
+            let is_foundation = complex != 0
+                && record.unit.mComplexUnit.is_some_and(|id| {
+                    if id == candidate.id {
+                        record.complex.mIsFoundation
+                    } else {
+                        sim_world.units().get(id).is_some_and(|u| u.complex.mIsFoundation)
+                    }
+                });
 
-        Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
-    })
+            Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
+        },
+        sim_world,
+    )
     .expect("a live render candidate");
     match filled {
         Filled::Tree { selected, transformation } => {
@@ -1028,14 +1046,14 @@ fn fill_live(
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
             insert(RenderMap::Objects(layer), graphic.texture(index as usize), out);
-            picker_add(owner, camera, unit, &transformation, opacity);
+            picker_add(owner, camera, unit, &transformation, opacity, sim_world);
             insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
             set_object_count(pool_index + 1);
         }
         Filled::Unit { fighting, circle_draw, is_foundation } => {
             info.fighting += fighting;
             if let Some((location, stats)) = circle_draw {
-                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange);
+                draw_ground_circle(sim_world, &location, crate::gamecpp::records::stats(stats).mRange);
             }
             let head = &list_unit_at(out).head;
             let (source2, opacity, animation, transformation) =
@@ -1043,7 +1061,7 @@ fn fill_live(
             if source2 != 0 {
                 super::media_load(source2, true);
             }
-            picker_add(owner, camera, unit, &transformation, opacity);
+            picker_add(owner, camera, unit, &transformation, opacity, sim_world);
             insert(RenderMap::Units(layer), graphic.texture(animation as usize), out);
             if complex != 0 && !is_foundation {
                 insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
@@ -1054,8 +1072,8 @@ fn fill_live(
 }
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
-fn tile_has_tree(tile: P) -> bool {
-    super::map::tile_units(tile).any(|unit| super::unit_class_of(unit).mIsTree)
+fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
+    super::map::tile_units(tile).any(|unit| super::unit_class_of(unit, sim_world).mIsTree)
 }
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
@@ -1070,14 +1088,15 @@ fn fill_doppelganger_object(
     x: i32,
     y: i32,
     info: &FrameInfo,
+    sim_world: &ee_sim::World,
 ) {
     let unit = image.object.base.mUnit.raw();
     let class = image.class.expect("live image class");
     let scale = class.scale;
-    let id = super::unit_id(unit) as i32;
+    let id = super::unit_id(unit, sim_world) as i32;
     let size = class.tile_size;
     let place = capture::object_place(id, size, x as i32, y as i32);
-    let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
+    let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
     let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
     let model = graphic.model(image.animation() as usize);
@@ -1094,13 +1113,17 @@ fn fill_doppelganger_object(
         head.health = hit_points as f32 / maximum as f32;
         head.is_fogged = true;
         head.opacity = 1.0;
-        head.model_scale = capture::object_scale(super::unit_id(unit) as i32) * scale;
+        head.model_scale = capture::object_scale(super::unit_id(unit, sim_world) as i32) * scale;
         head.object = object as u64;
     }
     super::media_load(object, true);
-    let shadowed =
-        !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 - 1, y as i64 - 1], &[]) as usize)
-            || !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 + 1, y as i64 + 1], &[]) as usize);
+    let shadowed = !tile_has_tree(
+        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 - 1, y as i64 - 1),
+        sim_world,
+    ) || !tile_has_tree(
+        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 + 1, y as i64 + 1),
+        sim_world,
+    );
     let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
     let image = dop::image(owner, d);
     let index = image.animation() as u32;
@@ -1115,16 +1138,16 @@ fn fill_doppelganger_object(
         head.next_frame = frame;
         if frame.wrapping_add(1) < frames {
             head.current_frame = frame.wrapping_add(1);
-            head.fraction = capture::sway_fraction(SWAY_CLOCK.load(Relaxed), super::unit_id(unit) as i32);
+            head.fraction = capture::sway_fraction(SWAY_CLOCK.load(Relaxed), super::unit_id(unit, sim_world) as i32);
         } else {
             head.fraction = 0.0;
         }
     }
     if info.ambient {
-        super::ambient_io::game_count_tree(owner, unit);
+        super::ambient_io::game_count_tree(owner, unit, sim_world);
     }
     insert(RenderMap::Objects(Layer::Solid), graphic.texture(0), out);
-    picker_add(owner, camera, unit, &t, 1.0);
+    picker_add(owner, camera, unit, &t, 1.0, sim_world);
     insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
     set_object_count(object_count() + 1);
 }
@@ -1144,6 +1167,7 @@ fn fill_doppelganger_unit(
     x: i32,
     y: i32,
     info: &FrameInfo,
+    sim_world: &ee_sim::World,
 ) {
     let unit = image.object.base.mUnit.raw();
     let class = image.class.expect("live image class");
@@ -1156,7 +1180,7 @@ fn fill_doppelganger_unit(
         let size = class.tile_size as f32;
         let px = size * 0.5 + x as f32;
         let py = size * 0.5 + y as f32;
-        let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
+        let pz = terrain_in(sim_world).mesh_z(px, py);
         set_position(&mut t, px, py, pz);
     }
     if class.faces_camera {
@@ -1186,7 +1210,7 @@ fn fill_doppelganger_unit(
         u.air = class.air;
         u.set_name(&[]);
     }
-    let player_color = player_color(image.owner);
+    let player_color = player_color(image.owner, sim_world);
     let source = image.model;
     {
         let head = &mut list_unit_at(out).head;
@@ -1203,15 +1227,15 @@ fn fill_doppelganger_unit(
     }
     if !image.object.is_built() && image.object.hit_points() > 1 {
         let player_id = list_unit_at(out).head.player_id;
-        let source2 = scaffolding_model(owner, class.handle, player_id as usize);
+        let source2 = scaffolding_model(owner, class.handle, player_id as usize, sim_world);
         list_unit_at(out).head.source2 = source2 as u64;
         if source2 != 0 {
             super::media_load(source2, true);
         }
     }
     super::media_load(source, true);
-    let water = crate::gamecpp::map::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
-    let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
+    let water = terrain_in(sim_world).is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
+    let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z(sim_world, [t.x(), t.y(), t.z()]) };
     let image = dop::image(owner, d);
     if !image.object.is_built() && image.object.hit_points() != 1 {
         let maximum = image.maximum.expect("live image upgrade");
@@ -1230,27 +1254,32 @@ fn fill_doppelganger_unit(
         head.animation = animation;
         head.command_type = 0;
     }
-    picker_add(owner, camera, unit, &t, 1.0);
+    picker_add(owner, camera, unit, &t, 1.0, sim_world);
     insert(RenderMap::Units(layer), graphic.texture(0), out);
     insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
     set_unit_count(unit_count() + 1);
 }
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
-fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+fn fill_ghost_records(
+    _owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &ee_sim::World,
+) {
     let mut record = EeGfxListGhost::default();
     let _guard = session.ghost_units.section.lock();
     let mut cursor = None;
-    while let Some(obj) = owner.inspect(std::panic::Location::caller(), |world| {
+    while let Some(obj) = {
+        let world = &*sim_world;
         cursor.get_or_insert_with(|| session.ghost_units.draw_cursor(world)).next_in(world)
-    }) {
+    } {
         let g = &obj.fields;
         let class = obj.class.handle as P;
         let upgrade = obj.upgrade as P;
         let source = super::records::stats_links(upgrade).mModel.raw();
         record.unit.head.source = source as u64;
         super::media_load(source, true);
-        let player_color = player_color(g.mPlayer.raw());
+        let player_color = player_color(g.mPlayer.raw(), sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
         let unit_type = super::records::uc(class).mUnitType as i32 as i64;
@@ -1323,12 +1352,12 @@ impl DrawnHost for DrawnAsk<'_> {
         }
     }
 
-    fn model_in_view(&mut self, x: f32, y: f32) -> bool {
-        let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
+    fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+        let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(camera_yaw(), x, y, z);
         let model = ee_render::gfx::effect_reads::Gobj::of(
             &self.owner.shared().graphics,
-            crate::gamecpp::gameops_direct::un_get_model(self.unit, &[], &[]) as usize,
+            crate::gamecpp::gameops_direct::un_get_model(self.unit, &[], &[], sim_world) as usize,
         )
         .and_then(|g| g.model(0));
         model_in_view(self.owner, model, &t, self.scale)
@@ -1386,28 +1415,34 @@ fn drawn_unit(
     drawn: &mut BTreeSet<P>,
     player: P,
     free_camera: bool,
+    sim_world: &ee_sim::World,
 ) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
-    let (id, unit, facts, complex, physical) = read_unit_in(owner, part.anchor(), |w, anchor| {
-        let u = part.resolve(w, anchor)?;
-        let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
-        let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
-        let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
-        let complex = u.complex_unit_handle_in(w) as P;
-        let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
-            let pm = &c.physical_model;
-            let placed = ee_render::model_cache::PlacedModel {
-                location: pm.location,
-                model: pm.model,
-                scale: pm.scale,
-                frame: pm.frame,
-            };
-            (placed, pm.built_volumes)
-        });
-        Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
-    })?;
+    let (id, unit, facts, complex, physical) = read_unit_in(
+        part.anchor(),
+        |w, anchor| {
+            let u = part.resolve(w, anchor)?;
+            let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
+            let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
+            let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
+            let complex = u.complex_unit_handle_in(w) as P;
+            let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
+                let pm = &c.physical_model;
+                let placed = ee_render::model_cache::PlacedModel {
+                    location: pm.location,
+                    model: pm.model,
+                    scale: pm.scale,
+                    frame: pm.frame,
+                };
+                (placed, pm.built_volumes)
+            });
+            Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
+        },
+        sim_world,
+    )?;
     let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, physical };
-    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask) && !super::picker::contains(facts.id as u32);
+    let visible =
+        ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world) && !super::picker::contains(facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
@@ -1417,10 +1452,11 @@ pub fn fill_render_lists(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
-    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
+    let player = crate::gamecpp::map::local_player(sim_world);
     let mut info = FrameInfo { picked_unit: 0, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
     let mut count = 0.0f32;
     let time = now();
@@ -1434,7 +1470,7 @@ pub fn fill_render_lists(
         SWAY_LAST.store(sway.last, Relaxed);
     }
     let camera = &session.camera;
-    terrain_setup(g, owner, camera);
+    terrain_setup(g, owner, camera, sim_world);
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());
@@ -1443,18 +1479,18 @@ pub fn fill_render_lists(
     with_pools(|p| p.label_unit = 0);
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
-    let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
+    let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P, sim_world: &mut ee_sim::World| {
         let scope = if player == 0 {
             super::picker::PickScope::Pickable
         } else {
             super::picker::PickScope::Owned(Some(player as u64))
         };
-        let ids = super::picker::pick_ids(rectangle, scope, 0);
+        let ids = super::picker::pick_ids(rectangle, scope, 0, sim_world);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {
         if let Some(rect) = crate::iced_ui::hud_model::world_selection().outline() {
-            pick(&rect, player);
+            pick(&rect, player, sim_world);
         } else {
             with_pools(|p| p.picked.clear());
         }
@@ -1464,7 +1500,7 @@ pub fn fill_render_lists(
         #[cfg(test)]
         let editor = None::<ee_base::math::types::GeRectangle>;
         if let Some(rect) = editor {
-            pick(&rect, 0);
+            pick(&rect, 0, sim_world);
         } else {
             with_pools(|p| p.picked.clear());
         }
@@ -1475,7 +1511,7 @@ pub fn fill_render_lists(
     } else {
         info.ambient = false;
     }
-    let direction = camera_direction();
+    let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
         let ticks = if super::globals::get!(gB529065) {
@@ -1490,31 +1526,31 @@ pub fn fill_render_lists(
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
         let at = pointer_position();
-        super::picker::pick_default_at(owner, [at.x, at.y], 1, false)
+        super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world)
     } else {
         0
     };
-    if info.picked_unit != 0 && super::records::with_unit_in(owner, info.picked_unit, |u| u.unit.mHitPoints) <= 0 {
+    if info.picked_unit != 0 && super::records::with_unit_in(info.picked_unit, |u| u.unit.mHitPoints, sim_world) <= 0 {
         info.picked_unit = 0;
     }
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset(owner);
-    let rows = world_render_terrain(owner).visible_rows().to_vec();
+    let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     for [y, first, last] in rows {
         for x in first..=last {
-            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+            let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64);
             if !super::map::tile_visible_to(tile, player) && !free_camera {
                 continue;
             }
             for first in super::map::tile_units(tile) {
                 let mut part = Part::Outer(first);
-                while let Some(candidate) = drawn_unit(owner, part, tile, &mut drawn, player, free_camera) {
+                while let Some(candidate) = drawn_unit(owner, part, tile, &mut drawn, player, free_camera, sim_world) {
                     part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex != 0 {
                             count += 1.0;
                         }
-                        fill_live(owner, camera, &candidate, &mut info);
+                        fill_live(owner, camera, &candidate, &mut info, sim_world);
                     }
                 }
             }
@@ -1531,17 +1567,28 @@ pub fn fill_render_lists(
                     }
                     if !tree {
                         let out = unit_at(unit_count() as usize) as P;
-                        fill_doppelganger_unit(owner, camera, d, &image, out, Layer::drawn(obstacle), x, y, &info);
+                        fill_doppelganger_unit(
+                            owner,
+                            camera,
+                            d,
+                            &image,
+                            out,
+                            Layer::drawn(obstacle),
+                            x,
+                            y,
+                            &info,
+                            sim_world,
+                        );
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info);
+                        fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info, sim_world);
                     }
                 }
             }
         }
     }
     super::picker::lock_default(false);
-    fill_ghost_records(owner, session);
+    fill_ghost_records(owner, session, sim_world);
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
@@ -1552,13 +1599,13 @@ pub fn fill_render_lists(
             (head.unit_class_index, head.unit_id)
         };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
-            let live = super::map::world_unit(id as i64);
-            live == 0 || super::records::with_unit_in(owner, live, |u| u.unit.mHitPoints == 1)
+            let live = super::map::world_unit(id as i64, sim_world);
+            live == 0 || super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world)
         };
         list_unit_at(out).head.second_full_opacity = second;
     }
     // RFIL (TEST ONLY)
-    super::ro_views::rc_fill(owner, camera, &info, SWAY_CLOCK.load(Relaxed), count);
+    super::ro_views::rc_fill(owner, camera, &info, SWAY_CLOCK.load(Relaxed), count, sim_world);
     super::globals::set!(gB529068, true);
     let music_due = {
         let last = *MUSIC_LAST.lock().unwrap();
@@ -1570,16 +1617,16 @@ pub fn fill_render_lists(
         super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if info.ambient {
-        super::ambient_io::game_update();
+        super::ambient_io::game_update(sim_world);
     }
 }
 
 /// EERenderObject::DrawGroundCircle in mode 2, its only call's (the priest tower's range): a 50-segment ground circle
 /// of a radius around a location queued as a 3D line with the area-effect texture.
-fn draw_ground_circle(location: &GeTransformation, radius: f32) {
+fn draw_ground_circle(sim_world: &ee_sim::World, location: &GeTransformation, radius: f32) {
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let ground = ee_render::gfx::effect_common::EeGfxParticleGround::terrain();
+    let ground = ee_render::gfx::effect_common::EeGfxParticleGround::Terrain(terrain_in(sim_world));
     let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     with_pools(|p| {
         p.lines.push(EeGfxListLine {

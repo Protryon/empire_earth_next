@@ -38,7 +38,7 @@ impl NativeSetup {
         };
         if pending(&self.world)? {
             let store = WorldStore::new(std::mem::take(&mut self.world));
-            pm::call(&store, PathCall::RequestPendingPaths);
+            store.update(|world| pm::call(&store, PathCall::RequestPendingPaths, world));
             self.world = store.into_world();
             if pending(&self.world)? || self.world.has_outputs() {
                 return Err("incomplete native path restart");

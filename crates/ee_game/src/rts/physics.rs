@@ -187,7 +187,7 @@ ee_base::seam! {
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
     fn signal_render_now(physics: usize) = rust::signal_render_now;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
-    fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
+    @sim_world: &mut ee_sim::World; fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
     fn messages_size(physics: usize) -> usize = rust::messages_size;
     fn messages_front(physics: usize) -> usize = rust::messages_front;
     fn messages_pop_front(physics: usize) = rust::messages_pop_front;
@@ -198,7 +198,7 @@ ee_base::seam! {
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
     fn sim_server() -> Option<ServerId> = rust::sim_server;
     fn sim_communications_tick(server: ServerId) = rust::sim_communications_tick;
-    fn after_tick_hook() -> Option<fn()> = rust::after_tick_hook;
+    fn after_tick_hook() -> Option<fn(&mut ee_sim::World)> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
     fn read_ulong(file: usize, out: Out<u32>) -> i32 = rust::read_ulong;
@@ -229,8 +229,8 @@ pub(crate) mod rust {
         crate::gamecpp::records::with_physics(physics, |o| o.shared.random.seed())
     }
     /// `mRandom.SetSeed(seed)`
-    pub fn set_random_seed(physics: usize, seed: u32) {
-        crate::gamecpp::records::with_physics(physics, |o| install_gameplay_seed(o.owner, &o.shared, seed));
+    pub fn set_random_seed(physics: usize, seed: u32, sim_world: &mut ee_sim::World) {
+        crate::gamecpp::records::with_physics(physics, |o| install_gameplay_seed(o.owner, &o.shared, seed, sim_world));
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -255,7 +255,7 @@ pub(crate) mod rust {
     pub fn handle_message(physics: usize, message: u32, first: usize, second: usize) {
         crate::physics::ee_physics_handle_message(
             physics as *mut c_void,
-            message as u32,
+            message,
             first as *mut c_void,
             second as *mut c_void,
         )
@@ -282,9 +282,9 @@ pub(crate) mod rust {
         server.sim_communications_tick().ok();
     }
     // EE-SIM installs this once when dumping ticks or checking finite values.
-    pub(crate) static AFTER_TICK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+    pub(crate) static AFTER_TICK: std::sync::OnceLock<fn(&mut ee_sim::World)> = std::sync::OnceLock::new();
 
-    pub fn after_tick_hook() -> Option<fn()> {
+    pub fn after_tick_hook() -> Option<fn(&mut ee_sim::World)> {
         AFTER_TICK.get().copied()
     }
     pub fn cts_processed() -> u32 {
@@ -386,12 +386,16 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
 /// Preserve the RTS partial-load boundary. The seed takes effect as soon
 /// as its word is read, even if a later field fails to load.
 pub(crate) fn install_gameplay_seed(
-    owner: &crate::sim_world::WorldCell,
+    _owner: &crate::sim_world::WorldCell,
     recipient: &ee_sim::world::game_hooks::SharedWorld,
     seed: u32,
+    sim_world: &mut ee_sim::World,
 ) -> bool {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();
-    owner.update(std::panic::Location::caller(), |world| world.install_gameplay_seed(recipient, seed))
+    {
+        let world = &mut *sim_world;
+        world.install_gameplay_seed(recipient, seed)
+    }
 }
 
 /// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
@@ -437,6 +441,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     timer: Option<Arc<Timer>>,
     default_ticks_per_second: i32,
     priority: ee_base::ts::ThreadPriority,
+    sim_world: &mut ee_sim::World,
 ) {
     with_fields(c, physics, |c, f| {
         let new_event = |p: &mut P, slot: &Slot<Event>, manual: bool| {
@@ -463,7 +468,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
         f.set_timer_running(false);
         f.mStopThread.store(false, Ordering::Release);
         c.set_graphics(physics, graphics);
-        c.set_random_seed(physics, 1);
+        c.set_random_seed(physics, 1, sim_world);
         f.mTimer.set(timer);
         let t = f.mTimer.get();
         let t = t.as_deref();
@@ -512,7 +517,13 @@ pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: us
 
 /// `RTSPhysics::Load`: the seed, the counters and flags (the saved running flag read and dropped), then the timer
 /// reset at the saved interval and restarted only when it already ran; the first read error.
-pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, file: usize) -> i32 {
+pub fn load<C: PhysicsCpp, P: PhysicsPlat>(
+    c: &mut C,
+    p: &mut P,
+    physics: usize,
+    file: usize,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     with_fields(c, physics, |c, f| {
         let mut seed: u32 = 0;
         let mut running = false;
@@ -525,7 +536,7 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize,
         };
         let mut r = c.read_ulong(file, Out::of(&mut seed));
         if r == OK {
-            c.set_random_seed(physics, seed);
+            c.set_random_seed(physics, seed, sim_world);
             r = read_ulong(c, &f.mL28);
         }
         if r == OK {
@@ -657,6 +668,17 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
 /// The loop owns the guard. A tick only borrows it and cannot release it
 /// before the simulation hook or the render notification.
 trait TickDriver: PhysicsCpp {
+    fn tick_scope(&self, physics: usize) -> WorldScope<'static> {
+        #[cfg(not(test))]
+        {
+            WorldScope::write_session(crate::gamecpp::records::with_physics(physics, |o| o.owner))
+        }
+        #[cfg(test)]
+        {
+            let _ = physics;
+            WorldScope::write()
+        }
+    }
     fn tick(&mut self, physics: usize, scope: &WorldScope);
 }
 
@@ -703,10 +725,12 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
                 };
                 c.sim_communications_tick(server);
                 loop {
-                    let scope = WorldScope::write();
+                    let scope = c.tick_scope(physics);
                     tick_once(c, f, physics, &scope);
                     if let Some(hook) = c.after_tick_hook() {
-                        hook();
+                        if let Some(owner) = scope.owner {
+                            owner.command(hook);
+                        }
                     }
                     let more = c.ticks_to_process(ee) > 0 && running() && !stop();
                     if !more {
@@ -743,7 +767,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
                         break;
                     }
                 }
-                let scope = WorldScope::write();
+                let scope = c.tick_scope(physics);
                 f.mTicksOwed.fetch_add(1, Ordering::Relaxed);
                 let ee = c.ee_physics(physics);
                 let behind = c.cts_processed().wrapping_add(1) < c.current_ct();
@@ -904,7 +928,9 @@ impl PhysicsPlat for Plat {
     fn sim_after_tick(&mut self, physics: usize) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {
             let (owner, shared) = crate::gamecpp::records::with_physics(physics, |o| (o.owner, o.shared.clone()));
-            crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, &shared);
+            owner.update(std::panic::Location::caller(), |sim_world| {
+                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, &shared, sim_world)
+            });
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -928,8 +954,17 @@ pub struct PhysicsConfig {
 
 /// `RTSPhysics::RTSPhysics`.
 #[cfg(not(test))]
-pub fn physics_construct(physics: usize, cfg: PhysicsConfig) {
-    construct(&mut Ffi, &mut Plat, physics, cfg.graphics, cfg.timer, cfg.default_ticks_per_second, cfg.priority)
+pub fn physics_construct(physics: usize, cfg: PhysicsConfig, sim_world: &mut ee_sim::World) {
+    construct(
+        &mut Ffi,
+        &mut Plat,
+        physics,
+        cfg.graphics,
+        cfg.timer,
+        cfg.default_ticks_per_second,
+        cfg.priority,
+        sim_world,
+    )
 }
 
 /// `RTSPhysics::~RTSPhysics`.
@@ -946,8 +981,8 @@ pub fn ee_rts_physics_main(physics: *mut core::ffi::c_void) -> u32 {
 
 /// `RTSPhysics::Load`.
 #[cfg(not(test))]
-pub fn physics_load(physics: usize, file: usize) -> i32 {
-    load(&mut Ffi, &mut Plat, physics, file)
+pub fn physics_load(physics: usize, file: usize, sim_world: &mut ee_sim::World) -> i32 {
+    load(&mut Ffi, &mut Plat, physics, file, sim_world)
 }
 
 /// `RTSPhysics::Save`.
@@ -1097,7 +1132,16 @@ mod tests {
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
-        construct(&mut c, &mut p, 7, 8, Some(Arc::clone(&timer)), 15, ee_base::ts::ThreadPriority::Highest);
+        construct(
+            &mut c,
+            &mut p,
+            7,
+            8,
+            Some(Arc::clone(&timer)),
+            15,
+            ee_base::ts::ThreadPriority::Highest,
+            &mut ee_sim::World::new(),
+        );
         assert!(f.mServerMessageQueueLock.is_some());
         assert_eq!(f.mDefaultTicksPerSecond.get(), 15);
         assert!(f.mSlowPlayback.get());
@@ -1132,7 +1176,7 @@ mod tests {
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         f.mTicksOwed.store(9, Ordering::Relaxed);
-        let r = load(&mut c, &mut p, 1, 2);
+        let r = load(&mut c, &mut p, 1, 2, &mut ee_sim::World::new());
         assert_eq!(r, 4, "the second bool's error");
         assert!(c.calls().contains("set_random_seed(1, 77)"));
         assert_eq!(f.mL28.get(), 5);
@@ -1143,7 +1187,7 @@ mod tests {
         let other = record();
         let mut c2 = fake(&other);
         c2.answer("read_ulong", &[0, 3]);
-        let r = load(&mut c2, &mut p, 1, 2);
+        let r = load(&mut c2, &mut p, 1, 2, &mut ee_sim::World::new());
         assert_eq!(r, 3);
         assert_eq!(c2.count("read_bool"), 0);
     }
@@ -1328,7 +1372,7 @@ mod tests {
             fields(physics: usize) -> usize;
             set_graphics(physics: usize, graphics: usize);
             random_seed(physics: usize) -> u32;
-            set_random_seed(physics: usize, seed: u32);
+            set_random_seed(physics: usize, seed: u32, sim_world:&mut ee_sim::World);
             messages_size(physics: usize) -> usize;
             messages_front(physics: usize) -> usize;
             messages_pop_front(physics: usize);
@@ -1339,7 +1383,7 @@ mod tests {
             ticks_to_process(ee_physics: usize) -> u32;
             sim_server() -> Option<ServerId>;
             sim_communications_tick(server: ServerId);
-            after_tick_hook() -> Option<fn()>;
+            after_tick_hook() -> Option<fn(&mut ee_sim::World)>;
             cts_processed() -> u32;
             current_ct() -> u32;
             read_ulong(file: usize, out: Out<u32>) -> i32;

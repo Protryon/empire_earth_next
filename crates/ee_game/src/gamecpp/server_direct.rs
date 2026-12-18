@@ -52,8 +52,8 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 }
 
 /// `&gWorld.mLobbyOptions.mPlayers[i]` (GetLobbyOptions() is the same object).
-pub(crate) fn lobby_player(i: i64) -> P {
-    super::msg_direct::lobby_slot(i)
+pub(crate) fn lobby_player(i: i64, sim_world: &ee_sim::World) -> P {
+    super::msg_direct::lobby_slot(i, sim_world)
 }
 
 // ---- the messages (NEMRecord, EEMRecord)
@@ -160,11 +160,11 @@ pub(crate) fn ui_transfer(x: i64, y: i64) {
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
-pub(crate) fn ui_open_form(id: i64) {
+pub(crate) fn ui_open_form(id: i64, sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its own posted event opens it
     #[cfg(not(test))]
     if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::post_open();
+        crate::screens::lobby_form_ffi::post_open(sim_world);
         return;
     }
     post(0x40d, form_by_id(id) as usize, 0);
@@ -215,16 +215,16 @@ pub(crate) fn form_is_current(id: i64) -> bool {
 }
 
 /// `gUIManager->Push(gUIManager->GetFormByID(id))`.
-pub(crate) fn push_form(id: i64) {
+pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
     // the lobby's form is model-backed: it has no form object; its screen is pushed at once
     #[cfg(not(test))]
     if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::push();
+        crate::screens::lobby_form_ffi::push(sim_world);
         return;
     }
     let form = world_stack::form_by_id(id as u32);
     if !form.is_null() {
-        world_stack::push(form);
+        world_stack::push(form, sim_world);
     }
 }
 
@@ -384,10 +384,11 @@ pub(crate) fn file_free(file: FileHandle) {
 
 /// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`:
 /// the file found, else None.
-pub(crate) fn open_lobby_game_file(saved: bool) -> Option<FileHandle> {
+pub(crate) fn open_lobby_game_file(saved: bool, sim_world: &ee_sim::World) -> Option<FileHandle> {
     #[cfg(not(test))]
     {
-        let name = wstr::bytes(super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
+        let name =
+            wstr::bytes(super::records::lobby_options_ptr(&sim_world.shared) + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
         crate::screens::ui15a_direct::find_save_game_file(&name, directory).ok()
     }

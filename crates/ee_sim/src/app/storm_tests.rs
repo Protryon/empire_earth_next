@@ -72,8 +72,12 @@ fn the_step_routes_moves_lingers_and_ends() {
     s.route.goal = [10, 0];
     let tick = |storm: &mut StormState, time| {
         owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
-        let step =
-            crate::world::environment::Storms::step_storms(owner, 1, time, recording, random, None).pop().unwrap();
+        let step = (owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| {
+                crate::world::environment::Storms::step_storms(owner, 1, time, recording, random, None, sim_world)
+            })
+            .pop()
+            .unwrap();
         if !step.expired {
             owner.0.lock().unwrap().storms.remove_storm(1, 0);
         }
@@ -142,21 +146,22 @@ fn storm_roll_and_wind_share_the_ordered_stream() {
     let random = ee_base::random::RandomStream::default();
     random.set_seed(17);
     let mut expected = ee_base::random::URandom::new(17);
-    assert!(!roll_for_rain(&random, 3, 3));
-    assert!(matches!(advance_wind(&random,0.,3.,1.),WindChange::Step(value) if value==1.));
+    assert!(!roll_for_rain(|| random.generate(), 3, 3));
+    assert!(matches!(advance_wind(||random.generate(),0.,3.,1.),WindChange::Step(value) if value==1.));
     assert_eq!(random.seed(), 17);
-    assert!(roll_for_rain(&random, 2, 3));
+    assert!(roll_for_rain(|| random.generate(), 2, 3));
     expected.generate();
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
     let target = expected.generate_range(1.25e-06, 1.4285714e-06);
-    let WindChange::Target { target: actual, rate } = advance_wind(&random, 1.25e-06, 1.25e-06, 1e-08) else {
+    let WindChange::Target { target: actual, rate } = advance_wind(|| random.generate(), 1.25e-06, 1.25e-06, 1e-08)
+    else {
         panic!("new wind target")
     };
     assert_eq!(actual, target);
     assert!(rate.is_some());
     assert_eq!(random.seed(), expected.seed);
     random.set_seed(6000);
-    assert!(!roll_for_rain(&random, 1, 3));
+    assert!(!roll_for_rain(|| random.generate(), 1, 3));
     assert_eq!(random.seed(), ee_base::random::URandom::new(6000).next_in_series());
 }

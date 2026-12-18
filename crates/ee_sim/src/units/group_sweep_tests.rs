@@ -161,18 +161,20 @@ fn dry_order_probes_suppress_markers_and_town_hull_records() {
 
 #[test]
 fn patrol_uses_the_cases_selection_and_records_its_town_lookup() {
+    let sim_world = &mut crate::World::new();
     use crate::units::host::tests::MockHost;
 
     let case = SweepCase { body: SWEEP_PATROL, target: -1, ..SweepCase::default() };
     let mut dry = DryHost::new(MockHost::default(), &[42], &());
-    run_body(&case, HostRef(std::ptr::null_mut()), &mut dry);
+    run_body(&case, HostRef(std::ptr::null_mut()), &mut dry, sim_world);
     // TOWN_POINT, unit, no point, EE_UNIT_ID_NONE
     assert_eq!(dry.finish(), (vec![18, 42, 0, u32::MAX], 0));
 }
 
 #[test]
 fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
-    let f = crate::world::view_tests::fixture();
+    let sim_world = &mut crate::World::new();
+    let f = crate::world::view_tests::fixture(sim_world);
     let sample = crate::world::game_hooks::with_world_mut(|world| {
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().new_node(true);

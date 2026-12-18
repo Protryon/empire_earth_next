@@ -382,12 +382,12 @@ pub struct Texts {
     pub initial: InitialState,
 }
 
-fn read_str(host: &mut impl SettingsHost, id: u32) -> String {
-    String::from_utf8_lossy(&host.string(id)).into_owned()
+fn read_str(host: &mut impl SettingsHost, id: u32, sim_world: &mut ee_sim::World) -> String {
+    String::from_utf8_lossy(&host.string(id, sim_world)).into_owned()
 }
 
-fn read_range(host: &mut impl SettingsHost, first: u32, last: u32) -> Vec<String> {
-    (first..=last).map(|id| read_str(host, id)).collect()
+fn read_range(host: &mut impl SettingsHost, first: u32, last: u32, sim_world: &mut ee_sim::World) -> Vec<String> {
+    (first..=last).map(|id| read_str(host, id, sim_world)).collect()
 }
 
 fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
@@ -401,9 +401,10 @@ fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
 
 impl Texts {
     /// Reads all localized strings and current control values from `host` (called on the UI thread when form 5 opens).
-    pub fn read(host: &mut impl SettingsHost, in_game: bool) -> Texts {
-        let mut output_devices = vec![read_str(host, 33148)];
-        output_devices.extend(host.output_devices().iter().map(|name| String::from_utf8_lossy(name).into_owned()));
+    pub fn read(host: &mut impl SettingsHost, in_game: bool, sim_world: &mut ee_sim::World) -> Texts {
+        let mut output_devices = vec![read_str(host, 33148, sim_world)];
+        output_devices
+            .extend(host.output_devices(sim_world).iter().map(|name| String::from_utf8_lossy(name).into_owned()));
 
         let model_detail = if host.radio(CTL_MODEL_RADIOS[2]) {
             DetailLevel::Low
@@ -427,19 +428,19 @@ impl Texts {
             MusicQuality::High
         };
 
-        let window_modes = read_range(host, 33110, 33111);
-        let ui_scales = read_range(host, 33112, 33119);
-        let render_resolutions = read_range(host, 33120, 33123);
-        let texture_resolutions = read_range(host, 33100, 33102);
-        let frame_rates = read_range(host, 33124, 33127);
-        let texture_filterings = read_range(host, 33128, 33130);
-        let brightnesses = read_range(host, 33131, 33137);
-        let qualities = read_range(host, 33160, 33165);
-        let zoom_outs = read_range(host, 33138, 33146);
+        let window_modes = read_range(host, 33110, 33111, sim_world);
+        let ui_scales = read_range(host, 33112, 33119, sim_world);
+        let render_resolutions = read_range(host, 33120, 33123, sim_world);
+        let texture_resolutions = read_range(host, 33100, 33102, sim_world);
+        let frame_rates = read_range(host, 33124, 33127, sim_world);
+        let texture_filterings = read_range(host, 33128, 33130, sim_world);
+        let brightnesses = read_range(host, 33131, 33137, sim_world);
+        let qualities = read_range(host, 33160, 33165, sim_world);
+        let zoom_outs = read_range(host, 33138, 33146, sim_world);
 
         let initial = InitialState {
             in_game,
-            show_blood_visible: host.call_with(EE_SCREENS_GAME_NOT_KOREAN, 0, 0) != 0,
+            show_blood_visible: host.call_with(EE_SCREENS_GAME_NOT_KOREAN, 0, 0, sim_world) != 0,
             window_mode: combo_sel(host, CTL_WINDOW_MODE, window_modes.len()),
             ui_scale: combo_sel(host, CTL_UI_SCALE, ui_scales.len()),
             render_resolution: combo_sel(host, CTL_RENDER_RESOLUTION, render_resolutions.len()),
@@ -481,23 +482,23 @@ impl Texts {
 
         Texts {
             tab: Tab::Video,
-            video_tab: read_str(host, 7006),
-            audio_tab: read_str(host, 7007),
-            interface_tab: read_str(host, 7008),
-            ok: read_str(host, 7021),
-            cancel: read_str(host, 7004),
-            restore_defaults: read_str(host, 30268),
-            video_title: read_str(host, 7010),
-            graphics_options_title: read_str(host, 7014),
-            show_blood: read_str(host, 7020),
-            model_detail: read_str(host, 7136),
-            effect_detail: read_str(host, 7137),
-            high: read_str(host, 7024),
-            medium: read_str(host, 7138),
-            low: read_str(host, 7025),
-            shadows: read_str(host, 7143),
-            clouds: read_str(host, 7144),
-            battlefield_ambients: read_str(host, 5852),
+            video_tab: read_str(host, 7006, sim_world),
+            audio_tab: read_str(host, 7007, sim_world),
+            interface_tab: read_str(host, 7008, sim_world),
+            ok: read_str(host, 7021, sim_world),
+            cancel: read_str(host, 7004, sim_world),
+            restore_defaults: read_str(host, 30268, sim_world),
+            video_title: read_str(host, 7010, sim_world),
+            graphics_options_title: read_str(host, 7014, sim_world),
+            show_blood: read_str(host, 7020, sim_world),
+            model_detail: read_str(host, 7136, sim_world),
+            effect_detail: read_str(host, 7137, sim_world),
+            high: read_str(host, 7024, sim_world),
+            medium: read_str(host, 7138, sim_world),
+            low: read_str(host, 7025, sim_world),
+            shadows: read_str(host, 7143, sim_world),
+            clouds: read_str(host, 7144, sim_world),
+            battlefield_ambients: read_str(host, 5852, sim_world),
             window_modes,
             ui_scales,
             render_resolutions,
@@ -506,69 +507,69 @@ impl Texts {
             texture_filterings,
             brightnesses,
             qualities,
-            audio_title: read_str(host, 7022),
-            music_volume: read_str(host, 7027),
-            music_quality: read_str(host, 7023),
-            off: read_str(host, 7026),
-            min: read_str(host, 7028),
-            max: read_str(host, 7029),
-            sound_fx_title: read_str(host, 7030),
-            sound_volume: read_str(host, 7031),
-            test_sound: read_str(host, 7073),
-            master_volume: read_str(host, 33147),
-            max_sounds: read_str(host, 7032),
-            best: read_str(host, 7016),
-            performance: read_str(host, 7017),
-            ambient_sounds: read_str(host, 7083),
-            mute_in_background: read_str(host, 33149),
+            audio_title: read_str(host, 7022, sim_world),
+            music_volume: read_str(host, 7027, sim_world),
+            music_quality: read_str(host, 7023, sim_world),
+            off: read_str(host, 7026, sim_world),
+            min: read_str(host, 7028, sim_world),
+            max: read_str(host, 7029, sim_world),
+            sound_fx_title: read_str(host, 7030, sim_world),
+            sound_volume: read_str(host, 7031, sim_world),
+            test_sound: read_str(host, 7073, sim_world),
+            master_volume: read_str(host, 33147, sim_world),
+            max_sounds: read_str(host, 7032, sim_world),
+            best: read_str(host, 7016, sim_world),
+            performance: read_str(host, 7017, sim_world),
+            ambient_sounds: read_str(host, 7083, sim_world),
+            mute_in_background: read_str(host, 33149, sim_world),
             output_devices,
-            interface_title: read_str(host, 7047),
-            side_scroll: read_str(host, 7051),
-            grab_scroll: read_str(host, 7072),
-            slow: read_str(host, 7052),
-            fast: read_str(host, 7053),
-            mouse_sensitivity: read_str(host, 7054),
-            mouse_orientation: read_str(host, 7048),
-            right_handed: read_str(host, 7049),
-            left_handed: read_str(host, 7050),
-            save_options_title: read_str(host, 7158),
-            autosave_freq: read_str(host, 7159),
-            autosaves_to_keep: read_str(host, 7160),
-            off_number: read_str(host, 30280),
+            interface_title: read_str(host, 7047, sim_world),
+            side_scroll: read_str(host, 7051, sim_world),
+            grab_scroll: read_str(host, 7072, sim_world),
+            slow: read_str(host, 7052, sim_world),
+            fast: read_str(host, 7053, sim_world),
+            mouse_sensitivity: read_str(host, 7054, sim_world),
+            mouse_orientation: read_str(host, 7048, sim_world),
+            right_handed: read_str(host, 7049, sim_world),
+            left_handed: read_str(host, 7050, sim_world),
+            save_options_title: read_str(host, 7158, sim_world),
+            autosave_freq: read_str(host, 7159, sim_world),
+            autosaves_to_keep: read_str(host, 7160, sim_world),
+            off_number: read_str(host, 30280, sim_world),
             zoom_outs,
-            help_video_tab: read_str(host, 8517),
-            help_audio_tab: read_str(host, 8518),
-            help_interface_tab: read_str(host, 8519),
-            help_window_mode: read_str(host, 33150),
-            help_ui_scale: read_str(host, 33151),
-            help_render_res: read_str(host, 33152),
-            help_texture_res: read_str(host, 33103),
-            help_frame_rate: read_str(host, 33153),
-            help_filtering: read_str(host, 33154),
-            help_brightness: read_str(host, 33155),
-            help_show_blood: read_str(host, 8525),
-            help_quality: read_str(host, 33166),
-            help_model_detail: read_str(host, 8589),
-            help_effect_detail: read_str(host, 8590),
-            help_shadows: read_str(host, 8595),
-            help_clouds: read_str(host, 8596),
-            help_ambients: read_str(host, 5853),
-            help_music_vol: read_str(host, 8526),
-            help_music_qual: read_str(host, 8528),
-            help_sound_vol: read_str(host, 8527),
-            help_test_sound: read_str(host, 8535),
-            help_master_vol: read_str(host, 33157),
-            help_max_sounds: read_str(host, 8529),
-            help_ambient_sounds: read_str(host, 8598),
-            help_mute_bg: read_str(host, 33159),
-            help_output_device: read_str(host, 33158),
-            help_side_scroll: read_str(host, 8530),
-            help_grab_scroll: read_str(host, 8533),
-            help_zoom_out: read_str(host, 33156),
-            help_mouse_sens: read_str(host, 8531),
-            help_mouse_orient: read_str(host, 8532),
-            help_autosave_freq: read_str(host, 8554),
-            help_autosave_keep: read_str(host, 8555),
+            help_video_tab: read_str(host, 8517, sim_world),
+            help_audio_tab: read_str(host, 8518, sim_world),
+            help_interface_tab: read_str(host, 8519, sim_world),
+            help_window_mode: read_str(host, 33150, sim_world),
+            help_ui_scale: read_str(host, 33151, sim_world),
+            help_render_res: read_str(host, 33152, sim_world),
+            help_texture_res: read_str(host, 33103, sim_world),
+            help_frame_rate: read_str(host, 33153, sim_world),
+            help_filtering: read_str(host, 33154, sim_world),
+            help_brightness: read_str(host, 33155, sim_world),
+            help_show_blood: read_str(host, 8525, sim_world),
+            help_quality: read_str(host, 33166, sim_world),
+            help_model_detail: read_str(host, 8589, sim_world),
+            help_effect_detail: read_str(host, 8590, sim_world),
+            help_shadows: read_str(host, 8595, sim_world),
+            help_clouds: read_str(host, 8596, sim_world),
+            help_ambients: read_str(host, 5853, sim_world),
+            help_music_vol: read_str(host, 8526, sim_world),
+            help_music_qual: read_str(host, 8528, sim_world),
+            help_sound_vol: read_str(host, 8527, sim_world),
+            help_test_sound: read_str(host, 8535, sim_world),
+            help_master_vol: read_str(host, 33157, sim_world),
+            help_max_sounds: read_str(host, 8529, sim_world),
+            help_ambient_sounds: read_str(host, 8598, sim_world),
+            help_mute_bg: read_str(host, 33159, sim_world),
+            help_output_device: read_str(host, 33158, sim_world),
+            help_side_scroll: read_str(host, 8530, sim_world),
+            help_grab_scroll: read_str(host, 8533, sim_world),
+            help_zoom_out: read_str(host, 33156, sim_world),
+            help_mouse_sens: read_str(host, 8531, sim_world),
+            help_mouse_orient: read_str(host, 8532, sim_world),
+            help_autosave_freq: read_str(host, 8554, sim_world),
+            help_autosave_keep: read_str(host, 8555, sim_world),
             initial,
         }
     }
@@ -577,9 +578,9 @@ impl Texts {
 /// The dialog covers Settings without removing it from the stack. Its Yes callback changes the
 /// model on the UI thread, so the graphics thread needs a new snapshot even though the form stayed open.
 #[cfg(not(test))]
-pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool) {
+pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool, sim_world: &mut ee_sim::World) {
     // Reading the host takes the mailbox lock for individual controls. Publish only after the read.
-    let texts = Texts::read(host, in_game);
+    let texts = Texts::read(host, in_game, sim_world);
     super::mailbox(|m| queue_restored(m, texts));
 }
 

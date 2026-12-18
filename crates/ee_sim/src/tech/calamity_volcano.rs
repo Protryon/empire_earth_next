@@ -94,18 +94,19 @@ impl Clearance {
 
 #[cfg(not(test))]
 impl Move {
-    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<u64> {
-        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true);
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<u64> {
+        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true, sim_world);
         self.reset_path.then_some(self.unit)
     }
 
-    pub(super) fn idle(owner: &dyn GameWorld, unit: u64) {
+    pub(super) fn idle(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(owner),
             unit,
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+            sim_world,
         );
-        uck_kinds::game::current_action(owner, unit, false);
+        uck_kinds::game::current_action(owner, unit, false, sim_world);
     }
 }
 
@@ -131,9 +132,9 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 }
 
 #[cfg(not(test))]
-pub(super) fn kill_target(owner: &dyn GameWorld, target: u64) {
-    unit_calls::game::kill_for(owner, target, false, false, false);
-    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target);
+pub(super) fn kill_target(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
+    unit_calls::game::kill_for(owner, target, false, false, false, sim_world);
+    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target, sim_world);
 }
 
 #[cfg(test)]

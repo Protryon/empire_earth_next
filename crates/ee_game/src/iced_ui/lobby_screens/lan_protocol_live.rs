@@ -239,10 +239,10 @@ pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
     with(|l| l.lobby.dialogs_snapshot(texts))?
 }
 
-pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action) {
+pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world: &ee_sim::World) {
     with(|l| {
         let command = l.lobby.dialogs_action(action);
-        carry_out_dialog(l.lobby.lobby(), command);
+        carry_out_dialog(l.lobby.lobby(), command, sim_world);
     });
 }
 

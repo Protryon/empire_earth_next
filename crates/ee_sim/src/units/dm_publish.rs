@@ -118,20 +118,25 @@ impl ImageWalk {
         }
     }
 
-    pub(super) fn resume(&mut self, h: &mut impl ImageManager, event: Event) -> PublicationStep {
+    pub(super) fn resume(
+        &mut self,
+        h: &mut impl ImageManager,
+        event: Event,
+        sim_world: &mut crate::World,
+    ) -> PublicationStep {
         match event {
             Event::Retire(shown) => {
-                let (airport, current) = shown.remove(h).expect("replacement after final removal");
+                let (airport, current) = shown.remove(h, sim_world).expect("replacement after final removal");
                 let Images::Single { source, .. } = self.images else { unreachable!() };
                 self.images = Images::Single { source, airport, current };
                 PublicationStep::Create
             }
             Event::Media { media, image, place } => {
-                h.media(media, true);
+                h.media(media, true, sim_world);
                 PublicationStep::AfterMedia { image, place }
             }
             Event::Marker { image, unit, airport } => {
-                h.add_marker(image, unit, airport);
+                h.add_marker(image, unit, airport, sim_world);
                 PublicationStep::AfterMarker(image)
             }
         }

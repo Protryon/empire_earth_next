@@ -276,8 +276,8 @@ pub trait MapGame {
     fn paint_terrain(&self, tile: [i32; 2], texture: i32);
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32;
-    fn max_starting_citizens(&self, player: usize) -> i32;
-    fn enemies(&self, player: usize, other: usize) -> bool;
+    fn max_starting_citizens(&self, player: usize, sim_world: &crate::World) -> i32;
+    fn enemies(&self, player: usize, other: usize, sim_world: &crate::World) -> bool;
     /// Supply the same bytes for repeated requests during a map generation.
     fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
 }
@@ -292,9 +292,9 @@ pub struct World<'a> {
 }
 
 impl World<'_> {
-    fn complete_building(&self, unit: usize) {
+    fn complete_building(&self, unit: usize, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, false);
+        crate::units::cu_body::game::complete_building(self.owner, unit as u64, false, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit}");
     }
@@ -323,14 +323,14 @@ struct TilePass<'a> {
 use crate::units::uc_create::ClassProfile;
 
 impl Tiles for crate::world::Map {
-    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+    fn tile(&self, x: u32, y: u32, _sim_world: &crate::World) -> Option<EeRmapGameTile> {
         views::tile(self, x.into(), y.into())
     }
 }
 
 impl Tiles for TilePass<'_> {
-    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile> {
-        Tiles::tile(self.map?, x, y)
+    fn tile(&self, x: u32, y: u32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+        Tiles::tile(self.map?, x, y, sim_world)
     }
 }
 
@@ -421,34 +421,44 @@ impl HeightMesh for Surface<'_> {
 }
 
 impl PassHost<'_> {
-    fn terrain_pass<R>(&mut self, mut pass: impl FnMut(&mut TilePass<'_>) -> R) -> R {
+    fn terrain_pass<R>(&mut self, mut pass: impl FnMut(&mut TilePass<'_>) -> R, sim_world: &crate::World) -> R {
         let mut run = |map: Option<&crate::world::Map>| {
             pass(&mut TilePass { map, water_points: self.water_points, recording: self.recording })
         };
         MapSource::Installed(self.world.map as u64)
-            .read(self.world.owner, |_, map| run(Some(map)))
+            .read(self.world.owner, |_, map| run(Some(map)), sim_world)
             .unwrap_or_else(|| run(None))
     }
 }
 
 impl Tiles for PassHost<'_> {
-    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile> {
-        MapSource::Installed(self.world.map as u64).read(self.world.owner, |_, map| Tiles::tile(map, x, y)).flatten()
+    fn tile(&self, x: u32, y: u32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+        MapSource::Installed(self.world.map as u64)
+            .read(self.world.owner, |_, map| Tiles::tile(map, x, y, sim_world), sim_world)
+            .flatten()
     }
 }
 
 impl GameHost for PassHost<'_> {
-    fn interior_tile(&mut self, x: i32, y: i32) -> Option<EeRmapGameTile> {
+    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
         MapSource::Installed(self.world.map as u64)
-            .read(self.world.owner, |_, map| {
-                let tile = Tiles::tile(map, x as u32, y as u32)?;
-                (!crate::terrain::ground::is_edge_tile(&map.rts, x, y)).then_some(tile)
-            })
+            .read(
+                self.world.owner,
+                |_, map| {
+                    let tile = Tiles::tile(map, x as u32, y as u32, sim_world)?;
+                    (!crate::terrain::ground::is_edge_tile(&map.rts, x, y)).then_some(tile)
+                },
+                sim_world,
+            )
             .flatten()
     }
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan) -> Option<([u32; 2], i32)> {
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
         MapSource::Installed(self.world.map as u64)
-            .read(self.world.owner, |_, map| scan.next_texture(game, map, |x, y| map.terrain.z(x, y)))
+            .read(
+                self.world.owner,
+                |_, map| scan.next_texture(game, map, |x, y| map.terrain.z(x, y), sim_world),
+                sim_world,
+            )
             .flatten()
     }
     fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
@@ -473,15 +483,29 @@ impl GameHost for PassHost<'_> {
             .and_then(|c| c.terrain_types.get(terrain_type as usize).copied())
             .unwrap_or(false)
     }
-    fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        self.world.game.max_starting_citizens(self.world.player(player))
+    fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32 {
+        self.world.game.max_starting_citizens(self.world.player(player), sim_world)
     }
-    fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let u =
-            create_unit(self.world, PlacementClass::Slot(class), self.world.player(owner), Site::Point(x, y), heading);
+    fn create_unit_at_point(
+        &mut self,
+        owner: u32,
+        class: u32,
+        x: f32,
+        y: f32,
+        heading: f32,
+        sim_world: &mut crate::World,
+    ) -> i32 {
+        let u = create_unit(
+            self.world,
+            PlacementClass::Slot(class),
+            self.world.player(owner),
+            Site::Point(x, y),
+            heading,
+            sim_world,
+        );
         let complex = u.complex;
         if complex != 0 {
-            self.world.complete_building(complex);
+            self.world.complete_building(complex, sim_world);
             // SetBuilt marks every part paid after completion callbacks,
             // including units already built when they were placed.
             return -1;
@@ -492,25 +516,41 @@ impl GameHost for PassHost<'_> {
         }
         -1
     }
-    fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        create_unit(self.world, PlacementClass::Slot(class), self.world.player(owner), Site::Tile(x, y), heading);
+    fn create_unit_at_tile(
+        &mut self,
+        owner: u32,
+        class: u32,
+        x: i32,
+        y: i32,
+        heading: f32,
+        sim_world: &mut crate::World,
+    ) {
+        create_unit(
+            self.world,
+            PlacementClass::Slot(class),
+            self.world.player(owner),
+            Site::Tile(x, y),
+            heading,
+            sim_world,
+        );
     }
-    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
+    fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32, sim_world: &mut crate::World) {
         let player = self.world.player(player);
         let world = self.world;
         let mut line = WallLine { tiles: wall_line_tiles(self.recording, start, end), ..Default::default() };
         // Each building can change both occupancy and the class of the next piece.
         let source = MapSource::Installed(world.map as u64);
         while let Some(([x, y], corner, profile)) =
-            source.read(world.owner, |w, map| line.next_piece(w, map, player, class)).flatten()
+            source.read(world.owner, |w, map| line.next_piece(w, map, player, class), sim_world).flatten()
         {
-            let unit = create_unit(world, PlacementClass::Wall(profile), player, Site::Tile(x, y), 3.1415927);
-            world.complete_building(unit.complex);
+            let unit =
+                create_unit(world, PlacementClass::Wall(profile), player, Site::Tile(x, y), 3.1415927, sim_world);
+            world.complete_building(unit.complex, sim_world);
             line.placed.push([x, y]);
             // Completion can reshape the tile, so sample its slope afterwards.
-            shape_wall(world.owner, unit.complex as u64, world.map as u64, ([x, y], corner));
+            shape_wall(world.owner, unit.complex as u64, world.map as u64, ([x, y], corner), sim_world);
         }
-        make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64);
+        make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64, sim_world);
     }
 }
 
@@ -543,24 +583,47 @@ impl Site {
 }
 
 #[cfg(not(test))]
-fn create_unit(world: World, class: PlacementClass, player: usize, site: Site, heading: f32) -> views::Placement {
+fn create_unit(
+    world: World,
+    class: PlacementClass,
+    player: usize,
+    site: Site,
+    heading: f32,
+    sim_world: &mut crate::World,
+) -> views::Placement {
     use crate::units::{
         uc_body::{game::Game, UcHost},
         uc_create,
     };
     let mut game = Game::for_owner(world.owner);
     let selected = match class {
-        PlacementClass::Slot(slot) => game.class_by_type(slot),
+        PlacementClass::Slot(slot) => game.class_by_type(slot, sim_world),
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();
-    let unit =
-        uc_create::place_pending_unit(&mut game, selected, player as u64, point, tile, world.map as u64, heading);
-    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read).unwrap_or_default()
+    let unit = uc_create::place_pending_unit(
+        &mut game,
+        selected,
+        player as u64,
+        point,
+        tile,
+        world.map as u64,
+        heading,
+        sim_world,
+    );
+    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read, sim_world)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
-fn create_unit(_: World, class: PlacementClass, _: usize, _: Site, _: f32) -> views::Placement {
+fn create_unit(
+    _: World,
+    class: PlacementClass,
+    _: usize,
+    _: Site,
+    _: f32,
+    _sim_world: &mut crate::World,
+) -> views::Placement {
     let key = match class {
         PlacementClass::Slot(slot) => u64::from(slot),
         PlacementClass::Wall(profile) => profile.handle,
@@ -653,11 +716,18 @@ mod walls {
         placed: &[Tile],
         player: u64,
         map: u64,
+        sim_world: &mut crate::World,
     ) {
-        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map)
+        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map, sim_world)
     }
-    pub fn shape_wall(owner: &dyn crate::world::game_hooks::GameWorld, complex: u64, map: u64, piece: (Tile, i32)) {
-        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece);
+    pub fn shape_wall(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        complex: u64,
+        map: u64,
+        piece: (Tile, i32),
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
     }
 }
 
@@ -666,10 +736,23 @@ mod walls {
 mod walls {
     use crate::units::uu_tiles::Tile;
 
-    pub fn make_wall_junctions(_: &dyn crate::world::game_hooks::GameWorld, _: &[u64], _: &[Tile], _: u64, _: u64) {
+    pub fn make_wall_junctions(
+        _: &dyn crate::world::game_hooks::GameWorld,
+        _: &[u64],
+        _: &[Tile],
+        _: u64,
+        _: u64,
+        _sim_world: &mut crate::World,
+    ) {
         panic!("no C++ in the tests (make_wall_junctions)")
     }
-    pub fn shape_wall(_: &dyn crate::world::game_hooks::GameWorld, _: u64, _: u64, _: (Tile, i32)) {
+    pub fn shape_wall(
+        _: &dyn crate::world::game_hooks::GameWorld,
+        _: u64,
+        _: u64,
+        _: (Tile, i32),
+        _sim_world: &mut crate::World,
+    ) {
         panic!("no C++ in the tests (shape_wall)")
     }
 }
@@ -905,7 +988,7 @@ impl RandomMap {
     }
 
     /// `CreateTeams`: each player not yet placed starts a team with the later players it is not at war with.
-    pub fn create_teams(&mut self, world: World) {
+    pub fn create_teams(&mut self, world: World, sim_world: &crate::World) {
         self.teams.clear();
         let count = world.players.len() as u32;
         let mut assigned = vec![false; count as usize];
@@ -919,7 +1002,7 @@ impl RandomMap {
                 if assigned[j as usize] {
                     continue;
                 }
-                if !world.game.enemies(world.player(i), world.player(j)) {
+                if !world.game.enemies(world.player(i), world.player(j), sim_world) {
                     team.players.push(j as i32);
                     team.positions.push(Point::default());
                     assigned[j as usize] = true;
@@ -1051,9 +1134,10 @@ impl RandomMap {
     }
 
     /// `EERMArePlayersConnected`: every start dry, non-space land and no two players too close.
-    pub fn players_connected(&mut self, world: World) -> bool {
+    pub fn players_connected(&mut self, world: World, sim_world: &crate::World) -> bool {
         let seeds = (self.random.0.seed, self.random_integers.0.seed);
-        let connected = self.pass(world, |g, host| host.terrain_pass(|grid| g.players_connected(grid)));
+        let connected =
+            self.pass(world, |g, host| host.terrain_pass(|grid| g.players_connected(grid, sim_world), sim_world));
         // (the C++ read a view of its own and kept its seeds)
         self.random.0.seed = seeds.0;
         self.random_integers.0.seed = seeds.1;
@@ -1070,13 +1154,13 @@ impl RandomMap {
         self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
     }
 
-    pub fn shape_water(&mut self, world: World) {
+    pub fn shape_water(&mut self, world: World, sim_world: &crate::World) {
         self.water_points.clear();
-        self.pass(world, |g, host| host.terrain_pass(|grid| g.water_points(grid)));
+        self.pass(world, |g, host| host.terrain_pass(|grid| g.water_points(grid, sim_world), sim_world));
     }
 
-    pub fn smooth(&mut self, world: World) {
-        self.pass(world, |g, host| host.terrain_pass(|grid| g.smooth_heights(grid)));
+    pub fn smooth(&mut self, world: World, sim_world: &crate::World) {
+        self.pass(world, |g, host| host.terrain_pass(|grid| g.smooth_heights(grid, sim_world), sim_world));
         if self.aoi {
             // "Age of AI": the plateaus and rivers, after the smoothing (which would fill a one-tile channel) and
             // before the mesh. The rivers carve through the plateaus.
@@ -1102,24 +1186,24 @@ impl RandomMap {
         }
     }
 
-    pub fn paint(&mut self, world: World) {
-        self.pass(world, |g, host| g.paint_tiles(host));
+    pub fn paint(&mut self, world: World, sim_world: &mut crate::World) {
+        self.pass(world, |g, host| g.paint_tiles(host, sim_world));
         if self.aoi {
             // "Age of AI": the biomes over the painted land, before the resources paint their own ground
             let biome_tex = self.aoi_biome_tex.clone();
             let opts = self.aoi_opts;
-            self.pass(world, |g, host| g.aoi_biomes(host, &biome_tex, opts));
+            self.pass(world, |g, host| g.aoi_biomes(host, &biome_tex, opts, sim_world));
         }
     }
 
-    pub fn resources(&mut self, world: World) {
-        self.pass(world, |g, host| host.terrain_pass(|grid| g.mark_features(grid)));
+    pub fn resources(&mut self, world: World, sim_world: &crate::World) {
+        self.pass(world, |g, host| host.terrain_pass(|grid| g.mark_features(grid, sim_world), sim_world));
         self.run_step(Step::Resources);
     }
 
-    pub fn place(&mut self, world: World) {
-        self.pass(world, |g, host| g.place_features(host));
-        self.pass(world, |g, host| g.place_objects(host));
+    pub fn place(&mut self, world: World, sim_world: &mut crate::World) {
+        self.pass(world, |g, host| g.place_features(host, sim_world));
+        self.pass(world, |g, host| g.place_objects(host, sim_world));
     }
 
     pub fn start_point(&self, installed: u64, player: u32, complete: bool) -> StartPoint {
@@ -1132,8 +1216,8 @@ impl RandomMap {
     }
 
     /// Draw even on the final attempt to preserve the generator's random stream.
-    pub fn retry_seed(&mut self, world: World, attempts: u32) -> Option<u32> {
-        let connected = self.players_connected(world);
+    pub fn retry_seed(&mut self, world: World, attempts: u32, sim_world: &crate::World) -> Option<u32> {
+        let connected = self.players_connected(world, sim_world);
         let seed = self.random_integers.generate_int(0, 2000000) as u32;
         (!connected && attempts <= 10).then_some(seed)
     }
@@ -1252,10 +1336,10 @@ mod tests {
         fn terrain_unit_class(&self, _texture: i32, _index: u32) -> i32 {
             unreachable!()
         }
-        fn max_starting_citizens(&self, _player: usize) -> i32 {
+        fn max_starting_citizens(&self, _player: usize, _sim_world: &crate::World) -> i32 {
             unreachable!()
         }
-        fn enemies(&self, player: usize, other: usize) -> bool {
+        fn enemies(&self, player: usize, other: usize, _sim_world: &crate::World) -> bool {
             assert_eq!((player, other), (41, 52));
             self.hostile
         }
@@ -1266,6 +1350,7 @@ mod tests {
 
     #[test]
     fn map_attempts_use_their_own_diplomacy_for_identical_player_handles() {
+        let sim_world = &mut crate::World::new();
         let allied = World {
             owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             game: &TestGame { hostile: false },
@@ -1275,7 +1360,7 @@ mod tests {
         let hostile = World { game: &TestGame { hostile: true }, ..allied };
         let mut map = RandomMap::default();
         for (world, expected) in [(allied, 1), (hostile, 2), (allied, 1)] {
-            map.create_teams(world);
+            map.create_teams(world, sim_world);
             assert_eq!(map.teams.len(), expected);
             assert_eq!(map.teams.iter().flat_map(|t| t.players.iter().copied()).collect::<Vec<_>>(), [1, 2]);
         }
@@ -1340,17 +1425,17 @@ mod tests {
         assert_eq!(generator.space_terrain, 17);
         assert_eq!(generator.classes.len(), 1);
         set_height().unwrap();
-        assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
+        assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 1.0);
         assert_eq!(start(None, Some(17)), [1.5, 1.5, 1.0]);
         assert_eq!(start(None, None), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
         assert_eq!(removed.fields.mMapCharacteristics, 17);
         set_height().unwrap();
-        assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
-        assert!(host.tile(u32::MAX, 0).is_none());
+        assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
+        assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
         owner.update(|w| w.remove_map(installed as u64)).unwrap();
-        assert!(host.tile(0, 0).is_none());
-        assert!(host.terrain_pass(|grid| grid.tile(0, 0)).is_none());
+        assert!(owner.update(|sim_world| host.tile(0, 0, sim_world)).is_none());
+        assert!(owner.update(|sim_world| host.terrain_pass(|grid| grid.tile(0, 0, sim_world), sim_world)).is_none());
         assert!(set_height().is_none());
         assert_eq!(start(Some([2., 3.]), None), [2.5, 3.5, 0.]);
         assert_eq!(start(None, None), [0.5, 0.5, 0.]);

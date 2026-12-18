@@ -5,10 +5,10 @@
 
 use crate::gamecpp::globals::sound_manager;
 
-use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
+use ee_sim::world::WorldView;
 
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::EeScreensShimText;
@@ -34,149 +34,143 @@ pub(crate) fn current_form_is_main_game() -> bool {
 // ---- the world's players and units through ee_sim's views (the builder's, the civilization capture's, the area
 // effects' hosts: the simulation or UI thread inside a call from C++, which holds the world)
 
-fn current_player_handle() -> usize {
-    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize))
+fn current_player_handle(sim_world: &ee_sim::World) -> usize {
+    WorldView::from_world(sim_world).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize)
 }
 
 /// The save reader normalizes each flag to a Rust bool. Copy the requested value
 /// before the player view expires, using the original fallback for an empty slot.
-fn read_current_saved<R: Default>(read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
-    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map(|p| read(&p.player().saved)).unwrap_or_default())
+fn read_current_saved<R: Default>(sim_world: &ee_sim::World, read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
+    WorldView::from_world(sim_world)
+        .and_then(|w| w.current_player())
+        .map(|p| read(&p.player().saved))
+        .unwrap_or_default()
 }
 
 /// `gWorld.GetCurrentPlayer()`.
-pub(crate) fn cbh_current_player() -> usize {
-    current_player_handle()
+pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> usize {
+    current_player_handle(sim_world)
 }
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
-pub(crate) fn cbh_player_id() -> u8 {
-    super::hud_views::current_player_index() as u8
+pub(crate) fn cbh_player_id(sim_world: &ee_sim::World) -> u8 {
+    ee_sim::world::WorldView::from_world(sim_world).map_or(0, |w| w.current_player_index() as u8)
 }
 
 /// `gWorld.mNumPlayers`.
-pub(crate) fn cbh_num_players() -> u32 {
-    dispatch(|screen| screen.live.map_or(0, |w| w.num_players() as u32))
+pub(crate) fn cbh_num_players(sim_world: &ee_sim::World) -> u32 {
+    WorldView::from_world(sim_world).map_or(0, |w| w.num_players() as u32)
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen`.
-pub(crate) fn cbh_civ_chosen() -> bool {
-    read_current_saved(|saved| saved.mCivilizationChosen)
+pub(crate) fn cbh_civ_chosen(sim_world: &ee_sim::World) -> bool {
+    read_current_saved(sim_world, |saved| saved.mCivilizationChosen)
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked`.
-pub(crate) fn cbh_civ_locked() -> bool {
-    read_current_saved(|saved| saved.mCivilizationLocked)
+pub(crate) fn cbh_civ_locked(sim_world: &ee_sim::World) -> bool {
+    read_current_saved(sim_world, |saved| saved.mCivilizationLocked)
 }
 
-fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved)) {
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        let Some(player) = screen.live.and_then(|w| w.current_player()) else { return };
-        let handle = player.handle();
-        owner.update(std::panic::Location::caller(), |world| {
-            if let Some(player) = world.player_by_handle_mut(handle) {
-                change(&mut player.saved);
-            }
-        });
-    });
+fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved), sim_world: &mut ee_sim::World) {
+    let Some(handle) =
+        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.handle())
+    else {
+        return;
+    };
+    if let Some(player) = sim_world.player_by_handle_mut(handle) {
+        change(&mut player.saved);
+    }
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen = value`.
-pub(crate) fn cbh_set_civ_chosen(value: bool) {
-    edit_current_saved(|saved| saved.mCivilizationChosen = value);
+pub(crate) fn cbh_set_civ_chosen(value: bool, sim_world: &mut ee_sim::World) {
+    edit_current_saved(|saved| saved.mCivilizationChosen = value, sim_world);
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
-pub(crate) fn cbh_set_civ_locked(value: bool) {
-    edit_current_saved(|saved| saved.mCivilizationLocked = value);
+pub(crate) fn cbh_set_civ_locked(value: bool, sim_world: &mut ee_sim::World) {
+    edit_current_saved(|saved| saved.mCivilizationLocked = value, sim_world);
 }
 
 /// `unit->mNext`.
-pub(crate) fn aec_next_unit(unit: usize) -> usize {
-    crate::gamecpp::records::unit_next(unit)
-}
-
-fn with_screen_owner<R>(f: impl FnOnce(&crate::sim_world::WorldCell) -> Option<R>) -> Option<R> {
-    dispatch(|screen| f(screen.owner?))
+pub(crate) fn aec_next_unit(unit: usize, sim_world: &ee_sim::World) -> usize {
+    crate::gamecpp::records::unit_next(unit, sim_world)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
-pub(crate) fn aec_cloakable(unit: usize) -> bool {
-    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloakable)).unwrap_or(false)
+pub(crate) fn aec_cloakable(unit: usize, sim_world: &ee_sim::World) -> bool {
+    try_with_unit_in(unit, |u| u.complex.mIsCloakable, sim_world).unwrap_or(false)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloaked`.
-pub(crate) fn aec_cloaked(unit: usize) -> bool {
-    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloaked)).unwrap_or(false)
+pub(crate) fn aec_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
+    try_with_unit_in(unit, |u| u.complex.mIsCloaked, sim_world).unwrap_or(false)
 }
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
-pub(crate) fn civh_first_unit(player: i32) -> usize {
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return 0 };
-        screen
-            .live
-            .and_then(|w| w.player(player as usize))
-            .and_then(|p| {
-                let head = p.player().objects.mFirstUnit.raw();
-                read_unit_in(owner, UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
-            })
-            .unwrap_or_default()
-    })
+pub(crate) fn civh_first_unit(player: i32, sim_world: &ee_sim::World) -> usize {
+    ee_sim::world::WorldView::from_world(sim_world)
+        .and_then(|w| w.player(player as usize))
+        .and_then(|p| {
+            let head = p.player().objects.mFirstUnit.raw();
+            read_unit_in(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize), sim_world)
+        })
+        .unwrap_or_default()
 }
 
 /// `t->mHitPoints`.
-pub(crate) fn aeh_hit_points(t: usize) -> i32 {
-    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
+pub(crate) fn aeh_hit_points(t: usize, sim_world: &ee_sim::World) -> i32 {
+    try_with_unit_in(t, |u| u.unit.mHitPoints as i32, sim_world).unwrap_or(0)
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
-pub(crate) fn aes_unit_complex(unit: usize) -> usize {
-    with_screen_owner(|owner| Some(complex_of_in(owner, unit))).unwrap_or(0)
+pub(crate) fn aes_unit_complex(unit: usize, sim_world: &ee_sim::World) -> usize {
+    complex_of_in(unit, sim_world)
 }
 
 /// `unit->GetUnitID()`.
-pub(crate) fn aes_unit_id(unit: usize) -> u64 {
-    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.rts.mUnitID as u64)).unwrap_or(0)
+pub(crate) fn aes_unit_id(unit: usize, sim_world: &ee_sim::World) -> u64 {
+    try_with_unit_in(unit, |u| u.rts.mUnitID as u64, sim_world).unwrap_or(0)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
 /// Resolve the live options record while the world view is borrowed.
 fn read_options<R>(
+    sim_world: &ee_sim::World,
     read: impl FnOnce(ee_sim::world::view::Record<'_, ee_sim::app::options_fields::EeAppOptionsFields>) -> R,
 ) -> Option<R> {
-    dispatch(|screen| {
-        let options = screen.live?.game_options();
+    WorldView::from_world(sim_world).and_then(|view| {
+        let options = view.game_options();
         (!options.ptr().is_null()).then(|| read(options))
     })
 }
 
 /// `&gWorld.mGameOptions` for a callee that takes the options record's address (0 without a world).
-pub(crate) fn game_options() -> usize {
-    read_options(|o| o.ptr().addr()).unwrap_or(0)
+pub(crate) fn game_options(sim_world: &ee_sim::World) -> usize {
+    read_options(sim_world, |o| o.ptr().addr()).unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`.
-pub(crate) fn cbh_can_buy() -> bool {
-    let o = game_options();
+pub(crate) fn cbh_can_buy(sim_world: &ee_sim::World) -> bool {
+    let o = game_options(sim_world);
     o != 0 && crate::gamecpp::options::can_buy_civilization(o)
 }
 
 /// `gAllowCustomCivs` (`gWorld.mGameOptions.mAllowCustomCivs`).
-pub(crate) fn cbh_custom_civs() -> bool {
-    read_options(|o| o.get().mAllowCustomCivs).unwrap_or(false)
+pub(crate) fn cbh_custom_civs(sim_world: &ee_sim::World) -> bool {
+    read_options(sim_world, |o| o.get().mAllowCustomCivs).unwrap_or(false)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetGameResult()`.
-pub(crate) fn cbh_game_result() -> i32 {
-    read_current_saved(|saved| saved.mGameResult as i32)
+pub(crate) fn cbh_game_result(sim_world: &ee_sim::World) -> i32 {
+    read_current_saved(sim_world, |saved| saved.mGameResult as i32)
 }
 
 /// Capture the live options once before validating an upgrade request.
-pub(crate) fn request_options() -> Option<ee_sim::tech::civ_file::RequestOptions> {
-    read_options(|options| {
+pub(crate) fn request_options(sim_world: &ee_sim::World) -> Option<ee_sim::tech::civ_file::RequestOptions> {
+    read_options(sim_world, |options| {
         let fields = options.get();
         ee_sim::tech::civ_file::RequestOptions {
             allow_custom: fields.mAllowCustomCivs,
@@ -222,7 +216,7 @@ pub(crate) fn cbh_sound_play(sound: u32) {
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
+pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R, sim_world: &ee_sim::World) -> R {
     if c == 0 {
         return R::default();
     }
@@ -235,27 +229,22 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if let Some(editor) = owner {
         return f(&editor.lock().unwrap());
     }
-    with_screen_owner(|owner| {
-        owner.inspect(std::panic::Location::caller(), |world| {
-            world.player_by_handle(c as u64).map(|p| f(&p.civilization))
-        })
-    })
-    .unwrap_or_default()
+    sim_world.player_by_handle(c as u64).map(|p| f(&p.civilization)).unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.
-pub(crate) fn cbh_civ_available(c: usize) -> i32 {
-    civ(c, |v| v.mAvailablePoints as i32 as i32)
+pub(crate) fn cbh_civ_available(c: usize, sim_world: &ee_sim::World) -> i32 {
+    civ(c, |v| v.mAvailablePoints as i32 as i32, sim_world)
 }
 
 /// `civ->GetUnchanged()`.
-pub(crate) fn cbh_civ_unchanged(c: usize) -> i32 {
-    civ(c, |v| v.mUnchanged as i32)
+pub(crate) fn cbh_civ_unchanged(c: usize, sim_world: &ee_sim::World) -> i32 {
+    civ(c, |v| v.mUnchanged as i32, sim_world)
 }
 
 /// `civ->GetMaxPoints()`.
-pub(crate) fn cbh_civ_max(c: usize) -> i32 {
-    civ(c, |v| v.mMaxPoints as i32 as i32)
+pub(crate) fn cbh_civ_max(c: usize, sim_world: &ee_sim::World) -> i32 {
+    civ(c, |v| v.mMaxPoints as i32 as i32, sim_world)
 }
 
 /// `gWorld.PauseGame()`.
@@ -274,11 +263,11 @@ pub(crate) fn cbh_player_civ(player: usize) -> usize {
 }
 
 /// `civ->GetPurchasedUpgrades().size()`.
-pub(crate) fn cbh_civ_purchased_count(c: usize) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32)
+pub(crate) fn cbh_civ_purchased_count(c: usize, sim_world: &ee_sim::World) -> u32 {
+    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32, sim_world)
 }
 
 /// `civ->GetPurchasedUpgrades()[i]`.
-pub(crate) fn cbh_civ_purchased(c: usize, i: u32) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize])
+pub(crate) fn cbh_civ_purchased(c: usize, i: u32, sim_world: &ee_sim::World) -> u32 {
+    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize], sim_world)
 }

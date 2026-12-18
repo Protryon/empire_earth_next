@@ -398,6 +398,7 @@ mod tests {
 
     #[test]
     fn replaced_and_removed_groups_never_resolve_to_a_new_panel() {
+        let sim_world = &mut ee_sim::World::new();
         let session = std::sync::Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let form = super::super::world_form::register_hud(
             super::super::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
@@ -456,7 +457,16 @@ mod tests {
         let mut host = super::super::game_cpp::Fake::default();
         let mut io = EeScreensMainFormIo { n: [42, 0], ..Default::default() };
         assert_eq!(
-            super::super::main_form_calls::call(&mut host, &mut stale, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0, &mut io),
+            super::super::main_form_calls::call(
+                &mut host,
+                &mut stale,
+                EE_SCREENS_MF_OP_PREVIEW_GATE,
+                0,
+                0,
+                &mut io,
+                sim_world,
+                crate::sim_world::cell()
+            ),
             Some(0)
         );
         assert_eq!(io.n[0], 42);

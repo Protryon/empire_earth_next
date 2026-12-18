@@ -9,7 +9,6 @@ use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
 use ee_sim::rmap::rmv::{script_generator, script_name};
-use std::panic::Location;
 
 struct RmapWorld<'a> {
     owner: &'a crate::sim_world::WorldCell,
@@ -32,6 +31,7 @@ pub(crate) fn create_random_map(
     generator: Option<&ee_sim::rmap::object::Generator>,
     (seed, map): (u32, usize),
     out_location: &mut [f32; 3],
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut directory = startup(false).bytes().to_vec();
     directory.extend_from_slice(startup(true).bytes());
@@ -49,7 +49,10 @@ pub(crate) fn create_random_map(
         let mut generator = Box::<RandomMap>::default();
         let finish = game.start_profile("EERandomMap::CreateRandomMap processing");
         generator.terrain_names = game.terrain_names();
-        let grid = owner.update(Location::caller(), |w| generator.bind(w, map as u64));
+        let grid = {
+            let w = &mut *sim_world;
+            generator.bind(w, map as u64)
+        };
         let size = game
             .script_size(grid.height())
             .expect("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)");
@@ -58,13 +61,16 @@ pub(crate) fn create_random_map(
         let options = if script == b"Age of AI" { game.read_input(b"AgeOfAI Options.txt") } else { None };
         let count = generator.set_up(&game, script, grid, options.as_deref());
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
-        generator.create_teams(world);
-        let complete = game.generate(world, &mut generator);
+        generator.create_teams(world, sim_world);
+        let complete = game.generate(world, &mut generator, sim_world);
         let start = generator.start_point(map as u64, local_index, complete);
-        let location = owner.update(Location::caller(), |w| start.publish(w));
+        let location = {
+            let w = &mut *sim_world;
+            start.publish(w)
+        };
         finish();
         attempts += 1;
-        match generator.retry_seed(world, attempts) {
+        match generator.retry_seed(world, attempts, sim_world) {
             Some(next) => seed = next,
             None => {
                 game.debug_out(&format!("!Playable random map created after {attempts} attempts.\n"));
@@ -76,10 +82,10 @@ pub(crate) fn create_random_map(
 }
 
 impl RmapWorld<'_> {
-    fn generate(&self, world: World<'_>, map: &mut RandomMap) -> bool {
+    fn generate(&self, world: World<'_>, map: &mut RandomMap, sim_world: &mut ee_sim::World) -> bool {
         use crate::screens::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        crate::gamecpp::records::with_world_fields_mut(|r| r.mUsingCarbon = carbon);
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mUsingCarbon = carbon);
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);
@@ -87,7 +93,7 @@ impl RmapWorld<'_> {
         map.run_step(Step::PlayerLandWater);
         progress(0.18);
         progress(0.22);
-        map.shape_water(world);
+        map.shape_water(world, sim_world);
         map.run_step(Step::FlatMap);
         progress(0.26);
         map.run_step(Step::HeightMap);
@@ -98,24 +104,27 @@ impl RmapWorld<'_> {
             map.run_step(Step::FilterHeightMap);
         }
         progress(0.38);
-        map.smooth(world);
+        map.smooth(world, sim_world);
         self.set_cliff_texture(map.sc.cliff_texture as i32);
         let mut scan = map.heights(self.map as u64);
-        while let Some((tile, texture)) = self.owner.update(Location::caller(), |w| scan.advance(w)) {
+        while let Some((tile, texture)) = {
+            let w = &mut *sim_world;
+            scan.advance(w)
+        } {
             self.paint_terrain(tile, texture);
         }
-        if !map.players_connected(world) {
+        if !map.players_connected(world, sim_world) {
             return false;
         }
         let finish = self.start_profile("EERandomMap::PaintTiles Processing");
-        map.paint(world);
+        map.paint(world, sim_world);
         finish();
         self.update_cliffs();
-        map.resources(world);
+        map.resources(world, sim_world);
         progress(0.4 + 0.02);
         map.run_step(Step::Trees);
         progress(0.46);
-        map.place(world);
+        map.place(world, sim_world);
         true
     }
 
@@ -168,16 +177,17 @@ impl MapGame for RmapWorld<'_> {
             t.members.mUnitClasses[index as usize]
         })
     }
-    fn max_starting_citizens(&self, player: usize) -> i32 {
+    fn max_starting_citizens(&self, player: usize, sim_world: &ee_sim::World) -> i32 {
         if player == 0 {
             0
         } else {
-            super::records::with_player(player, |p| p.fields.mMaxStartingCitizens)
+            super::records::with_player(player, |p| p.fields.mMaxStartingCitizens, sim_world)
         }
     }
-    fn enemies(&self, player: usize, other: usize) -> bool {
-        let id = if other == 0 { 0 } else { super::records::player_rts(other).mPlayerID };
-        player != 0 && super::records::player_saved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+    fn enemies(&self, player: usize, other: usize, sim_world: &ee_sim::World) -> bool {
+        let id = if other == 0 { 0 } else { super::records::player_rts(other, sim_world).mPlayerID };
+        player != 0
+            && super::records::player_saved(player, sim_world).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())

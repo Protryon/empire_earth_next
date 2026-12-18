@@ -105,7 +105,7 @@ impl World {
 }
 
 impl CivChoiceHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_TRIGGER_HERE => self.out.push(format!("  trigger {a} {b} {}", screen(c))),
             EE_SCREENS_OP_GO_HOT_KEY => {
@@ -184,7 +184,7 @@ impl CivChoiceHost for World {
             other => panic!("unexpected text {other:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         match which {
             EE_SCREENS_TEXT_LABEL => self.out.push(format!("  text {arg} '{}' 1", s(text))),
             EE_SCREENS_TEXT_PDCS_LABEL => self.out.push(format!("  text 5 '{}' 1", s(text))),
@@ -203,6 +203,7 @@ impl CivChoiceHost for World {
 
 #[test]
 fn golden_civ_choice() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -227,7 +228,7 @@ fn golden_civ_choice() {
         };
         w.read_state(case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, &mut state, event).unwrap();
+        let result = dispatch(&mut w, &mut state, event, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         // the posted events, run where the driver ran them (a state line before a run redraws the state)
         let mut i = 2 + w.out.len();
@@ -241,7 +242,7 @@ fn golden_civ_choice() {
             assert_eq!(case[i], "  run posted", "case {n}");
             w.out.push(case[i].to_string());
             let code = w.posted.pop_front().unwrap();
-            let posted = dispatch(&mut w, &mut state, code).unwrap();
+            let posted = dispatch(&mut w, &mut state, code, sim_world).unwrap();
             w.out.push(format!("  posted result {posted}"));
             posted_runs += 1;
             i = 2 + w.out.len();

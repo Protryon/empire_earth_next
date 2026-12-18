@@ -157,10 +157,10 @@ impl CalamityFile for Order<'_, '_> {
         }
         0
     }
-    fn target_id(&mut self) -> u32 {
+    fn target_id(&mut self, _sim_world: &crate::World) -> u32 {
         self.row.fields.mTargetUnitID
     }
-    fn caster_id(&mut self) -> u32 {
+    fn caster_id(&mut self, _sim_world: &crate::World) -> u32 {
         self.row.fields.mOriginatingUnitID
     }
 }
@@ -168,7 +168,7 @@ impl CalamityFile for Order<'_, '_> {
 impl CalamityCheckpoint {
     /// Serialize a captured checkpoint. The destination still supplies class
     /// definitions and the unit archive, as for [Self::restore].
-    pub fn encode(&self) -> Result<Vec<u8>, Error> {
+    pub fn encode(&self, sim_world: &crate::World) -> Result<Vec<u8>, Error> {
         self.validate()?;
         let mut stream = Stream::Write(HEADER.to_vec());
         stream.count(self.orders.len())?;
@@ -178,7 +178,7 @@ impl CalamityCheckpoint {
             stream.link(order.caster)?;
             u32::try_from(order.generations.len()).map_err(|_| Error::Oversized)?;
             let mut file = Order { layout: Layout::Portable, stream: &mut stream, row: order.clone() };
-            record::save_fields(&mut file, &order.fields).map_err(|_| Error::InvalidBytes)?;
+            record::save_fields(&mut file, &order.fields, sim_world).map_err(|_| Error::InvalidBytes)?;
         }
         stream.count(self.helpers.len())?;
         for helper in &self.helpers {

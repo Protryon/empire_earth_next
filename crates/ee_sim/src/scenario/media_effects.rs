@@ -49,37 +49,51 @@ pub enum FlareTarget {
 }
 
 pub trait MediaEffects {
-    fn flare(&mut self, player: i32, target: FlareTarget);
-    fn play_sound(&mut self, filename: &[u8]);
-    fn change_text(&mut self, section: u32, clear: bool);
-    fn expand_message(&mut self, message: &[u8]);
-    fn deliver_message(&mut self, target: MessageTarget);
-    fn display_empty(&mut self);
-    fn chat_box(&mut self);
+    fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World);
+    fn play_sound(&mut self, filename: &[u8], sim_world: &mut crate::World);
+    fn change_text(&mut self, section: u32, clear: bool, sim_world: &mut crate::World);
+    fn expand_message(&mut self, message: &[u8], sim_world: &mut crate::World);
+    fn deliver_message(&mut self, target: MessageTarget, sim_world: &mut crate::World);
+    fn display_empty(&mut self, sim_world: &mut crate::World);
+    fn chat_box(&mut self, sim_world: &mut crate::World);
     fn in_cinematic(&mut self) -> bool;
-    fn start_cinematic(&mut self);
-    fn end_after_dialogue(&mut self);
-    fn camera_reset(&mut self);
-    fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>);
-    fn camera_mode(&mut self);
-    fn camera_move(&mut self, end: Option<u32>, start: Option<u32>, tracking: [bool; 2], duration: i32, level: f32);
+    fn start_cinematic(&mut self, sim_world: &mut crate::World);
+    fn end_after_dialogue(&mut self, sim_world: &mut crate::World);
+    fn camera_reset(&mut self, sim_world: &mut crate::World);
+    fn camera_path(
+        &mut self,
+        zoom: Option<f32>,
+        keys: Vec<(crate::ids::SavedUnitId, i32)>,
+        sim_world: &mut crate::World,
+    );
+    fn camera_mode(&mut self, sim_world: &mut crate::World);
+    fn camera_move(
+        &mut self,
+        end: Option<u32>,
+        start: Option<u32>,
+        tracking: [bool; 2],
+        duration: i32,
+        level: f32,
+        sim_world: &mut crate::World,
+    );
 }
 
 #[cfg(test)]
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> MediaEffects for T {
-    fn flare(&mut self, player: i32, target: FlareTarget) {
+    fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World) {
         let tile = match target {
             FlareTarget::Tile(x, y) => (x, y),
             FlareTarget::Object(object) => {
                 use super::effect::{count, unit_at};
-                let unit = (0..count(self, object)).find_map(|i| {
-                    let id = unit_at(self, object, i);
-                    self.effect_unit(id as u32)
+                let unit = (0..count(self, object, sim_world)).find_map(|i| {
+                    let id = unit_at(self, object, i, sim_world);
+                    self.effect_unit(id as u32, sim_world)
                 });
                 let Some(unit) = unit.filter(|u| u.complex()) else { return };
-                let Some(target) = unit.container.map_or(Some(unit), |id| self.effect_unit(id)).filter(|u| u.on_tile)
+                let Some(target) =
+                    unit.container.map_or(Some(unit), |id| self.effect_unit(id, sim_world)).filter(|u| u.on_tile)
                 else {
                     return;
                 };
@@ -88,41 +102,46 @@ impl<T: super::host::Host> MediaEffects for T {
         };
         self.record(Trace::Flare, &[i64::from(player), i64::from(tile.0), i64::from(tile.1)]);
     }
-    fn play_sound(&mut self, _: &[u8]) {
+    fn play_sound(&mut self, _: &[u8], _sim_world: &mut crate::World) {
         self.record(Trace::PlaySound, &[]);
     }
-    fn change_text(&mut self, section: u32, clear: bool) {
+    fn change_text(&mut self, section: u32, clear: bool, _sim_world: &mut crate::World) {
         self.record(Trace::ChangeText, &[i64::from(section), i64::from(clear)]);
     }
-    fn expand_message(&mut self, _: &[u8]) {
+    fn expand_message(&mut self, _: &[u8], _sim_world: &mut crate::World) {
         self.record(Trace::ExpandMessage, &[]);
     }
-    fn deliver_message(&mut self, target: MessageTarget) {
+    fn deliver_message(&mut self, target: MessageTarget, _sim_world: &mut crate::World) {
         match target {
             MessageTarget::Dialogue { cinematic } => self.record(Trace::Dialogue, &[i64::from(cinematic)]),
             MessageTarget::Log => self.record(Trace::ChatLog, &[]),
         };
     }
-    fn display_empty(&mut self) {
+    fn display_empty(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::DisplayEmpty, &[]);
     }
-    fn chat_box(&mut self) {
+    fn chat_box(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::ChatBox, &[]);
     }
     fn in_cinematic(&mut self) -> bool {
         self.record(Trace::InCinematic, &[]) != 0
     }
-    fn start_cinematic(&mut self) {
+    fn start_cinematic(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::StartCinematic, &[]);
     }
-    fn end_after_dialogue(&mut self) {
+    fn end_after_dialogue(&mut self, _sim_world: &mut crate::World) {
         let action = if self.record(Trace::DialogIdle, &[]) != 0 { Trace::EndCinematic } else { Trace::TimedNotRun };
         self.record(action, &[]);
     }
-    fn camera_reset(&mut self) {
+    fn camera_reset(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::CameraReset, &[]);
     }
-    fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>) {
+    fn camera_path(
+        &mut self,
+        zoom: Option<f32>,
+        keys: Vec<(crate::ids::SavedUnitId, i32)>,
+        _sim_world: &mut crate::World,
+    ) {
         self.record(Trace::CameraTurnReset, &[]);
         if let Some(level) = zoom {
             self.record(Trace::CameraZoom, &[i64::from(level.to_bits())]);
@@ -132,10 +151,18 @@ impl<T: super::host::Host> MediaEffects for T {
         }
         self.record(Trace::CameraStart, &[]);
     }
-    fn camera_mode(&mut self) {
+    fn camera_mode(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::CameraMode, &[]);
     }
-    fn camera_move(&mut self, end: Option<u32>, start: Option<u32>, tracking: [bool; 2], duration: i32, level: f32) {
+    fn camera_move(
+        &mut self,
+        end: Option<u32>,
+        start: Option<u32>,
+        tracking: [bool; 2],
+        duration: i32,
+        level: f32,
+        _sim_world: &mut crate::World,
+    ) {
         self.record(
             Trace::CameraMove,
             &[
@@ -160,10 +187,14 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// Both effects require a full-volume, registered one-shot. Resolve the
 /// current session's catalog only when the trigger reaches the sound.
-pub(super) fn trumpets(owner: &dyn crate::world::game_hooks::GameWorld, sounds: &crate::units::audio::Sounds) {
+pub(super) fn trumpets(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    sounds: &crate::units::audio::Sounds,
+    sim_world: &mut crate::World,
+) {
     let handle = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32);
     if handle != 0 {
-        sounds.one_shot(owner, handle, [1., 0., 1.]);
+        sounds.one_shot(owner, handle, [1., 0., 1.], sim_world);
     }
 }
 
@@ -313,62 +344,67 @@ mod live {
     use crate::scenario::{cinematic, entry, host::EeScenarioHost};
     use crate::world::outputs::{MediaRequest, ScenarioCamera, ScenarioNotice};
     impl MediaEffects for EeScenarioHost<'_> {
-        fn flare(&mut self, player: i32, target: FlareTarget) {
+        fn flare(&mut self, player: i32, target: FlareTarget, sim_world: &mut crate::World) {
             let mut events = None;
-            while let Some(boundary) =
-                self.scene.edit(|edit| edit.flare(player as usize, target, self.scene.offline_local, &mut events))
+            while let Some(boundary) = self
+                .scene
+                .edit(|edit| edit.flare(player as usize, target, self.scene.offline_local, &mut events), sim_world)
             {
-                boundary.deliver(self.scene.owner());
+                boundary.deliver(self.scene.owner(), sim_world);
             }
         }
 
-        fn play_sound(&mut self, filename: &[u8]) {
+        fn play_sound(&mut self, filename: &[u8], sim_world: &mut crate::World) {
             crate::world::outputs::MediaRequest::scenario_sound_file(self.scene.inputs.sound_prefix, filename)
-                .submit(self.scene.owner());
+                .submit(self.scene.owner(), sim_world);
         }
 
-        fn change_text(&mut self, section: u32, clear: bool) {
-            MediaRequest::scenario_notice(ScenarioNotice::PrepareBriefing).submit(self.scene.owner());
+        fn change_text(&mut self, section: u32, clear: bool, sim_world: &mut crate::World) {
+            MediaRequest::scenario_notice(ScenarioNotice::PrepareBriefing).submit(self.scene.owner(), sim_world);
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
                 let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
-                self.scene.edit(|edit| {
-                    let Some((s, id)) = edit.current() else { return };
-                    let desc = (!clear).then(|| {
-                        effect
-                            .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
-                            .unwrap_or_default()
-                    });
-                    if let Some(m) = s.manager_mut(id) {
-                        edit_section(&mut m.media_strings, section, desc.as_deref());
-                    }
-                });
+                self.scene.edit(
+                    |edit| {
+                        let Some((s, id)) = edit.current() else { return };
+                        let desc = (!clear).then(|| {
+                            effect
+                                .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
+                                .unwrap_or_default()
+                        });
+                        if let Some(m) = s.manager_mut(id) {
+                            edit_section(&mut m.media_strings, section, desc.as_deref());
+                        }
+                    },
+                    sim_world,
+                );
             }
-            trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
-            MediaRequest::scenario_notice(ScenarioNotice::BlinkBriefing).submit(self.scene.owner());
+            trumpets(self.scene.owner(), &self.scene.session().shared.sounds, sim_world);
+            MediaRequest::scenario_notice(ScenarioNotice::BlinkBriefing).submit(self.scene.owner(), sim_world);
         }
 
-        fn expand_message(&mut self, message: &[u8]) {
-            entry::expand_message(self.scene, self.ctx.run_mut().expect("effect run"), message);
+        fn expand_message(&mut self, message: &[u8], sim_world: &mut crate::World) {
+            entry::expand_message(self.scene, self.ctx.run_mut().expect("effect run"), message, sim_world);
         }
 
-        fn display_empty(&mut self) {
+        fn display_empty(&mut self, sim_world: &mut crate::World) {
             if self.ctx.run_mut().is_some() {
-                crate::world::outputs::MediaRequest::scenario_display(&[]).submit(self.scene.owner());
+                crate::world::outputs::MediaRequest::scenario_display(&[]).submit(self.scene.owner(), sim_world);
             }
         }
 
-        fn chat_box(&mut self) {
+        fn chat_box(&mut self, sim_world: &mut crate::World) {
             if let Some(run) = self.ctx.run_mut() {
-                crate::world::outputs::MediaRequest::scenario_display(run.text.bytes()).submit(self.scene.owner());
+                crate::world::outputs::MediaRequest::scenario_display(run.text.bytes())
+                    .submit(self.scene.owner(), sim_world);
             }
         }
 
-        fn deliver_message(&mut self, target: MessageTarget) {
+        fn deliver_message(&mut self, target: MessageTarget, sim_world: &mut crate::World) {
             let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
             let MessageTarget::Dialogue { cinematic } = target else {
-                scene.edit(|edit| edit.chat_log(effect, run.text.bytes()));
+                scene.edit(|edit| edit.chat_log(effect, run.text.bytes()), sim_world);
                 return;
             };
             let text = dialogue_text(run.text.bytes());
@@ -379,6 +415,7 @@ mod live {
                 Some(|edit: super::super::world_views::ScenarioEdit<'_, '_>, request| {
                     queue_dialogue(scene, edit, text, request)
                 }),
+                sim_world,
             )
             .expect("live dialogue");
         }
@@ -387,26 +424,31 @@ mod live {
             self.scene.cinematic()
         }
 
-        fn start_cinematic(&mut self) {
-            cinematic::start_cinematic(&mut self.scene.round());
+        fn start_cinematic(&mut self, sim_world: &mut crate::World) {
+            cinematic::start_cinematic(&mut self.scene.round(), sim_world);
         }
 
-        fn end_after_dialogue(&mut self) {
+        fn end_after_dialogue(&mut self, sim_world: &mut crate::World) {
             let effect = entry::opt_elem_id(self.ctx.host().effect);
-            cinematic::end_after_dialogue(&mut self.scene.round(), effect);
+            cinematic::end_after_dialogue(&mut self.scene.round(), effect, sim_world);
         }
 
-        fn camera_reset(&mut self) {
-            MediaRequest::scenario_camera(ScenarioCamera::ResetPath).submit(self.scene.owner());
+        fn camera_reset(&mut self, sim_world: &mut crate::World) {
+            MediaRequest::scenario_camera(ScenarioCamera::ResetPath).submit(self.scene.owner(), sim_world);
         }
 
-        fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>) {
+        fn camera_path(
+            &mut self,
+            zoom: Option<f32>,
+            keys: Vec<(crate::ids::SavedUnitId, i32)>,
+            sim_world: &mut crate::World,
+        ) {
             let keys = if self.ctx.run_mut().is_some() { keys } else { Vec::new() };
-            MediaRequest::scenario_camera(ScenarioCamera::Path { zoom, keys }).submit(self.scene.owner());
+            MediaRequest::scenario_camera(ScenarioCamera::Path { zoom, keys }).submit(self.scene.owner(), sim_world);
         }
 
-        fn camera_mode(&mut self) {
-            MediaRequest::scenario_camera(ScenarioCamera::CinematicMode).submit(self.scene.owner());
+        fn camera_mode(&mut self, sim_world: &mut crate::World) {
+            MediaRequest::scenario_camera(ScenarioCamera::CinematicMode).submit(self.scene.owner(), sim_world);
         }
 
         fn camera_move(
@@ -416,10 +458,11 @@ mod live {
             tracking: [bool; 2],
             duration: i32,
             level: f32,
+            sim_world: &mut crate::World,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
             let points = [state.mEnd, state.mStart];
-            self.scene.edit(|edit| edit.camera_move([end, start], points, tracking, duration, level));
+            self.scene.edit(|edit| edit.camera_move([end, start], points, tracking, duration, level), sim_world);
         }
     }
 }
@@ -463,7 +506,8 @@ mod tests {
 
     #[test]
     fn dialogue_resolves_the_first_evaluated_unit_in_the_player_bucket() {
-        let f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let f = crate::world::view_tests::fixture(sim_world);
         let view = crate::world::WorldView::fixture(&f.world);
         crate::scenario::world_views::write_world(|w| {
             let object = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
@@ -495,7 +539,7 @@ mod tests {
             scene.owner().update(|world| {
                 world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mDuration = duration
             });
-            scene.edit(|edit| edit.chat_log(id, b"line"));
+            scene.owner().update(|sim_world| scene.edit(|edit| edit.chat_log(id, b"line"), sim_world));
             assert_eq!(
                 scene.owner().update(|world| world.take_outputs()).unwrap(),
                 [Output::ScenarioChatLog { text: b"line".to_vec(), duration_ms: duration.wrapping_mul(1000) }]
@@ -511,9 +555,11 @@ mod tests {
         };
         let owner = TestOwner::default();
         let mut name = b"voice.wav".to_vec();
-        MediaRequest::scenario_sound_file(b"campaign\\", &name).submit(&owner);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| MediaRequest::scenario_sound_file(b"campaign\\", &name).submit(&owner, sim_world));
         name.clear();
-        MediaRequest::scenario_sound_file(b"", b"chime").submit(&owner);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| MediaRequest::scenario_sound_file(b"", b"chime").submit(&owner, sim_world));
         assert_eq!(
             owner.0.lock().unwrap().take_outputs().unwrap(),
             [
@@ -567,10 +613,12 @@ mod tests {
                 e.mFileName.assign_bytes(b"talk.wav");
             });
             let inner = prepare(false).1;
-            scene.edit(|edit| queue_dialogue(scene, edit, dialogue_text(b"inner"), inner));
+            scene.owner().update(|sim_world| {
+                scene.edit(|edit| queue_dialogue(scene, edit, dialogue_text(b"inner"), inner), sim_world)
+            });
             request
         };
-        scene.edit(|edit| queue_dialogue(scene, edit, outer, request));
+        scene.owner().update(|sim_world| scene.edit(|edit| queue_dialogue(scene, edit, outer, request), sim_world));
         owner.inspect(|world| {
             let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };

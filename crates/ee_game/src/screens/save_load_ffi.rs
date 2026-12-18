@@ -14,21 +14,24 @@ use crate::screens::save_load::*;
 static SAVE_LOAD: Mutex<SaveLoad> = Mutex::new(SaveLoad { saved: false });
 
 /// One of the load and save screens' events; false for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> bool {
+pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
     if event == crate::screens::factories::EE_SCREENS_CPP_CANCEL_LOAD {
-        cancel_load();
+        cancel_load(sim_world);
         return true;
     }
-    is_save_load_event(event) && crate::screens::save_load::dispatch(host, &SAVE_LOAD, event)
+    is_save_load_event(event) && crate::screens::save_load::dispatch(host, &SAVE_LOAD, event, sim_world)
 }
 
 /// The load screen's Cancel (`EEUIECancel`, made by the form's factory: `EE_SCREENS_CPP_CANCEL_LOAD`): the form the
 /// load was made for opened, the scenario editor's before the game screen, else the main game form's.
-fn cancel_load() {
+fn cancel_load(sim_world: &ee_sim::World) {
     use crate::screens::game_cpp::{Cpp, Ffi};
     let c = &mut Ffi;
-    let back =
-        if c.game_screen_active() { super::ui_objects::main_game_form() } else { super::ui_objects::editor_form() };
+    let back = if c.game_screen_active(sim_world) {
+        super::ui_objects::main_game_form()
+    } else {
+        super::ui_objects::editor_form()
+    };
     c.ev_open_form(back as usize);
 }
 
@@ -83,17 +86,17 @@ pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
 }
 
 impl SaveLoadHost for Form {
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
-        self.op(op, a, b, c, 0)
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
+        self.op(op, a, b, c, 0, sim_world)
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
-        self.get(which, arg)
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(which, arg, sim_world)
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
-        self.put(which, arg, text)
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        self.put(which, arg, text, sim_world)
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id)
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
     }
 }
 

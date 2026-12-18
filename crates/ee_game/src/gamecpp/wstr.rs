@@ -214,8 +214,14 @@ pub(crate) fn add_chat_game_line(text: P, name: P) {
 }
 
 /// `AddChatLogEntry(pl->mColor, pl->mName, text, the display time, 0)`: a player's line.
-pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
-    add_chat_line(super::pcolor(pl), &super::player_name(pl), text, ChatDuration::DisplayTimes(1), 0);
+pub(crate) fn add_chat_player_line(pl: P, text: &[u8], sim_world: &ee_sim::World) {
+    add_chat_line(
+        super::pcolor(pl, sim_world),
+        &super::player_name(pl, sim_world),
+        text,
+        ChatDuration::DisplayTimes(1),
+        0,
+    );
 }
 
 /// Frees a string in place (it is unallocated after).

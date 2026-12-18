@@ -8,26 +8,26 @@ use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
 pub trait PlacementEffects {
-    fn create_effect_units(&mut self);
+    fn create_effect_units(&mut self, sim_world: &mut crate::World);
     fn set_area_location(&mut self, point: (f32, f32));
     /// Return true when the unit should join its player's movement group.
-    fn assign_area(&mut self, unit: u32, unset: bool) -> bool;
+    fn assign_area(&mut self, unit: u32, unset: bool, sim_world: &mut crate::World) -> bool;
 }
 
 #[cfg(test)]
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: crate::scenario::host::Host> PlacementEffects for T {
-    fn create_effect_units(&mut self) {
+    fn create_effect_units(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::CreateUnits, &[]);
     }
     fn set_area_location(&mut self, (x, y): (f32, f32)) {
         self.record(Trace::AreaLocation, &[i64::from(x.to_bits()), i64::from(y.to_bits())]);
     }
-    fn assign_area(&mut self, unit: u32, unset: bool) -> bool {
+    fn assign_area(&mut self, unit: u32, unset: bool, sim_world: &mut crate::World) -> bool {
         if unset {
             self.record(Trace::AreaTakeOffMap, &[i64::from(unit)]);
-        } else if super::task::on_map_or_carried(&self.effect_unit(unit).unwrap_or_default()) {
+        } else if super::task::on_map_or_carried(&self.effect_unit(unit, sim_world).unwrap_or_default()) {
             return true;
         } else {
             self.record(Trace::AreaPlace, &[i64::from(unit)]);
@@ -637,10 +637,15 @@ impl PlacementPhase {
 }
 
 impl DepartureAction {
-    fn resume(self, remove: impl FnOnce(Airport), take_off: impl FnOnce(u64)) -> Option<Departure> {
+    fn resume(
+        self,
+        sim_world: &mut crate::World,
+        remove: impl FnOnce(Airport, &mut crate::World),
+        take_off: impl FnOnce(u64, &mut crate::World),
+    ) -> Option<Departure> {
         match self {
             Self::Remove(airport, mobile) => {
-                remove(airport);
+                remove(airport, sim_world);
                 Some(Departure::Detached { mobile })
             }
             Self::Refresh(notice, mobile) => {
@@ -648,7 +653,7 @@ impl DepartureAction {
                 mobile.then_some(Departure::Refreshed)
             }
             Self::TakeOff(unit) => {
-                take_off(unit);
+                take_off(unit, sim_world);
                 Some(Departure::OffMap)
             }
         }
@@ -666,13 +671,13 @@ mod live {
     use ee_base::math::transform::RotationOrder;
 
     impl PlacementEffects for EeScenarioHost<'_> {
-        fn create_effect_units(&mut self) {
-            entry::ee_scenario_en_effect_create_units(self.scene, self.ctx.host().effect);
+        fn create_effect_units(&mut self, sim_world: &mut crate::World) {
+            entry::ee_scenario_en_effect_create_units(self.scene, self.ctx.host().effect, sim_world);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
         }
-        fn assign_area(&mut self, id: u32, unset: bool) -> bool {
+        fn assign_area(&mut self, id: u32, unset: bool, sim_world: &mut crate::World) -> bool {
             let run = self.ctx.run_mut().expect("effect run");
             let scene = self.scene;
             let owner = scene.owner();
@@ -689,14 +694,21 @@ mod live {
                     views::ScenarioUnit::PlayerBucket(id)
                 };
                 let step = PlacementStep { phase, state, view: scene.view, installed: scene.offline.is_some() };
-                let Some(action) = scene.edit_unit(source, step) else { break };
+                let Some(action) = scene.edit_unit(source, step, sim_world) else { break };
                 phase = match action {
                     PlacementAction::JoinGroup => return true,
                     PlacementAction::Depart(action) => {
                         let Some(next) = action.resume(
-                            |airport| units::atc::ee_units_atc_remove_airport(owner, airport.control, airport.unit),
-                            |unit| {
-                                units::cu_misc::take_off_map(&mut units::cu_body::game::Game::for_owner(owner), unit)
+                            sim_world,
+                            |airport, sim_world| {
+                                units::atc::ee_units_atc_remove_airport(owner, airport.control, airport.unit, sim_world)
+                            },
+                            |unit, sim_world| {
+                                units::cu_misc::take_off_map(
+                                    &mut units::cu_body::game::Game::for_owner(owner),
+                                    unit,
+                                    sim_world,
+                                )
                             },
                         ) else {
                             break;
@@ -704,7 +716,7 @@ mod live {
                         PlacementPhase::Depart(next)
                     }
                     PlacementAction::Find(area, kind, search) => {
-                        if entry::find_placement(scene, search, kind, &mut state.mPlace) {
+                        if entry::find_placement(scene, search, kind, &mut state.mPlace, sim_world) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -718,6 +730,7 @@ mod live {
                                     container,
                                     i64::from(id),
                                     &state.mTransformation.m,
+                                    sim_world,
                                 );
                             }
                             Destination::SetTransform(unit) => units::u12a_small::set_transformation(
@@ -725,6 +738,7 @@ mod live {
                                 unit,
                                 &state.mTransformation.m,
                                 true,
+                                sim_world,
                             ),
                         };
                         PlacementPhase::Moved(area)
@@ -734,11 +748,12 @@ mod live {
                             &mut units::cu_body::game::Game::for_owner(scene.owner()),
                             unit,
                             command,
+                            sim_world,
                         );
                         PlacementPhase::Started(area)
                     }
                     PlacementAction::Notify(area, change) => {
-                        change.deliver(scene.owner());
+                        change.deliver(scene.owner(), sim_world);
                         PlacementPhase::Restore(area)
                     }
                 }
@@ -747,11 +762,17 @@ mod live {
         }
     }
 
-    fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        units::cu_body::game::complete_building(owner, unit, false, true);
+    fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        units::cu_body::game::complete_building(owner, unit, false, true, sim_world);
     }
 
-    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, owner: u64) -> u64 {
+    fn create_wall(
+        scene: views::ScenarioContext<'_>,
+        run: &mut EeScenarioRun,
+        class: u64,
+        owner: u64,
+        sim_world: &mut crate::World,
+    ) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
@@ -759,9 +780,10 @@ mod live {
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
             (class, owner),
-            units::uu_world::WallPlacement::Complete(&mut |u| finish_building(scene.owner(), u)),
+            units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
             true,
             &mut run.wall_pieces,
+            sim_world,
         );
         let wall = run.wall_pieces[0];
         run.wall_pieces.clear();
@@ -860,26 +882,35 @@ mod live {
         }
     }
 
-    pub(in crate::scenario) fn create_unit(host: &mut EeScenarioHost<'_>, player: i32, unit_type: i32) {
+    pub(in crate::scenario) fn create_unit(
+        host: &mut EeScenarioHost<'_>,
+        player: i32,
+        unit_type: i32,
+        sim_world: &mut crate::World,
+    ) {
         let object = entry::opt_elem_id(host.ctx.host().object).expect("live scenario element id");
-        spawn(host, Source::Single(Request { object, player, unit_type, copy_from: None }));
+        spawn(host, Source::Single(Request { object, player, unit_type, copy_from: None }), sim_world);
     }
 
-    pub(in crate::scenario) fn create_batch(host: &mut EeScenarioHost<'_>, effect: crate::ids::ScenarioElementId) {
-        spawn(host, Source::Object(crate::scenario::create::Creation::new(effect)));
+    pub(in crate::scenario) fn create_batch(
+        host: &mut EeScenarioHost<'_>,
+        effect: crate::ids::ScenarioElementId,
+        sim_world: &mut crate::World,
+    ) {
+        spawn(host, Source::Object(crate::scenario::create::Creation::new(effect)), sim_world);
     }
 
-    fn spawn(host: &mut EeScenarioHost<'_>, mut source: Source) {
+    fn spawn(host: &mut EeScenarioHost<'_>, mut source: Source, sim_world: &mut crate::World) {
         let scene = host.scene;
         let mut stage = Spawn::Plan;
         let batch = matches!(source, Source::Object(_));
         loop {
             let run = host.ctx.run_mut().expect("effect run");
-            let Some(action) = scene.edit(|phase| stage.advance(phase, run, &mut source)) else { return };
+            let Some(action) = scene.edit(|phase| stage.advance(phase, run, &mut source), sim_world) else { return };
             stage = match action {
                 SpawnAction::Generate(index, fields) => {
                     let object = entry::opt_elem_id(run.ctx.object).expect("live creation object");
-                    crate::scenario::create::create_new(host, index, &fields);
+                    crate::scenario::create::create_new(host, index, &fields, sim_world);
                     if host.ctx.run_state_mut().expect("effect run").lists().created.is_empty() {
                         return;
                     }
@@ -887,7 +918,7 @@ mod live {
                 }
                 SpawnAction::Search(request, class, search) => {
                     let kind = request.unit_type;
-                    if entry::find_placement(scene, search, kind as u32, &mut run.state.mCreateLocation) {
+                    if entry::find_placement(scene, search, kind as u32, &mut run.state.mCreateLocation, sim_world) {
                         Spawn::Place(request, class)
                     } else if batch {
                         Spawn::Plan
@@ -897,7 +928,7 @@ mod live {
                 }
                 SpawnAction::Create(request, class, wall) => {
                     let unit = if let Some(owner) = wall {
-                        create_wall(scene, run, class, owner)
+                        create_wall(scene, run, class, owner, sim_world)
                     } else {
                         let point = &run.state.mCreateLocation;
                         units::uck_dispatch::game::create_unit(
@@ -907,12 +938,13 @@ mod live {
                             [point.x as i32, point.y as i32],
                             request.player,
                             false,
+                            sim_world,
                         ) as u64
                     };
                     Spawn::Prepare(request, unit, Creation::New)
                 }
                 SpawnAction::Prepare(request, unit, Preparation::FinishBuilding(complex)) => {
-                    finish_building(scene.owner(), complex);
+                    finish_building(scene.owner(), complex, sim_world);
                     Spawn::Prepare(request, unit, Creation::Completed)
                 }
                 SpawnAction::Prepare(request, unit, Preparation::Orient(Aircraft { size, transform, handle })) => {
@@ -922,12 +954,18 @@ mod live {
                         s.mCreateTransform = t;
                     }
                     s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
-                    units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
+                    units::u12a_small::game::set_transformation_of(
+                        scene.owner(),
+                        handle,
+                        &s.mCreateTransform.m,
+                        true,
+                        sim_world,
+                    );
                     Spawn::Prepare(request, unit, Creation::Oriented)
                 }
                 SpawnAction::Publish(object, unit, recipient) => {
-                    units::player_units::add_pending_units(scene.owner(), recipient, false, true);
-                    units::placement::flush_in(scene.owner());
+                    units::player_units::add_pending_units(scene.owner(), recipient, false, true, sim_world);
+                    units::placement::flush_in(scene.owner(), sim_world);
                     Spawn::Ground(object, unit)
                 }
                 SpawnAction::Change(unit, pending) => {
@@ -937,6 +975,7 @@ mod live {
                         pending.change,
                         pending.maximum,
                         pending.random,
+                        sim_world,
                     );
                     Spawn::Changed(unit)
                 }
@@ -953,6 +992,7 @@ mod live {
                             scene.owner(),
                             sound,
                             crate::units::audio::Playback::DefaultVolume,
+                            sim_world,
                         );
                     }
                     if !batch {
@@ -1011,19 +1051,22 @@ mod tests {
             owner.update(|world| PlacementPhase::Depart(stage).advance(world, None, handle, &mut state))
         {
             let PlacementAction::Depart(action) = step else { panic!("expected airport departure") };
-            let Some(next) = action.resume(
-                |airport| removed.push(airport.control),
-                |unit| {
-                    assert_eq!(unit, handle);
-                    owner.update(|world| {
-                        let u = world.units().get_by_handle(unit).unwrap();
-                        assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
-                        let p = world.player_mut(slot).unwrap();
-                        p.objects.mAirTraffic[0] = Some(second);
-                        p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), unit, 8, 9, 0);
-                    });
-                },
-            ) else {
+            let Some(next) = owner.update(|world| {
+                action.resume(
+                    world,
+                    |airport, _| removed.push(airport.control),
+                    |unit, world| {
+                        assert_eq!(unit, handle);
+                        {
+                            let u = world.units().get_by_handle(unit).unwrap();
+                            assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
+                            let p = world.player_mut(slot).unwrap();
+                            p.objects.mAirTraffic[0] = Some(second);
+                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), unit, 8, 9, 0);
+                        }
+                    },
+                )
+            }) else {
                 break;
             };
             stage = next;
@@ -1042,6 +1085,7 @@ mod tests {
 
     #[test]
     fn placement_resumes_after_search_move_and_action_before_restoring_the_filter() {
+        let sim_world = &mut crate::World::new();
         use crate::app::capture::{record_bytes, tests::recorded_on};
         use crate::scenario::lists::ScenarioElementKind::*;
         let owner = crate::scenario::world_views::TestOwner::new();
@@ -1070,7 +1114,7 @@ mod tests {
         };
         let assign =
             PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, view: None };
-        assert!(matches!(owner.scene().edit_unit(handle, assign), Some(PlacementAction::JoinGroup)));
+        assert!(matches!(owner.scene().edit_unit(handle, assign, sim_world), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
@@ -1170,11 +1214,14 @@ mod tests {
 
     #[test]
     fn creation_rechecks_class_after_completion_and_identity_after_attributes() {
-        let f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let f = crate::world::view_tests::fixture(sim_world);
         let handle = f.soldier_addr as u64;
         let scene = super::super::world_views::fixture_scene(None);
         assert!(matches!(
-            scene.records(|records| records.creation().placed_unit(handle, None)),
+            scene
+                .owner()
+                .update(|sim_world| scene.records(|records| records.creation().placed_unit(handle, None), sim_world)),
             Ok(CreatedUnit { id: 0x0100_0002, .. })
         ));
         super::super::world_views::write_world(|world| {
@@ -1228,8 +1275,9 @@ mod tests {
 
     #[test]
     fn placement_borrows_the_class_transform_and_map_without_reentering_the_world() {
+        let sim_world = &mut crate::World::new();
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
-        let f = crate::world::view_tests::fixture();
+        let f = crate::world::view_tests::fixture(sim_world);
         super::super::world_views::write_world(|world| {
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
             class.fields.mDomains = kMovementAir as u8;

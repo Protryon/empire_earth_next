@@ -86,8 +86,7 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
         set_up: EeGfxGlowSetUp { count: 2, position: Ge3DPoint::default() },
         names: vec!["light_255_0_0_100_200_0", "light_0_255_0_50_100_300"],
         place: EeGfxGlowPlace { show: true, has_tags: true, position: Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 } },
-        area: EeGfxGlowArea { x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
-        rows: 1,
+        area: EeGfxGlowArea { rows: 1, x: 10, y: 10, width: 20, height: 20, tile_x: 8, tile_y: 32 },
         ..Default::default()
     };
     let mut x = LogRaster::default();
@@ -129,7 +128,7 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
         );
         // no visible rows: hidden; no hit points: 7
         h.area.tile_y = 20;
-        h.rows = 0;
+        h.area.rows = 0;
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert!(r.glow.hidden);
         let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };

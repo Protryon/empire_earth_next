@@ -41,9 +41,14 @@ pub(crate) fn sample_slopes(
     transform: &GeTransformation,
     pitch: bool,
     roll: bool,
+    sim_world: &crate::World,
 ) -> (f32, f32) {
     let (angles, recording) = source
-        .read(owner, |world, map| (slopes(&map.terrain, transform, pitch, roll), world.shared.recording.clone()))
+        .read(
+            owner,
+            |world, map| (slopes(&map.terrain, transform, pitch, roll), world.shared.recording.clone()),
+            sim_world,
+        )
         .expect("terrain map");
     if pitch {
         record_tilt(recording.clone(), angles.0, transform, SlopeAxis::Pitch);
@@ -163,8 +168,12 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
 }
 
 /// Use the editor's published map, which can differ from the active simulation map.
-pub fn editor_pitch(owner: &dyn crate::world::game_hooks::GameWorld, location: &GeTransformation) -> f32 {
-    sample_slopes(crate::units::rec::MapSource::Published, owner, location, true, false).0
+pub fn editor_pitch(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    location: &GeTransformation,
+    sim_world: &crate::World,
+) -> f32 {
+    sample_slopes(crate::units::rec::MapSource::Published, owner, location, true, false, sim_world).0
 }
 
 #[cfg(test)]
@@ -234,7 +243,17 @@ mod tests {
         world.install_map(map);
         assert_eq!(project_in(&world, 0, [8., 8., 99.]), [8., 8., 3.]);
         let store = crate::world::game_hooks::WorldStore::new(world);
-        assert_eq!(sample_slopes(crate::units::rec::MapSource::Order, &store, &t, true, true), (p, r));
+        assert_eq!(
+            store.inspect(|sim_world| sample_slopes(
+                crate::units::rec::MapSource::Order,
+                &store,
+                &t,
+                true,
+                true,
+                sim_world
+            )),
+            (p, r)
+        );
     }
 
     #[test]

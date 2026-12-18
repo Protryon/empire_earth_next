@@ -337,10 +337,10 @@ pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> Control
 /// The toolkit's and the model's calls, on the event's form. Texts are the game's UTF-8 bytes.
 pub trait CampaignEditorHost {
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` with up to three arguments and an answer.
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32;
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
     /// A call on the form's control `control`.
     fn control(&mut self, control: u32, call: ControlOp<'_>) -> ControlAnswer;
 }
@@ -353,21 +353,21 @@ fn fill_backgrounds(setup: bool) -> ControlOp<'static> {
 fn is<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, kind: u32) -> bool {
     h.control(control, ControlOp::IsKind(kind)).value() != 0
 }
-fn field<H: CampaignEditorHost + ?Sized>(h: &mut H, which: u32) -> Vec<u8> {
-    h.text(EE_SCREENS_TEXT_CE_FIELD, which)
+fn field<H: CampaignEditorHost + ?Sized>(h: &mut H, which: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    h.text(EE_SCREENS_TEXT_CE_FIELD, which, sim_world)
 }
-fn set_field<H: CampaignEditorHost + ?Sized>(h: &mut H, which: u32, text: &[u8]) {
-    h.put_text(EE_SCREENS_TEXT_CE_SET_FIELD, which, text);
+fn set_field<H: CampaignEditorHost + ?Sized>(h: &mut H, which: u32, text: &[u8], sim_world: &mut ee_sim::World) {
+    h.put_text(EE_SCREENS_TEXT_CE_SET_FIELD, which, text, sim_world);
 }
-fn translate<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) -> Vec<u8> {
-    h.put_text(EE_SCREENS_TEXT_CE_TRANSLATE, 0, text);
-    h.text(EE_SCREENS_TEXT_CE_TRANSLATED, 0)
+fn translate<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8], sim_world: &mut ee_sim::World) -> Vec<u8> {
+    h.put_text(EE_SCREENS_TEXT_CE_TRANSLATE, 0, text, sim_world);
+    h.text(EE_SCREENS_TEXT_CE_TRANSLATED, 0, sim_world)
 }
-fn message<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
-    h.put_text(EE_SCREENS_TEXT_MESSAGE, 1, text);
+fn message<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8], sim_world: &mut ee_sim::World) {
+    h.put_text(EE_SCREENS_TEXT_MESSAGE, 1, text, sim_world);
 }
-fn error<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Vec<u8> {
-    h.text(EE_SCREENS_TEXT_CE_ERROR, 0)
+fn error<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    h.text(EE_SCREENS_TEXT_CE_ERROR, 0, sim_world)
 }
 /// A list box's selection (`GetCurrentSelection` is `kErrorOK`).
 fn selection<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32) -> Option<u32> {
@@ -399,7 +399,7 @@ fn read_background<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8>>
 }
 
 /// `ReadForm`: the form's fields into the model in the original's order, stopping at the first missing control.
-fn read_form<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
+fn read_form<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
     let reads: [(u32, bool, u32); 6] = [
         (NAME_EDIT, false, EE_SCREENS_CE_FIELD_NAME),
         (DESCRIPTION_EDIT, true, EE_SCREENS_CE_FIELD_DESCRIPTION),
@@ -410,13 +410,13 @@ fn read_form<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
     ];
     for (control, all, which) in reads {
         match read_edit(h, control, all) {
-            Some(text) => set_field(h, which, &text),
+            Some(text) => set_field(h, which, &text, sim_world),
             None => return false,
         }
     }
     match read_background(h) {
         Some(text) => {
-            set_field(h, EE_SCREENS_CE_FIELD_BACKGROUND, &text);
+            set_field(h, EE_SCREENS_CE_FIELD_BACKGROUND, &text, sim_world);
             true
         }
         None => false,
@@ -463,8 +463,8 @@ fn show_background<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
 
 /// `ShowCampaigns`, `ShowAvailableScenarios`, `ShowCampaignScenarios`: a list box refilled from the model, its
 /// selected line index kept.
-fn show_list<H: CampaignEditorHost + ?Sized>(h: &mut H, list: u32, control: u32) {
-    let lines = h.text(EE_SCREENS_TEXT_CE_LIST, list);
+fn show_list<H: CampaignEditorHost + ?Sized>(h: &mut H, list: u32, control: u32, sim_world: &mut ee_sim::World) {
+    let lines = h.text(EE_SCREENS_TEXT_CE_LIST, list, sim_world);
     if !is(h, control, EE_SCREENS_CE_IS_LIST) {
         return;
     }
@@ -477,59 +477,59 @@ fn show_list<H: CampaignEditorHost + ?Sized>(h: &mut H, list: u32, control: u32)
 }
 
 /// `ShowScenarioList`: the files the campaign uses, and the model's error when it reports one.
-fn show_scenario_list<H: CampaignEditorHost + ?Sized>(h: &mut H) {
-    let lines = h.text(EE_SCREENS_TEXT_CE_LIST, EE_SCREENS_CE_LIST_SCENARIO_LIST);
-    let ok = h.call(EE_SCREENS_GAME_CE_LIST_OK, 0, 0, 0) != 0;
+fn show_scenario_list<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let lines = h.text(EE_SCREENS_TEXT_CE_LIST, EE_SCREENS_CE_LIST_SCENARIO_LIST, sim_world);
+    let ok = h.call(EE_SCREENS_GAME_CE_LIST_OK, 0, 0, 0, sim_world) != 0;
     if is(h, ASSETS_LIST, EE_SCREENS_CE_IS_LIST) {
         h.control(ASSETS_LIST, ControlOp::ListClear);
         h.control(ASSETS_LIST, ControlOp::ListAppend(&lines));
     }
     if !ok {
-        let text = error(h);
-        message(h, &text);
+        let text = error(h, sim_world);
+        message(h, &text, sim_world);
     }
 }
 
-fn show_scenario_lists<H: CampaignEditorHost + ?Sized>(h: &mut H) {
-    show_list(h, EE_SCREENS_CE_LIST_AVAILABLE, AVAILABLE_LIST);
-    show_list(h, EE_SCREENS_CE_LIST_SCENARIOS, SCENARIOS_LIST);
-    show_scenario_list(h);
+fn show_scenario_lists<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    show_list(h, EE_SCREENS_CE_LIST_AVAILABLE, AVAILABLE_LIST, sim_world);
+    show_list(h, EE_SCREENS_CE_LIST_SCENARIOS, SCENARIOS_LIST, sim_world);
+    show_scenario_list(h, sim_world);
 }
 
 /// `RefreshForm`: the model's fields and every list, then the page for its lock state.
-fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H) {
-    let name = field(h, EE_SCREENS_CE_FIELD_NAME);
+fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    let name = field(h, EE_SCREENS_CE_FIELD_NAME, sim_world);
     if is(h, NAME_EDIT, EE_SCREENS_CE_IS_EDIT) {
-        let text = translate(h, &name);
+        let text = translate(h, &name, sim_world);
         h.control(NAME_EDIT, ControlOp::SetEditText(&text));
     }
-    let author = field(h, EE_SCREENS_CE_FIELD_AUTHOR);
+    let author = field(h, EE_SCREENS_CE_FIELD_AUTHOR, sim_world);
     show_edit_and_label(h, AUTHOR_EDIT, AUTHOR_LABEL, &author);
-    let email = field(h, EE_SCREENS_CE_FIELD_EMAIL);
+    let email = field(h, EE_SCREENS_CE_FIELD_EMAIL, sim_world);
     show_edit_and_label(h, EMAIL_EDIT, EMAIL_LABEL, &email);
-    let background = field(h, EE_SCREENS_CE_FIELD_BACKGROUND);
+    let background = field(h, EE_SCREENS_CE_FIELD_BACKGROUND, sim_world);
     show_background(h, &background);
-    let civilization = field(h, EE_SCREENS_CE_FIELD_CIVILIZATION);
-    let text = translate(h, &civilization);
+    let civilization = field(h, EE_SCREENS_CE_FIELD_CIVILIZATION, sim_world);
+    let text = translate(h, &civilization, sim_world);
     show_edit_and_label(h, CIVILIZATION_EDIT, CIVILIZATION_LABEL, &text);
-    let description = field(h, EE_SCREENS_CE_FIELD_DESCRIPTION);
-    let text = translate(h, &description);
+    let description = field(h, EE_SCREENS_CE_FIELD_DESCRIPTION, sim_world);
+    let text = translate(h, &description, sim_world);
     show_edit_and_label(h, DESCRIPTION_EDIT, DESCRIPTION_LABEL, &text);
-    show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST);
-    show_scenario_lists(h);
+    show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST, sim_world);
+    show_scenario_lists(h, sim_world);
     // the editing page, or the password page for a locked campaign
     h.control(2, ControlOp::Group(false));
     h.control(1, ControlOp::Group(true));
-    if h.call(EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0) == 0 {
+    if h.call(EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0, sim_world) == 0 {
         h.control(1, ControlOp::Group(false));
         h.control(2, ControlOp::Group(true));
     }
 }
 
 /// `CheckUnsavedChanges`: an unlocked campaign with an entered password or a changed name, author, email or password.
-fn unsaved<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
-    h.call(EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0) != 0
-        && (h.call(EE_SCREENS_GAME_CE_PASSWORD_ENTERED, 0, 0, 0) != 0
+fn unsaved<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    h.call(EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0, sim_world) != 0
+        && (h.call(EE_SCREENS_GAME_CE_PASSWORD_ENTERED, 0, 0, 0, sim_world) != 0
             || [
                 (NAME_EDIT, EE_SCREENS_CE_FIELD_NAME),
                 (AUTHOR_EDIT, EE_SCREENS_CE_FIELD_AUTHOR),
@@ -537,17 +537,17 @@ fn unsaved<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
                 (PASSWORD_EDIT, EE_SCREENS_CE_FIELD_PASSWORD),
             ]
             .iter()
-            .any(|&(control, which)| h.call(EE_SCREENS_GAME_CE_CHANGED, control, which, 0) != 0))
+            .any(|&(control, which)| h.call(EE_SCREENS_GAME_CE_CHANGED, control, which, 0, sim_world) != 0))
 }
 
 /// `NewCampaign`: the model reset to a new campaign, the file selection cleared and the form refreshed.
-fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> i32 {
-    let mut r = h.call(EE_SCREENS_GAME_CE_NEW, 0, 0, 0) as i32;
+fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    let mut r = h.call(EE_SCREENS_GAME_CE_NEW, 0, 0, 0, sim_world) as i32;
     if r == 0 {
         if is(h, FILE_LIST, EE_SCREENS_CE_IS_LIST) {
             h.control(FILE_LIST, ControlOp::ListClearSelection);
             show_password(h, b"");
-            refresh(h);
+            refresh(h, sim_world);
         } else {
             r = 3;
         }
@@ -556,7 +556,7 @@ fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> i32 {
 }
 
 /// `GetSelectedCampaign`: the selected campaign's file name (with the campaign extension).
-fn selected_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8>> {
+fn selected_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
     if !is(h, FILE_LIST, EE_SCREENS_CE_IS_LIST) {
         return None;
     }
@@ -566,7 +566,7 @@ fn selected_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8
     if let Some(end) = name.iter().position(|&b| b == 0) {
         name.truncate(end);
     }
-    name.extend(h.text(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0));
+    name.extend(h.text(EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, sim_world));
     Some(name)
 }
 
@@ -582,34 +582,34 @@ fn selected_scenario<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32) ->
 
 /// `OpenCampaign`: the selected campaign loaded and shown; a load error shown and a new campaign started. 3 when
 /// none is selected.
-fn open_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> i32 {
-    let Some(name) = selected_campaign(h) else {
+fn open_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    let Some(name) = selected_campaign(h, sim_world) else {
         return 3;
     };
-    if h.put_text(EE_SCREENS_TEXT_CE_LOAD, 0, &name) != 0 {
+    if h.put_text(EE_SCREENS_TEXT_CE_LOAD, 0, &name, sim_world) != 0 {
         show_password(h, b"");
-        refresh(h);
+        refresh(h, sim_world);
         0
     } else {
-        let text = error(h);
-        message(h, &text);
-        new_campaign(h);
+        let text = error(h, sim_world);
+        message(h, &text, sim_world);
+        new_campaign(h, sim_world);
         3
     }
 }
 
 /// `SaveCampaignNow`: the form read and the campaign saved at once (the questions' saves); 0 when saved.
-fn save_now<H: CampaignEditorHost + ?Sized>(h: &mut H) -> i32 {
-    if !read_form(h) {
-        refresh(h);
+fn save_now<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+    if !read_form(h, sim_world) {
+        refresh(h, sim_world);
         return 1;
     }
-    if h.call(EE_SCREENS_GAME_CE_SAVE, 0, 0, 0) == 0 {
-        let text = error(h);
-        message(h, &text);
+    if h.call(EE_SCREENS_GAME_CE_SAVE, 0, 0, 0, sim_world) == 0 {
+        let text = error(h, sim_world);
+        message(h, &text, sim_world);
         return 1;
     }
-    show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST);
+    show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST, sim_world);
     0
 }
 
@@ -630,31 +630,31 @@ fn move_selection<H: CampaignEditorHost + ?Sized>(h: &mut H, delta: i32) -> bool
     true
 }
 
-fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, string: u32, which: u32) {
-    let text = h.text(EE_SCREENS_TEXT_STRING, string);
-    h.put_text(EE_SCREENS_TEXT_CE_QUESTION, which, &text);
+fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, string: u32, which: u32, sim_world: &mut ee_sim::World) {
+    let text = h.text(EE_SCREENS_TEXT_STRING, string, sim_world);
+    h.put_text(EE_SCREENS_TEXT_CE_QUESTION, which, &text, sim_world);
 }
 
-fn show_editor<H: CampaignEditorHost + ?Sized>(h: &mut H) {
-    h.call(EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0);
-    h.call(EE_SCREENS_GAME_START_EDITOR, 0, 0, 0);
+fn show_editor<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, sim_world);
+    h.call(EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, sim_world);
 }
 
-fn close_form<H: CampaignEditorHost + ?Sized>(h: &mut H) {
-    h.call(EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0);
+fn close_form<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, sim_world);
 }
 
 /// One of the editor's events; `None` for another form's, else its `ProcessEvent` result (a callback's is 0).
-pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
+pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !is_campaign_editor_event(event) {
         return None;
     }
     Some(match event {
         EE_SCREENS_CE_OPEN => {
             h.control(BACKGROUND_COMBO, fill_backgrounds(true));
-            h.call(EE_SCREENS_GAME_CE_RESET, 0, 0, 0);
-            let r = new_campaign(h);
-            refresh(h);
+            h.call(EE_SCREENS_GAME_CE_RESET, 0, 0, 0, sim_world);
+            let r = new_campaign(h, sim_world);
+            refresh(h, sim_world);
             r
         }
         EE_SCREENS_CE_ADD_SCENARIO | EE_SCREENS_CE_REMOVE_SCENARIO => {
@@ -664,8 +664,8 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option
                 (SCENARIOS_LIST, EE_SCREENS_TEXT_CE_REMOVE)
             };
             match selected_scenario(h, control) {
-                Some(name) if h.put_text(op, 0, &name) != 0 => {
-                    show_scenario_lists(h);
+                Some(name) if h.put_text(op, 0, &name, sim_world) != 0 => {
+                    show_scenario_lists(h, sim_world);
                     0
                 }
                 _ => 1,
@@ -675,9 +675,10 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option
             let delta = if event == EE_SCREENS_CE_MOVE_UP { -1 } else { 1 };
             match selected_scenario(h, SCENARIOS_LIST) {
                 Some(name)
-                    if h.put_text(EE_SCREENS_TEXT_CE_MOVE, delta as u32, &name) != 0 && move_selection(h, delta) =>
+                    if h.put_text(EE_SCREENS_TEXT_CE_MOVE, delta as u32, &name, sim_world) != 0
+                        && move_selection(h, delta) =>
                 {
-                    refresh(h);
+                    refresh(h, sim_world);
                     0
                 }
                 _ => 1,
@@ -685,134 +686,135 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option
         }
         EE_SCREENS_CE_SAVE => {
             // Please wait, and the save posted (it runs after the message shows)
-            let text = h.text(EE_SCREENS_TEXT_STRING, IDS_PLEASE_WAIT);
-            h.put_text(EE_SCREENS_TEXT_MESSAGE, 0, &text);
-            h.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_CE_SAVE_CONTINUED, 0, 0);
+            let text = h.text(EE_SCREENS_TEXT_STRING, IDS_PLEASE_WAIT, sim_world);
+            h.put_text(EE_SCREENS_TEXT_MESSAGE, 0, &text, sim_world);
+            h.call(EE_SCREENS_OP_POST_EVENT, EE_SCREENS_CE_SAVE_CONTINUED, 0, 0, sim_world);
             0
         }
         EE_SCREENS_CE_SAVE_CONTINUED => {
-            if read_form(h) {
-                if h.call(EE_SCREENS_GAME_CE_SAVE, 0, 0, 0) == 0 {
+            if read_form(h, sim_world) {
+                if h.call(EE_SCREENS_GAME_CE_SAVE, 0, 0, 0, sim_world) == 0 {
                     // the error's message closes the wait message
-                    let text = error(h);
-                    h.put_text(EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, &text);
+                    let text = error(h, sim_world);
+                    h.put_text(EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, &text, sim_world);
                     return Some(0);
                 }
-                show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST);
+                show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST, sim_world);
             }
-            refresh(h);
-            close_form(h);
+            refresh(h, sim_world);
+            close_form(h, sim_world);
             0
         }
         EE_SCREENS_CE_SELECTED => {
-            if unsaved(h) {
-                ask(h, IDS_SAVE_BEFORE_LOADING, EE_SCREENS_CE_ASK_OPEN);
+            if unsaved(h, sim_world) {
+                ask(h, IDS_SAVE_BEFORE_LOADING, EE_SCREENS_CE_ASK_OPEN, sim_world);
                 0
             } else {
-                open_campaign(h)
+                open_campaign(h, sim_world)
             }
         }
         EE_SCREENS_CE_PASSWORD => {
             if let Some(password) = read_edit(h, PASSWORD_EDIT, true) {
-                read_form(h);
-                set_field(h, EE_SCREENS_CE_FIELD_PASSWORD, &password);
-                refresh(h);
+                read_form(h, sim_world);
+                set_field(h, EE_SCREENS_CE_FIELD_PASSWORD, &password, sim_world);
+                refresh(h, sim_world);
             }
             3
         }
         EE_SCREENS_CE_DELETE => {
-            if selected_campaign(h).is_some() {
-                ask(h, IDS_DELETE_SELECTED_FILE, EE_SCREENS_CE_ASK_DELETE);
+            if selected_campaign(h, sim_world).is_some() {
+                ask(h, IDS_DELETE_SELECTED_FILE, EE_SCREENS_CE_ASK_DELETE, sim_world);
             } else {
-                let text = h.text(EE_SCREENS_TEXT_STRING, IDS_SELECT_CAMPAIGN_FIRST);
-                message(h, &text);
+                let text = h.text(EE_SCREENS_TEXT_STRING, IDS_SELECT_CAMPAIGN_FIRST, sim_world);
+                message(h, &text, sim_world);
             }
             0
         }
         EE_SCREENS_CE_NEW => {
-            if unsaved(h) {
-                ask(h, IDS_SAVE_BEFORE_CREATING, EE_SCREENS_CE_ASK_NEW);
+            if unsaved(h, sim_world) {
+                ask(h, IDS_SAVE_BEFORE_CREATING, EE_SCREENS_CE_ASK_NEW, sim_world);
                 0
             } else {
-                new_campaign(h)
+                new_campaign(h, sim_world)
             }
         }
         EE_SCREENS_CE_MAIN_SCREEN => {
-            if unsaved(h) {
-                ask(h, IDS_SAVE_BEFORE_EXITING, EE_SCREENS_CE_ASK_MAIN);
+            if unsaved(h, sim_world) {
+                ask(h, IDS_SAVE_BEFORE_EXITING, EE_SCREENS_CE_ASK_MAIN, sim_world);
             } else {
-                close_form(h);
+                close_form(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_EDITOR => {
-            if unsaved(h) {
-                ask(h, IDS_SAVE_BEFORE_EXITING, EE_SCREENS_CE_ASK_EDITOR);
+            if unsaved(h, sim_world) {
+                ask(h, IDS_SAVE_BEFORE_EXITING, EE_SCREENS_CE_ASK_EDITOR, sim_world);
             } else {
-                show_editor(h);
+                show_editor(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_SAVE_BEFORE_OPEN => {
             // a save that adds a file to the list moves the selection down a line first
             let count = h.control(FILE_LIST, ControlOp::ListCount).value();
-            if save_now(h) == 0 {
+            if save_now(h, sim_world) == 0 {
                 if count < h.control(FILE_LIST, ControlOp::ListCount).value() {
                     if let Some(line) = selection(h, FILE_LIST) {
                         select(h, FILE_LIST, line.wrapping_add(1), false);
                     }
                 }
-                open_campaign(h);
+                open_campaign(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_DISCARD_BEFORE_OPEN => {
-            open_campaign(h);
+            open_campaign(h, sim_world);
             0
         }
         EE_SCREENS_CE_SAVE_BEFORE_NEW => {
-            if save_now(h) == 0 {
-                new_campaign(h);
+            if save_now(h, sim_world) == 0 {
+                new_campaign(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_DISCARD_BEFORE_NEW => {
-            new_campaign(h);
+            new_campaign(h, sim_world);
             0
         }
         EE_SCREENS_CE_SAVE_BEFORE_MAIN => {
-            if save_now(h) == 0 {
-                close_form(h);
+            if save_now(h, sim_world) == 0 {
+                close_form(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_SHOW_MAIN => {
-            close_form(h);
+            close_form(h, sim_world);
             0
         }
         EE_SCREENS_CE_SAVE_BEFORE_EDITOR => {
-            if save_now(h) == 0 {
-                show_editor(h);
+            if save_now(h, sim_world) == 0 {
+                show_editor(h, sim_world);
             }
             0
         }
         EE_SCREENS_CE_SHOW_EDITOR => {
-            show_editor(h);
+            show_editor(h, sim_world);
             0
         }
         EE_SCREENS_CE_DELETE_YES => {
             // the selected file deleted, the next selection opened (or a new campaign); the error shown
             // (the error is the delete's, empty when nothing was selected)
-            let deleted = selected_campaign(h).map(|name| h.put_text(EE_SCREENS_TEXT_CE_DELETE, 0, &name) != 0);
+            let deleted = selected_campaign(h, sim_world)
+                .map(|name| h.put_text(EE_SCREENS_TEXT_CE_DELETE, 0, &name, sim_world) != 0);
             if deleted == Some(true) {
-                refresh(h);
-                if open_campaign(h) == 3 {
-                    h.call(EE_SCREENS_GAME_CE_NEW, 0, 0, 0);
-                    refresh(h);
+                refresh(h, sim_world);
+                if open_campaign(h, sim_world) == 3 {
+                    h.call(EE_SCREENS_GAME_CE_NEW, 0, 0, 0, sim_world);
+                    refresh(h, sim_world);
                 }
             } else {
-                let text = if deleted.is_some() { error(h) } else { Vec::new() };
-                message(h, &text);
+                let text = if deleted.is_some() { error(h, sim_world) } else { Vec::new() };
+                message(h, &text, sim_world);
             }
             0
         }

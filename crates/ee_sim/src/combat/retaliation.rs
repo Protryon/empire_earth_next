@@ -150,7 +150,7 @@ impl Retaliation {
 }
 
 #[cfg(not(test))]
-pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
     use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
     use std::ops::ControlFlow::{Break, Continue};
 
@@ -172,7 +172,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     loop {
         let mut order = None;
         let mut sample = None;
-        let next = owner.update(|w| {
+        let next = (|w: &mut crate::World| {
             let response = *response.get_or_insert_with(|| {
                 let (response, pending) = Retaliation::order(w, unit);
                 order = Some(pending);
@@ -219,16 +219,16 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
             response.clear_attacker(w);
             sample = ActionSample::read(w, unit, 0);
             Next::Done(response.attacker_id)
-        });
+        })(sim_world);
         if let Some(pending) = order {
-            goal = pending.finish(owner);
+            goal = pending.finish(owner, sim_world);
         }
         match next {
             Next::Resume => {}
-            Next::Search(near, search) => completed = Some((near, search.run(owner))),
-            Next::Assist(near) => cg_context::assist(owner, near, goal),
+            Next::Search(near, search) => completed = Some((near, search.run(owner, sim_world))),
+            Next::Assist(near) => cg_context::assist(owner, near, goal, sim_world),
             Next::Release(release) => {
-                release.finish(owner);
+                release.finish(owner, sim_world);
                 released = true;
             }
             Next::Done(attacker_id) => {
@@ -308,6 +308,7 @@ mod tests {
 
     #[test]
     fn retaliation_binds_the_initial_target_before_recruitment() {
+        let sim_world = &mut crate::World::new();
         use crate::world::game_hooks::{GameWorld, TestOwner};
         let (mut w, [unit, target, _]) = arena();
         w.goals_mut().enable_fixture_orders();
@@ -316,7 +317,7 @@ mod tests {
         let (response, pending) = Retaliation::order(&mut w, unit);
         assert_eq!((response.target, response.attacker_id), (target, 123));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
-        let goal = pending.finish(owner);
+        let goal = pending.finish(owner, sim_world);
         owner.inspect(|world| {
             assert_eq!(super::super::goal_objects::GoalRecord::in_world(world, goal).attack().target, target);
             assert_eq!(attacker_in(world, unit), Some(target));

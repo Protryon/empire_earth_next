@@ -54,28 +54,28 @@ pub struct EeCombatLineOut {
 /// The world `line_blocked` asks.
 pub trait LineHost {
     /// The shot's start height: the shooter's z, or (not bare) its weapon tag point's z.
-    fn start_height(&mut self, bare: bool) -> f32;
+    fn start_height(&mut self, bare: bool, sim_world: &crate::World) -> f32;
     /// `EEGetTileLine(from, to, inEnds 0, inThin 1)`.
     fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)>;
-    fn target_top(&mut self) -> EeCombatTargetTop;
+    fn target_top(&mut self, sim_world: &crate::World) -> EeCombatTargetTop;
     /// `EEIsTileTopAbove(x, y, height, &blocker, bare)` (the host keeps the blocker for the caller).
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool;
 }
 
 /// `EEIsLineToUnitBlocked`: the walls on the tile line from the shooter to the target, at the shot's height rising
 /// from the weapon to the target's top (a diagonal step is blocked by two pieces at its corners).
-pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost) -> EeCombatLineOut {
+pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &crate::World) -> EeCombatLineOut {
     let bare = i.bare != 0;
     let mut blocked = false;
     let (mut x, mut y) = (0i32, 0i32);
     let distance =
         i.from_x.wrapping_sub(i.to_x).wrapping_abs().wrapping_add(i.from_y.wrapping_sub(i.to_y).wrapping_abs());
     if i.skips_check == 0 && distance > 1 && i.target_alive != 0 {
-        let height = host.start_height(bare);
+        let height = host.start_height(bare, sim_world);
         let tiles = host.tile_line(i.from_x, i.from_y, i.to_x, i.to_y);
         let mut step = 0.0f32;
         if !bare {
-            let t = host.target_top();
+            let t = host.target_top(sim_world);
             if t.present != 0 {
                 let mut top = t.box_top * t.scale;
                 if t.built == 0 {
@@ -242,10 +242,15 @@ pub struct RegionCandidate {
 }
 
 pub trait TargetHost {
-    fn screen(&mut self, unit: EeCombatHandle, area: &EeCombatFindTargetIn) -> Option<RegionCandidate>;
+    fn screen(
+        &mut self,
+        unit: EeCombatHandle,
+        area: &EeCombatFindTargetIn,
+        sim_world: &mut crate::World,
+    ) -> Option<RegionCandidate>;
     /// Recheck eligibility after the region walk, including the ignored list
     /// whose expired entries may be removed during this call.
-    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool, sim_world: &mut crate::World) -> bool;
 }
 
 /// `EEUUGetUnitsInArea`: the units of the area's unit regions (column by column, each region from its back) whose
@@ -255,6 +260,7 @@ pub fn units_in_area(
     i: &EeCombatFindTargetIn,
     regions: &super::regions::EeCombatUnitRegions,
     host: &mut impl TargetHost,
+    sim_world: &mut crate::World,
 ) -> Vec<EeCombatHandle> {
     let mut out = Vec::new();
     let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
@@ -263,7 +269,7 @@ pub fn units_in_area(
         for y in top..=bottom {
             let Some(region) = regions.region(x as u32, y as u32) else { continue };
             for &unit in region.iter().rev() {
-                if let Some(hit) = host.screen(unit, i) {
+                if let Some(hit) = host.screen(unit, i, sim_world) {
                     multiple |= hit.multiple;
                     out.push((hit.id, unit));
                 }
@@ -281,6 +287,11 @@ pub fn units_in_area(
 /// `EEFindNewTarget`'s choice among the candidates (in their order): the first enemy that is not disabled (nor an
 /// animal that did not attack the unit), not of a kind-6 technology, targetable, no foundation, seen, not a part
 /// left out, of a class the unit attacks and not ignored. Returns its index.
-pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut impl TargetHost) -> Option<usize> {
-    candidates.iter().position(|&unit| host.eligible(unit, skip_kind))
+pub fn choose_target(
+    candidates: &[EeCombatHandle],
+    skip_kind: bool,
+    host: &mut impl TargetHost,
+    sim_world: &mut crate::World,
+) -> Option<usize> {
+    candidates.iter().position(|&unit| host.eligible(unit, skip_kind, sim_world))
 }

@@ -86,12 +86,13 @@ struct Replay {
 
 impl ViewHost for Replay {
     fn free_camera(&mut self) -> bool {
-        self.view(EE_SCREENS_VIEW_SETTINGS, 0).free_camera
+        let sim_world = &mut ee_sim::World::new();
+        self.view(EE_SCREENS_VIEW_SETTINGS, 0, sim_world).free_camera
     }
-    fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView {
+    fn view(&mut self, group: u32, arg: u32, _sim_world: &ee_sim::World) -> EeScreensGameView {
         *self.views.get(&(group, arg)).unwrap_or_else(|| panic!("no record of group {group} arg {arg}"))
     }
-    fn texts(&mut self, group: u32, arg: u32) -> Vec<u8> {
+    fn texts(&mut self, group: u32, arg: u32, _sim_world: &ee_sim::World) -> Vec<u8> {
         self.texts.get(&(group, arg)).unwrap_or_else(|| panic!("no texts of group {group} arg {arg}")).clone()
     }
     fn conductor(&mut self, _: ConductorId, _: Sound, _: u32) -> u32 {
@@ -109,7 +110,7 @@ impl ViewHost for Replay {
     fn form_exists(&mut self, _: u32) -> bool {
         panic!("the forms are not in the golden")
     }
-    fn lobby_slot(&mut self, index: u32) -> (u32, bool, u32, Vec<u8>) {
+    fn lobby_slot(&mut self, index: u32, _sim_world: &ee_sim::World) -> (u32, bool, u32, Vec<u8>) {
         self.slots[&index].clone()
     }
     fn set_bar_colour(&mut self, control: u32, c: [f32; 3]) {
@@ -122,7 +123,7 @@ impl ViewHost for Replay {
 const LOBBY_PLAYER_COLOUR: u32 = 0x1ca;
 
 /// The replay of a trace; the number of ops and texts checked.
-fn replay(trace: &str) -> (usize, usize) {
+fn replay(trace: &str, sim_world: &ee_sim::World) -> (usize, usize) {
     let mut h = Replay::default();
     let (mut ops, mut texts) = (0, 0);
     for (n, line) in trace.lines().enumerate() {
@@ -146,14 +147,14 @@ fn replay(trace: &str) -> (usize, usize) {
             "op" if num(1) == LOBBY_PLAYER_COLOUR => {}
             "op" => {
                 h.calls.clear();
-                let r = op(&mut h, num(1), num(2), num(3));
+                let r = op(&mut h, num(1), num(2), num(3), sim_world);
                 assert_eq!(r, Some(num(4)), "line {n}: {line}");
                 let want = if calls.is_empty() { String::new() } else { format!(" | {calls}") };
                 assert_eq!(h.calls, want, "line {n}: {line}");
                 ops += 1;
             }
             "text" => {
-                assert_eq!(text(&mut h, num(1), num(2)), Some(unhex(w[3])), "line {n}: {line}");
+                assert_eq!(text(&mut h, num(1), num(2), sim_world), Some(unhex(w[3])), "line {n}: {line}");
                 texts += 1;
             }
             _ => panic!("line {n}: {line}"),
@@ -164,14 +165,16 @@ fn replay(trace: &str) -> (usize, usize) {
 
 #[test]
 fn golden_replay() {
-    let (ops, texts) = replay(GOLDEN);
+    let sim_world = &mut ee_sim::World::new();
+    let (ops, texts) = replay(GOLDEN, sim_world);
     assert!(ops > 1000 && texts > 1000, "{ops} ops, {texts} texts");
 }
 
 #[test]
 #[ignore]
 fn golden_trace() {
+    let sim_world = &ee_sim::World::new();
     let path = std::env::var("EE_GAME_VIEW_TRACE").expect("EE_GAME_VIEW_TRACE");
-    let (ops, texts) = replay(&std::fs::read_to_string(path).unwrap());
+    let (ops, texts) = replay(&std::fs::read_to_string(path).unwrap(), sim_world);
     eprintln!("{ops} ops, {texts} texts");
 }

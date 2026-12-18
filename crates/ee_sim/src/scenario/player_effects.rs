@@ -6,18 +6,18 @@ use crate::world::WorldView;
 pub trait PlayerEffects {
     fn current_player(&mut self) -> i32;
     fn player_observer(&mut self, player: i32) -> bool;
-    fn player_result(&mut self, player: i32, won: bool);
-    fn set_computer_active(&mut self, player: i32, active: bool);
-    fn set_stance(&mut self, players: [i32; 2], stance: u32);
+    fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
+    fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
+    fn set_stance(&mut self, players: [i32; 2], stance: u32, sim_world: &mut crate::World);
     // EEPlayer::NoticeTargetPlayer is empty and never overridden.
     fn notice_target(&mut self, _player: i32, _other: i32) {}
-    fn fade_screen(&mut self, visible: bool);
-    fn change_roster(&mut self, players: &[i32], change: RosterChange);
-    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]);
+    fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World);
+    fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World);
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange], sim_world: &mut crate::World);
     fn set_time_of_day(&mut self, hour: f32);
-    fn set_time_of_day_running(&mut self, enabled: bool);
-    fn set_game_speed(&mut self, speed: f32);
-    fn set_ambient_weather(&mut self, enabled: bool);
+    fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World);
+    fn set_game_speed(&mut self, speed: f32, sim_world: &mut crate::World);
+    fn set_ambient_weather(&mut self, enabled: bool, sim_world: &mut crate::World);
 }
 
 #[derive(Clone, Copy)]
@@ -165,9 +165,9 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
 
 #[cfg(not(test))]
 impl super::world_views::ScenarioContext<'_> {
-    pub(super) fn change_speed(self, speed: f32) {
+    pub(super) fn change_speed(self, speed: f32, sim_world: &mut crate::World) {
         let rate = self.physics.map(|p| p.ticks_per_second);
-        self.edit(|edit| edit.set_speed(self.session().shared, rate, speed));
+        self.edit(|edit| edit.set_speed(self.session().shared, rate, speed), sim_world);
     }
 }
 
@@ -187,13 +187,14 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             .is_some_and(|p| p.rts().get().mObserverMode)
     }
 
-    fn player_result(&mut self, player: i32, won: bool) {
+    fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World) {
+        let mut departure = None;
         finish_player(
             won,
             |state| {
                 let mut posted = None;
                 loop {
-                    match self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
+                    match self.scene.edit(|edit| edit.player_result(player as usize, state, posted), sim_world) {
                         std::ops::ControlFlow::Continue(message) => {
                             posted = Some(crate::units::player_rest::ResultChange::Announced(message))
                         }
@@ -201,30 +202,33 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
                     }
                 }
             },
-            |handle| {
-                super::cinematic::end_cinematic(&mut self.scene.round());
-                if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
-                    use crate::world::outputs::{MediaRequest, ScenarioNotice};
-                    MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner());
-                }
-            },
+            |handle| departure = Some(handle),
         );
+        if let Some(handle) = departure {
+            super::cinematic::end_cinematic(&mut self.scene.round(), sim_world);
+            if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
+                use crate::world::outputs::{MediaRequest, ScenarioNotice};
+                MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner(), sim_world);
+            }
+        }
     }
 
-    fn set_computer_active(&mut self, player: i32, active: bool) {
+    fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World) {
         let computer = self
             .scene
             .view
             .and_then(|view| view.player(player as u32 as usize))
             .map_or(0, |p| p.computer_player_handle());
-        self.scene.edit(|mut edit| edit.activate_computer(computer, active));
+        self.scene.edit(|mut edit| edit.activate_computer(computer, active), sim_world);
     }
 
-    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
+    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32, sim_world: &mut crate::World) {
         let ids = [player as u32, other as u32];
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         let order = if self.scene.offline.is_some() {
-            let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance)) else { return };
+            let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance), sim_world) else {
+                return;
+            };
             order
         } else {
             let (players, map) = self
@@ -235,27 +239,34 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
         };
         let owner = self.scene.owner();
-        order.apply_with_redraw(owner, || MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).submit(owner));
+        order.apply_with_redraw(
+            owner,
+            |sim_world| MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).submit(owner, sim_world),
+            sim_world,
+        );
     }
 
-    fn fade_screen(&mut self, visible: bool) {
-        crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner());
+    fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World) {
+        crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner(), sim_world);
     }
 
-    fn change_roster(&mut self, mut players: &[i32], change: RosterChange) {
+    fn change_roster(&mut self, mut players: &[i32], change: RosterChange, sim_world: &mut crate::World) {
         while !players.is_empty() {
-            if self.scene.edit(|edit| change.advance(edit, self.scene.view, &mut players)) {
+            if self.scene.edit(|edit| change.advance(edit, self.scene.view, &mut players), sim_world) {
                 // Delivery of the blink can change the installed sound catalog.
-                super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
+                super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds, sim_world);
             }
         }
     }
 
-    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
-        self.scene.edit(|edit| {
-            let Some((store, manager)) = edit.current() else { return };
-            change_trigger_in(store, manager, trigger, changes);
-        });
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange], sim_world: &mut crate::World) {
+        self.scene.edit(
+            |edit| {
+                let Some((store, manager)) = edit.current() else { return };
+                change_trigger_in(store, manager, trigger, changes);
+            },
+            sim_world,
+        );
     }
 
     fn set_time_of_day(&mut self, hour: f32) {
@@ -268,20 +279,20 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         });
     }
 
-    fn set_time_of_day_running(&mut self, enabled: bool) {
+    fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World) {
         if self.scene.view.is_some() {
-            self.scene.edit(|edit| edit.set_daylight_running(self.scene.session().shared, enabled));
+            self.scene.edit(|edit| edit.set_daylight_running(self.scene.session().shared, enabled), sim_world);
         }
     }
 
-    fn set_game_speed(&mut self, speed: f32) {
-        self.scene.change_speed(speed);
+    fn set_game_speed(&mut self, speed: f32, sim_world: &mut crate::World) {
+        self.scene.change_speed(speed, sim_world);
     }
 
-    fn set_ambient_weather(&mut self, enabled: bool) {
+    fn set_ambient_weather(&mut self, enabled: bool, sim_world: &mut crate::World) {
         let owner = self.scene.owner();
-        if let Some(change) = self.scene.edit(|edit| edit.change_weather(enabled)) {
-            finish_weather(owner, change);
+        if let Some(change) = self.scene.edit(|edit| edit.change_weather(enabled), sim_world) {
+            finish_weather(owner, change, sim_world);
         }
     }
 }
@@ -290,9 +301,10 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
 pub(super) fn finish_weather(
     owner: &dyn crate::world::game_hooks::GameWorld,
     change: crate::world::environment::WeatherChange,
+    sim_world: &mut crate::World,
 ) {
-    let projection = change.finish(owner);
-    crate::world::outputs::MediaRequest::scenario_weather(projection).submit(owner);
+    let projection = change.finish(owner, sim_world);
+    crate::world::outputs::MediaRequest::scenario_weather(projection).submit(owner, sim_world);
 }
 
 #[cfg(test)]
@@ -305,24 +317,24 @@ impl<T: super::host::Host> PlayerEffects for T {
     fn player_observer(&mut self, player: i32) -> bool {
         self.record(Trace::PlayerObserver, &[i64::from(player)]) != 0
     }
-    fn player_result(&mut self, player: i32, won: bool) {
+    fn player_result(&mut self, player: i32, won: bool, _sim_world: &mut crate::World) {
         self.record(Trace::PlayerResult, &[i64::from(player), i64::from(won)]);
     }
-    fn set_computer_active(&mut self, player: i32, active: bool) {
+    fn set_computer_active(&mut self, player: i32, active: bool, _sim_world: &mut crate::World) {
         self.record(Trace::ComputerSetActive, &[i64::from(player), i64::from(active)]);
     }
-    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
+    fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32, _sim_world: &mut crate::World) {
         self.record(Trace::SetStance, &[i64::from(player), i64::from(other), i64::from(stance)]);
     }
     fn notice_target(&mut self, player: i32, other: i32) {
         self.record(Trace::NoticeTarget, &[i64::from(player), i64::from(other)]);
     }
-    fn fade_screen(&mut self, visible: bool) {
+    fn fade_screen(&mut self, visible: bool, _sim_world: &mut crate::World) {
         self.record(if visible { Trace::FadeIn } else { Trace::FadeOut }, &[]);
     }
-    fn change_roster(&mut self, players: &[i32], change: RosterChange) {
+    fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World) {
         for &player in players {
-            if self.read(super::host::ScenarioRead::PlayerExists(player)) == 0 {
+            if self.read(super::host::ScenarioRead::PlayerExists(player), sim_world) == 0 {
                 continue;
             }
             match change {
@@ -335,7 +347,7 @@ impl<T: super::host::Host> PlayerEffects for T {
             };
         }
     }
-    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange], _sim_world: &mut crate::World) {
         for &change in changes {
             let (field, value) = match change {
                 TriggerChange::ResetTimer => (0, 0),
@@ -348,13 +360,13 @@ impl<T: super::host::Host> PlayerEffects for T {
     fn set_time_of_day(&mut self, hour: f32) {
         self.record(Trace::SetTimeOfDay, &[i64::from(hour.to_bits())]);
     }
-    fn set_time_of_day_running(&mut self, enabled: bool) {
+    fn set_time_of_day_running(&mut self, enabled: bool, _sim_world: &mut crate::World) {
         self.record(Trace::TimeOfDayRuns, &[i64::from(enabled)]);
     }
-    fn set_game_speed(&mut self, speed: f32) {
+    fn set_game_speed(&mut self, speed: f32, _sim_world: &mut crate::World) {
         self.record(Trace::SetGameSpeed, &[i64::from(speed.to_bits())]);
     }
-    fn set_ambient_weather(&mut self, enabled: bool) {
+    fn set_ambient_weather(&mut self, enabled: bool, _sim_world: &mut crate::World) {
         self.record(Trace::Weather, &[i64::from(enabled)]);
     }
 }
@@ -408,7 +420,8 @@ mod tests {
 
     #[test]
     fn sees_all_redraw_compares_player_identity() {
-        let mut f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let mut f = crate::world::view_tests::fixture(sim_world);
         let view = WorldView::fixture(&f.world);
         assert!(is_current(view, 1));
         assert!(!is_current(view, 2));
@@ -453,7 +466,8 @@ mod tests {
                         .map(|i| (i + 1, Arc::downgrade(&row), b"horn.wav".as_slice())),
                 );
             }
-            super::super::media_effects::trumpets(&owner, &sounds);
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| super::super::media_effects::trumpets(&owner, &sounds, sim_world));
             let outputs = owner.0.lock().unwrap().take_outputs();
             let handle = crate::game_ids::EESoundID::kSoundTrumpets as usize + 1;
             assert_eq!(

@@ -606,38 +606,42 @@ impl Member {
 }
 
 pub trait HerdHost {
-    fn random_long(&mut self, min: i32, max: i32) -> i32;
-    fn cancel_request(&mut self, request: u64);
+    fn random_long(&mut self, min: i32, max: i32, sim_world: &mut crate::World) -> i32;
+    fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
-    fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn member(&mut self, id: u32) -> Member;
-    fn reference(&mut self, u: u64);
-    fn dereference(&mut self, u: u64);
-    fn set_herd(&mut self, u: u64, herd: u64);
+    fn unit(&mut self, u: u64, sim_world: &crate::World) -> EeHerdUnit;
+    fn member(&mut self, id: u32, sim_world: &crate::World) -> Member;
+    fn reference(&mut self, u: u64, sim_world: &mut crate::World);
+    fn dereference(&mut self, u: u64, sim_world: &mut crate::World);
+    fn set_herd(&mut self, u: u64, herd: u64, sim_world: &mut crate::World);
     /// Joined animals also need the live roster and media after the draw.
-    fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)>;
-    fn draw(&mut self) -> f32;
+    fn set_graze(
+        &mut self,
+        timers: GrazeTimers<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)>;
+    fn draw(&mut self, sim_world: &mut crate::World) -> f32;
     fn game_time(&mut self) -> i32;
     /// Resolve the leader and candidates before releasing the old target.
     /// Recheck the live terrain and prey roster after its destructor.
-    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets;
-    fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
-    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
-    fn media(&mut self, media: u64, load: bool);
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields, sim_world: &mut crate::World) -> Targets;
+    fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect;
+    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool;
+    fn media(&mut self, media: u64, load: bool, sim_world: &mut crate::World);
     fn animal(&mut self, index: i32) -> u64;
     fn animal_media(&mut self, animal: u64) -> u64;
-    fn flee(&mut self, u: u64);
-    fn can_damage(&mut self, unit: u64, ammo: i32) -> bool;
-    fn clear_attacker(&mut self, u: u64);
-    fn held(&mut self, u: u64, index: usize) -> (u64, f32);
-    fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
-    fn position(&mut self, u: u64) -> Ge3DPoint;
-    fn distance_squared(&mut self, a: u64, b: u64) -> f32;
-    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)>;
+    fn flee(&mut self, u: u64, sim_world: &mut crate::World);
+    fn can_damage(&mut self, unit: u64, ammo: i32, sim_world: &crate::World) -> bool;
+    fn clear_attacker(&mut self, u: u64, sim_world: &mut crate::World);
+    fn held(&mut self, u: u64, index: usize, sim_world: &crate::World) -> (u64, f32);
+    fn waypoint(&mut self, u: u64, index: usize, sim_world: &crate::World) -> Ge3DPoint;
+    fn position(&mut self, u: u64, sim_world: &crate::World) -> Ge3DPoint;
+    fn distance_squared(&mut self, a: u64, b: u64, sim_world: &crate::World) -> f32;
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>, sim_world: &mut crate::World) -> Option<(u64, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
-    fn goal_attack(&mut self, u: u64, target: u64) -> bool;
-    fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool;
+    fn goal_attack(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool;
+    fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal, sim_world: &mut crate::World) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
 }
 
@@ -718,9 +722,14 @@ pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, pref
 
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
-    fn area_point(&mut self, area: u64) -> EeHerdPoint;
-    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
-    fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing>;
+    fn area_point(&mut self, area: u64, sim_world: &mut crate::World) -> EeHerdPoint;
+    fn formation(&mut self, plan: Formation, ids: &[u32], sim_world: &mut crate::World) -> (Vec<u64>, Vec<Slot>);
+    fn next_grazing(
+        &mut self,
+        walk: &mut GrazingWalk,
+        fields: &EeHerdFields,
+        sim_world: &mut crate::World,
+    ) -> Option<Grazing>;
 }
 
 /// A slot of a placed formation.
@@ -766,47 +775,47 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `mUnits[i]` as the original's handle read it.
-    fn unit_at(&mut self, i: usize) -> Member {
+    fn unit_at(&mut self, i: usize, sim_world: &crate::World) -> Member {
         let handle = self.unit_handle(i);
-        self.h.member(handle)
+        self.h.member(handle, sim_world)
     }
-    fn random_float(&mut self, min: f32, max: f32) -> f32 {
-        self.h.draw() * (max - min) + min
+    fn random_float(&mut self, min: f32, max: f32, sim_world: &mut crate::World) -> f32 {
+        self.h.draw(sim_world) * (max - min) + min
     }
-    fn stand(&mut self, u: u64, x: i32, y: i32) -> bool {
-        self.h.stand(u, x, y, &self.f.mLists.units)
+    fn stand(&mut self, u: u64, x: i32, y: i32, sim_world: &crate::World) -> bool {
+        self.h.stand(u, x, y, &self.f.mLists.units, sim_world)
     }
 
     // ---- the record's own steps
     /// `ReleaseLeader`.
-    fn release_leader(&mut self) {
+    fn release_leader(&mut self, sim_world: &mut crate::World) {
         let leader = self.f().mLeader;
-        let p = self.h.member(leader).handle;
+        let p = self.h.member(leader, sim_world).handle;
         if p != 0 {
-            self.h.dereference(p);
+            self.h.dereference(p, sim_world);
         }
         self.f().mLeader = NO_UNIT;
     }
     /// `ReleaseTarget`.
-    fn release_target(&mut self) {
+    fn release_target(&mut self, sim_world: &mut crate::World) {
         let target = self.f().mTarget;
-        let p = self.h.member(target).handle;
+        let p = self.h.member(target, sim_world).handle;
         if p != 0 {
-            self.h.dereference(p);
+            self.h.dereference(p, sim_world);
         }
         self.f().mTarget = NO_UNIT;
     }
-    fn target(&mut self) -> Member {
+    fn target(&mut self, sim_world: &crate::World) -> Member {
         let target = self.f().mTarget;
-        self.h.member(target)
+        self.h.member(target, sim_world)
     }
 
     /// The constructor's body (`EEHerd(player, animal, id)` after `Clear`).
-    pub fn construct(&mut self, player: u64, animal_index: i32, id: u16) {
+    pub fn construct(&mut self, player: u64, animal_index: i32, id: u16, sim_world: &mut crate::World) {
         self.f().mLeader = NO_UNIT;
         self.f().mPathRequest = 0;
         self.f().mTarget = NO_UNIT;
-        self.clear();
+        self.clear(sim_world);
         self.f().mPlayer = player;
         self.f().mID = id;
         self.f().mAnimalID = animal_index as u32;
@@ -817,17 +826,17 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mRadiusSquared = a.mHerdRadius.wrapping_mul(a.mHerdRadius);
         self.f().mBreeds = a.mBreeds;
         if self.f().mBreeds {
-            let t = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval);
+            let t = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval, sim_world);
             self.f().mBirthTimer = t as u32;
         }
-        let n = self.h.random_long(a.mMinHerdSize, a.mMaxHerdSize);
+        let n = self.h.random_long(a.mMinHerdSize, a.mMaxHerdSize, sim_world);
         self.f().mMaxUnits = n;
     }
 
     /// `Clear`: no units, looks, path request, leader or target; the timers and state zeroed (the area kind is the
     /// C++'s: `SetAreaType(kAIAreaHerd)`).
-    pub fn clear(&mut self) {
-        self.clear_units();
+    pub fn clear(&mut self, sim_world: &mut crate::World) {
+        self.clear_units(sim_world);
         self.f().mBounds2 = EeHerdRect::default();
         self.f().mCenter = EeHerdPoint::default();
         self.f().mAnimal = 0;
@@ -836,11 +845,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if request != 0 {
             // `gPathManager.CancelAutoPathRequest(request)`, then `request->Dereference()` (request.rs)
             // SAFETY: the herd's reference to its live request
-            self.h.cancel_request(request);
+            self.h.cancel_request(request, sim_world);
             self.f().mPathRequest = 0;
         }
-        self.release_leader();
-        self.release_target();
+        self.release_leader(sim_world);
+        self.release_target(sim_world);
         let f = self.f();
         f.mNumYoung = 0;
         f.mP94 = EeHerdPoint::default();
@@ -865,14 +874,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `ClearUnits`: every unit released (those still in this herd detached), the looks forgotten (not unloaded).
-    pub fn clear_units(&mut self) {
+    pub fn clear_units(&mut self, sim_world: &mut crate::World) {
         let this = self.h.this();
         for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
+            let u = self.unit_at(i, sim_world);
             if u.herd == this {
-                self.h.set_herd(u.handle, 0);
+                self.h.set_herd(u.handle, 0, sim_world);
             }
-            self.h.dereference(u.handle);
+            self.h.dereference(u.handle, sim_world);
         }
         self.lists().units.clear();
         self.lists().media.clear();
@@ -880,7 +889,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `AddUnit`: an animal joins (unchecked once the herd has tiles, else if `CanTake` accepts it); the area is made
     /// again when it is adult or the territory small.
-    pub(super) fn join(&mut self, unit: u64, (u, continent): (EeHerdUnit, u16)) {
+    pub(super) fn join(&mut self, unit: u64, (u, continent): (EeHerdUnit, u16), sim_world: &mut crate::World) {
         if u.growth != 1.0 {
             self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
         }
@@ -891,120 +900,122 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let a = self.animal();
         let now = self.h.game_time();
         let time = if now >= 0 {
-            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
+            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
             now.wrapping_add(r) as u32
         } else {
             graze_time.wrapping_add(a.mMinGrazeTime as u32)
         };
-        let (tiles, u) =
-            self.h.set_graze(GrazeTimers::Joined { unit, time, ids: &self.f.mLists.units }).expect("joining roster");
-        self.set_unit_media(u.model, u.unit_id);
+        let (tiles, u) = self
+            .h
+            .set_graze(GrazeTimers::Joined { unit, time, ids: &self.f.mLists.units }, sim_world)
+            .expect("joining roster");
+        self.set_unit_media(u.model, u.unit_id, sim_world);
         let b = self.f().mBounds2;
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
-            self.create(&tiles);
+            self.create(&tiles, sim_world);
         }
-        if self.h.unit(unit).regrowing {
+        if self.h.unit(unit, sim_world).regrowing {
             self.f().mState = 10;
         }
     }
 
     /// `HandleUnitHit`: a predator strikes back one time in four at an attacker it can hurt, else the animal flees;
     /// its last attacker is forgotten.
-    pub(super) fn handle_unit_hit(&mut self, unit: u64, u: EeHerdUnit) {
+    pub(super) fn handle_unit_hit(&mut self, unit: u64, u: EeHerdUnit, sim_world: &mut crate::World) {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
         let predator = self.h.animal_fields(herd_animal).mIsPredator;
-        if predator && !(self.h.draw() < 0.75) {
-            if attacker != 0 && u.attack > 0 && self.h.can_damage(attacker, u.ammo_type) {
-                self.attack(attacker, &[unit]);
+        if predator && !(self.h.draw(sim_world) < 0.75) {
+            if attacker != 0 && u.attack > 0 && self.h.can_damage(attacker, u.ammo_type, sim_world) {
+                self.attack(attacker, &[unit], sim_world);
             }
         } else {
-            self.h.flee(unit);
+            self.h.flee(unit, sim_world);
         }
-        self.h.clear_attacker(unit);
+        self.h.clear_attacker(unit, sim_world);
     }
 
     /// `Attack`: an attack goal per unit, from the last.
-    pub(super) fn attack(&mut self, target: u64, units: &[u64]) {
+    pub(super) fn attack(&mut self, target: u64, units: &[u64], sim_world: &mut crate::World) {
         for &u in units.iter().rev() {
-            self.h.goal_attack(u, target);
+            self.h.goal_attack(u, target, sim_world);
         }
     }
 
     /// `Attack` over the herd's own list (read live, as the original's reference was).
-    fn attack_all(&mut self, target: u64) {
+    fn attack_all(&mut self, target: u64, sim_world: &mut crate::World) {
         for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
-            self.h.goal_attack(u.handle, target);
+            let u = self.unit_at(i, sim_world);
+            self.h.goal_attack(u.handle, target, sim_world);
         }
     }
 
-    fn target_moving(&mut self) -> bool {
-        ShipSearch::Chase.keep_target(&self.target())
+    fn target_moving(&mut self, sim_world: &crate::World) -> bool {
+        ShipSearch::Chase.keep_target(&self.target(sim_world))
     }
 
     /// `Chase`: on a water continent, a random moving ship when the target is lost; the herd circles it or heads for
     /// one of its next waypoints. Whether there is a live moving target.
-    pub fn chase(&mut self) -> bool
+    pub fn chase(&mut self, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
-        if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f) {
+        if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f, sim_world) {
             self.f.mTarget = NO_UNIT;
             if !targets.is_empty() {
-                let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
+                let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1), sim_world);
                 let t = targets[i as usize];
-                let handle = self.h.unit(t).handle;
+                let handle = self.h.unit(t, sim_world).handle;
                 self.f().mTarget = handle;
-                self.h.reference(t);
-                let u = self.h.unit(t);
+                self.h.reference(t, sim_world);
+                let u = self.h.unit(t, sim_world);
                 self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
             }
         }
-        if self.target_moving() {
+        if self.target_moving(sim_world) {
             let plan = Formation::Chase { target_id: self.f.mTarget };
-            let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
+            let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units, sim_world);
             while let Some(&u) = units.last() {
-                let info = self.h.unit(u);
+                let info = self.h.unit(u, sim_world);
                 if info.tile_x != OFF_MAP && !info.disabled {
                     let mut heading = 0.0;
                     let mut face = false;
                     let location;
-                    let target = self.target().handle;
-                    if self.h.distance_squared(u, target) > 9.0 && !slots.is_empty() {
-                        let i = self.h.random_long(0, (slots.len() as i32).wrapping_sub(1)) as usize;
+                    let target = self.target(sim_world).handle;
+                    if self.h.distance_squared(u, target, sim_world) > 9.0 && !slots.is_empty() {
+                        let i = self.h.random_long(0, (slots.len() as i32).wrapping_sub(1), sim_world) as usize;
                         location = slots[i].position;
                         face = true;
                         heading = slots[i].heading;
                     } else {
-                        let waypoint = self.h.random_long(1, 7);
+                        let waypoint = self.h.random_long(1, 7, sim_world);
                         // An out-of-range draw reads the zero location. Look up
                         // the waypoint after the draw from the retained ship.
-                        location = self.h.waypoint(target, waypoint as usize);
+                        location = self.h.waypoint(target, waypoint as usize, sim_world);
                     }
-                    self.h.goal_move(u, location, MoveGoal { forced: true, face, heading, keep: false });
+                    self.h.goal_move(u, location, MoveGoal { forced: true, face, heading, keep: false }, sim_world);
                 }
                 units.pop();
             }
             true
         } else {
-            self.release_target();
+            self.release_target(sim_world);
             false
         }
     }
 
     /// `MoveTo`: every animal walks through all the slots of a ring of `radius` round the tile (on the herd's
     /// continent). Whether any animal was ordered.
-    pub fn move_to(&mut self, x: i32, y: i32, radius: u32) -> bool
+    pub fn move_to(&mut self, x: i32, y: i32, radius: u32, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
         let mut result = false;
         let plan = Formation::MoveTo { tile: [x, y], continent: self.f.mContinent, radius: radius as f32 };
-        let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
+        let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units, sim_world);
         while let Some(&u) = units.last() {
-            let info = self.h.unit(u);
+            let info = self.h.unit(u, sim_world);
             if info.tile_x != OFF_MAP && !info.disabled {
                 result = true;
                 for slot in slots.iter().rev() {
@@ -1012,6 +1023,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                         u,
                         slot.position,
                         MoveGoal { forced: false, face: true, heading: slot.heading, keep: true },
+                        sim_world,
                     );
                 }
             }
@@ -1021,56 +1033,58 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Hunt`: on a water continent, a random fishing boat to circle. Whether the herd was ordered.
-    pub fn hunt(&mut self) -> bool
+    pub fn hunt(&mut self, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
-        let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f) else { return false };
+        let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f, sim_world) else {
+            return false;
+        };
         self.f.mTarget = NO_UNIT;
         if units.is_empty() {
             return false;
         }
-        let i = self.h.random_long(0, (units.len() as i32).wrapping_sub(1));
+        let i = self.h.random_long(0, (units.len() as i32).wrapping_sub(1), sim_world);
         let t = units[i as usize];
-        let info = self.h.unit(t);
+        let info = self.h.unit(t, sim_world);
         self.f().mTarget = info.handle;
-        self.h.reference(t);
-        let info = self.h.unit(t);
+        self.h.reference(t, sim_world);
+        let info = self.h.unit(t, sim_world);
         self.f().mCenter = EeHerdPoint::new(info.tile_x, info.tile_y);
-        let radius = self.h.random_long(2, 5);
-        self.move_to(info.tile_x, info.tile_y, radius as u32)
+        let radius = self.h.random_long(2, 5, sim_world);
+        self.move_to(info.tile_x, info.tile_y, radius as u32, sim_world)
     }
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).
-    pub fn pick_leader(&mut self) {
-        let best = leader_candidate((0..self.unit_count()).map(|i| self.unit_at(i)));
+    pub fn pick_leader(&mut self, sim_world: &mut crate::World) {
+        let best = leader_candidate((0..self.unit_count()).map(|i| self.unit_at(i, sim_world)));
         let leader = self.f().mLeader;
-        let leader = self.h.member(leader).handle;
+        let leader = self.h.member(leader, sim_world).handle;
         if best == 0 || best == leader {
             return;
         }
         let animal = self.f().mAnimal;
         let media = self.h.animal_media(animal);
         if media != 0 {
-            let id = self.h.unit(best).unit_id;
-            self.set_unit_media(media, id);
+            let id = self.h.unit(best, sim_world).unit_id;
+            self.set_unit_media(media, id, sim_world);
         }
         if leader != 0 {
-            let l = self.h.unit(leader);
-            self.set_unit_media(l.model, l.unit_id);
+            let l = self.h.unit(leader, sim_world);
+            self.set_unit_media(l.model, l.unit_id, sim_world);
         }
-        self.release_leader();
-        self.f().mLeader = self.h.unit(best).handle;
-        self.h.reference(best);
+        self.release_leader(sim_world);
+        self.f().mLeader = self.h.unit(best, sim_world).handle;
+        self.h.reference(best, sim_world);
     }
 
     /// `Create` (the area's override): the area made, then (unless a load) the territory widened by a random
     /// margin; then `PickLeader`. A 0.254 save's loaded area keeps its territory and leader.
-    pub fn create(&mut self, tiles: &[EeHerdPoint]) {
-        let bounds = self.h.area_create(HerdTerritory::Tiles(tiles));
-        self.finish_area(bounds);
+    pub fn create(&mut self, tiles: &[EeHerdPoint], sim_world: &mut crate::World) {
+        let bounds = self.h.area_create(HerdTerritory::Tiles(tiles), sim_world);
+        self.finish_area(bounds, sim_world);
     }
-    fn finish_area(&mut self, bounds: EeHerdRect) {
+    fn finish_area(&mut self, bounds: EeHerdRect, sim_world: &mut crate::World) {
         let (loading, _) = self.h.flags();
         if loading && self.lists().loaded_tiles.is_some() {
             return;
@@ -1080,9 +1094,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if !(loading && big) {
             self.f().mBounds2 = bounds;
             let a = self.animal();
-            let margin = self
-                .h
-                .random_long(a.mMaxTerritoryMargin.wrapping_sub(a.mMinTerritoryMargin) / 2, a.mMaxTerritoryMargin);
+            let margin = self.h.random_long(
+                a.mMaxTerritoryMargin.wrapping_sub(a.mMinTerritoryMargin) / 2,
+                a.mMaxTerritoryMargin,
+                sim_world,
+            );
             let b = self.f().mBounds2;
             let y = b.mTop.wrapping_sub(margin).max(0);
             let x = b.mLeft.wrapping_sub(margin).max(0);
@@ -1090,12 +1106,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             let b = self.f().mBounds2;
             self.f().mBounds2.extend(b.mRight.wrapping_add(margin), b.mBottom.wrapping_add(margin));
         }
-        self.pick_leader();
+        self.pick_leader(sim_world);
     }
 
     /// Try the supplied sample before drawing another. A failed search
     /// still passes the final tile through the live continent check.
-    fn graze_tile(&mut self, unit: u64, area: u64, mut tile: EeHerdPoint) -> EeHerdPoint
+    fn graze_tile(&mut self, unit: u64, area: u64, mut tile: EeHerdPoint, sim_world: &mut crate::World) -> EeHerdPoint
     where
         H: HerdTickHost,
     {
@@ -1103,9 +1119,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if area != 0 {
             for attempt in 0..15 {
                 if attempt != 0 {
-                    tile = self.h.area_point(area);
+                    tile = self.h.area_point(area, sim_world);
                 }
-                if self.stand(unit, tile.mX, tile.mY) {
+                if self.stand(unit, tile.mX, tile.mY, sim_world) {
                     found = true;
                     break;
                 }
@@ -1113,28 +1129,29 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let mut j = 0;
         while j < 15 && !found {
-            tile = self.random_tile();
-            found = self.stand(unit, tile.mX, tile.mY);
+            tile = self.random_tile(sim_world);
+            found = self.stand(unit, tile.mX, tile.mY, sim_world);
             j += 1;
         }
         tile
     }
 
-    fn graze(&mut self, walk: &GrazingWalk, unit: u64, mut tile: EeHerdPoint, side: i32) {
+    fn graze(&mut self, walk: &GrazingWalk, unit: u64, mut tile: EeHerdPoint, side: i32, sim_world: &mut crate::World) {
         let time = walk.time;
         let mut tried = Vec::new();
         let mut location = Ge3DPoint::default();
-        location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
-        location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
+        location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99, sim_world);
+        location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99, sim_world);
         let a = self.animal();
         let moved = self.h.goal_move(
             unit,
             location,
             MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
+            sim_world,
         );
-        let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-        self.h.set_graze(GrazeTimers::Set { units: &[unit], time: (r as u32).wrapping_add(time) });
-        let held = if moved { self.h.unit(unit).held } else { 0 };
+        let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
+        self.h.set_graze(GrazeTimers::Set { units: &[unit], time: (r as u32).wrapping_add(time) }, sim_world);
+        let held = if moved { self.h.unit(unit, sim_world).held } else { 0 };
         if held == 0 {
             return;
         }
@@ -1145,17 +1162,17 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let right = start.mX.wrapping_add(1).min(limit);
         let bottom = start.mY.wrapping_add(1).min(limit);
         for k in (0..held).rev() {
-            let (young, growth) = self.h.held(unit, k as usize);
+            let (young, growth) = self.h.held(unit, k as usize, sim_world);
             tile = start;
             if growth > 0.79 {
                 let mut found = false;
                 let mut other = EeHerdPoint::default();
                 let mut m = 0;
                 while !found && m < 5 {
-                    other.mX = self.h.random_long(0, right.wrapping_sub(left)).wrapping_add(left);
-                    other.mY = self.h.random_long(0, bottom.wrapping_sub(top)).wrapping_add(top);
+                    other.mX = self.h.random_long(0, right.wrapping_sub(left), sim_world).wrapping_add(left);
+                    other.mY = self.h.random_long(0, bottom.wrapping_sub(top), sim_world).wrapping_add(top);
                     if !tried.contains(&other) {
-                        found = self.stand(young, other.mX, other.mY);
+                        found = self.stand(young, other.mX, other.mY, sim_world);
                     }
                     m += 1;
                 }
@@ -1164,67 +1181,68 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                     tile = other;
                 }
             }
-            location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
-            location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
+            location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99, sim_world);
+            location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99, sim_world);
             self.h.goal_move(
                 young,
                 location,
                 MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
+                sim_world,
             );
-            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-            self.h.set_graze(GrazeTimers::Set { units: &[young], time: (r as u32).wrapping_add(time) });
+            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
+            self.h.set_graze(GrazeTimers::Set { units: &[young], time: (r as u32).wrapping_add(time) }, sim_world);
         }
     }
 
     /// `GetRandomTile`: a random tile of the territory.
-    fn random_tile(&mut self) -> EeHerdPoint {
+    fn random_tile(&mut self, sim_world: &mut crate::World) -> EeHerdPoint {
         let b = self.f().mBounds2;
-        let x = self.h.random_long(0, b.mRight.wrapping_sub(b.mLeft));
+        let x = self.h.random_long(0, b.mRight.wrapping_sub(b.mLeft), sim_world);
         let px = b.mLeft.wrapping_add(x);
         let b = self.f().mBounds2;
-        let y = self.h.random_long(0, b.mBottom.wrapping_sub(b.mTop));
+        let y = self.h.random_long(0, b.mBottom.wrapping_sub(b.mTop), sim_world);
         EeHerdPoint::new(px, b.mTop.wrapping_add(y))
     }
 
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
     /// harmless animal on its continent. Whether the herd has a target.
-    fn follow_nearest_herd(&mut self) -> bool
+    fn follow_nearest_herd(&mut self, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
-        let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f) else { return false };
+        let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f, sim_world) else { return false };
         self.f.mTarget = NO_UNIT;
         if target != 0 {
-            self.surround(target);
+            self.surround(target, sim_world);
         }
-        self.target().handle != 0
+        self.target(sim_world).handle != 0
     }
 
     /// Dispatch the state after the player's growth and holder releases.
-    pub fn update(&mut self, time: u32)
+    pub fn update(&mut self, time: u32, sim_world: &mut crate::World)
     where
         H: HerdTickHost,
     {
         let mut delay: u32 = 1000;
         match self.f().mState {
-            0 => delay = self.update_resting(time),
-            2 => delay = self.update_surrounding(time),
-            3 => delay = self.update_attacking(time),
+            0 => delay = self.update_resting(time, sim_world),
+            2 => delay = self.update_surrounding(time, sim_world),
+            3 => delay = self.update_attacking(time, sim_world),
             4 => delay = 1000,
-            7 => delay = self.update_chasing(time),
-            9 => delay = self.update_hunting(time),
-            0xa => delay = self.update_leaving(),
+            7 => delay = self.update_chasing(time, sim_world),
+            9 => delay = self.update_hunting(time, sim_world),
+            0xa => delay = self.update_leaving(sim_world),
             _ => {}
         }
         self.f().mNextUpdateTime = delay.wrapping_add(time);
     }
 
     /// `RemoveUnit`: an animal leaves (leader, herd link, look); the area is made again once the herd is empty.
-    pub fn remove_unit(&mut self, unit: u64) -> bool {
+    pub fn remove_unit(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
         let mut tiles = Vec::new();
         let mut at = None;
         for i in 0..self.unit_count() {
-            if self.unit_at(i).handle == unit {
+            if self.unit_at(i, sim_world).handle == unit {
                 at = Some(i);
                 break;
             }
@@ -1233,44 +1251,46 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             return false;
         };
         self.lists().units.remove(at);
-        self.h.dereference(unit);
+        self.h.dereference(unit, sim_world);
         for i in (0..self.unit_count()).rev() {
-            tiles.push(self.unit_at(i).tile);
+            tiles.push(self.unit_at(i, sim_world).tile);
         }
         let leader = self.f().mLeader;
-        if unit == self.h.member(leader).handle {
-            self.release_leader();
+        if unit == self.h.member(leader, sim_world).handle {
+            self.release_leader(sim_world);
         }
         let this = self.h.this();
-        let u = self.h.unit(unit);
+        let u = self.h.unit(unit, sim_world);
         if u.herd == this && u.herd != 0 {
-            self.h.set_herd(unit, 0);
+            self.h.set_herd(unit, 0, sim_world);
         }
-        self.remove_unit_media(u.unit_id);
+        self.remove_unit_media(u.unit_id, sim_world);
         let (_, clearing) = self.h.flags();
         if !clearing && tiles.is_empty() {
-            self.create(&tiles);
+            self.create(&tiles, sim_world);
         }
         true
     }
 
     /// `HasUnit`.
-    pub fn has_unit(&mut self, unit: u64) -> bool {
-        (0..self.unit_count()).any(|i| self.unit_at(i).handle == unit)
+    pub fn has_unit(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+        (0..self.unit_count()).any(|i| self.unit_at(i, sim_world).handle == unit)
     }
 
     /// Resolve before shuffling. Draws may change the live roster, so use
     /// the handles from that snapshot for the subsequent timer writes.
-    fn reset_graze_times(&mut self, index: Option<i32>) {
+    fn reset_graze_times(&mut self, index: Option<i32>, sim_world: &mut crate::World) {
         let query = if index.is_some() { TargetQuery::Rest } else { TargetQuery::Disengage };
-        let Targets::Grazers(mut units) = self.h.targets(query, self.f) else { unreachable!("resting roster") };
+        let Targets::Grazers(mut units) = self.h.targets(query, self.f, sim_world) else {
+            unreachable!("resting roster")
+        };
         if index.is_none() {
             self.f.mTarget = NO_UNIT;
         }
         if !units.is_empty() {
             // Dinkum's random_shuffle (EEAIRandomShuffle): a draw of GetRandom(0, count - 1) per position from the second
             for (count, at) in (2 as i32..).zip(1..units.len()) {
-                let j = self.h.random_long(0, (count - 1).max(0));
+                let j = self.h.random_long(0, (count - 1).max(0), sim_world);
                 units.swap(at, j as usize);
             }
         }
@@ -1278,49 +1298,49 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             units.truncate(count);
         }
         if !units.is_empty() {
-            self.h.set_graze(GrazeTimers::Set { units: &units, time: 0 });
+            self.h.set_graze(GrazeTimers::Set { units: &units, time: 0 }, sim_world);
         }
     }
 
     /// `SetUnitMedia`: the look kept for a unit id, loaded (the one it replaces unloaded).
-    fn set_unit_media(&mut self, media: u64, key: u32) {
+    fn set_unit_media(&mut self, media: u64, key: u32, sim_world: &mut crate::World) {
         match self.lists().media.get(&key).copied() {
             Some(old) => {
                 if media != old {
-                    self.h.media(old, false);
+                    self.h.media(old, false, sim_world);
                     self.lists().media.insert(key, media);
-                    self.h.media(media, true);
+                    self.h.media(media, true, sim_world);
                 }
             }
             None => {
-                self.h.media(media, true);
+                self.h.media(media, true, sim_world);
                 self.lists().media.insert(key, media);
             }
         }
     }
 
     /// `RemoveUnitMedia`.
-    fn remove_unit_media(&mut self, key: u32) {
+    fn remove_unit_media(&mut self, key: u32, sim_world: &mut crate::World) {
         if let Some(old) = self.lists().media.get(&key).copied() {
-            self.h.media(old, false);
+            self.h.media(old, false, sim_world);
             self.lists().media.remove(&key);
         }
     }
 
     /// `Surround`: the herd on a ring round the target (the nearest animal to each slot, from the last); it becomes
     /// the target.
-    fn surround(&mut self, target: u64)
+    fn surround(&mut self, target: u64, sim_world: &mut crate::World)
     where
         H: HerdTickHost,
     {
-        let (mut units, mut slots) = self.h.formation(Formation::Surround { target }, &self.f.mLists.units);
+        let (mut units, mut slots) = self.h.formation(Formation::Surround { target }, &self.f.mLists.units, sim_world);
         while !units.is_empty() && !slots.is_empty() {
             let mut best = 0u64;
             let mut best_index = 0usize;
             let mut best_distance = -1.0f32;
             let slot = *slots.last().unwrap();
             for i in (0..units.len()).rev() {
-                let p = self.h.position(units[i]);
+                let p = self.h.position(units[i], sim_world);
                 let d = slot.position.distance_to_squared(p);
                 if best_distance != -1.0 && !(d < best_distance) {
                     continue;
@@ -1334,50 +1354,51 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 best,
                 slot.position,
                 MoveGoal { forced: false, face: true, heading: slot.heading, keep: false },
+                sim_world,
             );
             slots.pop();
         }
-        self.h.reference(target);
-        self.release_target();
-        let u = self.h.unit(target);
+        self.h.reference(target, sim_world);
+        self.release_target(sim_world);
+        let u = self.h.unit(target, sim_world);
         self.f().mTarget = u.handle;
         self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
     }
 
     /// `UpdateSurrounding` (state 2): the herd follows the moving target and attacks once the follow timer runs out;
     /// it rests again when the target is gone.
-    fn update_surrounding(&mut self, time: u32) -> u32
+    fn update_surrounding(&mut self, time: u32, sim_world: &mut crate::World) -> u32
     where
         H: HerdTickHost,
     {
-        let t = self.target();
+        let t = self.target(sim_world);
         if t.alive() {
             if t.tile != self.f().mCenter {
-                self.surround(t.handle);
+                self.surround(t.handle, sim_world);
             }
             if self.f().mFollowTime <= time {
-                let t = self.target();
-                self.attack_all(t.handle);
+                let t = self.target(sim_world);
+                self.attack_all(t.handle, sim_world);
                 self.f().mState = 3;
             }
         } else {
-            self.reset_graze_times(None);
+            self.reset_graze_times(None, sim_world);
             self.f().mState = 0;
         }
         2000
     }
 
     /// `UpdateChasing` (state 7).
-    fn update_chasing(&mut self, time: u32) -> u32
+    fn update_chasing(&mut self, time: u32, sim_world: &mut crate::World) -> u32
     where
         H: HerdTickHost,
     {
         let mut following = true;
-        let t = self.target();
+        let t = self.target(sim_world);
         if t.alive() && self.f().mChaseTime > time {
             let tile = t.tile;
             if distance_squared_f(tile, self.f().mCenter) > 9.0 {
-                following = self.chase();
+                following = self.chase(sim_world);
                 self.f().mCenter = tile;
             }
         } else {
@@ -1386,58 +1407,58 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if following {
             return 1000;
         }
-        self.reset_graze_times(None);
+        self.reset_graze_times(None, sim_world);
         self.f().mState = 0;
         let a = self.animal();
-        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
+        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
         self.f().mChaseTime = (r as u32).wrapping_add(time);
         1000
     }
 
     /// `UpdateHunting` (state 9).
-    fn update_hunting(&mut self, time: u32) -> u32
+    fn update_hunting(&mut self, time: u32, sim_world: &mut crate::World) -> u32
     where
         H: HerdTickHost,
     {
-        let t = self.target();
+        let t = self.target(sim_world);
         if t.alive() && self.f().mHuntTime > time {
             let tile = t.tile;
             if tile == self.f().mCenter {
                 return 1000;
             }
-            let radius = self.h.random_long(2, 5);
-            let following = self.move_to(tile.mX, tile.mY, radius as u32);
+            let radius = self.h.random_long(2, 5, sim_world);
+            let following = self.move_to(tile.mX, tile.mY, radius as u32, sim_world);
             self.f().mCenter = tile;
             if following {
                 return 1000;
             }
         }
-        self.reset_graze_times(None);
+        self.reset_graze_times(None, sim_world);
         self.f().mState = 0;
         let a = self.animal();
-        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
+        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
         self.f().mHuntTime = (r as u32).wrapping_add(time);
         1000
     }
 
     /// `UpdateAttacking` (state 3).
-    fn update_attacking(&mut self, time: u32) -> u32 {
-        let t = self.target();
+    fn update_attacking(&mut self, time: u32, sim_world: &mut crate::World) -> u32 {
+        let t = self.target(sim_world);
         if t.alive() {
             for i in (0..self.unit_count()).rev() {
-                let u = self.unit_at(i);
+                let u = self.unit_at(i, sim_world);
                 if u.has_goal {
                     continue;
                 }
-                let target = self.target().handle;
-                self.h.goal_attack(u.handle, target);
+                let target = self.target(sim_world).handle;
+                self.h.goal_attack(u.handle, target, sim_world);
             }
         } else {
             let n = (self.unit_count() as i32).wrapping_sub(1);
-            let index = self.h.random_long(0, n);
-            self.reset_graze_times(Some(index));
+            let index = self.h.random_long(0, n, sim_world);
+            self.reset_graze_times(Some(index), sim_world);
             let a = self.animal();
-            let r = self.h.random_long(a.mMinRestInterval, a.mMaxRestInterval);
+            let r = self.h.random_long(a.mMinRestInterval, a.mMaxRestInterval, sim_world);
             self.f().mFollowTime = (r as u32).wrapping_add(time);
             self.f().mState = 0;
         }
@@ -1446,7 +1467,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `UpdateResting` (state 0): idle animals graze, a birth when due, a chase (animal 0xb), a hunt (0xa) or a
     /// predator's following the nearest herd.
-    fn update_resting(&mut self, time: u32) -> u32
+    fn update_resting(&mut self, time: u32, sim_world: &mut crate::World) -> u32
     where
         H: HerdTickHost,
     {
@@ -1454,17 +1475,17 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             return 1000;
         }
         let mut walk = GrazingWalk { remaining: self.unit_count(), time, check: None, prefer_young: None };
-        while let Some(next) = self.h.next_grazing(&mut walk, self.f) {
+        while let Some(next) = self.h.next_grazing(&mut walk, self.f, sim_world) {
             match next {
                 Grazing::Sample { unit, area, tile, continent } => {
-                    let tile = self.graze_tile(unit, area, tile);
+                    let tile = self.graze_tile(unit, area, tile, sim_world);
                     walk.check = Some((unit, tile, continent));
                 }
-                Grazing::Move { unit, tile, side } => self.graze(&walk, unit, tile, side),
-                Grazing::ChooseMother => walk.prefer_young = Some(self.h.draw() <= 0.065),
+                Grazing::Move { unit, tile, side } => self.graze(&walk, unit, tile, side, sim_world),
+                Grazing::ChooseMother => walk.prefer_young = Some(self.h.draw(sim_world) <= 0.065),
                 Grazing::ResetBirthTimer => {
                     let a = self.animal();
-                    let r = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval);
+                    let r = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval, sim_world);
                     self.f.mBirthTimer = time.wrapping_add(r as u32);
                     break;
                 }
@@ -1472,53 +1493,53 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let a = self.animal();
         if self.f().mState == 0 && a.mAnimalID == 0xb && self.f().mChaseTime <= time {
-            if self.h.draw() <= 0.45 && self.chase() {
-                let target = self.target();
+            if self.h.draw(sim_world) <= 0.45 && self.chase(sim_world) {
+                let target = self.target(sim_world);
                 if target.handle != 0 {
                     self.f().mCenter = target.tile;
                     self.f().mState = 7;
                 }
             }
             let a = self.animal();
-            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
+            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
             self.f().mChaseTime = (r as u32).wrapping_add(time);
         }
         let a = self.animal();
         if self.f().mState == 0 && a.mAnimalID == 0xa && self.f().mHuntTime <= time {
-            if self.h.draw() <= 0.45 && self.hunt() {
-                let target = self.target();
+            if self.h.draw(sim_world) <= 0.45 && self.hunt(sim_world) {
+                let target = self.target(sim_world);
                 if target.handle != 0 {
                     self.f().mCenter = target.tile;
                     self.f().mState = 9;
                 }
             }
             let a = self.animal();
-            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
+            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
             self.f().mHuntTime = (r as u32).wrapping_add(time);
         }
         let a = self.animal();
         if !a.mIsPredator || !(self.f().mFollowTime <= time) {
             return 1000;
         }
-        if self.follow_nearest_herd() {
+        if self.follow_nearest_herd(sim_world) {
             self.f().mState = 2;
         }
         let a = self.animal();
-        let r = self.h.random_long(a.mMinFollowInterval, a.mMaxFollowInterval);
+        let r = self.h.random_long(a.mMinFollowInterval, a.mMaxFollowInterval, sim_world);
         self.f().mFollowTime = (r as u32).wrapping_add(time);
         1000
     }
 
     /// `UpdateLeaving` (state 0xa): each animal still on the map heads for an off-map tile by a random map-edge
     /// area; state 0xb once all are off.
-    fn update_leaving(&mut self) -> u32
+    fn update_leaving(&mut self, sim_world: &mut crate::World) -> u32
     where
         H: HerdTickHost,
     {
         let mut walk = ExitWalk::new(&self.f.mLists.units);
-        while let Some((u, exit)) = self.h.next_exit(&mut walk) {
+        while let Some((u, exit)) = self.h.next_exit(&mut walk, sim_world) {
             let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
-            self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
+            self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false }, sim_world);
         }
         if walk.all_outside {
             self.f().mState = 0xb;
@@ -1534,32 +1555,35 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// Rebuild looks after restoring the roster. Media callbacks can change
     /// the target or member positions, so restore the territory afterwards.
-    pub fn finish_repair(&mut self, major: u32, minor: u32) -> i32 {
+    pub fn finish_repair(&mut self, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
         let animal = self.f().mAnimal;
         if animal != 0 {
             for j in (0..self.unit_count()).rev() {
-                let p = self.unit_at(j).handle;
-                let u = self.h.unit(p);
-                self.set_unit_media(u.model, u.unit_id);
+                let p = self.unit_at(j, sim_world).handle;
+                let u = self.h.unit(p, sim_world);
+                self.set_unit_media(u.model, u.unit_id, sim_world);
                 let media = self.h.animal_media(animal);
                 if u.b34f && media != 0 {
-                    self.set_unit_media(media, u.unit_id);
+                    self.set_unit_media(media, u.unit_id, sim_world);
                 }
             }
             let leader = self.f().mLeader;
-            if self.h.member(leader).handle == 0 && self.h.animal_fields(animal).mHasLeader {
-                self.pick_leader();
+            if self.h.member(leader, sim_world).handle == 0 && self.h.animal_fields(animal).mHasLeader {
+                self.pick_leader(sim_world);
             }
         }
-        let bounds = self.h.area_create(HerdTerritory::Restore {
-            fields: self.f,
-            keep_continent: crate::save_versions::EESaveHasContinentRegions(major, minor),
-        });
-        self.finish_area(bounds);
+        let bounds = self.h.area_create(
+            HerdTerritory::Restore {
+                fields: self.f,
+                keep_continent: crate::save_versions::EESaveHasContinentRegions(major, minor),
+            },
+            sim_world,
+        );
+        self.finish_area(bounds, sim_world);
         self.lists().loaded_tiles = None;
         let mut young = 0;
         for i in (0..self.unit_count()).rev() {
-            if self.unit_at(i).growth < 1.0 {
+            if self.unit_at(i, sim_world).growth < 1.0 {
                 young += 1;
             }
         }

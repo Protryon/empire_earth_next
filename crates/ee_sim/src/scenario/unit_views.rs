@@ -184,6 +184,7 @@ mod tests {
     use super::*;
     #[test]
     fn class_queries_preserve_holes_negative_indices_and_signed_type_ids() {
+        let sim_world = &mut crate::World::new();
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let mut row = crate::world::UnitClass::new();
@@ -208,20 +209,24 @@ mod tests {
         assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
-            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);
+            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [-1]);
         });
     }
 
     #[test]
     fn saved_target_keeps_part_tile_and_checks_liveness_separately() {
+        let sim_world = &mut crate::World::new();
         let owner = crate::scenario::world_views::TestOwner::new();
-        owner.scene().records(|records| {
-            let missing = records.saved(u32::MAX);
-            assert_eq!(missing.target_tile(), None);
-            assert!(!missing.can_gather(0));
-            assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (0, 0));
-            assert_eq!(missing.attribute(33, true), 0);
-        });
+        owner.scene().records(
+            |records| {
+                let missing = records.saved(u32::MAX);
+                assert_eq!(missing.target_tile(), None);
+                assert!(!missing.can_gather(0));
+                assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (0, 0));
+                assert_eq!(missing.attribute(33, true), 0);
+            },
+            sim_world,
+        );
         let handle = owner.update(|world| {
             let (complex, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let mut part = Box::new(crate::world::Unit::new(false));

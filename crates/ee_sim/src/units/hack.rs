@@ -103,11 +103,15 @@ pub fn hack_new_unit(
     x: f32,
     y: f32,
     player_id: i64,
+    sim_world: &mut crate::World,
 ) -> i32 {
-    let (unit_type, placement) = host.hack_placement(sender, Request { unit_type, center: [x, y], player: player_id });
+    let (unit_type, placement) =
+        host.hack_placement(sender, Request { unit_type, center: [x, y], player: player_id }, sim_world);
     match placement {
-        Some(Placement::Unit(player)) => host.hack_create_unit(unit_type, x, y, player),
-        Some(Placement::Building(player, [left, bottom])) => host.hack_create_building(unit_type, left, bottom, player),
+        Some(Placement::Unit(player)) => host.hack_create_unit(unit_type, x, y, player, sim_world),
+        Some(Placement::Building(player, [left, bottom])) => {
+            host.hack_create_building(unit_type, left, bottom, player, sim_world)
+        }
         None => {}
     }
     unit_type
@@ -131,27 +135,29 @@ mod tests {
 
     #[test]
     fn a_unit_at_the_point_and_a_resource_for_the_world() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
-        assert_eq!(hack_new_unit(&mut h, P, 5, 10.5, 11.5, 2), 5);
+        assert_eq!(hack_new_unit(&mut h, P, 5, 10.5, 11.5, 2, sim_world), 5);
         assert_eq!(h.calls, vec![Call::HackUnit(5, 10.5f32.to_bits(), 11.5f32.to_bits(), 2)]);
         h.calls.clear();
-        hack_new_unit(&mut h, P, 7, 1.0, 1.0, 2);
+        hack_new_unit(&mut h, P, 7, 1.0, 1.0, 2, sim_world);
         assert_eq!(h.calls, vec![Call::HackUnit(7, 1.0f32.to_bits(), 1.0f32.to_bits(), 0)]);
         // out of the table, no class: nothing
         h.calls.clear();
-        assert_eq!(hack_new_unit(&mut h, P, 100, 1.0, 1.0, 2), 100);
-        assert_eq!(hack_new_unit(&mut h, P, 8, 1.0, 1.0, 2), 8);
+        assert_eq!(hack_new_unit(&mut h, P, 100, 1.0, 1.0, 2, sim_world), 100);
+        assert_eq!(hack_new_unit(&mut h, P, 8, 1.0, 1.0, 2, sim_world), 8);
         assert!(h.calls.is_empty());
     }
 
     #[test]
     fn a_building_from_the_cheat_class_needs_its_corners_on_the_map() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         // the scale 3 gives a half of 1 (a whole number): the corners 9..11
-        assert_eq!(hack_new_unit(&mut h, P, NO_UNIT_CLASS, 10.0, 10.0, 1), 6);
+        assert_eq!(hack_new_unit(&mut h, P, NO_UNIT_CLASS, 10.0, 10.0, 1, sim_world), 6);
         assert_eq!(h.calls, vec![Call::HackBuilding(6, 9, 9, 1)]);
         h.calls.clear();
-        hack_new_unit(&mut h, P, 6, 49.5, 10.0, 1);
+        hack_new_unit(&mut h, P, 6, 49.5, 10.0, 1, sim_world);
         assert!(h.calls.is_empty());
     }
     #[test]

@@ -17,7 +17,7 @@ impl Rec {
     fn run<R>(&mut self, f: impl FnOnce(&mut Sefmx) -> R) -> R {
         let answer = self.answer;
         let log = &mut self.log;
-        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4]| {
+        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], fl: &mut [f32; 4], _: &mut ee_sim::World| {
             log.push((op, p, *i, *fl));
             let n = 0x1000 + log.len();
             let r = answer(op, i);
@@ -56,7 +56,7 @@ fn makes(op: u32, _: &[i32; 4]) -> i32 {
 #[test]
 fn new_scroll_makes_one_action() {
     let mut r = Rec::new(makes);
-    let out = r.run(new_scroll);
+    let out = r.run(|x| new_scroll(x, &mut ee_sim::World::new()));
     let ops = r.ops();
     let want = vec![EE_SCREENS_SEFMX_NEW_SCROLL];
     assert_eq!(ops, want);
@@ -65,32 +65,34 @@ fn new_scroll_makes_one_action() {
 
 #[test]
 fn redraw_and_cargo() {
+    let sim_world = &mut ee_sim::World::new();
     let (mut i, mut f) = ([0; 4], [0.0; 4]);
     let mut r = Rec::new(makes);
-    r.run(|x| compose(x, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], &mut i, &mut f));
+    r.run(|x| compose(x, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], &mut i, &mut f, sim_world));
     assert_eq!(r.ops(), [EE_SCREENS_SEFMX_REDRAW_ALL]);
     // placed, no room: the cargo count asked
     let mut r =
         Rec::new(|op, _| (op == EE_SCREENS_SEFMX_UNIT_PLACED || op == EE_SCREENS_SEFMX_UNIT_CARGO_COUNT) as i32);
-    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_UNIT_CARGO, [0x60, 0x50, 0], &mut i, &mut f));
+    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_UNIT_CARGO, [0x60, 0x50, 0], &mut i, &mut f, sim_world));
     assert_eq!(got, 1);
     assert_eq!(r.ops().len(), 3);
     // not placed: nothing more
     let mut r = Rec::new(|_, _| 0);
-    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_UNIT_CARGO, [0x60, 0x50, 0], &mut i, &mut f));
+    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_UNIT_CARGO, [0x60, 0x50, 0], &mut i, &mut f, sim_world));
     assert_eq!((got, r.ops().len()), (0, 1));
 }
 
 #[test]
 fn the_records_text_and_report() {
+    let sim_world = &mut ee_sim::World::new();
     // trigger 3 of 2: none
     let mut r = Rec::new(|op, _| if op == EE_SCREENS_SEFMX_SM_COUNT { 2 } else { 0 });
     let (mut i, mut f) = ([EE_SCREENS_SEFM_LIST_TRIGGERS, 3, 0, 8], [0.0; 4]);
-    let got = r.run(|x| scenario_text(crate::sim_world::cell(), x, EE_SCREENS_SEFM_LIST_TRIGGERS, 3, false));
+    let got = r.run(|x| scenario_text(crate::sim_world::cell(), x, EE_SCREENS_SEFM_LIST_TRIGGERS, 3, false, sim_world));
     assert_eq!(got, None);
     // the report's save: made, named, created, opened, saved (OK), closed, freed
     let mut r = Rec::new(makes);
-    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_REPORT_SAVE, [0, 0, 0], &mut i, &mut f));
+    let got = r.run(|x| compose(x, EE_SCREENS_SEFM_OP_REPORT_SAVE, [0, 0, 0], &mut i, &mut f, sim_world));
     assert_eq!(got, 0);
     assert_eq!(
         r.ops(),
@@ -108,19 +110,20 @@ fn the_records_text_and_report() {
     );
     // a failed open: no save
     let mut r = Rec::new(|op, i| if op == EE_SCREENS_SEFMX_FILE_OPEN_READ { 5 } else { makes(op, i) });
-    r.run(load_triggers);
+    r.run(|x| load_triggers(x, &mut ee_sim::World::new()));
     assert!(!r.ops().contains(&EE_SCREENS_SEFMX_SM_LOAD));
     assert_eq!(r.ops().len(), 7);
 }
 
 #[test]
 fn opening_uses_the_editor_camera_during_view_changes() {
+    let sim_world = &mut ee_sim::World::new();
     let camera = ee_sim::world::camera_targets::CameraTargets::default();
     camera.set_following(true);
     let mut r = Rec::new(makes);
     r.run(|x| {
         open_world(
-            &mut |op, p, i, f| {
+            &mut |op, p, i, f, sim_world| {
                 match op {
                     EE_SCREENS_SEFMX_SCROLL_EDGES => assert!(!camera.free()),
                     EE_SCREENS_SEFMX_B529065 => assert!(camera.free()),
@@ -128,11 +131,12 @@ fn opening_uses_the_editor_camera_during_view_changes() {
                     EE_SCREENS_SEFMX_B529068_OFF => assert!(!camera.following()),
                     _ => {}
                 }
-                x(op, p, i, f)
+                x(op, p, i, f, sim_world)
             },
             &camera,
             0,
             0,
+            sim_world,
         )
     });
     assert!(camera.free());
@@ -141,16 +145,18 @@ fn opening_uses_the_editor_camera_during_view_changes() {
 
 #[test]
 fn close_restores_the_game_in_order() {
+    let sim_world = &mut ee_sim::World::new();
     let mut r = Rec::new(makes);
     let camera = ee_sim::world::camera_targets::CameraTargets::default();
     camera.set_free(true);
     r.run(|x| {
         close(
-            &mut |op, p, i, f| {
+            &mut |op, p, i, f, sim_world| {
                 assert!(!camera.free());
-                x(op, p, i, f)
+                x(op, p, i, f, sim_world)
             },
             &camera,
+            sim_world,
         )
     });
     assert_eq!(
@@ -169,24 +175,26 @@ fn close_restores_the_game_in_order() {
 
 #[test]
 fn hot_keys() {
+    let sim_world = &mut ee_sim::World::new();
     let events = [0x71usize, 0x72, 0x73];
     let mut r = Rec::new(makes);
     let mut f = [0.0; 4];
-    r.run(|x| hot_key(x, 0x50, 4, events));
+    r.run(|x| hot_key(x, 0x50, 4, events, sim_world));
     assert_eq!(r.log[2].1[1], 0x71);
     assert_eq!(r.log[3].1[2], 0x72);
     assert_eq!(r.log[4].1[2], 0x73);
     assert_eq!(*r.ops().last().unwrap(), EE_SCREENS_SEFMX_HOT_KEY_DELETE);
     let mut r = Rec::new(makes);
     let mut i = [1, 2, 3, (5 << 4) | 2];
-    r.run(|x| compose(x, EE_SCREENS_SEFM_OP_ADD_HOT_KEY, [0x99, 0x50, 0], &mut i, &mut f));
+    r.run(|x| compose(x, EE_SCREENS_SEFM_OP_ADD_HOT_KEY, [0x99, 0x50, 0], &mut i, &mut f, sim_world));
     assert_eq!(r.log[0].2, [1, 2, 3, 5]);
 }
 
 #[test]
 fn tab_creation_advances_the_borrowed_index_and_returns_the_group() {
+    let sim_world = &mut ee_sim::World::new();
     let mut row = 17;
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], _: &mut [f32; 4]| {
+    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], _: &mut [f32; 4], _: &mut ee_sim::World| {
         if op == EE_SCREENS_SEFMX_NEW_TAB_GROUP {
             assert_eq!(p, [0, 0x50, 0]);
             assert_eq!(i[2], 17);
@@ -195,19 +203,20 @@ fn tab_creation_advances_the_borrowed_index_and_returns_the_group() {
         }
         0
     };
-    let group = handle(&mut x, EditorHandle::Tab { shell: 0x50, group: 0, index: &mut row });
+    let group = handle(&mut x, EditorHandle::Tab { shell: 0x50, group: 0, index: &mut row }, sim_world);
     assert_eq!((row, group), (20, 0xabc));
 }
 
 #[test]
 fn editor_load_thread_distinguishes_event_handles_from_loaded_objects() {
+    let sim_world = &mut ee_sim::World::new();
     for (operation, retain, message) in [
         (EE_SCREENS_SEFM_POST_40B, EE_SCREENS_SEFMX_EVENT_REFERENCE, 0x40b),
         (EE_SCREENS_SEFM_POST_40C, EE_SCREENS_SEFMX_REFERENCE, 0x40c),
     ] {
         let mut r = Rec::new(makes);
         let mut args = [operation, 0, 0, 0];
-        r.run(|x| compose(x, EE_SCREENS_SEFM_OP_LOAD_THREAD, [0, 5, 9], &mut args, &mut [0.; 4]));
+        r.run(|x| compose(x, EE_SCREENS_SEFM_OP_LOAD_THREAD, [0, 5, 9], &mut args, &mut [0.; 4], sim_world));
         assert_eq!(r.ops(), [retain, EE_SCREENS_SEFMX_THREAD_POST]);
         assert_eq!(r.log[0].1[2], 9);
         assert_eq!(r.log[1].1, [5, 0, 9]);

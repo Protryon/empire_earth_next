@@ -42,40 +42,52 @@ pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 pub trait Game: Send + Sync {
     fn top_form(&self) -> u32;
     fn top_form_class(&self) -> String;
-    fn click(&self, form: u32, control: u32) -> i32;
+    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
-    fn combo_select(&self, control: i32, index: u32) -> bool;
+    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool;
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
-    fn control_with_event(&self, form: u32, code: u32) -> i32;
+    fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
     fn physics(&self) -> EeSimDriverPhysics;
-    fn editor_up(&self) -> bool;
+    fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool;
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         view: ee_sim::world::WorldView<'_>,
         human_out: bool,
+        sim_world: &mut ee_sim::World,
     );
-    fn checksum_fields(&self) -> String;
+    fn checksum_fields(&self, sim_world: &mut ee_sim::World) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
-    fn first_non_finite(&self) -> Option<String> {
+    fn first_non_finite(&self, _sim_world: &mut ee_sim::World) -> Option<String> {
         None
     }
-    fn dump_state(&self, path: &str);
-    fn request_save(&self, name: &str);
+    fn dump_state(&self, path: &str, sim_world: &mut ee_sim::World);
+    fn request_save(&self, name: &str, sim_world: &mut ee_sim::World);
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
-    fn set_switches(&self, s: &EeSimDriverSwitches);
+    fn set_switches(&self, s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World);
     fn cancel_game(&self);
-    fn editor_step(&self, words: &[String]) -> super::editor::Step;
-    fn flare(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot;
-    fn volcano(&self, player: u32) -> EeSimDriverSpot;
-    fn volcano_boulders(&self) -> Vec<u32>;
+    fn editor_step(&self, words: &[String], sim_world: &mut ee_sim::World) -> super::editor::Step;
+    fn flare(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        player: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> EeSimDriverSpot;
+    fn volcano(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        player: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> EeSimDriverSpot;
+    fn volcano_boulders(&self, sim_world: &mut ee_sim::World) -> Vec<u32>;
     fn capture_five_minutes(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     );
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording);
     fn cast_calamities(
@@ -83,18 +95,21 @@ pub trait Game: Send + Sync {
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
         n: i32,
+        sim_world: &mut ee_sim::World,
     );
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     );
     fn capture_cheats(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
         recording: &ee_sim::app::capture::Recording,
+        sim_world: &mut ee_sim::World,
     );
     fn end_sweep(
         &self,
@@ -102,13 +117,15 @@ pub trait Game: Send + Sync {
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     );
-    fn close_scenario_dialog(&self);
+    fn close_scenario_dialog(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World);
     fn unit_sweep(
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
+        sim_world: &mut ee_sim::World,
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
@@ -119,7 +136,7 @@ pub trait Game: Send + Sync {
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
-    fn unit_value(&self, player: u64, technology: i32, unit_type: u32) -> i32;
+    fn unit_value(&self, player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32;
 }
 
 /// The game as a [`Game`] (each call takes the locks it needs).
@@ -132,14 +149,14 @@ impl Game for CppGame {
     fn top_form_class(&self) -> String {
         super::sim_host::top_form_class()
     }
-    fn click(&self, form: u32, control: u32) -> i32 {
-        super::sim_host::click(form, control)
+    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32 {
+        super::sim_host::click(form, control, sim_world)
     }
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
         super::sim_host::combo_lines(control)
     }
-    fn combo_select(&self, control: i32, index: u32) -> bool {
-        super::sim_host::combo_select(control, index)
+    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool {
+        super::sim_host::combo_select(control, index, sim_world)
     }
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)> {
         super::sim_host::list_lines(which)
@@ -147,34 +164,35 @@ impl Game for CppGame {
     fn list_select(&self, which: i32, index: u32) -> bool {
         super::sim_host::list_select(which, index)
     }
-    fn control_with_event(&self, form: u32, code: u32) -> i32 {
-        super::sim_host::control_with_event(form, code)
+    fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32 {
+        super::sim_host::control_with_event(form, code, sim_world)
     }
     fn physics(&self) -> EeSimDriverPhysics {
         super::sim_host::physics()
     }
-    fn editor_up(&self) -> bool {
-        super::sim_host::editor_up()
+    fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
+        super::sim_host::editor_up(shared)
     }
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         view: ee_sim::world::WorldView<'_>,
         human_out: bool,
+        sim_world: &mut ee_sim::World,
     ) {
-        super::sim_host::prepare_human(owner, view, human_out)
+        super::sim_host::prepare_human(owner, view, human_out, sim_world)
     }
-    fn checksum_fields(&self) -> String {
-        super::dump::checksum().map(|c| c.text).unwrap_or_default()
+    fn checksum_fields(&self, sim_world: &mut ee_sim::World) -> String {
+        super::dump::checksum(sim_world).map(|c| c.text).unwrap_or_default()
     }
-    fn first_non_finite(&self) -> Option<String> {
-        super::finite::first_non_finite()
+    fn first_non_finite(&self, sim_world: &mut ee_sim::World) -> Option<String> {
+        super::finite::first_non_finite(sim_world)
     }
-    fn dump_state(&self, path: &str) {
-        super::dump::dump_state(path)
+    fn dump_state(&self, path: &str, sim_world: &mut ee_sim::World) {
+        super::dump::dump_state(path, sim_world)
     }
-    fn request_save(&self, name: &str) {
-        super::sim_host::request_save(name)
+    fn request_save(&self, name: &str, sim_world: &mut ee_sim::World) {
+        super::sim_host::request_save(name, sim_world)
     }
     fn extension(&self, which: i32) -> String {
         super::sim_host::extension(which).to_string()
@@ -185,39 +203,51 @@ impl Game for CppGame {
         #[cfg(test)]
         let _ = run;
     }
-    fn set_switches(&self, s: &EeSimDriverSwitches) {
-        super::sim_host::set_switches(s)
+    fn set_switches(&self, s: &EeSimDriverSwitches, sim_world: &mut ee_sim::World) {
+        super::sim_host::set_switches(s, sim_world)
     }
     fn cancel_game(&self) {
         super::sim_host::cancel_game()
     }
-    fn editor_step(&self, words: &[String]) -> super::editor::Step {
-        super::sed_steps::step(words)
+    fn editor_step(&self, words: &[String], sim_world: &mut ee_sim::World) -> super::editor::Step {
+        super::sed_steps::step(words, sim_world)
     }
-    fn flare(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot {
-        super::sim_host::flare(owner, player)
+    fn flare(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        player: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> EeSimDriverSpot {
+        super::sim_host::flare(owner, player, sim_world)
     }
-    fn volcano(&self, player: u32) -> EeSimDriverSpot {
-        super::sim_host::volcano(player)
+    fn volcano(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        player: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> EeSimDriverSpot {
+        super::sim_host::volcano(player, sim_world, owner)
     }
-    fn volcano_boulders(&self) -> Vec<u32> {
-        super::sim_host::volcano_boulders()
+    fn volcano_boulders(&self, sim_world: &mut ee_sim::World) -> Vec<u32> {
+        super::sim_host::volcano_boulders(sim_world)
     }
     fn unit_sweep(
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
+        sim_world: &mut ee_sim::World,
     ) {
-        sweep.run(owner, world);
+        sweep.run(owner, world, sim_world);
     }
     fn capture_five_minutes(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
-        super::sim_host::capture_five_minutes(owner, token, shared)
+        super::sim_host::capture_five_minutes(owner, token, shared, sim_world)
     }
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep(recording)
@@ -227,11 +257,12 @@ impl Game for CppGame {
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
         n: i32,
+        sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) =
             world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper as usize))
         {
-            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n);
+            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
@@ -242,15 +273,17 @@ impl Game for CppGame {
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
         recording: &ee_sim::app::capture::Recording,
+        sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(owner, world, recording)
+        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(owner, world, recording, sim_world)
     }
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared)
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared, sim_world)
     }
     fn end_sweep(
         &self,
@@ -258,11 +291,12 @@ impl Game for CppGame {
         arg: i32,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
     ) {
-        super::sim_host::end_sweep(arena, arg, token, shared)
+        super::sim_host::end_sweep(arena, arg, token, shared, sim_world)
     }
-    fn close_scenario_dialog(&self) {
-        super::sim_host::close_scenario_dialog()
+    fn close_scenario_dialog(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        super::sim_host::close_scenario_dialog(owner, sim_world)
     }
     fn rules_add(&self, text: &str) -> Result<(), String> {
         super::sim_host::rules_add(text)
@@ -299,7 +333,7 @@ impl Game for CppGame {
     fn quit(&self, code: i32) -> ! {
         super::stdio::quit(code)
     }
-    fn unit_value(&self, player: u64, technology: i32, unit_type: u32) -> i32 {
-        super::sim_host::unit_value(player, technology, unit_type)
+    fn unit_value(&self, player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
+        super::sim_host::unit_value(player, technology, unit_type, sim_world)
     }
 }

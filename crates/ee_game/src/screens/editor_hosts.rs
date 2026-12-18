@@ -55,16 +55,16 @@ pub(crate) fn setrx(op: u32, call: &mut super::editor_trigx::Statement<'_>) -> i
 
 // ---------------------------------------------------------------------------------------- the area screen
 
-pub(crate) fn area_tile_at() -> usize {
+pub(crate) fn area_tile_at(map: usize) -> usize {
     SEAR.with(|s| {
         let s = &mut *s.borrow_mut();
-        let map = crate::gamecpp::map::world_map() as *mut c_void;
+        let map = map as *mut c_void;
         crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &s.point, &mut s.x, &mut s.y) as usize
     })
 }
 
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
-pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn searx(map: usize, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     match op {
         EE_SCREENS_SEAR_OP_IN_VIEW => {
             let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
@@ -83,7 +83,7 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEARX_PICK => {
             return SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
-                let map = crate::gamecpp::map::world_map() as *mut c_void;
+                let map = map as *mut c_void;
                 !crate::gamecpp::map_more::ee_gamecpp_mx_pick_tile(map, &s.point, &mut s.x, &mut s.y, true).is_null()
                     as i32
             });
@@ -148,10 +148,10 @@ fn window_size(height: bool) -> f32 {
 // ---------------------------------------------------------------------------------------- the object screen
 
 /// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
-pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
     match op {
         EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
-            calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
+            calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None, sim_world);
         }
         EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
             let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
@@ -159,7 +159,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         }
         EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return super::editor_form_ffi::selected_unit_id(i[0] as u32) as i32,
         EE_SCREENS_SEOB_OP_SELECTED_COUNT => return calls::sefm_selected_count() as i32,
-        _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
+        _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f, sim_world).unwrap_or(0),
     }
     0
 }
@@ -172,16 +172,16 @@ pub(crate) fn redraw_all() {
 }
 
 /// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
-pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
+pub(crate) fn setsx(op: u32, f: &[f32; 4], sim_world: &mut ee_sim::World) -> i32 {
     match op {
         EE_SCREENS_SETSX_SET_GAME_VIEW => {
-            calls::sefm_call(EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, Some(f));
+            calls::sefm_call(EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, Some(f), sim_world);
         }
         EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
         EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
-        EE_SCREENS_SETSX_MINIMAP => return crate::rts::minimap::installed() as i32,
-        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
+        EE_SCREENS_SETSX_MINIMAP => return sim_world.shared.minimap.installed() as i32,
+        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(sim_world),
         EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
         _ => {}
     }
@@ -191,10 +191,15 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
 // ---------------------------------------------------------------------------------------- the effect screens
 
 /// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
-pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
+pub(crate) fn seetx(
+    op: u32,
+    call: &mut super::editor_trigx::Statement<'_>,
+    i: &mut [i32; 4],
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     match op {
         EE_SCREENS_SEETX_TRIGGER_CALL => {
-            calls::sets_call(trigger_tab(), i[0] as u32, 0);
+            calls::sets_call(trigger_tab(), i[0] as u32, 0, sim_world);
         }
         EE_SCREENS_SEETX_CALAMITY => {
             let class = super::ui_objects::ui().map_or(0, |ui| {

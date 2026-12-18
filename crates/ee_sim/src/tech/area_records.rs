@@ -49,13 +49,13 @@ pub(crate) struct ModifierGraphic {
 }
 
 impl ModifierGraphic {
-    pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use crate::world::effects::{EffectPlace, EffectRequest};
         crate::world::outputs::MediaRequest::effect(EffectRequest {
             graphic_effect: self.graphic.raw() as u64,
             place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         })
-        .submit(owner);
+        .submit(owner, sim_world);
     }
 }
 
@@ -454,10 +454,15 @@ enum AreaMedia {
 }
 
 impl AreaMedia {
-    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, records: &AreaRecords) {
+    fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        records: &AreaRecords,
+        sim_world: &mut crate::World,
+    ) {
         match self {
             Self::Effect(effect, load) => {
-                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false)
+                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false, sim_world)
             }
             Self::Object(object, load) => {
                 crate::units::upgrade_media::load_object(
@@ -467,6 +472,7 @@ impl AreaMedia {
                     &records.sounds,
                     object.raw(),
                     load,
+                    sim_world,
                 );
             }
         }
@@ -636,8 +642,9 @@ impl AreaRecords {
         owner: &dyn crate::world::game_hooks::GameWorld,
         links: ae::EeAreaEffectTemplateLinks,
         load: bool,
+        sim_world: &mut crate::World,
     ) {
-        media(links, load, |asset| asset.apply(owner, self));
+        media(links, load, |asset| asset.apply(owner, self, sim_world));
     }
 }
 impl AreaEffects {
@@ -706,8 +713,9 @@ impl AreaRecords {
         session: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         variant: AreaVariant,
+        sim_world: &mut crate::World,
     ) -> Option<AreaEffectHandle> {
-        self.install_at(session, unit.into(), variant).map(|(_, effect)| effect)
+        self.install_at(session, unit.into(), variant, sim_world).map(|(_, effect)| effect)
     }
 
     /// Resolve a retained caster after media delivery. Read its position in
@@ -717,13 +725,14 @@ impl AreaRecords {
         session: &dyn crate::world::game_hooks::GameWorld,
         unit: crate::units::step::StepUnit,
         mut variant: AreaVariant,
+        sim_world: &mut crate::World,
     ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
         let head = AreaEffects::prepare(
             variant.template.take(),
             || variant.morale_bonus(),
-            |asset| asset.apply(session, self),
+            |asset| asset.apply(session, self, sim_world),
         )?;
-        self.transfer_generated(session, &[], &[], Some((unit, head)))
+        self.transfer_generated(session, &[], &[], Some((unit, head)), sim_world)
     }
 
     fn install_in(
@@ -758,8 +767,13 @@ impl AreaRecords {
         Some(effect)
     }
 
-    pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
-        self.release_all(owner, &[effect], &[]);
+    pub fn release(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        effect: AreaEffectHandle,
+        sim_world: &mut crate::World,
+    ) {
+        self.release_all(owner, &[effect], &[], sim_world);
     }
 
     fn release_all(
@@ -767,8 +781,9 @@ impl AreaRecords {
         owner: &dyn crate::world::game_hooks::GameWorld,
         items: &[AreaEffectHandle],
         keep: &[AreaEffectHandle],
+        sim_world: &mut crate::World,
     ) {
-        self.transfer_generated(owner, items, keep, None);
+        self.transfer_generated(owner, items, keep, None, sim_world);
     }
 
     /// A stale owner rejects the freshly allocated reference. Begin its
@@ -779,6 +794,7 @@ impl AreaRecords {
         items: &[AreaEffectHandle],
         keep: &[AreaEffectHandle],
         mut install: Option<(crate::units::step::StepUnit, AreaEffectHead)>,
+        sim_world: &mut crate::World,
     ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
         enum Pause {
             Outputs,
@@ -788,7 +804,7 @@ impl AreaRecords {
         let mut cursor = Releases { items, keep, dying: None };
         let mut pending = None;
         let mut rejected = None;
-        while let Some(pause) = owner.update(|world| loop {
+        while let Some(pause) = (|world: &mut crate::World| loop {
             if let Some((unit, head)) = install.take() {
                 match Self::install_in(world, unit, head) {
                     Ok(result) => return Some(Pause::Installed(result)),
@@ -818,7 +834,9 @@ impl AreaRecords {
             if last.is_some() || links != Default::default() || world.has_outputs() {
                 return Some(Pause::Destructor(links, last));
             }
-        }) {
+        })(sim_world)
+        {
+            owner.flush_outputs_in(sim_world);
             let (links, last) = match pause {
                 Pause::Installed(result) => return Some(result),
                 Pause::Outputs => continue,
@@ -826,11 +844,11 @@ impl AreaRecords {
             };
             if let Some(last) = last {
                 #[cfg(not(test))]
-                last.finish(owner);
+                last.finish(owner, sim_world);
                 #[cfg(test)]
                 panic!("fixture must retain its own unit holder: {last:?}");
             }
-            media(links, false, |asset| asset.apply(owner, self));
+            media(links, false, |asset| asset.apply(owner, self, sim_world));
         }
         None
     }
@@ -1075,13 +1093,18 @@ impl AreaLinks {
         None
     }
 
-    pub fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        self.records.release_all(owner, &self.items, &[]);
+    pub fn release(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        self.records.release_all(owner, &self.items, &[], sim_world);
     }
 
     #[cfg(not(test))]
-    pub(super) fn replace(self, owner: &dyn crate::world::game_hooks::GameWorld, keep: &[AreaEffectHandle]) {
-        self.records.release_all(owner, &self.items, keep);
+    pub(super) fn replace(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        keep: &[AreaEffectHandle],
+        sim_world: &mut crate::World,
+    ) {
+        self.records.release_all(owner, &self.items, keep, sim_world);
     }
 }
 
@@ -1383,15 +1406,21 @@ mod tests {
         }
         impl OutputSink for Probe {
             fn deliver(&self, batch: OutputBatch<'_>) {
+                self.store.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
                 assert_eq!(batch.into_records().len(), 1);
                 self.callbacks.fetch_add(1, Ordering::SeqCst);
-                self.store.inspect(|w| {
-                    assert_eq!(w.units().holders(self.key), Some(3));
-                    w.area_effects.effects.read(self.first.raw(), |effect| {
-                        assert_eq!(effect.count.mReferenceCount, 0);
-                        assert!(effect.fields.mUnit.is_some());
-                    });
-                });
+                {
+                    let w = &mut *sim_world;
+                    {
+                        assert_eq!(w.units().holders(self.key), Some(3));
+                        w.area_effects.effects.read(self.first.raw(), |effect| {
+                            assert_eq!(effect.count.mReferenceCount, 0);
+                            assert!(effect.fields.mUnit.is_some());
+                        });
+                    }
+                };
             }
         }
         for queued in [false, true] {
@@ -1421,7 +1450,8 @@ mod tests {
                 edits: Default::default(),
                 callbacks: Default::default(),
             };
-            records.release_all(&owner, &items, &[]);
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| records.release_all(&owner, &items, &[], sim_world));
             assert_eq!(owner.callbacks.load(Ordering::SeqCst), usize::from(queued));
             assert_eq!(owner.edits.load(Ordering::SeqCst), 1 + usize::from(queued));
             owner.store.inspect(|w| {
@@ -1599,7 +1629,7 @@ mod tests {
             assert!(w.area_effects.dump_in(w, healing).contains("#00000123"));
         });
         let links = session.update(|w| AreaLinks::clear_unit(w, unit, UnitEffectList::Generated)).unwrap();
-        links.release(session);
+        session.update(|sim_world| links.release(session, sim_world));
         session.update(|w| {
             assert!(w.area_effects.effects.objects.is_empty());
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
@@ -1710,7 +1740,7 @@ mod tests {
         use crate::world::outputs::Output;
         let replacement = make(&mut world, ae::EE_AREA_EFFECT_MORALE, 2);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        graphic.show(owner);
+        owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
             graphic_effect: 7,
             place: EffectPlace::Unit { unit: unit.as_handle(), keeps_unit: false, tag_point: 0, goal_index: 0 },

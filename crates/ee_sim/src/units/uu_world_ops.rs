@@ -51,25 +51,33 @@ pub trait Records {
 
 /// Simulation operations used by the live world and the order-checking tests.
 pub trait UuOps {
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R;
-    fn add_build_target(&mut self, unit: u64, piece: u64);
-    fn clear_goals(&mut self, unit: u64);
-    fn start_idle(&mut self, unit: u64);
-    fn action_changed(&mut self, unit: u64);
-    fn kill(&mut self, unit: u64);
-    fn player_kill(&mut self, unit: u64);
-    fn step_aside(&mut self, movement: super::uu_world::SiteMove);
-    fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
-    fn set_hit_points(&mut self, unit: u64, amount: i32);
-    fn add_unseen(&mut self, unit: u64);
-    fn pay(&mut self, class: u64, player: u64);
-    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>);
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R, sim_world: &crate::World) -> R;
+    fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World);
+    fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn start_idle(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn kill(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn player_kill(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn step_aside(&mut self, movement: super::uu_world::SiteMove, sim_world: &mut crate::World);
+    fn create_unit(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        foundation: bool,
+        sim_world: &mut crate::World,
+    ) -> u64;
+    fn set_hit_points(&mut self, unit: u64, amount: i32, sim_world: &mut crate::World);
+    fn add_unseen(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn pay(&mut self, class: u64, player: u64, sim_world: &mut crate::World);
+    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World);
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
         super::uu_note::event(stream, words);
     }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
-    fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32) -> u64;
+    fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32, sim_world: &mut crate::World) -> u64;
 }
 
 /// Capture both IDs while the group's live slot is still borrowed.
@@ -83,12 +91,12 @@ pub(super) fn build_target_note(
 }
 
 /// the goals cleared and the idle action restarted, with its UUTL note
-pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
-    let (a, stream) = h.read(|r| (r.unit_id(unit), r.utility_stream()));
+pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    let (a, stream) = h.read(|r| (r.unit_id(unit), r.utility_stream()), sim_world);
     h.note_event(stream, [a, 0, EVENT_RESTART]);
-    h.clear_goals(unit);
-    h.start_idle(unit);
-    h.action_changed(unit);
+    h.clear_goals(unit, sim_world);
+    h.start_idle(unit, sim_world);
+    h.action_changed(unit, sim_world);
 }
 
 /// The resource check is last and only runs on removable ambient units.
@@ -100,19 +108,20 @@ pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: u64) -> Op
 }
 
 /// Complete removal after the borrowed scan has emptied the unit.
-pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64) {
-    h.kill(unit);
-    h.player_kill(unit);
+pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64, sim_world: &mut crate::World) {
+    h.kill(unit, sim_world);
+    h.player_kill(unit, sim_world);
 }
 
 pub(super) fn step_aside(
     h: &mut impl UuOps,
     movement: super::uu_world::SiteMove,
     stream: Option<super::notes::NoteStream<128>>,
+    sim_world: &mut crate::World,
 ) {
     let [x, y] = movement.at;
     h.note_event(stream, [movement.id, x, y]);
-    h.step_aside(movement);
+    h.step_aside(movement, sim_world);
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
@@ -143,27 +152,28 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
     y: i32,
     corner: i32,
     placement: &mut crate::units::uu_world::WallPlacement<'_>,
+    sim_world: &mut crate::World,
 ) -> u64 {
     use crate::units::uu_world::WallPlacement;
     let foundation = matches!(placement, WallPlacement::Foundation);
-    let piece = h.create_unit(class, player, x, y, foundation);
-    let complex = h.shape_new_wall(piece, [x, y], corner);
+    let piece = h.create_unit(class, player, x, y, foundation, sim_world);
+    let complex = h.shape_new_wall(piece, [x, y], corner, sim_world);
     match placement {
         WallPlacement::Foundation => {
-            h.set_hit_points(piece, 1);
+            h.set_hit_points(piece, 1, sim_world);
             // (the original calls RTSTile::GetVisibility out of line through a helper level, 0x2035cf)
-            if h.read(|r| r.tile_visibility(piece, player) > 0 && r.tile_visibility(piece, player) <= 1) {
-                h.add_unseen(piece);
+            if h.read(|r| r.tile_visibility(piece, player) > 0 && r.tile_visibility(piece, player) <= 1, sim_world) {
+                h.add_unseen(piece, sim_world);
             }
-            h.pay(class, player);
+            h.pay(class, player, sim_world);
         }
         WallPlacement::Complete(complete) => {
-            let maximum = h.read(|r| r.max_hit_points(piece));
-            h.set_hit_points(piece, maximum);
-            complete(complex);
+            let maximum = h.read(|r| r.max_hit_points(piece), sim_world);
+            h.set_hit_points(piece, maximum, sim_world);
+            complete(complex, sim_world);
         }
     }
-    h.finish_wall(complex, (!foundation).then_some(player));
+    h.finish_wall(complex, (!foundation).then_some(player), sim_world);
     piece
 }
 
@@ -180,16 +190,19 @@ fn scaled_rise(r: &mut (impl Records + ?Sized), wall: u64, z: f32) -> f32 {
 
 /// Gates have a fixed rise. All other frames resolve from the installed geometry
 /// table, so no renderer callback separates the frame from its transform.
-pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
-    h.read(|r| {
-        let z = if r.category(wall) == CATEGORY_GATE {
-            GATE_RISE_Z
-        } else {
-            let top = r.box_top(wall);
-            r.apply(wall, top)[2]
-        };
-        scaled_rise(r, wall, z)
-    })
+pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64, sim_world: &crate::World) -> f32 {
+    h.read(
+        |r| {
+            let z = if r.category(wall) == CATEGORY_GATE {
+                GATE_RISE_Z
+            } else {
+                let top = r.box_top(wall);
+                r.apply(wall, top)[2]
+            };
+            scaled_rise(r, wall, z)
+        },
+        sim_world,
+    )
 }
 
 /// Transform a dead unit's model top when available, otherwise return its position.

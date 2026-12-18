@@ -66,13 +66,14 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
-    fn other_continent(&mut self, unit: u64, target: u64) -> bool {
+    fn other_continent(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         {
             crate::units::cu_world::is_on_other_continent_than(
                 &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
+                sim_world,
             )
         }
         #[cfg(test)]
@@ -81,10 +82,10 @@ pub trait WorldHost: QueryHost {
             false
         }
     }
-    fn obstruction(&mut self, unit: u64, target: u64) -> Option<Obstruction> {
+    fn obstruction(&mut self, unit: u64, target: u64, sim_world: &crate::World) -> Option<Obstruction> {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::obstruction(self.action_session(), unit, target)
+            crate::combat::cg_world::obstruction(self.action_session(), unit, target, sim_world)
         }
         #[cfg(test)]
         {
@@ -92,10 +93,10 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected obstruction")
         }
     }
-    fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
+    fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::wall_spot(self.action_session(), unit, target, point)
+            crate::combat::cg_world::wall_spot(self.action_session(), unit, target, point, sim_world)
         }
         #[cfg(test)]
         {
@@ -103,13 +104,14 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected wall_spot")
         }
     }
-    fn retarget_nearby(&mut self, unit: u64, target: u64) {
+    fn retarget_nearby(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
             crate::units::uu_body::find_new_target_near_old(
                 &mut crate::units::uu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
+                sim_world,
             );
         }
         #[cfg(test)]
@@ -123,10 +125,10 @@ pub trait WorldHost: QueryHost {
         let _ = (unit, target, range, point);
         panic!("unexpected firing_ring")
     }
-    fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
+    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::goal_location(self.action_session(), goal)
+            crate::combat::cg_context::goal_location(self.action_session(), goal, sim_world)
         }
         #[cfg(test)]
         {
@@ -177,6 +179,7 @@ pub trait WorldHost: QueryHost {
         _tile: [i32; 2],
         _radius: f32,
         _friendly: bool,
+        _sim_world: &crate::World,
     ) {
     }
 }
@@ -230,14 +233,16 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         tile: [i32; 2],
         radius: f32,
         friendly: bool,
+        sim_world: &crate::World,
     ) {
         // The attack's first record read bound the trace to its session. Take the
         // post-hit snapshot only when recording, then release the world before CBXA.
         if let Some(owner) = self.trace.as_ref().and_then(|trace| trace.recording()) {
-            let snapshot = self.read_records(|w| super::world_views::AreaSnapshot::read(w, unit, target, victims));
+            let snapshot =
+                self.read_records(|w| super::world_views::AreaSnapshot::read(w, unit, target, victims), sim_world);
             snapshot.commit(owner, tile, radius, friendly);
         } else {
-            self.host.capture_area(unit, target, victims, tile, radius, friendly);
+            self.host.capture_area(unit, target, victims, tile, radius, friendly, sim_world);
         }
     }
 }
@@ -388,8 +393,8 @@ impl AttackTiles {
         }
     }
     #[cfg(test)]
-    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
-        Self { from: tile(h, unit), to: tile(h, target), size: h.tile_size(target), range: h.range(unit) }
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64, sim_world: &mut crate::World) -> Self {
+        Self { from: tile(h, unit), to: tile(h, target), size: h.tile_size(sim_world, target), range: h.range(unit) }
     }
 }
 
@@ -416,8 +421,8 @@ pub(super) fn on_tile_bordering(world: &crate::World, unit: u64, target: u64) ->
 }
 
 #[cfg(test)]
-pub fn on_tile_bordering(h: &mut impl WorldHost, unit: u64, target: u64) -> bool {
-    bordering_tiles(AttackTiles::recorded(h, unit, target), |edge| h.corner_blocked(edge))
+pub fn on_tile_bordering(h: &mut impl WorldHost, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
+    bordering_tiles(AttackTiles::recorded(h, unit, target, sim_world), |edge| h.corner_blocked(edge))
 }
 
 fn bordering_tiles(tiles: AttackTiles, mut corner_blocked: impl FnMut([i32; 4]) -> bool) -> bool {
@@ -512,25 +517,25 @@ impl Approach {
     }
 
     #[cfg(test)]
-    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
-        let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target);
-        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
-            range = h.heal_range(unit);
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64, sim_world: &mut crate::World) -> Self {
+        let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target, sim_world);
+        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
+            range = h.heal_range(sim_world, unit);
         }
         let range = Self::squared_range(range);
         if size > 1 {
             to = h.footprint_tile(target);
         }
-        if h.class_max_velocity(unit) == 0.
+        if h.class_max_velocity(sim_world, unit) == 0.
             || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
-            || h.distance_squared(target) <= range
+            || h.distance_squared(sim_world, target) <= range
         {
             return Self::InRange;
         }
         if h.has_container(unit) || h.has_container(target) {
             return Self::Contained;
         }
-        Self::search(from, to, range, h.line_of_sight(unit), 0, h.map_size())
+        Self::search(from, to, range, h.line_of_sight(sim_world, unit), 0, h.map_size())
     }
     fn squared_range(range: f32) -> f32 {
         let squared = range * range;
@@ -616,9 +621,13 @@ pub(super) struct AttackSearch {
 
 #[cfg(not(test))]
 impl AttackSearch {
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) -> AttackRoute {
+    pub(super) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> AttackRoute {
         let Self { unit, target, path, range, modifier } = self;
-        let first = modifier.search(owner, |plan| {
+        let first = modifier.search(owner, sim_world, |plan, sim_world| {
             crate::astar::pm_entry::find_path_visited(
                 owner,
                 unit,
@@ -630,6 +639,7 @@ impl AttackSearch {
                 path.limit,
                 Some(plan),
                 false,
+                sim_world,
             )
             .0
             .first()
@@ -682,11 +692,16 @@ impl AttackRoute {
 }
 
 #[cfg(test)]
-pub fn attack_reachable(h: &mut impl WorldHost, unit: u64, target: u64) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
+pub fn attack_reachable(
+    h: &mut impl WorldHost,
+    unit: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> (bool, Option<(i32, i32)>) {
+    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target, sim_world) {
         return (false, None);
     }
-    let approach = Approach::recorded(h, unit, target);
+    let approach = Approach::recorded(h, unit, target, sim_world);
     resolve_approach(h, unit, target, approach)
 }
 
@@ -871,127 +886,149 @@ impl ShotTrigger {
 
     /// Resolve the animation, timer writes and firing mode on either side of
     /// each physics draw. The tags belong to the animation at entry.
-    fn timing(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, Option<ShotLaunch>) {
+    fn timing(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> (i32, Option<ShotLaunch>) {
         use crate::units::{cu_world::Reload, step::UnitStep};
         use crate::world::game_hooks::DrawStep::{Done, Wait};
         let mut trigger = Some(self);
         let mut frame = 0;
         let mut launch = None;
-        let result = owner.draw_phase(|world, resumed: Option<(Reload, f32)>| {
-            let mut step = UnitStep::for_tick(world, unit);
-            let mut pending = match resumed {
-                Some((reload, value)) => reload.sampled(value).commit(&mut step),
-                None => {
-                    let (current, start) = trigger.take().expect("one shot start").prepare(&mut step);
-                    frame = current;
-                    match start {
-                        ShotStart::MissingClass => None,
-                        ShotStart::Reload(draw) => Some(draw),
-                        ShotStart::Stored { class } => {
-                            launch = Some(ShotLaunch { class, tags: None });
-                            None
-                        }
-                        ShotStart::Fire { class, tags, draw } => {
-                            launch = Some(ShotLaunch { class, tags: Some(tags) });
-                            draw
+        let result = owner.draw_phase(
+            |world, resumed: Option<(Reload, f32)>| {
+                let mut step = UnitStep::for_tick(world, unit);
+                let mut pending = match resumed {
+                    Some((reload, value)) => reload.sampled(value).commit(&mut step),
+                    None => {
+                        let (current, start) = trigger.take().expect("one shot start").prepare(&mut step);
+                        frame = current;
+                        match start {
+                            ShotStart::MissingClass => None,
+                            ShotStart::Reload(draw) => Some(draw),
+                            ShotStart::Stored { class } => {
+                                launch = Some(ShotLaunch { class, tags: None });
+                                None
+                            }
+                            ShotStart::Fire { class, tags, draw } => {
+                                launch = Some(ShotLaunch { class, tags: Some(tags) });
+                                draw
+                            }
                         }
                     }
+                };
+                while let Some(reload) = pending {
+                    match step.world.try_gameplay_draw() {
+                        Ok(draw) => pending = reload.sampled(draw).commit(&mut step),
+                        Err(wait) => return Wait(reload, wait),
+                    }
                 }
-            };
-            while let Some(reload) = pending {
-                match step.world.try_gameplay_draw() {
-                    Ok(draw) => pending = reload.sampled(draw).commit(&mut step),
-                    Err(wait) => return Wait(reload, wait),
-                }
-            }
-            Done(launch.take())
-        });
+                Done(launch.take())
+            },
+            sim_world,
+        );
         (frame, result)
     }
 
     #[cfg(not(test))]
-    pub(crate) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-        let (frame, launch) = self.timing(owner, unit);
+    pub(crate) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> i32 {
+        let (frame, launch) = self.timing(owner, unit, sim_world);
         if let Some(ShotLaunch { class, tags }) = launch {
-            super::cg_context::with_stored_query_for(owner, unit, class, |host| fire_shot(host, unit, tags));
+            super::cg_context::with_stored_query_for(owner, unit, class, |host| fire_shot(host, unit, tags, sim_world));
         }
         frame
     }
 }
 
 pub(crate) trait ShotHost: WorldHost {
-    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
-    fn launch_stored(&mut self, unit: u64);
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind, sim_world: &mut crate::World) -> HitResult;
+    fn launch_stored(&mut self, unit: u64, sim_world: &mut crate::World);
 
-    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool);
-    fn idle(&mut self, unit: u64);
-    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan);
-    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>);
+    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool, sim_world: &mut crate::World);
+    fn idle(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn aim(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3], ShotPlan);
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>, sim_world: &mut crate::World);
 }
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
-    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
-        super::damage::apply_hit(self, unit, target, kind)
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind, sim_world: &mut crate::World) -> HitResult {
+        super::damage::apply_hit(self, unit, target, kind, sim_world)
     }
-    fn launch_stored(&mut self, unit: u64) {
+    fn launch_stored(&mut self, unit: u64, sim_world: &mut crate::World) {
         crate::units::ucs_shots::launch_stored(
             &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
             self.combat_class(),
             unit,
+            sim_world,
         );
     }
-    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
+    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool, sim_world: &mut crate::World) {
         let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
         if turret {
-            crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
+            crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point, sim_world);
         } else {
-            crate::units::uc_create::launch_shot(game, self.combat_class(), unit, target, point, 0);
+            crate::units::uc_create::launch_shot(game, self.combat_class(), unit, target, point, 0, sim_world);
         }
     }
-    fn idle(&mut self, unit: u64) {
+    fn idle(&mut self, unit: u64, sim_world: &mut crate::World) {
         const ACTION_IDLE: i64 = 5000;
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
             ACTION_IDLE,
+            sim_world,
         );
     }
 
-    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan) {
+    fn aim(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3], ShotPlan) {
         let class = self.combat_class();
-        super::leaves::DropPlan::aim(self, unit, 0, |w| {
-            let class = super::cg_view::shot_class(w, class);
-            let record = super::store::unit_of_in(w, unit).unwrap_or_default();
-            let check_line = !class.projectile
-                && super::store::stats_of_in(w, record.stats)
-                    .is_some_and(|stats| f32::from_bits(stats.range) > 1. && stats.can_fire_over_walls == 0);
-            let special = class.projectile
-                && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack)
-                    .unwrap_or_default();
-            let unit_type = record.unit_type.unwrap_or(u32::MAX);
-            let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
-                let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
-                model.graphics.turret_count(model.handle) != 0
-            };
-            ShotPlan { class, check_line, unit_type, special, turret }
-        })
+        super::leaves::DropPlan::aim(
+            self,
+            unit,
+            0,
+            |w| {
+                let class = super::cg_view::shot_class(w, class);
+                let record = super::store::unit_of_in(w, unit).unwrap_or_default();
+                let check_line = !class.projectile
+                    && super::store::stats_of_in(w, record.stats)
+                        .is_some_and(|stats| f32::from_bits(stats.range) > 1. && stats.can_fire_over_walls == 0);
+                let special = class.projectile
+                    && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack)
+                        .unwrap_or_default();
+                let unit_type = record.unit_type.unwrap_or(u32::MAX);
+                let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                    let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
+                    model.graphics.turret_count(model.handle) != 0
+                };
+                ShotPlan { class, check_line, unit_type, special, turret }
+            },
+            sim_world,
+        )
     }
 
-    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>) {
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>, sim_world: &mut crate::World) {
         use super::capture_units::game::ActionSample;
         use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
-            let sample = self.action_session().update(|world| {
+            let sample = {
+                let world = &mut *sim_world;
                 let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                 if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
                     ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
                 } else {
                     None
                 }
-            });
+            };
             if let Some(sample) = sample {
                 sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
             }
@@ -1050,48 +1087,48 @@ impl ShotEvent {
 /// the line to it (a friendly blocker only sparks, open ground sparks), a projectile is launched (from the turrets
 /// when the model has them), a capital ship's special attack hits from its last tag point; then the muzzle flash and
 /// shot effects, the ammunition and the next weapon tag point.
-fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
+fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>, sim_world: &mut crate::World) {
     let Some(count) = tags else {
-        h.launch_stored(unit);
-        h.emit(unit, std::iter::once(ShotEvent::Finish(None)));
+        h.launch_stored(unit, sim_world);
+        h.emit(unit, std::iter::once(ShotEvent::Finish(None)), sim_world);
         return;
     };
     let mut done = false;
     let mut impact = None;
-    let (mut target, point, ShotPlan { class, check_line, unit_type, special, turret }) = h.aim(unit);
+    let (mut target, point, ShotPlan { class, check_line, unit_type, special, turret }) = h.aim(unit, sim_world);
     if !class.projectile {
-        let obstacle = if check_line && target != 0 { h.obstruction(unit, target) } else { None };
+        let obstacle = if check_line && target != 0 { h.obstruction(unit, target, sim_world) } else { None };
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
-                if h.apply_hit(unit, blocker, HitKind::Obstacle) == HitResult::Friendly {
+                if h.apply_hit(unit, blocker, HitKind::Obstacle, sim_world) == HitResult::Friendly {
                     impact = Some(ShotEvent::Impact(Obstruction::Unit(blocker)));
                 }
             }
             Some(terrain @ Obstruction::Terrain(_)) => impact = Some(ShotEvent::Impact(terrain)),
             None => {
-                h.apply_hit(unit, target, HitKind::Direct);
+                h.apply_hit(unit, target, HitKind::Direct, sim_world);
             }
         }
     } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
-        h.launch(unit, target, point, turret);
+        h.launch(unit, target, point, turret, sim_world);
     } else if special {
         if capital(unit_type) {
-            h.emit(unit, std::iter::once(ShotEvent::Special { target }));
-            if h.apply_hit(unit, target, HitKind::CapitalSpecial) == HitResult::Idle {
-                h.idle(unit);
+            h.emit(unit, std::iter::once(ShotEvent::Special { target }), sim_world);
+            if h.apply_hit(unit, target, HitKind::CapitalSpecial, sim_world) == HitResult::Idle {
+                h.idle(unit, sim_world);
             }
         } else {
-            h.launch(unit, target, point, false);
+            h.launch(unit, target, point, false, sim_world);
         }
         done = true;
     } else {
-        h.apply_hit(unit, target, HitKind::Direct);
+        h.apply_hit(unit, target, HitKind::Direct, sim_world);
     }
     let flash = (count != 0 && class.muzzle_flash).then_some(ShotEvent::Muzzle);
     let trail = (count != 0 && class.shot_effect && !done).then_some(ShotEvent::Trail { target, point });
     let finish = ShotEvent::Finish(Some(ShotEnd { tags: count, uses_ammunition: class.ammunition }));
-    h.emit(unit, [impact, flash, trail, Some(finish)].into_iter().flatten());
+    h.emit(unit, [impact, flash, trail, Some(finish)].into_iter().flatten(), sim_world);
 }
 
 // ---- Query host
@@ -1115,8 +1152,8 @@ impl QueryHost for EeCombatWorldHost<'_> {
         self.query.world_owner()
     }
     #[cfg(test)]
-    fn complex_unit(&mut self, object: u64) -> u64 {
-        self.query.complex_unit(object)
+    fn complex_unit(&mut self, object: u64, sim_world: &crate::World) -> u64 {
+        self.query.complex_unit(object, sim_world)
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -1127,8 +1164,8 @@ impl QueryHost for EeCombatWorldHost<'_> {
         self.query.goal_target(object)
     }
     #[cfg(test)]
-    fn unit_player(&mut self, object: u64) -> u64 {
-        self.query.unit_player(object)
+    fn unit_player(&mut self, object: u64, sim_world: &crate::World) -> u64 {
+        self.query.unit_player(object, sim_world)
     }
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {

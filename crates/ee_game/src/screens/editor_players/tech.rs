@@ -50,17 +50,24 @@ impl Request {
         [self.filter as i32, self.player as i32, 0, 0]
     }
     #[cfg(not(test))]
-    pub fn run(self) -> Lists {
+    pub fn run(self, sim_world: &ee_sim::World) -> Lists {
         if let Some(lists) = self.rebuild {
-            return live::rebuild(self.owner, lists.map(|list| list.ids.to_vec()), self.filter, self.by_epoch);
+            return live::rebuild(
+                self.owner,
+                lists.map(|list| list.ids.to_vec()),
+                self.filter,
+                self.by_epoch,
+                sim_world,
+            );
         }
         let mut result = Lists::default();
         crate::screens::editor_world::host(
+            crate::sim_world::WorldScope::outputs(sim_world),
             super::EE_SCREENS_SEPL_OP_FILL_TECHS,
             &mut self.query(),
             &mut [0.0; 4],
             |_, _| {
-                result = live::fill(self.owner, self.filter, self.player, self.by_epoch);
+                result = live::fill(self.owner, self.filter, self.player, self.by_epoch, sim_world);
                 0
             },
         );
@@ -149,14 +156,16 @@ pub(crate) mod live {
     }
 
     pub fn rebuild(
-        owner: &crate::sim_world::WorldCell,
+        _owner: &crate::sim_world::WorldCell,
         input: [Vec<i32>; 2],
         filter: TechFilter,
         by_epoch: bool,
+        sim_world: &ee_sim::World,
     ) -> Lists {
         // Resolve both lists against the same database. String lookups can
         // enter the UI, so keep only numeric sort and label inputs here.
-        let rows = owner.inspect(std::panic::Location::caller(), |world| {
+        let rows = {
+            let world = &*sim_world;
             let store = world.tech();
             input
                 .iter()
@@ -177,7 +186,7 @@ pub(crate) mod live {
                     (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.mID), name_id })
                 })
                 .collect::<std::collections::BTreeMap<_, _>>()
-        });
+        };
         let name = |id| crate::screens::hud_direct::resource_string(rows[&id].name_id).unwrap_or_default();
         input.map(|mut ids| {
             sort_techs(&mut ids, &|t| Key { epoch: rows[&t].sort_epoch, name: name(t).to_vec() }, by_epoch);
@@ -198,46 +207,55 @@ pub(crate) mod live {
         })
     }
 
-    pub fn fill(owner: &crate::sim_world::WorldCell, filter: TechFilter, player: u32, by_epoch: bool) -> Lists {
-        let ids = editor_seplx::visible_techs(filter, player);
-        rebuild(owner, ids, filter, by_epoch)
+    pub fn fill(
+        owner: &crate::sim_world::WorldCell,
+        filter: TechFilter,
+        player: u32,
+        by_epoch: bool,
+        sim_world: &ee_sim::World,
+    ) -> Lists {
+        let ids = editor_seplx::visible_techs(filter, player, sim_world);
+        rebuild(owner, ids, filter, by_epoch, sim_world)
     }
 
-    pub fn marks(list: &TechList, side: Side, player: u32) -> Vec<usize> {
+    pub fn marks(list: &TechList, side: Side, player: u32, sim_world: &ee_sim::World) -> Vec<usize> {
         if list.selected.is_none() {
             return Vec::new();
         }
-        let tree = tech::sh_player_tree(player);
+        let tree = tech::sh_player_tree(player, sim_world);
         list.marks(|t, s| {
             let (t, s) = (i64::from(t), i64::from(s));
             match side {
-                Side::Enabled => tree::sh_tree_depends(tree, t, s) != 0,
-                Side::Disabled => tree::sh_tree_depends(tree, s, tech::sh_tree_data_id(tree, t)) != 0,
+                Side::Enabled => tree::sh_tree_depends(tree, t, s, sim_world) != 0,
+                Side::Disabled => {
+                    tree::sh_tree_depends(tree, s, tech::sh_tree_data_id(tree, t, sim_world), sim_world) != 0
+                }
             }
         })
     }
 
     /// The action mutates the world's technology tree and can re-enter the editor via MarkChanged.
     /// Only hold a form lock when reading or publishing the two lists.
-    pub fn transfer(shell: usize, side: Side, range: std::ops::RangeInclusive<usize>) {
+    pub fn transfer(shell: usize, side: Side, range: std::ops::RangeInclusive<usize>, sim_world: &mut ee_sim::World) {
         let Some((lists, player, filter, by_epoch)) = form::technologies(shell) else { return };
         let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
-        let tree = tech::sh_player_tree(player);
+        let tree = tech::sh_player_tree(player, sim_world);
         let disable = side == Side::Enabled;
         let mut reached = false;
         for &id in moving {
-            tree::sh_tree_set_obsoleted(tree, i64::from(id), disable);
-            reached |= tree::sh_tree_epoch_reached(tree, i64::from(id));
+            tree::sh_tree_set_obsoleted(owner, tree, i64::from(id), disable, sim_world);
+            reached |= tree::sh_tree_epoch_reached(tree, i64::from(id), sim_world);
         }
         if reached {
-            crate::screens::ui15a_direct::sh_tree_mark_player(tree);
+            crate::screens::ui15a_direct::sh_tree_mark_player(tree, sim_world);
         }
-        let next = source.neighbor(range, |id| (tree::sh_tree_obsoleted(tree, i64::from(id)) != 0) != disable);
+        let next =
+            source.neighbor(range, |id| (tree::sh_tree_obsoleted(tree, i64::from(id), sim_world) != 0) != disable);
         let other = side.other() as usize;
         let saved = lists[other].selected_id();
-        let mut rebuilt = fill(owner, filter, player + 1, by_epoch);
+        let mut rebuilt = fill(owner, filter, player + 1, by_epoch, sim_world);
         rebuilt[side as usize].restore(next);
         rebuilt[other].restore(saved);
         form::update_model(shell, |state| state.tech_lists = rebuilt);

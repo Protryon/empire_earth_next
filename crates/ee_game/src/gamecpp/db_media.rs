@@ -182,9 +182,9 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
 }
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
-fn print(file: FileHandle, text: &[u8]) {
+fn print(file: FileHandle, text: &[u8], sim_world: &mut ee_sim::World) {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    super::fwrite_bytes(file, &text[..end]);
+    super::fwrite_bytes(file, &text[..end], sim_world);
 }
 
 fn use_count(usage: &MediaUse) -> u32 {
@@ -510,8 +510,8 @@ pub fn terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-pub fn terrain_dump(file: FileHandle) {
-    print(file, b"\n\n**********Terrain Table*********\n\n");
+pub fn terrain_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
+    print(file, b"\n\n**********Terrain Table*********\n\n", sim_world);
     let count = terrains().len() as u32;
     for i in 0..count {
         let Some(t) = terrain_get(i as i32) else {
@@ -527,7 +527,7 @@ pub fn terrain_dump(file: FileHandle) {
             })
         });
         if let Some(line) = line {
-            print(file, &line);
+            print(file, &line, sim_world);
         }
     }
 }
@@ -633,11 +633,11 @@ fn texture_file(terrain: &EeGameTerrain, n: i32) -> String {
 
 /// The terrain list shows the first unit button for ambient-only terrain, otherwise texture 1.
 #[cfg_attr(test, allow(dead_code))] // (the editor's calls)
-pub(crate) fn terrain_preview_name(t: TerrainIndex) -> Option<String> {
-    with_terrain(t, preview_name)
+pub(crate) fn terrain_preview_name(t: TerrainIndex, sim_world: &ee_sim::World) -> Option<String> {
+    with_terrain(t, |terrain| preview_name(terrain, sim_world))
 }
 
-fn preview_name(terrain: &EeGameTerrain) -> Option<String> {
+fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<String> {
     // The shipped database uses Windows paths even on Unix. The PNG pack uses lowercase stems.
     let stem = |name: &str| {
         let file = name.rsplit(['\\', '/']).next()?;
@@ -647,11 +647,11 @@ fn preview_name(terrain: &EeGameTerrain) -> Option<String> {
         return stem(&texture_file(terrain, 1));
     }
     let first = terrain.members.mUnitClasses[0];
-    let class = crate::tech_tree::objects::class_at(i64::from(first));
+    let class = crate::tech_tree::objects::class_at(i64::from(first), sim_world);
     if class == 0 {
         return None;
     }
-    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton).raw();
+    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton, sim_world).raw();
     if button == 0 {
         return None;
     }
@@ -784,15 +784,15 @@ pub fn button_unload() {
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-pub fn button_dump(file: FileHandle) {
-    print(file, b"\n\n**********Button Database Table*********\n\n");
+pub fn button_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
+    print(file, b"\n\n**********Button Database Table*********\n\n", sim_world);
     for row in buttons().snapshot() {
         let count = row.count() as i32;
         if count != 0 {
             let mut line = b"\t".to_vec();
             line.extend(row.name().to_bytes());
             line.extend(format!(" (filename) has a media count of {count}\n").bytes());
-            print(file, &line);
+            print(file, &line, sim_world);
         }
     }
 }
@@ -1111,7 +1111,7 @@ mod tests {
         copy_name(&mut m.mTextureName, &EeDataName(br"textures\BaseGrass_1.sst".to_vec()));
         let t = publish(terrain);
         assert_eq!(with_published(t, |o| o.fields.mColorType), -1);
-        assert_eq!(with_published(t, preview_name).as_deref(), Some("basegrass_1_1"));
+        assert_eq!(with_published(t, |t| preview_name(t, &ee_sim::World::new())).as_deref(), Some("basegrass_1_1"));
         terrain_delete(t);
     }
 

@@ -43,13 +43,13 @@ pub trait StackHost {
     #[cfg(test)]
     fn form_id(&self, form: Form) -> u32;
     /// The virtual `Open()`.
-    fn open(&mut self, form: Form);
+    fn open(&mut self, form: Form, sim_world: &mut ee_sim::World);
     /// The virtual `Close()`.
-    fn close(&mut self, form: Form);
+    fn close(&mut self, form: Form, sim_world: &mut ee_sim::World);
     /// The virtual `Activate()`.
-    fn activate(&mut self, form: Form);
+    fn activate(&mut self, form: Form, sim_world: &mut ee_sim::World);
     /// The virtual `Deactivate()`.
-    fn deactivate(&mut self, form: Form);
+    fn deactivate(&mut self, form: Form, sim_world: &mut ee_sim::World);
     /// The virtual `RelayoutForm(rect)`.
     #[cfg(test)]
     fn relayout(&mut self, form: Form, rect: UiRect);
@@ -71,7 +71,7 @@ fn on_stack(h: &impl StackHost, form: Form) -> bool {
 
 /// `AddClippedForms(index)`: every stacked form below the visible form `index` that only that form covers (no
 /// form between them covers it) is made visible again, in stack order.
-pub(crate) fn add_clipped_forms(h: &mut impl StackHost, index: usize) {
+pub(crate) fn add_clipped_forms(h: &mut impl StackHost, index: usize, sim_world: &mut ee_sim::World) {
     let target = h.visible(index);
     let mut forms = Vec::new();
     let mut i = 0;
@@ -93,13 +93,13 @@ pub(crate) fn add_clipped_forms(h: &mut impl StackHost, index: usize) {
         i += 1;
     }
     for form in forms {
-        add_to_visible_forms(h, form);
+        add_to_visible_forms(h, form, sim_world);
     }
 }
 
 /// `AddToVisibleForms(form)`: a stacked form is inserted into the visible list at its stack position (and opened)
 /// unless already there; returns the index. A form not on the stack is not added (the index reached is returned).
-pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form) -> usize {
+pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form, sim_world: &mut ee_sim::World) -> usize {
     let mut index = 0;
     // the C++ compared the empty list's back() here (a read before its start); an empty list never holds the form
     if !(h.visible_len() == 0 && stack_top(h) == Some(form)) {
@@ -109,7 +109,7 @@ pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form) -> usize 
             if h.stack(i) == form {
                 if visible_here != Some(form) {
                     h.visible_insert(index, form);
-                    h.open(form);
+                    h.open(form, sim_world);
                 }
                 return index;
             }
@@ -129,19 +129,19 @@ pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form) -> usize 
     }
     index = h.visible_len();
     h.visible_push(form);
-    h.open(form);
+    h.open(form, sim_world);
     index
 }
 
 /// Close the first covering form above the index and each form it covers below.
-pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
+pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize, sim_world: &mut ee_sim::World) {
     let own = h.visible(index);
     let rect = h.rect(own);
     let mut i = index + 1;
     while i < h.visible_len() {
         let above = h.visible(i);
         if contains(&h.rect(above), &rect) {
-            h.close(above);
+            h.close(above, sim_world);
             h.visible_erase(i);
             break;
         }
@@ -152,7 +152,7 @@ pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
         i -= 1;
         let below = h.visible(i);
         if contains(&rect, &h.rect(below)) {
-            h.close(below);
+            h.close(below, sim_world);
             h.visible_erase(i);
         }
     }
@@ -160,74 +160,74 @@ pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
 
 /// `Pop`: closes the top form, shows the forms it covered again, dirties its area on the bottom visible form, and
 /// activates the form below.
-pub fn pop(h: &mut impl StackHost) {
+pub fn pop(h: &mut impl StackHost, sim_world: &mut ee_sim::World) {
     if let Some(form) = stack_top(h) {
-        h.deactivate(form);
-        h.close(form);
+        h.deactivate(form, sim_world);
+        h.close(form, sim_world);
         // the C++ indexed the visible list's last slot without checking it has one
         if h.visible_len() > 0 {
             let last = h.visible_len() - 1;
-            add_clipped_forms(h, last);
+            add_clipped_forms(h, last, sim_world);
         }
         h.stack_pop();
         h.visible_pop();
         if let Some(below) = stack_top(h) {
-            h.activate(below);
+            h.activate(below, sim_world);
         }
     }
 }
 
 /// `PopTo(form)`: pops until the form is on top, when it is on the stack.
-pub(crate) fn pop_to(h: &mut impl StackHost, form: Form) {
+pub(crate) fn pop_to(h: &mut impl StackHost, form: Form, sim_world: &mut ee_sim::World) {
     if on_stack(h, form) {
         while stack_top(h) != Some(form) {
-            pop(h);
+            pop(h, sim_world);
         }
     }
 }
 
 /// `Push(form)`: opens the form on top of the stack (unless it is already stacked), deactivating the old top.
-pub fn push(h: &mut impl StackHost, form: Form) {
+pub fn push(h: &mut impl StackHost, form: Form, sim_world: &mut ee_sim::World) {
     if on_stack(h, form) {
         return;
     }
     if let Some(top) = stack_top(h) {
-        h.deactivate(top);
+        h.deactivate(top, sim_world);
     }
     h.stack_push(form);
     h.visible_push(form);
-    h.open(form);
-    h.activate(form);
+    h.open(form, sim_world);
+    h.activate(form, sim_world);
     let last = h.visible_len() - 1;
-    remove_clipped_forms(h, last);
+    remove_clipped_forms(h, last, sim_world);
 }
 
 /// `SwapForm(form)`: replaces the top form with another (unless already stacked), showing again what the old one
 /// covered when the new one does not cover the old top.
-pub fn swap_form(h: &mut impl StackHost, form: Form) {
+pub fn swap_form(h: &mut impl StackHost, form: Form, sim_world: &mut ee_sim::World) {
     if on_stack(h, form) {
         return;
     }
     if let Some(old) = stack_top(h) {
-        h.deactivate(old);
-        h.close(old);
-        h.open(form);
-        h.activate(form);
+        h.deactivate(old, sim_world);
+        h.close(old, sim_world);
+        h.open(form, sim_world);
+        h.activate(form, sim_world);
         let last = h.visible_len() - 1;
         let top_visible = h.visible(last);
         if !contains(&h.rect(form), &h.rect(top_visible)) {
-            add_clipped_forms(h, last);
+            add_clipped_forms(h, last, sim_world);
         }
         h.stack_pop();
         h.visible_pop();
     } else {
-        h.open(form);
-        h.activate(form);
+        h.open(form, sim_world);
+        h.activate(form, sim_world);
     }
     h.stack_push(form);
     h.visible_push(form);
     let last = h.visible_len() - 1;
-    remove_clipped_forms(h, last);
+    remove_clipped_forms(h, last, sim_world);
 }
 
 /// Lay out every stacked form using inclusive window bounds.

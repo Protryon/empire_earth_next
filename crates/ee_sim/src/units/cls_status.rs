@@ -433,10 +433,14 @@ impl Recoil {
 
     /// Release World between steps so the first observer can change the
     /// second draw's seed. Stop if either delivery replaces this session.
-    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<DamageRoll> {
+    pub(crate) fn finish(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<DamageRoll> {
         let session = self.session.upgrade()?;
-        let direction = self.direction.or_else(|| owner.draw_after_delivery(&session))?;
-        let magnitude = owner.draw_after_delivery(&session)?;
+        let direction = self.direction.or_else(|| owner.draw_after_delivery(&session, sim_world))?;
+        let magnitude = owner.draw_after_delivery(&session, sim_world)?;
         Some(self.sample(direction, magnitude))
     }
 
@@ -472,41 +476,48 @@ impl DamageRoll {
 }
 
 /// Tracer impacts have no hit settlement phase.
-pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
+pub(crate) fn notify_damage(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    victim: crate::ids::UnitId,
+    sim_world: &mut crate::World,
+) {
     use crate::world::game_hooks::DrawStep::{Done, Wait};
     // A tracer has no hit-settlement outputs after recoil. Admit each
     // observed draw only after pending outputs and validate the session
     // before using the result. Keep quiet draws in the original borrow.
-    owner.draw_phase(|world, resume: Option<(Recoil, f32)>| {
-        let (mut recoil, direction) = match resume {
-            Some((recoil, draw)) => {
-                if let Some(direction) = recoil.direction {
-                    recoil.sample(direction, draw).apply_in(world);
-                    return Done(());
+    owner.draw_phase(
+        |world, resume: Option<(Recoil, f32)>| {
+            let (mut recoil, direction) = match resume {
+                Some((recoil, draw)) => {
+                    if let Some(direction) = recoil.direction {
+                        recoil.sample(direction, draw).apply_in(world);
+                        return Done(());
+                    }
+                    (recoil, draw)
                 }
-                (recoil, draw)
-            }
-            None => {
-                let Some(recoil) = world.units().get(victim).and_then(|u| Recoil::prepare(world, u)) else {
-                    return Done(());
-                };
-                match world.try_gameplay_draw() {
-                    Ok(draw) => (recoil, draw),
-                    Err(wait) => return Wait(recoil, wait),
+                None => {
+                    let Some(recoil) = world.units().get(victim).and_then(|u| Recoil::prepare(world, u)) else {
+                        return Done(());
+                    };
+                    match world.try_gameplay_draw() {
+                        Ok(draw) => (recoil, draw),
+                        Err(wait) => return Wait(recoil, wait),
+                    }
+                }
+            };
+            match world.try_gameplay_draw() {
+                Ok(magnitude) => {
+                    recoil.sample(direction, magnitude).apply_in(world);
+                    Done(())
+                }
+                Err(wait) => {
+                    recoil.direction = Some(direction);
+                    Wait(recoil, wait)
                 }
             }
-        };
-        match world.try_gameplay_draw() {
-            Ok(magnitude) => {
-                recoil.sample(direction, magnitude).apply_in(world);
-                Done(())
-            }
-            Err(wait) => {
-                recoil.direction = Some(direction);
-                Wait(recoil, wait)
-            }
-        }
-    });
+        },
+        sim_world,
+    );
 }
 
 #[cfg(test)]
@@ -911,7 +922,7 @@ mod tests {
                         None
                     };
                     owner.inspect(|w| assert_eq!(w.shared.random.seed(), 1));
-                    update.finish_step(owner, finished);
+                    owner.update(|sim_world| update.finish_step(owner, finished, sim_world));
                     if !is_beam && index == 3 {
                         assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
                         assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
@@ -953,7 +964,7 @@ mod tests {
                         panic!("missing projectile")
                     };
                     assert_eq!(tick.projectile.unwrap().hit(true).is_some(), index == 2);
-                    update.finish_step(owner, None);
+                    owner.update(|sim_world| update.finish_step(owner, None, sim_world));
                     while let Some(action) = update.advance(&mut store) {
                         assert_eq!(action, EffectAction::Release(11));
                     }
@@ -987,7 +998,7 @@ mod tests {
         let (world, complex, victim) = moving_space_unit();
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let id = crate::ids::ClassId::new(2);
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.update(|world| {
             assert_eq!(world.shared.random.seed(), 1_210_316_419);
             let unit = world.units_mut().get_mut(complex).unwrap();
@@ -995,12 +1006,12 @@ mod tests {
             unit.complex.mRoll = 0.0;
             world.class_mut(id).unwrap().fields.mDomains = 2;
         });
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.update(|world| {
             world.class_mut(id).unwrap().fields.mDomains = 8;
             world.units_mut().get_mut(complex).unwrap().unit.mHitPoints = 0;
         });
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|world| {
             assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
             assert_eq!(world.shared.random.seed(), 1_210_316_419);
@@ -1022,7 +1033,7 @@ mod tests {
             stream.set_seed(37);
         })));
         owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = 0.);
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         let mut expected = ee_base::random::LcgRandom { seed: 37, ..Default::default() };
         let delta = expected.generate() * (DamageRoll::MAX - DamageRoll::MIN) + DamageRoll::MIN;
         owner.inspect(|w| {
@@ -1043,16 +1054,20 @@ mod tests {
             for _ in 0..replace_at {
                 expected.next_in_series();
             }
-            let weak = Arc::downgrade(&store);
-            session.random.set_trace(Some(Arc::new(move |stream, seed| {
+
+            session.random.set_trace_in(move |stream, seed, world: &mut crate::World| {
                 if seed == expected.seed {
                     stream.set_trace(None);
                     let (replacement, key, _) = moving_space_unit();
                     assert_eq!(key, complex);
-                    weak.upgrade().unwrap().update(|world| *world = replacement);
+                    {
+                        let world = &mut *world;
+                        *world = replacement
+                    };
                 }
-            })));
-            notify_damage(store.as_ref(), victim);
+            });
+            (store.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| notify_damage(store.as_ref(), victim, sim_world));
             assert_eq!(session.random.seed(), expected.seed);
             store.inspect(|world| {
                 assert_eq!(world.shared.random.seed(), 1);
@@ -1068,14 +1083,12 @@ mod tests {
         let (world, complex, victim) = moving_space_unit();
         let random = world.shared.random.clone();
         let owner = Arc::new(TestOwner(Mutex::new(world)));
-        let observer = owner.clone();
-        random.set_trace(Some(Arc::new(move |stream, _| {
+        random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
             stream.set_trace(None);
-            let owner: &dyn GameWorld = observer.as_ref();
-            owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2);
-        })));
+            _sim_world.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2;
+        });
         let owner: &dyn GameWorld = owner.as_ref();
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|w| {
             let roll = w.units().get(complex).unwrap().complex.mRoll;
             assert!(roll > -0.2 && roll <= 0.);
@@ -1091,19 +1104,18 @@ mod tests {
         let random = world.shared.random.clone();
         let handle = world.units().handle_of(complex).unwrap();
         let owner = Arc::new(TestOwner(Mutex::new(world)));
-        let observer = owner.clone();
-        random.set_trace(Some(Arc::new(move |stream, _| {
+        random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
             stream.set_trace(None);
-            let owner: &dyn GameWorld = observer.as_ref();
-            owner.update(|world| {
+            {
+                let world = &mut *_sim_world;
                 let unit = world.units_mut().remove(complex).unwrap().unit;
                 let (new_key, new_handle) = world.units_mut().insert(unit, false);
                 assert_ne!(new_key, complex);
                 assert_eq!(new_handle, handle);
-            });
-        })));
+            }
+        });
         let owner: &dyn GameWorld = owner.as_ref();
-        notify_damage(owner, victim);
+        owner.update(|sim_world| notify_damage(owner, victim, sim_world));
         owner.inspect(|world| {
             assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mRoll, 0.1);
             assert_eq!(world.shared.random.seed(), 1_210_316_419);

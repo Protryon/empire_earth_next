@@ -1,7 +1,5 @@
 //! Game-side player profile text and point adjustments.
 
-use ee_sim::world::game_hooks::GameWorld;
-
 pub(crate) enum Text {
     Name,
     Human,
@@ -10,8 +8,8 @@ pub(crate) enum Text {
 }
 
 impl Text {
-    pub(crate) fn read(self, owner: &dyn GameWorld, player: u64) -> Vec<u8> {
-        owner.inspect(|world| {
+    pub(crate) fn read(self, player: u64, sim_world: &ee_sim::World) -> Vec<u8> {
+        (|world: &ee_sim::World| {
             let Some(p) = world.player_by_handle(player) else { return Vec::new() };
             match self {
                 Self::Name => p.names.mName.bytes_vec(),
@@ -19,7 +17,7 @@ impl Text {
                 Self::Civilization => p.civilization.mName.bytes_vec(),
                 Self::File => p.names.mCivilizationFile.bytes_vec(),
             }
-        })
+        })(sim_world)
     }
 }
 
@@ -31,8 +29,8 @@ pub(crate) enum Change<'a> {
 }
 
 impl Change<'_> {
-    pub(crate) fn apply(self, owner: &dyn GameWorld, player: u64) {
-        owner.update(|world| {
+    pub(crate) fn apply(self, player: u64, sim_world: &mut ee_sim::World) {
+        (|world: &mut ee_sim::World| {
             let Some(p) = world.player_by_handle_mut(player) else { return };
             let civ = &mut p.civilization;
             match self {
@@ -48,18 +46,19 @@ impl Change<'_> {
                     civ.mNoPointsAdded = false;
                 }
             }
-        })
+        })(sim_world)
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn points(owner: &dyn GameWorld, player: u64) -> (u32, u32) {
-    owner.inspect(|world| {
+pub(crate) fn points(player: u64, sim_world: &ee_sim::World) -> (u32, u32) {
+    {
+        let world = &*sim_world;
         world
             .player_by_handle(player)
             .map(|p| (p.civilization.mAvailablePoints, p.civilization.mMaxPoints))
             .unwrap_or_default()
-    })
+    }
 }
 
 #[cfg(test)]
@@ -67,25 +66,25 @@ mod tests {
     use super::*;
     #[test]
     fn a_removed_player_ignores_profile_edits() {
-        let cell = crate::sim_world::WorldCell::isolated();
-        let owner: &dyn GameWorld = &cell;
+        let sim_world = &mut ee_sim::World::new();
+
         let mut player = Box::<ee_sim::world::Player>::default();
         player.names.mName = ee_sim::wide_text::WideText::new();
         player.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
         player.civilization.mName = ee_sim::wide_text::WideText::new();
         player.civilization.mPurchasedUpgrades.push(12);
-        let handle = owner.update(|world| world.register_unplaced_player(player));
-        Change::Name(b"player").apply(owner, handle);
-        Change::File(b"player.civ").apply(owner, handle);
-        Change::Civilization(b"civilization").apply(owner, handle);
-        assert_eq!(Text::Name.read(owner, handle), b"player");
-        assert_eq!(Text::File.read(owner, handle), b"player.civ");
-        assert_eq!(Text::Civilization.read(owner, handle), b"civilization");
-        let player = owner.update(|world| world.take_player_by_addr(handle as usize)).unwrap();
-        Change::File(b"").apply(owner, handle);
-        Change::Name(b"absent").apply(owner, handle);
+        let handle = sim_world.register_unplaced_player(player);
+        Change::Name(b"player").apply(handle, sim_world);
+        Change::File(b"player.civ").apply(handle, sim_world);
+        Change::Civilization(b"civilization").apply(handle, sim_world);
+        assert_eq!(Text::Name.read(handle, sim_world), b"player");
+        assert_eq!(Text::File.read(handle, sim_world), b"player.civ");
+        assert_eq!(Text::Civilization.read(handle, sim_world), b"civilization");
+        let player = sim_world.take_player_by_addr(handle as usize).unwrap();
+        Change::File(b"").apply(handle, sim_world);
+        Change::Name(b"absent").apply(handle, sim_world);
         for text in [Text::Name, Text::File, Text::Human, Text::Civilization] {
-            assert!(text.read(owner, handle).is_empty());
+            assert!(text.read(handle, sim_world).is_empty());
         }
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), [12]);
     }

@@ -41,28 +41,33 @@ const COMMAND_ATTACK: i32 = 0xb9;
 const COMMAND_TARGET: i32 = 0xba;
 
 /// The location goal both bodies make: `new EEUGLocation(GE2DPoint(x, y), true, true, false, 0.0f, false, 0)`.
-fn location_goal(host: &mut impl Host, x: f32, y: f32) -> Option<GoalHandle> {
+fn location_goal(host: &mut impl Host, x: f32, y: f32, sim_world: &mut crate::World) -> Option<GoalHandle> {
     let spec = EeGoalSpec::Move { point: [x, y], b1c: true };
-    host.goal_new(&spec)
+    host.goal_new(&spec, sim_world)
 }
 
 /// The attack goal's copy for one airport (`EEAttackUnitCast(theGoal->Clone())`) and the goal a queue takes: the
 /// copy once, else a new clone.
-fn take(host: &mut impl Host, copy: &mut Option<GoalHandle>, goal: &GoalHandle) -> Option<GoalHandle> {
+fn take(
+    host: &mut impl Host,
+    copy: &mut Option<GoalHandle>,
+    goal: &GoalHandle,
+    sim_world: &mut crate::World,
+) -> Option<GoalHandle> {
     match copy.take() {
         Some(c) => Some(c),
-        None => host.goal_clone(goal),
+        None => host.goal_clone(goal, sim_world),
     }
 }
 
-fn queue(host: &mut impl Host, unit: u32, goal: Option<GoalHandle>, queue: i64) {
+fn queue(host: &mut impl Host, unit: u32, goal: Option<GoalHandle>, queue: i64, sim_world: &mut crate::World) {
     if let Some(g) = goal {
-        host.unit_queue_goal(unit, g, queue);
+        host.unit_queue_goal(unit, g, queue, sim_world);
     }
 }
 
-fn timer(host: &mut impl Host, unit: u32, q: i64) {
-    host.unit_queue_timer(unit, q, QUEUE_TIME_MS);
+fn timer(host: &mut impl Host, unit: u32, q: i64, sim_world: &mut crate::World) {
+    host.unit_queue_timer(unit, q, QUEUE_TIME_MS, sim_world);
 }
 
 /// An attack order tests the damage row only for a visible enemy. Command
@@ -122,6 +127,7 @@ pub fn set_airport_command(
     command: i32,
     target_id: i32,
     queued: bool,
+    sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     let request = (target_id != -1).then_some(AirportTarget {
@@ -129,7 +135,7 @@ pub fn set_airport_command(
         damage_index: if command == 8 || command == 0xe { 0xc } else { 0 },
         any_visible: command == 0xf,
     });
-    let target = host.airport_selection(selection, player, request, &mut ids);
+    let target = host.airport_selection(selection, player, request, &mut ids, sim_world);
     let first = ids.first().copied();
     let mut goal: Option<GoalHandle> = None;
     let mut attack = false;
@@ -141,25 +147,25 @@ pub fn set_airport_command(
                 if can_attack {
                     let attacker = match first {
                         Some(id) => id,
-                        None => host.unit_complex_id(target.id),
+                        None => host.unit_complex_id(target.id, sim_world),
                     };
                     let spec = EeGoalSpec::AttackUnit { attacker, target: target.id, convert: false, b1c: true };
-                    goal = host.goal_new(&spec);
+                    goal = host.goal_new(&spec, sim_world);
                     attack = true;
                 }
             }
         }
     }
     if found && !attack {
-        goal = location_goal(host, x, y);
+        goal = location_goal(host, x, y, sim_world);
     }
     if !selection.0.is_null() {
         for &unit in &ids {
-            if unit_type(host, unit) != UNIT_TYPE_AIRPORT {
+            if unit_type(host, unit, sim_world) != UNIT_TYPE_AIRPORT {
                 continue;
             }
             let Some(g) = goal.as_ref() else { continue };
-            let mut copy = if attack { host.goal_clone(g) } else { None };
+            let mut copy = if attack { host.goal_clone(g, sim_world) } else { None };
             match command {
                 10 | 12 | 9 | 13 | 8 | 14 => {
                     let q = match command {
@@ -168,45 +174,45 @@ pub fn set_airport_command(
                         _ => 1,
                     };
                     if !queued {
-                        host.unit_clear_goal_queue(unit, q);
+                        host.unit_clear_goal_queue(unit, q, sim_world);
                     }
-                    let t = take(host, &mut copy, g);
-                    queue(host, unit, t, q);
+                    let t = take(host, &mut copy, g, sim_world);
+                    queue(host, unit, t, q, sim_world);
                     if command >= 12 {
-                        timer(host, unit, q);
+                        timer(host, unit, q, sim_world);
                     }
                 }
                 15 => {
                     if !queued {
-                        host.unit_clear_all_goal_queues(unit);
+                        host.unit_clear_all_goal_queues(unit, sim_world);
                     }
                     // each queue owns its own goal: the attack copy goes to the first one only
-                    let t = take(host, &mut copy, g);
-                    queue(host, unit, t, 3);
+                    let t = take(host, &mut copy, g, sim_world);
+                    queue(host, unit, t, 3, sim_world);
                     for q in [2, 1, 4] {
-                        let c = host.goal_clone(g);
-                        queue(host, unit, c, q);
+                        let c = host.goal_clone(g, sim_world);
+                        queue(host, unit, c, q, sim_world);
                     }
                     for q in [4, 3, 2, 1] {
-                        timer(host, unit, q);
+                        timer(host, unit, q, sim_world);
                     }
                 }
                 20 => {
                     if !queued {
-                        host.unit_clear_goal_queue(unit, 4);
+                        host.unit_clear_goal_queue(unit, 4, sim_world);
                     }
-                    let m = location_goal(host, x, y);
-                    queue(host, unit, m, 4);
+                    let m = location_goal(host, x, y, sim_world);
+                    queue(host, unit, m, 4, sim_world);
                 }
                 _ => {}
             }
             if let Some(c) = copy {
-                host.goal_release(c);
+                host.goal_release(c, sim_world);
             }
         }
     }
     if let Some(g) = goal {
-        host.goal_release(g);
+        host.goal_release(g, sim_world);
     }
 }
 
@@ -231,6 +237,7 @@ fn rally_goal(
     y: f32,
     target: &EeUnitRecord,
     hostile: bool,
+    sim_world: &mut crate::World,
 ) -> Option<Rally> {
     let mut rally = Rally { goal: None, has_goal: false, command: 0, target: EE_UNIT_ID_NONE, clear: false };
     // a resource left that is not a living citizen: fish, a resource off the tiles, or one of the owner's built
@@ -239,59 +246,61 @@ fn rally_goal(
         && !((target.category == CATEGORY_LAND_CITIZEN || target.category == CATEGORY_NAVAL_CITIZEN)
             && target.hit_points > 0)
         && (target.family == FAMILY_FISH
-            || !host.unit_has_tile_node(target.id)
+            || !host.unit_has_tile_node(target.id, sim_world)
             || ({
-                let complex = host.unit_complex_id(target.id);
-                host.unit(complex).is_some_and(|c| c.built != 0)
+                let complex = host.unit_complex_id(target.id, sim_world);
+                host.unit(complex, sim_world).is_some_and(|c| c.built != 0)
             } && target.player == building.player))
     {
         let spec = EeGoalSpec::Gather { resource: target.id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-        rally.goal = host.goal_new(&spec);
+        rally.goal = host.goal_new(&spec, sim_world);
         rally.has_goal = true;
         rally.command = COMMAND_TARGET;
         rally.target = target.id;
         return Some(rally);
     }
-    let location = |host: &mut _, mut rally: Rally| {
-        rally.goal = location_goal(host, x, y);
+    let location = |sim_world: &mut crate::World, host: &mut _, mut rally: Rally| {
+        rally.goal = location_goal(host, x, y, sim_world);
         rally.has_goal = true;
         rally.command = COMMAND_MOVE;
         Some(rally)
     };
     if target.player != building.player {
         if !hostile {
-            return location(host, rally);
+            return location(sim_world, host, rally);
         }
         let aircraft =
             matches!(building.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP).then_some(building.id);
-        if host.rally_attack(target.id, owner, aircraft) {
+        if host.rally_attack(target.id, owner, aircraft, sim_world) {
             let spec = EeGoalSpec::AttackUnit { attacker: building.id, target: target.id, convert: false, b1c: true };
-            rally.goal = host.goal_new(&spec);
+            rally.goal = host.goal_new(&spec, sim_world);
             rally.has_goal = true;
             rally.command = COMMAND_ATTACK;
             rally.target = target.id;
             return Some(rally);
         }
-        return location(host, rally);
+        return location(sim_world, host, rally);
     }
     let goal = if target.unit_type == UNIT_TYPE_FARM
-        || (target.land_building != 0 && target.hit_points < i64::from(host.unit_max_hit_points(target.id)))
+        || (target.land_building != 0 && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
     {
         let spec = EeGoalSpec::Build { target: target.id, b1c: true };
-        host.goal_new(&spec)
+        host.goal_new(&spec, sim_world)
     } else if target.unit_type == UNIT_TYPE_PATH_POINT {
-        let complex = host.unit_complex_id(target.id);
-        let route = host.unit_patrol_group(complex);
+        let complex = host.unit_complex_id(target.id, sim_world);
+        let route = host.unit_patrol_group(complex, sim_world);
         let spec = EeGoalSpec::PatrolRoute { route, target: complex, b1c: true };
-        host.goal_new(&spec)
-    } else if host.unit_garrison_capacity(target.id) > 0 && host.unit_has_tile_node(target.id) && target.hit_points > 0
+        host.goal_new(&spec, sim_world)
+    } else if host.unit_garrison_capacity(target.id, sim_world) > 0
+        && host.unit_has_tile_node(target.id, sim_world)
+        && target.hit_points > 0
     {
-        let garrison = host.unit_complex_id(target.id);
-        if host.unit(garrison).is_some_and(|g| g.goal_kind == GOAL_LOAD_GARRISON) {
-            host.unit_goal_clone(garrison)
+        let garrison = host.unit_complex_id(target.id, sim_world);
+        if host.unit(garrison, sim_world).is_some_and(|g| g.goal_kind == GOAL_LOAD_GARRISON) {
+            host.unit_goal_clone(garrison, sim_world)
         } else {
             // a new load goal the garrison takes; its clone is the rally goal (an invalid one gives none: return)
-            rally.goal = host.garrison_rally_load(garrison);
+            rally.goal = host.garrison_rally_load(garrison, sim_world);
             rally.goal.as_ref()?;
             rally.has_goal = true;
             rally.command = COMMAND_TARGET;
@@ -304,7 +313,7 @@ fn rally_goal(
         rally.target = target.id;
         return Some(rally);
     } else {
-        return location(host, rally);
+        return location(sim_world, host, rally);
     };
     // the goal is listed even when none was made (the original pushes the NULL and clones it)
     rally.goal = goal;
@@ -332,16 +341,17 @@ pub fn set_rally_goal(
     y: f32,
     target_id: i32,
     queued: bool,
+    sim_world: &mut crate::World,
 ) {
-    let Some(source) = host.rally_source(building_id, (target_id != -1).then_some(target_id as u32)) else {
+    let Some(source) = host.rally_source(building_id, (target_id != -1).then_some(target_id as u32), sim_world) else {
         return;
     };
     let building = source.building;
     let owner = HostRef(building.player as usize as *mut std::ffi::c_void);
     let rally = if let Some((target, hostile)) = source.target {
-        rally_goal(host, &building, owner, x, y, &target, hostile)
+        rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {
-        let goal = location_goal(host, x, y);
+        let goal = location_goal(host, x, y, sim_world);
         Some(Rally { goal, has_goal: true, command: COMMAND_MOVE, target: EE_UNIT_ID_NONE, clear: false })
     };
     let Some(mut rally) = rally else { return };
@@ -351,59 +361,59 @@ pub fn set_rally_goal(
     // the goals' list: the one goal (cleared: none)
     let listed = rally.has_goal && !rally.clear;
     let building_type = building.unit_type;
-    let selection = host.player_selection(owner);
+    let selection = host.player_selection(owner, sim_world);
     if !selection.0.is_null() {
         let mut ids = Vec::new();
-        host.group_ids(selection, &mut ids);
+        host.group_ids(selection, &mut ids, sim_world);
         let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
         let mut members = ids.into_iter();
-        while let Some((unit, category)) = host.next_rally_member(&mut members, building_type) {
+        while let Some((unit, category)) = host.next_rally_member(&mut members, building_type, sim_world) {
             if building_type == UNIT_TYPE_AIRPORT {
                 if !queued {
-                    host.unit_clear_all_goal_queues(unit);
+                    host.unit_clear_all_goal_queues(unit, sim_world);
                 }
                 if listed {
                     for q in [3, 2, 1, 4] {
-                        clone_into(host, unit, rally.goal.as_ref(), q);
+                        clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
             } else if building_type == UNIT_TYPE_NAVY_YARD {
                 if !queued {
-                    host.unit_clear_all_goal_queues(unit);
+                    host.unit_clear_all_goal_queues(unit, sim_world);
                 }
                 if listed {
                     for q in [1, 0, 2] {
-                        clone_into(host, unit, rally.goal.as_ref(), q);
+                        clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
             } else if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
                 if !queued {
-                    host.unit_clear_goal_queue(unit, 0);
-                    host.unit_clear_goal_queue(unit, 1);
+                    host.unit_clear_goal_queue(unit, 0, sim_world);
+                    host.unit_clear_goal_queue(unit, 1, sim_world);
                 }
                 if listed {
-                    clone_into(host, unit, rally.goal.as_ref(), 0);
-                    clone_into(host, unit, rally.goal.as_ref(), 1);
-                    let command = host.unit(unit).map_or(0, |u| u.command);
+                    clone_into(host, unit, rally.goal.as_ref(), 0, sim_world);
+                    clone_into(host, unit, rally.goal.as_ref(), 1, sim_world);
+                    let command = host.unit(unit, sim_world).map_or(0, |u| u.command);
                     let action = if command == ACTION_IDLE { ACTION_TAKEOFF } else { ACTION_PREPARE_TO_MOVE };
-                    host.unit_start_action(unit, action);
+                    host.unit_start_action(unit, action, sim_world);
                 }
             } else {
                 if !queued || rally.clear {
-                    host.unit_clear_goal_queue(unit, 1);
+                    host.unit_clear_goal_queue(unit, 1, sim_world);
                 }
                 if listed {
-                    clone_into(host, unit, rally.goal.as_ref(), 1);
+                    clone_into(host, unit, rally.goal.as_ref(), 1, sim_world);
                 }
             }
         }
         if rally.command != 0 {
-            host.send_group_command(selection, rally.target, player, rally.command, 1);
-            host.acknowledge_unit(player, first);
+            host.send_group_command(selection, rally.target, player, rally.command, 1, sim_world);
+            host.acknowledge_unit(player, first, sim_world);
         }
     }
     if let Some(g) = rally.goal.take() {
-        host.goal_release(g);
+        host.goal_release(g, sim_world);
     }
 }
 
@@ -415,10 +425,10 @@ pub(super) fn needs_rally_queue(building_type: i64, category: i64) -> bool {
 }
 
 /// `unit->QueueGoal(goal->Clone(), queue)` (a listed goal that was never made is not queued)
-fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: i64) {
+fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: i64, sim_world: &mut crate::World) {
     if let Some(g) = goal {
-        let c = host.goal_clone(g);
-        queue(host, unit, c, q);
+        let c = host.goal_clone(g, sim_world);
+        queue(host, unit, c, q, sim_world);
     }
 }
 
@@ -430,10 +440,10 @@ const ACTION_AIRPORT_OPEN: i32 = 13000;
 const ACTION_FLY: i64 = 1006;
 
 /// A selected unit's plain state: the store's record, else (a unit already out of its list) the object's.
-pub(crate) fn selected(host: &mut impl Host, id: u32) -> Option<EeUnitRecord> {
-    match host.unit(id) {
+pub(crate) fn selected(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
+    match host.unit(id, sim_world) {
         Some(unit) => Some(unit),
-        None => host.object_record(id),
+        None => host.object_record(id, sim_world),
     }
 }
 
@@ -441,18 +451,18 @@ pub(crate) fn selected(host: &mut impl Host, id: u32) -> Option<EeUnitRecord> {
 /// airport its five queues, a naval or space building with air traffic its queues 0 and 1, a navy yard its queues
 /// 0 and 2 (each then opens: Airport Open, and its air traffic controller's queue for it is cleared), an aircraft
 /// its queue 1; then every unit refreshes its goals. The queues are cleared alone (`mGoalQueues[i].Clear()`).
-pub fn clear_airport_commands(host: &mut impl Host, selection: HostRef) {
+pub fn clear_airport_commands(host: &mut impl Host, selection: HostRef, sim_world: &mut crate::World) {
     if selection.0.is_null() {
         return;
     }
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     for &unit in &ids {
-        let (category, unit_type) = selected(host, unit).map_or((-1, -1), |u| (u.category, u.unit_type));
+        let (category, unit_type) = selected(host, unit, sim_world).map_or((-1, -1), |u| (u.category, u.unit_type));
         let queues: &[i64] = if unit_type == UNIT_TYPE_AIRPORT {
             &[0, 1, 2, 3, 4]
         } else if (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING)
-            && host.unit_air_traffic_type(unit) != 0
+            && host.unit_air_traffic_type(unit, sim_world) != 0
         {
             &[0, 1]
         } else if unit_type == UNIT_TYPE_NAVY_YARD {
@@ -462,14 +472,14 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: HostRef) {
         };
         if !queues.is_empty() {
             for &q in queues {
-                host.unit_queue_clear(unit, q);
+                host.unit_queue_clear(unit, q, sim_world);
             }
-            host.unit_start_action(unit, ACTION_AIRPORT_OPEN);
-            host.unit_clear_air_traffic(unit);
+            host.unit_start_action(unit, ACTION_AIRPORT_OPEN, sim_world);
+            host.unit_clear_air_traffic(unit, sim_world);
         } else if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
-            host.unit_queue_clear(unit, 1);
+            host.unit_queue_clear(unit, 1, sim_world);
         }
-        host.unit_refresh_goals(unit);
+        host.unit_refresh_goals(unit, sim_world);
     }
 }
 
@@ -485,36 +495,36 @@ fn airborne(command: i64) -> bool {
 /// (`airborne`) takes a move to its own tile (`new EEUGLocation(tile x, tile y, 0, false, true, false, 0, false,
 /// false)`) and prepares to move; then its class hears of the action. Any other unit halts. A null selection does
 /// nothing (the original read through it).
-pub fn stop_active_group(host: &mut impl Host, selection: HostRef) {
+pub fn stop_active_group(host: &mut impl Host, selection: HostRef, sim_world: &mut crate::World) {
     if selection.0.is_null() {
         return;
     }
     let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
+    host.group_ids(selection, &mut ids, sim_world);
     if ids.first().is_none_or(|&id| id == EE_UNIT_ID_NONE) {
         return;
     }
     for &unit in &ids {
-        let Some(record) = selected(host, unit) else { continue };
+        let Some(record) = selected(host, unit, sim_world) else { continue };
         if record.hit_points <= 0 {
             continue;
         }
         if record.category != CATEGORY_AIRPLANE && record.category != CATEGORY_PLANET_SPACESHIP {
-            host.unit_halt(unit);
+            host.unit_halt(unit, sim_world);
             continue;
         }
-        host.unit_clear_build_targets(unit);
-        host.unit_clear_goal_queue(unit, 0);
-        host.unit_clear_goals(unit);
+        host.unit_clear_build_targets(unit, sim_world);
+        host.unit_clear_goal_queue(unit, 0, sim_world);
+        host.unit_clear_goals(unit, sim_world);
         if record.command == ACTION_FLY || !airborne(record.command) {
             let spec = EeGoalSpec::Move { point: [record.tile_x as f32, record.tile_y as f32], b1c: false };
-            if let Some(goal) = host.goal_new(&spec) {
-                host.unit_set_goal(unit, goal);
+            if let Some(goal) = host.goal_new(&spec, sim_world) {
+                host.unit_set_goal(unit, goal, sim_world);
             }
             // StartAction(PrepareToMove), then the class's ActionChanged
-            host.unit_start_action(unit, ACTION_PREPARE_TO_MOVE);
+            host.unit_start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
         } else {
-            host.unit_action_changed(unit);
+            host.unit_action_changed(unit, sim_world);
         }
     }
 }
@@ -571,6 +581,7 @@ mod tests {
 
     #[test]
     fn airport_attack_goes_to_every_queue_with_the_copy_first() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
@@ -581,7 +592,7 @@ mod tests {
         h.groups.insert(S, vec![airport, plane]);
         h.seen.push(enemy);
         h.attackable.push(enemy);
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 15, enemy as i32, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 15, enemy as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 2, 3), (airport, 2, 2), (airport, 2, 1), (airport, 2, 4)]);
         assert!(h.calls.contains(&Call::ClearAllQueues(airport)));
         let timers: Vec<_> =
@@ -593,53 +604,56 @@ mod tests {
 
     #[test]
     fn airport_moves_when_the_target_is_not_an_enemy_and_gives_nothing_for_an_unknown_id() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let airport = 0x0100_0001;
         let own = 0x0100_0003;
         h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
         h.units.insert(own, unit(own, P, 0x10, 1));
         h.groups.insert(S, vec![airport]);
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, own as i32, true);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, own as i32, true, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 3)]);
         assert!(h.calls.contains(&Call::QueueTimer(airport, 3, 60000)));
         assert!(!h.calls.contains(&Call::ClearQueue(airport, 3)));
         h.calls.clear();
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, 0x0300_0009, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, 0x0300_0009, false, sim_world);
         assert!(queues(&h).is_empty());
         // command 20: a new move in queue 4; the shared move goal is deleted
         h.calls.clear();
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 20, -1, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 20, -1, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 4)]);
         assert!(h.calls.contains(&Call::ClearQueue(airport, 4)));
         // no selection
-        set_airport_command(&mut h, r(P), r(0), 3.0, 4.0, 8, -1, false);
+        set_airport_command(&mut h, r(P), r(0), 3.0, 4.0, 8, -1, false, sim_world);
         assert_eq!(h.live, 0);
     }
 
     #[test]
     fn airport_attack_of_an_unseen_enemy_moves_and_damage_row_follows_the_command() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let airport = 0x0100_0001;
         let enemy = 0x0200_0001;
         h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
         h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
         h.groups.insert(S, vec![airport]);
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 1)]);
         h.seen.push(enemy);
         h.calls.clear();
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false, sim_world);
         assert!(h.calls.contains(&Call::Attackable(enemy, 0xc)));
         assert_eq!(queues(&h), vec![(airport, 1, 1)]);
         h.calls.clear();
         // 0xf (15) attacks a seen enemy whatever the damage table says, in all four queues
-        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 0xf, enemy as i32, false);
+        set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 0xf, enemy as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 2, 3), (airport, 2, 2), (airport, 2, 1), (airport, 2, 4)]);
         assert_eq!(h.live, 0);
     }
 
     #[test]
     fn rally_point_by_target() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let barracks = 0x0100_0001;
         let soldier = 0x0100_0002;
@@ -656,7 +670,7 @@ mod tests {
         h.groups.insert(S, vec![barracks, soldier]);
         h.selections.insert(P, S);
         // a resource: gather, target marker
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, tree as i32, false);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, tree as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 6, 1), (soldier, 6, 1)]);
         assert!(h.calls.contains(&Call::Send(r(S), tree, r(P), COMMAND_TARGET, 1)));
         assert!(h.calls.contains(&Call::AcknowledgeUnit(r(P), barracks)));
@@ -664,30 +678,31 @@ mod tests {
         h.calls.clear();
         h.seen.push(enemy);
         h.targetable.push(enemy);
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, enemy as i32, true);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, enemy as i32, true, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 2, 1), (soldier, 2, 1)]);
         assert!(!h.calls.contains(&Call::ClearQueue(barracks, 1)));
         // the building itself: cleared
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, barracks as i32, true);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, barracks as i32, true, sim_world);
         assert!(queues(&h).is_empty());
         assert!(h.calls.contains(&Call::ClearQueue(barracks, 1)));
         assert!(h.calls.contains(&Call::Send(r(S), barracks, r(P), COMMAND_TARGET, 1)));
         // no target: move
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, -1, false);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, -1, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 1, 1), (soldier, 1, 1)]);
         assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), COMMAND_MOVE, 1)));
         // an unknown target, an unknown building: nothing
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, 0x0300_0001, false);
-        set_rally_goal(&mut h, r(P), 0x0100_0077, 1.0, 2.0, -1, false);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, 0x0300_0001, false, sim_world);
+        set_rally_goal(&mut h, r(P), 0x0100_0077, 1.0, 2.0, -1, false, sim_world);
         assert!(queues(&h).is_empty());
         assert_eq!(h.live, 0);
     }
 
     #[test]
     fn rally_point_at_an_unseen_enemy_in_a_carrier_moves() {
+        let sim_world = &mut crate::World::new();
         // the enemy is inside a carrier: unseen, off the tiles; the ghost test answers "not seen" (the original read
         // the NULL tile) and the rally point is a move, not an attack
         let mut h = host();
@@ -700,7 +715,7 @@ mod tests {
         h.targetable.push(pilot);
         h.groups.insert(S, vec![barracks]);
         h.selections.insert(P, S);
-        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, pilot as i32, false);
+        set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, pilot as i32, false, sim_world);
         assert!(h.calls.contains(&Call::SeenBy(pilot, r(P))));
         assert!(h.calls.contains(&Call::GhostSeen(pilot)));
         assert_eq!(queues(&h), vec![(barracks, 1, 1)]);
@@ -710,6 +725,7 @@ mod tests {
 
     #[test]
     fn rally_point_garrison_and_airport_and_aircraft() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
@@ -724,14 +740,14 @@ mod tests {
         h.shares_rally.push(plane);
         h.garrison_capacity.insert(tower, 5);
         // an invalid load goal: nothing issued
-        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, false);
+        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, false, sim_world);
         assert!(queues(&h).is_empty());
         assert!(!h.calls.iter().any(|c| matches!(c, Call::Send(..))));
         // a valid one: the clone in the four queues of the airport and of the aircraft sharing its rally point (the
         // building's type picks the queues)
         h.garrison_valid = true;
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, false);
+        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, false, sim_world);
         let four = |u| [(u, 12, 3), (u, 12, 2), (u, 12, 1), (u, 12, 4)];
         assert_eq!(queues(&h), [four(airport), four(plane)].concat());
         // a carrier's rally point: the aircraft's queues 0 and 1, take off from idle
@@ -739,14 +755,14 @@ mod tests {
         h.units.insert(carrier, unit(carrier, P, 0x60, 0x9));
         h.groups.insert(S, vec![carrier, plane]);
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), carrier, 1.0, 2.0, -1, false);
+        set_rally_goal(&mut h, r(P), carrier, 1.0, 2.0, -1, false, sim_world);
         assert_eq!(queues(&h), vec![(carrier, 1, 1), (plane, 1, 0), (plane, 1, 1)]);
         assert!(h.calls.contains(&Call::StartAction(plane, ACTION_TAKEOFF)));
         h.groups.insert(S, vec![airport, plane]);
         // the tower already loading: its goal's clone
         h.units.get_mut(&tower).unwrap().goal_kind = GOAL_LOAD_GARRISON;
         h.calls.clear();
-        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, true);
+        set_rally_goal(&mut h, r(P), airport, 1.0, 2.0, tower as i32, true, sim_world);
         assert!(h.calls.contains(&Call::GoalStateClone(tower)));
         assert!(!h.calls.contains(&Call::GarrisonLoad(tower)));
         assert_eq!(h.live, 0);
@@ -754,6 +770,7 @@ mod tests {
 
     #[test]
     fn rally_point_repairs_a_damaged_building_and_skips_single_queue_units() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let dock = 0x0100_0001;
         let ship = 0x0100_0002;
@@ -768,7 +785,7 @@ mod tests {
         h.num_queues.insert(ship, 1);
         h.groups.insert(S, vec![dock, ship]);
         h.selections.insert(P, S);
-        set_rally_goal(&mut h, r(P), dock, 1.0, 2.0, house as i32, false);
+        set_rally_goal(&mut h, r(P), dock, 1.0, 2.0, house as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(dock, 4, 1)]);
         assert!(h.calls.contains(&Call::MaxHitPoints(house)));
         assert_eq!(h.live, 0);
@@ -776,6 +793,7 @@ mod tests {
 
     #[test]
     fn clearing_airport_commands_by_kind() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let airport = 0x0100_0001;
         let carrier = 0x0100_0002;
@@ -789,7 +807,7 @@ mod tests {
         h.objects.insert(soldier, unit(soldier, P, 0x10, 1));
         h.air_traffic.insert(carrier, 2);
         h.groups.insert(S, vec![airport, carrier, yard, plane, soldier]);
-        clear_airport_commands(&mut h, r(S));
+        clear_airport_commands(&mut h, r(S), sim_world);
         use Call::*;
         assert_eq!(
             h.calls,
@@ -819,12 +837,13 @@ mod tests {
             ]
         );
         h.calls.clear();
-        clear_airport_commands(&mut h, r(0));
+        clear_airport_commands(&mut h, r(0), sim_world);
         assert!(h.calls.is_empty());
     }
 
     #[test]
     fn stopping_the_selection() {
+        let sim_world = &mut crate::World::new();
         let mut h = host();
         let flying = 0x0100_0001;
         let landing = 0x0100_0002;
@@ -844,7 +863,7 @@ mod tests {
         h.units.insert(dead, d);
         h.groups.insert(S, vec![flying, landing, soldier, dead]);
         h.specs = true;
-        stop_active_group(&mut h, r(S));
+        stop_active_group(&mut h, r(S), sim_world);
         use Call::*;
         let seven = 7.0f32.to_bits();
         let nine = 9.0f32.to_bits();
@@ -868,8 +887,8 @@ mod tests {
         assert!(airborne(1000) && !airborne(1001) && !airborne(1006) && airborne(1022) && !airborne(1023));
         h.calls.clear();
         h.groups.insert(S, vec![]);
-        stop_active_group(&mut h, r(S));
-        stop_active_group(&mut h, r(0));
+        stop_active_group(&mut h, r(S), sim_world);
+        stop_active_group(&mut h, r(0), sim_world);
         assert!(h.calls.is_empty());
         assert_eq!(h.live, 0);
     }

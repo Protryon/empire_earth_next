@@ -12,7 +12,7 @@ use ee_base::math::types::GeVector;
 use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
-use crate::rts::minimap::{with_map, with_map_mut};
+
 use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot};
 use ee_sim::app::minimap_state::MiniMap;
 use ee_sim::terrain::TerrainField;
@@ -43,9 +43,8 @@ fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSi
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
 struct MiniMapIoHost<'a> {
-    owner: Option<&'static crate::sim_world::WorldCell>,
     camera: &'a CameraTargets,
-    /// the world's map (its terrain, and its terrain render state's colour table); 0 outside a game
+    /// the world's map (its terrain and vertex colours); 0 outside a game
     map: P,
     player: P,
 }
@@ -54,7 +53,7 @@ impl<'a> MiniMapIoHost<'a> {
     fn new(world: &PublishedWorld, camera: &'a CameraTargets) -> Self {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
-        Self { owner: world.owner, map: world.map, player: world.current(), camera }
+        Self { map: world.map, player: world.current(), camera }
     }
 
     fn terrain(&self) -> &TerrainField {
@@ -79,7 +78,7 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         let (visibility, sees_all) = super::map::player_tile_sight(tile, player);
         Some(tile_sight(visibility, sees_all, self.camera))
     }
-    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
+    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, sim_world: &ee_sim::World) {
         let player = self.player;
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
         if tile == 0 {
@@ -90,16 +89,15 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         if images.is_empty() && units.peek().is_none() {
             return;
         }
-        let Some(owner) = self.owner else { return };
         // Resolve palette colours with each dot, keeping remembered buildings first.
-        owner.inspect(std::panic::Location::caller(), |world| {
+        (|world: &ee_sim::World| {
             let buildings = images.into_iter().filter_map(|id| {
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
                 item(world, unit, Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
             out.extend(buildings.chain(live));
-        });
+        })(sim_world);
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {
         let c = super::db_media::terrain_color(id as i32);
@@ -115,7 +113,7 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         self.terrain().tile(x, y).texture_set_id as u32
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
-        self.owner.expect("minimap owner").terrain_views.read(self.map).vertex_color(self.terrain(), x, y)
+        self.terrain().vertex_color(x, y)
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
         *self.terrain().point(x, y).normal.expect("a quantized normal")
@@ -131,14 +129,14 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 });
 
 /// Publish all coordinate transforms together before the screen recomputes its bounds.
-pub fn ee_gamecpp_minimap_set_map(map: P) {
+pub fn ee_gamecpp_minimap_set_map(map: P, sim_world: &ee_sim::World) {
     let r = *super::map::rts(map);
     let t = ee_render::gfx::minimap::transforms(ee_render::gfx::minimap::MapExtent {
         height: r.mL195610 as i32,
         width: r.mL195614 as i32,
         size: r.mSize as i32,
     });
-    with_map_mut(|map| {
+    sim_world.shared.minimap.visit(|map| {
         map.has_map = true;
         let layers = &mut map.layers;
         layers.map_to_pixel = t.map_to_pixel;
@@ -148,27 +146,22 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
         layers.pixel_height = t.pixel_height as i32;
     });
     #[cfg(not(test))]
-    crate::screens::mini_map_calls::ffi::ee_screens_mm_update();
+    crate::screens::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
 }
 
 #[cfg(not(test))]
-pub(crate) fn flush_redraw(minimap: &MiniMap, camera: &CameraTargets) {
+pub(crate) fn flush_redraw(minimap: &MiniMap, camera: &CameraTargets, sim_world: &ee_sim::World) {
     if minimap.take_redraw_request() {
-        redraw(PublishedWorld::capture(), minimap, camera);
+        redraw(PublishedWorld::from_world(sim_world), minimap, camera, sim_world);
     }
 }
 
-pub fn ee_gamecpp_minimap_redraw() {
-    let world = PublishedWorld::capture();
-    let Some(owner) = world.owner else { return };
-    let (minimap, camera) = {
-        let shared = owner.shared();
-        (shared.minimap.clone(), shared.camera.clone())
-    };
-    redraw(world, &minimap, &camera);
+pub fn ee_gamecpp_minimap_redraw(sim_world: &ee_sim::World) {
+    let world = PublishedWorld::from_world(sim_world);
+    redraw(world, &sim_world.shared.minimap, &sim_world.shared.camera, sim_world);
 }
 
-fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets) {
+fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets, sim_world: &ee_sim::World) {
     if world.map == 0 || !minimap.installed() {
         return;
     }
@@ -177,28 +170,28 @@ fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets) {
         let mut host = MiniMapIoHost::new(&world, camera);
         map.layers.width = r.mL195614;
         map.layers.height = r.mL195610;
-        map.layers.redraw(&mut host);
+        map.layers.redraw(&mut host, sim_world);
     });
 }
 
 /// Recolor: every player's dots in their current colours (units in the player colour, buildings in the shade).
-pub fn ee_gamecpp_minimap_recolor() {
+pub fn ee_gamecpp_minimap_recolor(sim_world: &ee_sim::World) {
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
-    let world = PublishedWorld::capture();
+    let world = PublishedWorld::from_world(sim_world);
     for i in 0..world.count as usize {
         let (color, shade) =
-            super::records::with_player(world.at(i as i64), |p| (p.objects.mColor, p.objects.mShadeColor));
+            super::records::with_player(world.at(i as i64), |p| (p.objects.mColor, p.objects.mShadeColor), sim_world);
         units[i] = pack_a4r4g4b4(color);
         colors[i] = pack_a4r4g4b4(shade);
     }
-    with_map_mut(|map| map.layers.recolor(&units, &colors));
+    sim_world.shared.minimap.visit(|map| map.layers.recolor(&units, &colors));
 }
 
 /// Refresh the camera trapezoid from one viewport and transform.
-pub fn ee_gamecpp_minimap_refresh() {
+pub fn ee_gamecpp_minimap_refresh(sim_world: &ee_sim::World) {
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
-    with_map_mut(|map| {
+    sim_world.shared.minimap.visit(|map| {
         let view = ee_render::gfx::minimap::view_trapezoid(
             &super::rast::game_viewport(),
             orthographic,
@@ -208,32 +201,30 @@ pub fn ee_gamecpp_minimap_refresh() {
     });
 }
 
-pub fn refresh_view() {
-    if with_map(|map| map.has_map).unwrap_or(false) {
-        ee_gamecpp_minimap_refresh();
+pub fn refresh_view(sim_world: &ee_sim::World) {
+    if sim_world.shared.minimap.visit(|map| map.has_map).unwrap_or(false) {
+        ee_gamecpp_minimap_refresh(sim_world);
     }
 }
 
-pub fn ee_gamecpp_minimap_redraw_all() {
-    redraw_pixels([0, 128, 0, 128]);
+pub fn ee_gamecpp_minimap_redraw_all(sim_world: &ee_sim::World) {
+    redraw_pixels([0, 128, 0, 128], sim_world);
 }
 
 /// The tiles' rectangle `[left, right, bottom, top]` redrawn.
-pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4]) {
-    if let Some(rect) = with_map(|map| map.layers.pixel_rect(tiles)) {
-        redraw_pixels(rect);
+pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4], sim_world: &ee_sim::World) {
+    if let Some(rect) = sim_world.shared.minimap.visit(|map| map.layers.pixel_rect(tiles)) {
+        redraw_pixels(rect, sim_world);
     }
 }
 
-fn redraw_pixels(rect: [i32; 4]) {
+fn redraw_pixels(rect: [i32; 4], sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        let world = PublishedWorld::capture();
-        let Some(owner) = world.owner else { return };
-        let (minimap, camera, recording) = {
-            let shared = owner.shared();
-            (shared.minimap.clone(), shared.camera.clone(), shared.recording.clone())
-        };
+        let world = PublishedWorld::from_world(sim_world);
+        let minimap = &sim_world.shared.minimap;
+        let camera = &sim_world.shared.camera;
+        let recording = &sim_world.shared.recording;
         minimap.visit(|map| {
             let mut host = MiniMapIoHost::new(&world, &camera);
             map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {

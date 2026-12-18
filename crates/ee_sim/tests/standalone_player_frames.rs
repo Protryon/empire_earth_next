@@ -312,7 +312,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     let mut cursor = Cursor::default();
     for (victory, expected) in [(Some(scene), 100), (None, 93)] {
         cursor.play_with_local(&store, Rules { victory, ..RULES }, header(1), &mut [warning], local).unwrap();
-        ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, 0), 7, 0, 0);
+        store.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, 0), 7, 0, 0, sim_world));
         assert_eq!(store.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints), expected);
     }
 }

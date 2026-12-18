@@ -15,6 +15,7 @@ pub(crate) fn set_stance(
     other: P,
     stance: u32,
     flag: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     let refs = ee_sim::units::player::refs_of(owner, player as u64).expect("live player");
     ee_sim::units::player_diplomacy::set_stance(
@@ -24,48 +25,53 @@ pub(crate) fn set_stance(
         stance,
         flag,
         super::minimap::ee_gamecpp_minimap_redraw,
+        sim_world,
     );
 }
 
 /// `manager->mRust`'s `ClearEffects` (`mRust` is EEEffectManager's only member).
-pub(crate) fn clear_effects(manager: P) {
+pub(crate) fn clear_effects(manager: P, sim_world: &mut ee_sim::World) {
     if let Some(m) = super::fx_world::manager_in(manager) {
-        crate::sim_world::WorldScope::with_current(|scope| m.clear(scope.token()));
+        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.clear(scope.token(), sim_world));
     }
 }
 
 /// A nonempty pending block is restored after player creation. Rebuilding a
 /// damaged block re-enters simulation, so keep each world borrow local.
-pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u8]) {
-    use std::panic::Location;
-
-    if let Some(diagnostics) = owner.update(Location::caller(), |world| cm_passes::restore_regions(world, block)) {
+pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u8], sim_world: &mut ee_sim::World) {
+    if let Some(diagnostics) = {
+        let world = &mut *sim_world;
+        cm_passes::restore_regions(world, block)
+    } {
         for message in diagnostics {
             ee_base::error::debug_out_str(&message);
         }
         return;
     }
     ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-    run_regions(owner, RegionJob::clear(None));
-    run_regions(owner, RegionJob::build(None));
-    owner.update(Location::caller(), cm_passes::register_rebuilt_areas);
+    run_regions(owner, RegionJob::clear(None), sim_world);
+    run_regions(owner, RegionJob::build(None), sim_world);
+    cm_passes::register_rebuilt_areas(sim_world);
 }
 
 /// Capture writers may consult or change the current map.
-fn run_regions(owner: &crate::sim_world::WorldCell, mut job: RegionJob) {
-    while let Some(output) = owner.update(std::panic::Location::caller(), |world| job.advance(world)) {
+fn run_regions(_owner: &crate::sim_world::WorldCell, mut job: RegionJob, sim_world: &mut ee_sim::World) {
+    while let Some(output) = {
+        let world = &mut *sim_world;
+        job.advance(world)
+    } {
         job = output.commit();
     }
 }
 
 /// `gContinentManager.Clear(map)`.
-pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
-    run_regions(owner, RegionJob::clear(Some(map as u64)));
+pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
+    run_regions(owner, RegionJob::clear(Some(map as u64)), sim_world);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
-pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
-    let terrain = crate::rts::map::terrain_mut(super::map::world_map());
+pub(crate) fn mesh_reference_tile(sim_world: &ee_sim::World, x: i32, y: i32, dereference: bool) {
+    let terrain = crate::rts::map::terrain_mut(super::map::map_in(sim_world));
     if dereference {
         terrain.dereference_tile(x as u32, y as u32);
     } else {
@@ -90,7 +96,7 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
-pub(crate) fn path_manager_call(what: i32) {
+pub(crate) fn path_manager_call(what: i32, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
     use ee_sim::astar::pm::PathCall;
     let call = match what {
         2 => PathCall::Reset,
@@ -99,17 +105,17 @@ pub(crate) fn path_manager_call(what: i32) {
         5 => PathCall::RequestPendingPaths,
         _ => return,
     };
-    ee_sim::astar::pm::call(crate::sim_world::cell(), call);
+    ee_sim::astar::pm::call(world_cell, call, sim_world);
 }
 
 /// `gContinentManager.BuildRegions(map)`.
-pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P) {
-    run_regions(owner, RegionJob::build(Some(map as u64)));
+pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
+    run_regions(owner, RegionJob::build(Some(map as u64)), sim_world);
 }
 
 /// `EEAIContinentManager::Shutdown()`.
-pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
-    owner.update(std::panic::Location::caller(), cm_passes::shutdown);
+pub(crate) fn continents_shutdown(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    cm_passes::shutdown(sim_world);
 }
 
 /// A retained network packet must never change a replacement game's
@@ -117,17 +123,18 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
 pub(crate) fn set_game_speed(
     session: &ee_sim::world::game_hooks::SharedWorld,
     speed: ee_sim::netmsg::bodies::GameSpeed,
+    sim_world: &mut ee_sim::World,
 ) {
     let worker = super::globals::get!(gPhysics) as P;
     if worker == 0 {
         return;
     }
-    let Some((owner, rate)) = rec::with_physics(worker, |worker| Some((worker.owner, receiver_rate(session, worker)?)))
-    else {
+    let Some(rate) = rec::with_physics(worker, |worker| receiver_rate(session, worker)) else {
         return;
     };
-    owner.update(std::panic::Location::caller(), |world| {
-        rec::with_world_rts_mut(|header| speed.apply_live(world, session, rate, header));
+    ({
+        let world = &mut *sim_world;
+        rec::with_world_rts_mut(session, |header| speed.apply_live(world, session, rate, header));
     });
 }
 

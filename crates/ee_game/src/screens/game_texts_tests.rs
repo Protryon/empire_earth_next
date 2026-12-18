@@ -15,32 +15,38 @@ fn the_parts() {
 
 #[test]
 fn texts_that_are_not_here_go_on() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(text(&mut f, FORM, 0xffff, 0), None);
-    assert_eq!(put(&mut f, FORM, 0xffff, 0, b""), None);
+    assert_eq!(text(&mut f, FORM, 0xffff, 0, sim_world), None);
+    assert_eq!(put(&mut f, FORM, 0xffff, 0, b"", sim_world, crate::sim_world::cell()), None);
     assert!(f.log.is_empty());
 }
 
 #[test]
 fn the_reads() {
+    let sim_world = &ee_sim::World::new();
     // past the lists: ""
     let mut f = Fake::default();
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002), Some(Some(vec![])));
+    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002, sim_world), Some(Some(vec![])));
     assert_eq!(f.calls(), "display_rasterizer_count()");
     let mut f = Fake::default();
     f.answer("display_rasterizer_count", &[2]).answer("display_screen_count", &[3]).text("display_screen_name", b"S");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002), Some(Some(b"S".to_vec())));
+    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002, sim_world), Some(Some(b"S".to_vec())));
     assert_eq!(f.calls(), "display_rasterizer_count()\ndisplay_screen_count(1)\ndisplay_screen_name(1, 2, out)");
     let mut f = Fake::default();
     f.answer("rasterizer_count", &[1]).text("rasterizer_name", b"GX");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_RASTERIZER_NAME, 0), Some(Some(b"GX".to_vec())));
+    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_RASTERIZER_NAME, 0, sim_world), Some(Some(b"GX".to_vec())));
 }
 
 #[test]
 fn the_campaign_archive_and_header() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("archive_new", &[9]).out("data_find_file", 30);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_ARCHIVE, 1, b"c.eec\0x"), Some(1));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_CS_ARCHIVE, 1, b"c.eec\0x", sim_world, crate::sim_world::cell()),
+        Some(1)
+    );
     assert_eq!(
         f.calls(),
         "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(9, FileHandle(30))\ndata_add_archive(9)\nset_data_paths()\n\
@@ -50,7 +56,7 @@ fn the_campaign_archive_and_header() {
     let mut f = Fake::default();
     f.answer("header_new", &[5]).text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
     f.out("data_find_file", 31);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_START, 0, b"one"), Some(2));
+    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_START, 0, b"one", sim_world, crate::sim_world::cell()), Some(2));
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
@@ -61,37 +67,42 @@ fn the_campaign_archive_and_header() {
     for (which, r) in [(EE_SCREENS_TEXT_CS_START, 1), (EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0)] {
         let mut f = Fake::default();
         f.out("data_find_file", 31).answer("header_load", &[3]);
-        assert_eq!(put(&mut f, FORM, which, 0, b"one"), Some(r));
+        assert_eq!(put(&mut f, FORM, which, 0, b"one", sim_world, crate::sim_world::cell()), Some(r));
         assert!(f.calls().ends_with("header_load(0, FileHandle(31))\nspec_delete(FileHandle(31))\nheader_delete(0)"));
     }
     let mut f = Fake::default();
     f.out("data_find_file", 31);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, b"one"), Some(1));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, b"one", sim_world, crate::sim_world::cell()),
+        Some(1)
+    );
     assert!(f.calls().ends_with("spec_delete(FileHandle(31))\nheader_delete(0)"));
 }
 
 #[test]
 fn the_cheats_and_buttons() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"nothing");
+    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"nothing", sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "parse_cheat(\"nothing\", out, out)");
     let mut f = Fake::default();
     f.out("parse_cheat", 12).out("parse_cheat", -3);
-    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"code");
+    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"code", sim_world, crate::sim_world::cell());
     assert_eq!(f.log[1], "send_cheat(12, -3)");
     let mut f = Fake::default();
     let button = crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON;
-    assert_eq!(put(&mut f, FORM, button, 4, b"Resign"), None);
+    assert_eq!(put(&mut f, FORM, button, 4, b"Resign", sim_world, crate::sim_world::cell()), None);
     assert!(f.log.is_empty());
 }
 
 #[test]
 fn the_loads() {
+    let sim_world = &mut ee_sim::World::new();
     // the quick save not found: the message
     let mut f = Fake::default();
     f.text("last_quick_save", b"QuickSave 1").answer("spec_new", &[8]).answer("open_save_game_file", &[2]);
     f.out("open_save_game_file", 8);
-    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 0, b"none");
+    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 0, b"none", sim_world, crate::sim_world::cell());
     assert_eq!(
         f.calls(),
         "last_quick_save(out)\nspec_new()\nopen_save_game_file(\"QuickSave 1\", \"Saved Games\\\\\", out)\n\
@@ -100,7 +111,7 @@ fn the_loads() {
     // found: its file posted
     let mut f = Fake::default();
     f.text("last_auto_save", b"Auto").out("open_save_game_file", 9);
-    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 1, b"none");
+    put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 1, b"none", sim_world, crate::sim_world::cell());
     assert_eq!(
         f.log[3..],
         ["spec_set_file(FileHandle(9), \"Auto\")", "post_load_saved_game(FileHandle(9))", "spec_delete(FileHandle(9))"]
@@ -108,7 +119,18 @@ fn the_loads() {
     // the single player load
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("validate_save_game", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0Saved Games\\"), Some(1));
+    assert_eq!(
+        put(
+            &mut f,
+            FORM,
+            EE_SCREENS_TEXT_LOAD_SAVED_GAME,
+            0,
+            b"g.sav\0Saved Games\\",
+            sim_world,
+            crate::sim_world::cell()
+        ),
+        Some(1)
+    );
     assert_eq!(
         f.calls(),
         "open_save_game_file(\"g.sav\", \"Saved Games\\\\\", out)\nspec_open_read(FileHandle(9))\nshim_message_reset()\n\
@@ -121,7 +143,10 @@ fn the_loads() {
     // an invalid one: its reason shown
     let mut f = Fake::default();
     f.out("open_save_game_file", 9);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d"), Some(0));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d", sim_world, crate::sim_world::cell()),
+        Some(0)
+    );
     assert_eq!(
         f.log[3..],
         ["validate_save_game(FileHandle(9))", "display_shim_message()", "spec_delete(FileHandle(9))"]
@@ -129,15 +154,30 @@ fn the_loads() {
     // not opened
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("spec_open_read", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d"), Some(0));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d", sim_world, crate::sim_world::cell()),
+        Some(0)
+    );
     assert_eq!(f.log[2], "spec_delete(FileHandle(9))");
 }
 
 #[test]
 fn the_scenario_intro() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("header_new", &[5]).out("open_save_game_file", 9);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_SCENARIO_INTRO, 0, b"s.scn\0Scenarios\\"), Some(2));
+    assert_eq!(
+        put(
+            &mut f,
+            FORM,
+            EE_SCREENS_TEXT_SCENARIO_INTRO,
+            0,
+            b"s.scn\0Scenarios\\",
+            sim_world,
+            crate::sim_world::cell()
+        ),
+        Some(2)
+    );
     assert_eq!(
         f.calls(),
         "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
@@ -146,14 +186,21 @@ fn the_scenario_intro() {
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_SCENARIO_INTRO, 0, b"s"), Some(0));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_SCENARIO_INTRO, 0, b"s", sim_world, crate::sim_world::cell()),
+        Some(0)
+    );
 }
 
 #[test]
 fn the_file_checks() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("spec_new", &[61]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_FILE_EXISTS, 0, b"a\0b"), Some(1));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_FILE_EXISTS, 0, b"a\0b", sim_world, crate::sim_world::cell()),
+        Some(1)
+    );
     assert_eq!(
         f.calls(),
         "spec_new()\nspec_set_file(FileHandle(61), \"a\")\nspec_set_directory_startup(FileHandle(61), \"b\")\nspec_open_read(FileHandle(61))\n\
@@ -161,39 +208,57 @@ fn the_file_checks() {
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_POST, 0, b"a\0b"), Some(0));
+    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_POST, 0, b"a\0b", sim_world, crate::sim_world::cell()), Some(0));
 }
 
 #[test]
 fn the_rest() {
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("campaign_extension", b".eec").answer("campaign_load", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, b"Mine"), Some(1));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, b"Mine", sim_world, crate::sim_world::cell()),
+        Some(1)
+    );
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    assert_eq!(put(&mut f, FORM, crate::screens::menus::EE_SCREENS_TEXT_LABEL_LINES, 0x0001_0002, b"L"), None);
+    assert_eq!(
+        put(
+            &mut f,
+            FORM,
+            crate::screens::menus::EE_SCREENS_TEXT_LABEL_LINES,
+            0x0001_0002,
+            b"L",
+            sim_world,
+            crate::sim_world::cell()
+        ),
+        None
+    );
     assert!(f.calls().is_empty());
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host\0pay\0load");
+    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host\0pay\0load", sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "pgs_send(\"host\", 80, \"pay\\0load\")");
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host");
+    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host", sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "pgs_send(\"host\", 80, \"\")");
     let mut f = Fake::default();
     f.answer("pdcs_load", &[4]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LOAD, 0, b"civ"), Some(4));
+    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LOAD, 0, b"civ", sim_world, crate::sim_world::cell()), Some(4));
     assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
     let mut f = Fake::default();
     // Debug sound writes its own value label directly.
-    assert_eq!(put(&mut f, FORM, 0x82, 3, b"x"), None);
+    assert_eq!(put(&mut f, FORM, 0x82, 3, b"x", sim_world, crate::sim_world::cell()), None);
     assert_eq!(f.calls(), "");
     let mut f = Fake::default();
     f.answer("ll_check_load", &[1]);
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b"), Some(3));
+    assert_eq!(
+        put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b", sim_world, crate::sim_world::cell()),
+        Some(3)
+    );
     assert!(f
         .calls()
         .starts_with("lobby_header_delete()\nlobby_header_new()\nlobby_file_clear()\nll_open_lobby(\"a\", \"b\")"));
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_SERVER, 0, b"Me");
+    put(&mut f, FORM, EE_SCREENS_TEXT_SERVER, 0, b"Me", sim_world, crate::sim_world::cell());
     assert_eq!(f.log[4], "send_connection_request(\"Me\")");
 }

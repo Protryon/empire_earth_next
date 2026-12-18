@@ -6,9 +6,16 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 /// WorldCell publishes queued alerts before the next event resolves its viewer.
-pub(crate) fn deliver_events(owner: &crate::sim_world::WorldCell, mut batch: ee_sim::units::player_events::EventBatch) {
-    while let Some(boundary) = owner.update(std::panic::Location::caller(), |world| batch.advance(world)) {
-        boundary.deliver(owner);
+pub(crate) fn deliver_events(
+    owner: &crate::sim_world::WorldCell,
+    mut batch: ee_sim::units::player_events::EventBatch,
+    sim_world: &mut ee_sim::World,
+) {
+    while let Some(boundary) = {
+        let world = &mut *sim_world;
+        batch.advance(world)
+    } {
+        boundary.deliver(owner, sim_world);
     }
 }
 
@@ -125,7 +132,7 @@ mod game {
     }
 
     impl AlertChannels {
-        pub(crate) fn deliver(&self, alert: PlayerAlert) {
+        pub(crate) fn deliver(&self, alert: PlayerAlert, minimap: &ee_sim::app::minimap_state::MiniMap) {
             let retired = match alert {
                 PlayerAlert::Open(channel) => {
                     let sounds = AlertSounds::load(crate::preload_media::sound_get, |sound| {
@@ -154,7 +161,7 @@ mod game {
                     );
                 }),
                 PlayerAlert::Ping { x, y } => {
-                    crate::rts::minimap::with_map_mut(|map| {
+                    minimap.visit(|map| {
                         map.mU1216C.x = x as f32;
                         map.mU1216C.y = y as f32;
                         map.mB12185 = true;
@@ -162,7 +169,7 @@ mod game {
                     None
                 }
                 PlayerAlert::StopPing => {
-                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
+                    minimap.visit(|map| map.mB12185 = false);
                     None
                 }
                 PlayerAlert::Text(id) => {

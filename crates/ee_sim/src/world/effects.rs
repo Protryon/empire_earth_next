@@ -248,7 +248,7 @@ mod tests {
     fn standalone_requests_are_ordered_and_session_local() {
         let first: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
         let other: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
-        MediaRequest::effect(request(1)).submit(first);
+        first.update(|sim_world| MediaRequest::effect(request(1)).submit(first, sim_world));
         first.update(|w| w.destroy_effect(EffectHandle(9)));
         assert_eq!(other.update(crate::World::take_outputs), None);
         assert_eq!(

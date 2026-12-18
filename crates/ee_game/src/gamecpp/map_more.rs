@@ -67,10 +67,11 @@ pub fn ee_gamecpp_mx_create_map(
     width: i32,
     height: i32,
     players: u32,
+    sim_world: &mut ee_sim::World,
 ) {
     let m = map as P;
     scoped(m, MX_MAPC_CREATE_MAP, [width, height, players as i32, 0, 0, 0], [1, 0, 0, 0], || {
-        map_create_map(owner, map as P, width, height, players)
+        map_create_map(owner, map as P, width, height, players, sim_world)
     });
 }
 
@@ -161,6 +162,7 @@ pub fn ee_gamecpp_mx_set_cliff_texture(owner: &crate::sim_world::WorldCell, map:
 fn alloc_map_base(
     owner: &crate::sim_world::WorldCell,
     terrain: Option<i32>,
+    sim_world: &mut ee_sim::World,
 ) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = crate::rts::map::new_map(0.40824828f32);
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
@@ -176,14 +178,17 @@ fn alloc_map_base(
     if let Some(terrain) = terrain {
         map.fields.mU195650 = terrain as u32;
     }
-    let (handle, session) = owner.update(std::panic::Location::caller(), |w| (w.install_map(map), w.shared.clone()));
+    let (handle, session) = {
+        let w = &mut *sim_world;
+        (w.install_map(map), w.shared.clone())
+    };
     owner.terrain_views.attach(handle as usize, render);
     (handle as *mut c_void, session)
 }
 
 /// Allocates and constructs an empty `Map` owned by `owner`'s `ee_sim::World`.
-pub fn map_new_empty(owner: &crate::sim_world::WorldCell) -> *mut c_void {
-    alloc_map_base(owner, None).0
+pub fn map_new_empty(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> *mut c_void {
+    alloc_map_base(owner, None, sim_world).0
 }
 
 /// Allocates and constructs a `Map(width, height, players, terrain)` owned by `owner`'s `ee_sim::World`.
@@ -193,9 +198,10 @@ pub fn map_new(
     height: i32,
     players: u32,
     terrain: i32,
+    sim_world: &mut ee_sim::World,
 ) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-    let (map, session) = alloc_map_base(owner, Some(terrain));
-    ee_gamecpp_mx_create_map(owner, map, width, height, players);
+    let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
+    ee_gamecpp_mx_create_map(owner, map, width, height, players, sim_world);
     fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
@@ -204,13 +210,16 @@ pub fn map_new(
 ///
 /// # Safety
 /// `map` is NULL or came from `map_new`/`map_new_empty` on `owner` and is not used after.
-pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void) {
+pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void, sim_world: &mut ee_sim::World) {
     if map.is_null() {
         return;
     }
-    super::map::map_destroy(owner, map as P);
+    super::map::map_destroy(owner, map as P, sim_world);
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
-    let _ = owner.update(std::panic::Location::caller(), |w| w.remove_map(map as u64));
+    let _ = {
+        let w = &mut *sim_world;
+        w.remove_map(map as u64)
+    };
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)
@@ -220,7 +229,14 @@ fn host_has_tile(map: *mut c_void, x: u32, y: u32) -> bool {
 }
 
 /// The tile's height, then each of its units back on the ground (`UpdateTiles` 0x1225fa; `PlaceUnitOnGround`).
-fn host_settle_tile(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: u32, y: u32, height: f32) {
+fn host_settle_tile(
+    owner: &crate::sim_world::WorldCell,
+    map: *mut c_void,
+    x: u32,
+    y: u32,
+    height: f32,
+    sim_world: &mut ee_sim::World,
+) {
     let tile = host_tile(map, x, y) as *mut ee_sim::world::Tile;
     if tile.is_null() {
         return;
@@ -229,12 +245,13 @@ fn host_settle_tile(owner: &crate::sim_world::WorldCell, map: *mut c_void, x: u3
     tile_ref.set_height(height);
     let units: Vec<u64> = tile_ref.units().to_vec();
     if !units.is_empty() {
-        let owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
-        owner.update(|world| {
+        let _owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+        {
+            let world = &mut *sim_world;
             for unit in units {
                 ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
             }
-        });
+        };
     }
 }
 
@@ -250,8 +267,8 @@ impl MapTiles for RaiseTiles<'_> {
     fn has_tile(&self, x: u32, y: u32) -> bool {
         host_has_tile(self.0, x, y)
     }
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
-        host_settle_tile(self.1, self.0, x, y, height)
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32, sim_world: &mut ee_sim::World) {
+        host_settle_tile(self.1, self.0, x, y, height, sim_world)
     }
     fn update_water(&mut self, x: i32, y: i32) {
         ee_gamecpp_mx_update_water(self.1, self.0, x, y)
@@ -314,6 +331,7 @@ pub fn ee_gamecpp_map_raise(
     edge_height: f32,
     edge_slope: f32,
     raise: bool,
+    sim_world: &mut ee_sim::World,
 ) {
     let fields = super::records::ref_mut(rts(map as P));
     let (l, r, t, b) = (
@@ -333,6 +351,7 @@ pub fn ee_gamecpp_map_raise(
         edge_height,
         edge_slope,
         raise,
+        sim_world,
     );
     (*l, *r, *t, *b) = (bounds[0], bounds[1], bounds[2], bounds[3]);
 }
@@ -403,10 +422,11 @@ pub fn ee_gamecpp_mx_load(
     file: FileHandle,
     major: u32,
     minor: u32,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file, major, minor);
-    ee_units_map_load(&mut c, major, minor)
+    ee_units_map_load(&mut c, major, minor, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -416,10 +436,11 @@ pub fn ee_gamecpp_mx_save(
     file: FileHandle,
     major: u32,
     minor: u32,
+    sim_world: &ee_sim::World,
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file, major, minor);
-    ee_units_map_save(&mut c)
+    ee_units_map_save(&mut c, sim_world)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer {
@@ -428,22 +449,24 @@ impl ee_sim::units::save_prim::SaveIo for MapTransfer {
     }
 }
 impl MapIo for MapTransfer {
-    fn records(&self) -> MapRecords {
-        self.owner.inspect(std::panic::Location::caller(), |world| {
+    fn records(&self, sim_world: &ee_sim::World) -> MapRecords {
+        {
+            let world = &*sim_world;
             let map = world.map_by_handle(self.ctx.map as u64).expect("map save requires its installed map");
             MapRecords::capture(&map.rts, &map.fields)
-        })
+        }
     }
-    fn apply(&mut self, change: MapChange) {
-        self.owner.update(std::panic::Location::caller(), |world| {
+    fn apply(&mut self, change: MapChange, sim_world: &mut ee_sim::World) {
+        {
+            let world = &mut *sim_world;
             let map = world.map_by_handle_mut(self.ctx.map as u64).expect("map load requires its installed map");
             change.apply(&mut map.rts, &mut map.fields)
-        })
+        }
     }
-    fn create_map(&mut self, GridHeader { width, height, players }: GridHeader) {
-        super::map::rts_create(self.owner, self.ctx.map, width, height, players, false);
+    fn create_map(&mut self, GridHeader { width, height, players }: GridHeader, sim_world: &mut ee_sim::World) {
+        super::map::rts_create(self.owner, self.ctx.map, width, height, players, false, sim_world);
     }
-    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {
+    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, sim_world: &mut ee_sim::World) {
         let idx = if present {
             let tile = super::map::map_load_tile(
                 self.owner,
@@ -453,6 +476,7 @@ impl MapIo for MapTransfer {
                 self.ctx.file,
                 x,
                 y,
+                sim_world,
             );
             crate::rts::map::map(self.ctx.map).array_index_of_handle(tile as u64)
         } else {
@@ -460,8 +484,8 @@ impl MapIo for MapTransfer {
         };
         crate::rts::map::map_mut(self.ctx.map).set_grid_slot(x as usize, y as usize, idx);
     }
-    fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
-        map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y)
+    fn save_tile(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> i32 {
+        map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y, sim_world)
     }
     fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();

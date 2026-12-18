@@ -290,8 +290,10 @@ pub struct Texts {
     pub players: Vec<PlayerStats>,
 }
 
-fn read_str(host: &mut impl PostGameHost, id: u32) -> String {
-    host.text(EE_SCREENS_TEXT_STRING, id).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+fn read_str(host: &mut impl PostGameHost, id: u32, sim_world: &mut ee_sim::World) -> String {
+    host.text(EE_SCREENS_TEXT_STRING, id, sim_world)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default()
 }
 
 fn format_epoch_time(ms: u32) -> String {
@@ -310,30 +312,30 @@ fn format_graph_time(ms: f32) -> String {
 
 impl Texts {
     /// Reads all localized strings, victory/defeat result, initial tab, and player records from `host`.
-    pub fn read(host: &mut impl PostGameHost) -> Texts {
-        let history = host.history();
+    pub fn read(host: &mut impl PostGameHost, sim_world: &mut ee_sim::World) -> Texts {
+        let history = host.history(sim_world);
         let current_result =
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
-        let page = host.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0);
+        let page = host.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0, sim_world);
         let initial_tab = Tab::from_page(history.summary_page(page));
 
-        let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);
-        let spaced_dash = read_str(host, IDS_SPACED_DASH);
-        let exit_label = read_str(host, IDS_EXIT);
-        let next_graph_label = read_str(host, IDS_NEXT_GRAPH);
-        let checkbox_help = read_str(host, IDS_CHECKBOX_HELP);
-        let over_time = read_str(host, IDS_OVER_TIME);
-        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS);
-        let na_label = read_str(host, IDS_NA);
+        let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS, sim_world);
+        let spaced_dash = read_str(host, IDS_SPACED_DASH, sim_world);
+        let exit_label = read_str(host, IDS_EXIT, sim_world);
+        let next_graph_label = read_str(host, IDS_NEXT_GRAPH, sim_world);
+        let checkbox_help = read_str(host, IDS_CHECKBOX_HELP, sim_world);
+        let over_time = read_str(host, IDS_OVER_TIME, sim_world);
+        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS, sim_world);
+        let na_label = read_str(host, IDS_NA, sim_world);
 
-        let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id));
-        let tab_helps = std::array::from_fn(|i| read_str(host, TABS[i].help_id));
-        let summary_cols = std::array::from_fn(|i| read_str(host, SUMMARY_COL_IDS[i]));
-        let military_cols = std::array::from_fn(|i| read_str(host, MILITARY_COL_IDS[i]));
-        let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i]));
-        let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i]));
-        let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i]));
+        let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id, sim_world));
+        let tab_helps = std::array::from_fn(|i| read_str(host, TABS[i].help_id, sim_world));
+        let summary_cols = std::array::from_fn(|i| read_str(host, SUMMARY_COL_IDS[i], sim_world));
+        let military_cols = std::array::from_fn(|i| read_str(host, MILITARY_COL_IDS[i], sim_world));
+        let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i], sim_world));
+        let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i], sim_world));
+        let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i], sim_world));
 
         let count = history.records.saturating_sub(1).min(MAX_PLAYERS as u32);
         let mut first_epoch = 15u32;
@@ -350,7 +352,7 @@ impl Texts {
                 first_epoch = start_ep;
             }
             let name = host
-                .text(EE_SCREENS_TEXT_PGS_NAME, i)
+                .text(EE_SCREENS_TEXT_PGS_NAME, i, sim_world)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default();
             players.push(PlayerStats::from_record(name, &rec, &history));
@@ -361,7 +363,7 @@ impl Texts {
         }
         let epoch_count = (last_epoch - first_epoch + 1).min(15);
         let epoch_labels: Vec<String> =
-            (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i)).collect();
+            (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i, sim_world)).collect();
 
         let graphs = HistoryGraphs::read(host, count);
         for (player, pts) in players.iter_mut().zip(graphs.epochs) {
@@ -377,7 +379,7 @@ impl Texts {
             .into_iter()
             .zip(graphs.timeline)
             .map(|(gid, series)| {
-                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid);
+                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid, sim_world);
                 let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
                 TimelineGraph { title, series }
             })

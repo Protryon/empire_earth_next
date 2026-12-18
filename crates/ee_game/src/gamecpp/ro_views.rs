@@ -20,8 +20,7 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::map::world_terrain;
-use super::rast::{frame_viewport, rast, scene_in, world_render_terrain_mut};
+use super::rast::{frame_viewport, rast, scene_in};
 use super::render_object::apply_lighting;
 use super::ro_lists::{Layer, RenderMap};
 use super::ro_raster::raster_table as raster;
@@ -43,23 +42,28 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub fn ui_frame_starting(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
-    crate::screens::ui_objects::copy_forms();
-    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
+pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
+    crate::screens::ui_objects::copy_forms(sim_world);
+    let player = crate::gamecpp::map::local_player(sim_world);
     let active = player != 0
-        && (super::message::with_selected_members(owner, player, |members| members.first().copied().unwrap_or(0) != 0)
-            || super::records::with_player(super::records::world_current_player(super::records::g_world()), |p| {
-                p.objects.mSelectedViewedUnit
-            })
-            .raw()
-                != 0);
+        && (super::message::with_selected_members(
+            player,
+            |members| members.first().copied().unwrap_or(0) != 0,
+            sim_world,
+        ) || super::records::with_player(
+            crate::gamecpp::map::local_player(sim_world),
+            |p| p.objects.mSelectedViewedUnit,
+            sim_world,
+        )
+        .raw()
+            != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
 pub fn ui_scene_starting(g: &mut System, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    let zero = frame_viewport().view_rectangle;
+    let zero = frame_viewport(g).view_rectangle;
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
     }
@@ -250,29 +254,32 @@ pub fn terrain_frame_starting(
     g: &mut System,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     let camera = &session.camera;
-    super::render_object::frame_clocks_and_camera(g, owner, camera);
+    super::render_object::frame_clocks_and_camera(g, owner, camera, sim_world);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
-    let dimensions = crate::gamecpp::records::world_map_rts();
+    let published = super::records::PublishedWorld::from_world(sim_world);
+    let map = published.map;
+    let dimensions = *super::map::rts(map);
     let frame = EeGfxTerrainFrame {
         time_of_day,
         size: dimensions.mSize,
         width: dimensions.mL195614,
-        space_map: world_terrain().is_space_map(),
+        space_map: crate::rts::map::terrain(map).is_space_map(),
         cloud_offset,
         media: te_media(),
     };
     #[cfg(not(test))]
     te_sky_meshes(g, &frame);
     let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
-    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
+    let current = published.current();
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
-        super::render_object::terrain_setup(g, owner, camera);
+        super::render_object::terrain_setup(g, owner, camera, sim_world);
         let all_seen = super::records::presented_player(current).rts.mSeesAll || camera.free();
-        world_render_terrain_mut(owner).update_fog_of_war(world_terrain(), all_seen);
-        crate::rts::map::map(super::map::world_map())
+        owner.terrain_views.write(map).update_fog_of_war(crate::rts::map::terrain(map), all_seen);
+        crate::rts::map::map(map)
             .tile_runs
             .as_slice()
             .iter()
@@ -280,9 +287,9 @@ pub fn terrain_frame_starting(
             .collect()
     };
     snapshot().grid_runs = runs;
-    sn_take_terrain();
+    sn_take_terrain(map);
     #[cfg(not(test))]
-    te_terrain_frame(g, &frame, &super::rast::world_render_terrain(owner));
+    te_terrain_frame(g, &frame, &owner.terrain_views.read(map), map);
 }
 
 /// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
@@ -358,7 +365,7 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
 /// window's fog of war and ripple, the visible plan's polygons material by
 /// material with their textures.
 #[cfg(not(test))]
-fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
+fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender, map: usize) {
     use ee_render::renderer::terrain::{
         corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
         plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
@@ -367,7 +374,7 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
     if g.renderer().frame_mut().is_none() {
         return;
     }
-    let terrain = world_terrain();
+    let terrain = crate::rts::map::terrain(map);
     // the materials' textures by name, with their loads (read outside the renderer)
     let map: Vec<(Option<PassFile>, u32)> = mesh
         .material_map_in_order()
@@ -531,7 +538,7 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 #[cfg(not(test))]
 pub fn te_place_terrain(g: &mut System) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
-    let viewport = super::rast::frame_viewport();
+    let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
     let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
@@ -564,7 +571,7 @@ pub fn te_place_terrain(g: &mut System) {
 #[cfg(not(test))]
 pub fn te_place_sky(g: &mut System) {
     let (fade, cloud) = super::render_object::sky_lights();
-    let viewport = super::rast::frame_viewport();
+    let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
         ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
@@ -635,7 +642,7 @@ pub(crate) struct Snapshot {
     pub(crate) in_cinematic: bool,
     /// the map (`gWorld.mMap`; 0 outside a game) whose terrain the frame draws: read in place, not copied (the
     /// heights and the tiles' viewer counts as the physics tick leaves them; r5a3's open item)
-    map: usize,
+    pub(crate) map: usize,
     pub(crate) space_map: bool,
     /// the map's coloured rectangles with an opacity, back to front
     colored: Vec<EeMapColoredRectangle>,
@@ -670,13 +677,13 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn take_render_snapshot() {
-    // the world's camera, read under the world's lock
-    let camera = crate::gamecpp::records::world_rts().mTransformation;
-    let yaw = crate::gamecpp::records::world_rts().mCameraYaw;
-    let pitch = crate::gamecpp::records::world_rts().mCameraPitch;
-    let cinematic = crate::gamecpp::records::world_fields().mInCinematic;
-    let map = super::map::world_map();
+pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
+    let rts = view.rts().get();
+    let camera = rts.mTransformation;
+    let yaw = rts.mCameraYaw;
+    let pitch = rts.mCameraPitch;
+    let cinematic = view.fields().get().mInCinematic;
+    let map = rts.mMap as usize;
     let mut s = snapshot();
     s.camera = camera;
     s.camera_yaw = yaw;
@@ -688,8 +695,7 @@ pub fn take_render_snapshot() {
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
-fn sn_take_terrain() {
-    let map = super::map::world_map();
+fn sn_take_terrain(map: usize) {
     let colored = if map == 0 { Vec::new() } else { crate::rts::map::map(map).colored_rectangle_snapshot() };
     let mut brush = None;
     if !crate::screens::ui_objects::editor_form().is_null() {
@@ -717,6 +723,7 @@ pub(super) fn rc_fill(
     info: &super::render_object::FrameInfo,
     sway: u32,
     unit_count: f32,
+    sim_world: &ee_sim::World,
 ) {
     if !rfil::active() {
         return;
@@ -726,7 +733,7 @@ pub(super) fn rc_fill(
     } else {
         0
     };
-    let world_transformation = crate::gamecpp::records::world_rts().mTransformation;
+    let world_transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });
@@ -741,7 +748,8 @@ pub(super) fn rc_fill(
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::GroupRecords;
-    let (picked, world_key, classes) = owner.inspect(std::panic::Location::caller(), |world| {
+    let (picked, world_key, classes) = {
+        let world = &*sim_world;
         let (player, group) = world.current_selection().expect("RFIL player");
         let picked = if info.picked_unit == 0 {
             -1
@@ -750,7 +758,7 @@ pub(super) fn rc_fill(
         };
         let world_key = super::render_object::world_key(owner, world, player, group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
-    });
+    };
     let session = owner.shared();
     super::ro_lists::with_view(Some(&session.graphics), |lists| {
         let f = rfil::EeGfxRfilFrame {

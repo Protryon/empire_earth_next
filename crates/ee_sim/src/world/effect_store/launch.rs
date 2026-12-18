@@ -279,7 +279,8 @@ mod tests {
                     if let Some(child) = tick.linked_impact {
                         seen.push((dt, child.graphic, child.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
-                    step.finish_step(&owner, None);
+                    (&owner as &dyn crate::world::game_hooks::GameWorld)
+                        .update(|world| step.finish_step(&owner, None, world));
                 }
             }
         }

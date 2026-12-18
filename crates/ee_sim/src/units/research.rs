@@ -87,11 +87,11 @@ pub(super) struct Queue {
 }
 
 impl Queue {
-    pub(super) fn issue(self, host: &mut impl Host, technology: i32) {
+    pub(super) fn issue(self, host: &mut impl Host, technology: i32, sim_world: &mut crate::World) {
         if self.interrupt {
-            host.unit_start_action(self.unit, ACTION_IDLE);
+            host.unit_start_action(self.unit, ACTION_IDLE, sim_world);
         }
-        host.unit_queue_research(self.unit, technology, self.front);
+        host.unit_queue_research(self.unit, technology, self.front, sim_world);
     }
 }
 
@@ -178,10 +178,11 @@ fn research_technology(
     building: u32,
     technology: i32,
     five: bool,
+    sim_world: &mut crate::World,
 ) {
     let mut order = Research::new(player, Selection::Group(selection), building, technology, five);
     while let Some(queue) = order.next(host, |_, _| {}) {
-        queue.issue(host, technology);
+        queue.issue(host, technology, sim_world);
     }
 }
 
@@ -242,7 +243,7 @@ mod tests {
     fn dry_research_records_rejected_candidates_and_the_first_shortest_queue() {
         let mut records = host(2);
         let mut dry = crate::units::dry::DryHost::new(MockHost::default(), &[B, C, A], &());
-        dry.research(&mut records, r(P), A, 77, true);
+        dry.research(&mut records, r(P), A, 77, true, &mut crate::World::new());
         assert_eq!(dry.finish(), (vec![35, B, B, 35, C, C, 35, A, A, 94, B, 77, 0], 0));
         assert!(queued(&records).is_empty());
     }
@@ -276,60 +277,64 @@ mod tests {
 
     #[test]
     fn every_building_of_the_type_queues_it_five_times_when_asked() {
+        let sim_world = &mut crate::World::new();
         let mut h = host(1);
         h.shares_research.push(C);
-        research_technology(&mut h, r(P), r(S), A, 77, false);
+        research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false), (B, 77, false), (C, 77, false)]);
         let mut h = host(1);
         h.units.get_mut(&B).unwrap().built = 0;
-        research_technology(&mut h, r(P), r(S), A, 77, true);
+        research_technology(&mut h, r(P), r(S), A, 77, true, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, false); 5]);
         // a dead building, an unknown technology: nothing
         let mut h = host(1);
         h.units.get_mut(&A).unwrap().hit_points = 0;
-        research_technology(&mut h, r(P), r(S), A, 77, false);
-        research_technology(&mut h, r(P), r(S), B, 78, false);
+        research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
+        research_technology(&mut h, r(P), r(S), B, 78, false, sim_world);
         assert!(queued(&h).is_empty());
     }
 
     #[test]
     fn kinds_0_2_7_8_go_to_the_shortest_queue() {
+        let sim_world = &mut crate::World::new();
         for kind in [0, 2, 7, 8] {
             let mut h = host(kind);
             h.research_states.insert(A, (2, TECH_NONE, false));
             h.research_states.insert(B, (1, 5, false));
-            research_technology(&mut h, r(P), r(S), A, 77, true);
+            research_technology(&mut h, r(P), r(S), A, 77, true, sim_world);
             // A: 2, B: 1 + the one in progress = 2: the first wins the tie
             assert_eq!(queued(&h), vec![(A, 77, false)]);
         }
         let mut h = host(0);
         h.research_states.insert(A, (3, TECH_NONE, false));
         h.research_states.insert(B, (1, TECH_NONE, false));
-        research_technology(&mut h, r(P), r(S), B, 77, false);
+        research_technology(&mut h, r(P), r(S), B, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(B, 77, false)]);
     }
 
     #[test]
     fn a_hero_goes_to_one_building_outside_a_scenario() {
+        let sim_world = &mut crate::World::new();
         let mut h = host(1);
         h.research_nodes.insert(77, ResearchNode { kind: 1, hero: true, epoch: true, ..Default::default() });
-        research_technology(&mut h, r(P), r(S), A, 77, false);
+        research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, true)]);
         h.calls.clear();
         h.scenario = true;
-        research_technology(&mut h, r(P), r(S), A, 77, false);
+        research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, true), (B, 77, true)]);
     }
 
     #[test]
     fn the_bundeswehr_power_interrupts_unit_making_research_and_queues_first() {
+        let sim_world = &mut crate::World::new();
         let mut h = host(3);
         h.research_nodes.insert(77, ResearchNode { kind: 3, bundeswehr: true, ..Default::default() });
         h.research_nodes.insert(5, ResearchNode { makes_unit: true, ..Default::default() });
         h.research_nodes.insert(6, ResearchNode::default());
         h.research_states.insert(A, (0, 5, false));
         h.research_states.insert(B, (0, 6, false));
-        research_technology(&mut h, r(P), r(S), A, 77, false);
+        research_technology(&mut h, r(P), r(S), A, 77, false, sim_world);
         assert_eq!(queued(&h), vec![(A, 77, true), (B, 77, true)]);
         assert!(h.calls.contains(&Call::StartAction(A, ACTION_IDLE)));
         assert!(!h.calls.contains(&Call::StartAction(B, ACTION_IDLE)));

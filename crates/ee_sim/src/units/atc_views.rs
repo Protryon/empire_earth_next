@@ -121,30 +121,35 @@ impl PlaneRecords for Planes {
 }
 
 #[cfg(not(test))]
-pub(super) fn kill(owner: &dyn GameWorld, unit: Unit, complex: bool) {
+pub(super) fn kill(owner: &dyn GameWorld, unit: Unit, complex: bool, sim_world: &mut crate::World) {
     let handle = unit as u64;
     if complex {
-        super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), handle, true, false, false);
+        super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), handle, true, false, false, sim_world);
     } else {
-        super::eu_body::game::kill_in(owner, handle, true, false, false);
+        super::eu_body::game::kill_in(owner, handle, true, false, false, sim_world);
     }
 }
 #[cfg(not(test))]
-pub(super) fn reroute(owner: &dyn GameWorld, plane: Unit, target: Unit) {
+pub(super) fn reroute(owner: &dyn GameWorld, plane: Unit, target: Unit, sim_world: &mut crate::World) {
     const ACTION_REQUEST_LANDING: i64 = 1021;
     let u = plane as u64;
-    super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target as u64);
-    super::cu_body::start_action(&mut super::cu_body::game::Game::for_owner(owner), u, ACTION_REQUEST_LANDING);
+    super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target as u64, sim_world);
+    super::cu_body::start_action(
+        &mut super::cu_body::game::Game::for_owner(owner),
+        u,
+        ACTION_REQUEST_LANDING,
+        sim_world,
+    );
     // The action change can enqueue the plane at its new airport.
-    crate::units::uck_kinds::game::current_action(owner, u, false);
+    crate::units::uck_kinds::game::current_action(owner, u, false, sim_world);
 }
 
 #[cfg(test)]
-pub(super) fn kill(_: &dyn GameWorld, _: Unit, _: bool) {
+pub(super) fn kill(_: &dyn GameWorld, _: Unit, _: bool, _sim_world: &mut crate::World) {
     unreachable!("use the ATC fixture for destruction")
 }
 #[cfg(test)]
-pub(super) fn reroute(_: &dyn GameWorld, _: Unit, _: Unit) {
+pub(super) fn reroute(_: &dyn GameWorld, _: Unit, _: Unit, _sim_world: &mut crate::World) {
     unreachable!("use the ATC fixture for rerouting")
 }
 
@@ -243,7 +248,7 @@ mod tests {
         assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
         assert_eq!(with_atc(p, |a| a.queue_length(airport as u64)), Some(0));
         assert_eq!(with_atc(p, |a| a.used_cargo), Some(0));
-        ee_units_atc_remove_airport(&Fixture, p, airport);
+        (&Fixture as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&Fixture, p, airport, sim_world));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         let player = crate::world::game_hooks::with_world_mut(|world| {
             let mut owner = Box::new(crate::world::Player::new());
@@ -254,7 +259,7 @@ mod tests {
         assert_eq!(holders(), Some(2));
         let mut traffic = RetireTraffic::new(player);
         while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {
-            airport.release(&Fixture);
+            (&Fixture as &dyn GameWorld).update(|sim_world| airport.release(&Fixture, sim_world));
         }
         crate::world::game_hooks::with_world_mut(|world| {
             let owner = world.take_player_by_addr(player as usize).unwrap();

@@ -62,7 +62,7 @@ impl World {
 }
 
 impl CivBuilderHost for World {
-    fn call(&mut self, op: u32, a: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, _sim_world: &mut ee_sim::World) -> u32 {
         let form = self.form;
         match op {
             EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG => self.r("shownamedialog"),
@@ -166,7 +166,7 @@ impl CivBuilderHost for World {
         assert_eq!(which, EE_SCREENS_TEXT_CB_NAME);
         self.kept.clone().into_bytes()
     }
-    fn put_text(&mut self, which: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         let text = String::from_utf8(text.to_vec()).unwrap();
         match which {
             EE_SCREENS_TEXT_CB_CIVILIZATION_NAME => {
@@ -241,6 +241,7 @@ fn event_of(kind: &str) -> u32 {
 
 #[test]
 fn golden_civ_builder() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -262,7 +263,7 @@ fn golden_civ_builder() {
         w.entity = head[6] == "1";
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, &state, event).unwrap();
+        let result = dispatch(&mut w, &state, event, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         w.out.push(format!(
             "  after civ {} modes {} {} {} {}",

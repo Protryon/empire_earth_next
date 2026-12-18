@@ -46,9 +46,9 @@ impl From<&EeEnvironmentFields> for StormSchedule {
 impl StormSchedule {
     /// Preserve both draws on a successful rain probe. The original media
     /// lookup discarded its result and never created a storm.
-    pub(crate) fn draw(&mut self, random: &RandomStream, remaining: usize) {
-        roll_for_rain(random, remaining, self.max_storms as u32);
-        match advance_wind(random, self.wind, self.target, self.rate) {
+    pub(crate) fn draw(&mut self, random: &RandomStream, remaining: usize, world: &mut crate::World) {
+        roll_for_rain(|| random.generate_in(world), remaining, self.max_storms as u32);
+        match advance_wind(|| random.generate_in(world), self.wind, self.target, self.rate) {
             WindChange::Step(value) => self.wind = value,
             WindChange::Target { target, rate } => {
                 self.target = target;
@@ -98,7 +98,7 @@ mod tests {
         header.rts.mGameSpeed = 1.5;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let random = &world.shared.random;
+        let random = world.shared.random.clone();
         random.set_seed(17);
         let mut expected = ee_base::random::URandom::new(17);
         assert!(expected.generate() < 0.19);
@@ -108,7 +108,7 @@ mod tests {
         let before = schedule;
         assert!(!schedule.finish_in(&world, u32::MAX - 1, Some(2)));
         assert_eq!(schedule, before);
-        schedule.draw(random, 2);
+        schedule.draw(&random, 2, &mut world);
         assert!(schedule.finish_in(&world, u32::MAX - 1, None));
         assert_eq!(random.seed(), expected.seed);
         assert_eq!(schedule.target, target);

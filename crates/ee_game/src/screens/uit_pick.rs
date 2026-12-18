@@ -29,15 +29,15 @@ pub(crate) fn shim_point_y() -> f32 {
 }
 
 /// A miss still supplies the fallback tile's centre at terrain height.
-pub(super) fn ground_point(at: Ge2DPoint, water: bool) -> (bool, *mut c_void, Ge3DPoint) {
+pub(super) fn ground_point(at: Ge2DPoint, water: bool, sim_world: &ee_sim::World) -> (bool, *mut c_void, Ge3DPoint) {
     let mut tile = core::ptr::null_mut();
     let mut point = Ge3DPoint::default();
-    let found = crate::gamecpp::utilities::point_unit_or_tile(&at, &mut tile, &mut point, water);
+    let found = crate::gamecpp::utilities::point_unit_or_tile(&at, &mut tile, &mut point, water, sim_world);
     (found, tile, point)
 }
 
-pub(crate) fn pick_unit_or_tile(x: f32, y: f32) {
-    let (_, tile, point) = ground_point(Ge2DPoint { x, y }, false);
+pub(crate) fn pick_unit_or_tile(x: f32, y: f32, sim_world: &ee_sim::World) {
+    let (_, tile, point) = ground_point(Ge2DPoint { x, y }, false, sim_world);
     PICK_POINT.set(point);
     record_tile(tile);
 }
@@ -47,21 +47,28 @@ pub(super) fn ground_tile(
     tile_x: EeScreensShimLongOut,
     tile_y: EeScreensShimLongOut,
     water: bool,
+    sim_world: &ee_sim::World,
 ) -> (bool, *mut c_void) {
     let mut tile = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::point_tile_xy(&at, &mut tile, tile_x.0, tile_y.0, water);
+    let found = crate::gamecpp::utilities::point_tile_xy(&at, &mut tile, tile_x.0, tile_y.0, water, sim_world);
     (found, tile)
 }
 
-pub(crate) fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool {
-    let (found, tile) = ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, false);
+pub(crate) fn pick_tile_xy(
+    x: f32,
+    y: f32,
+    tile_x: EeScreensShimLongOut,
+    tile_y: EeScreensShimLongOut,
+    sim_world: &ee_sim::World,
+) -> bool {
+    let (found, tile) = ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, false, sim_world);
     record_tile(tile);
     found
 }
 
-pub(crate) fn pick_map_location(x: f32, y: f32) {
+pub(crate) fn pick_map_location(x: f32, y: f32, sim_world: &ee_sim::World) {
     let at = Ge2DPoint { x, y };
-    let map = crate::sim_driver::sim_host::world_map_and_lock().0;
+    let map = crate::sim_driver::sim_host::world_map_and_lock(sim_world).0;
     let mut point = PICK_POINT.get();
     let tile = crate::gamecpp::map_more::ee_gamecpp_mx_location_at(map as *mut c_void, &at, &mut point, false);
     PICK_POINT.set(point);

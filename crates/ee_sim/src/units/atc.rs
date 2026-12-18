@@ -296,13 +296,13 @@ trait TrafficJob {
         }
     }
 
-    fn drive(&mut self, owner: &dyn GameWorld) -> Self::Output {
+    fn drive(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Self::Output {
         use super::eu_more::{OwnedGame, UnitRecords};
         let mut game = OwnedGame { owner };
         loop {
-            match game.records(|world| self.drain(world)) {
+            match game.records(|world| self.drain(world), sim_world) {
                 Continue(result) => return result,
-                Break(action) => action.deliver(owner),
+                Break(action) => action.deliver(owner, sim_world),
             }
         }
     }
@@ -325,11 +325,16 @@ where
     }
 }
 
-fn run<P: Phase>(owner: &dyn GameWorld, control: impl Into<Controller>, phase: P) -> P::Output
+fn run<P: Phase>(
+    owner: &dyn GameWorld,
+    control: impl Into<Controller>,
+    phase: P,
+    sim_world: &mut crate::World,
+) -> P::Output
 where
     P::Output: Default,
 {
-    OneController { source: control.into(), phase }.drive(owner)
+    OneController { source: control.into(), phase }.drive(owner, sim_world)
 }
 
 enum Delivery {
@@ -338,16 +343,16 @@ enum Delivery {
     Reroute(Unit, Unit),
 }
 impl Delivery {
-    fn deliver(self, owner: &dyn GameWorld) {
+    fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         match self {
             Self::Last(unit, last) => {
                 #[cfg(not(test))]
-                super::cu_fwd_view::finish_release(owner, unit as u64, last);
+                super::cu_fwd_view::finish_release(owner, unit as u64, last, sim_world);
                 #[cfg(test)]
                 let _ = (unit, last);
             }
-            Self::Kill { unit, complex } => atc_views::kill(owner, unit, complex),
-            Self::Reroute(plane, target) => atc_views::reroute(owner, plane, target),
+            Self::Kill { unit, complex } => atc_views::kill(owner, unit, complex, sim_world),
+            Self::Reroute(plane, target) => atc_views::reroute(owner, plane, target, sim_world),
         }
     }
 }
@@ -1134,8 +1139,8 @@ pub(super) struct AirportRelease {
 }
 
 impl AirportRelease {
-    pub(super) fn release(self, owner: &dyn GameWorld) {
-        run(owner, self.controller, ReleaseSlot::new(self.slot));
+    pub(super) fn release(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        run(owner, self.controller, ReleaseSlot::new(self.slot), sim_world);
     }
 }
 
@@ -1209,8 +1214,8 @@ impl TrafficJob for TrafficLoss {
     }
 }
 
-pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64) {
-    TrafficLoss { unit, airport: None }.drive(owner);
+pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    TrafficLoss { unit, airport: None }.drive(owner, sim_world);
 }
 
 /// Register an airport while its controller and unit generation are still borrowed.
@@ -1218,34 +1223,48 @@ pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64) {
 pub(crate) fn add_airport_in(world: &mut crate::World, p: AtcId, airport: Unit) {
     Traffic { world, control: AtcRef(p), planes: &mut Planes }.add_airport(airport);
 }
-pub fn host_queue_request(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
-    run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)))
+pub fn host_queue_request(
+    owner: &dyn GameWorld,
+    p: AtcId,
+    airport: Unit,
+    unit: Unit,
+    kind: i32,
+    sim_world: &mut crate::World,
+) -> i32 {
+    run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)), sim_world)
 }
 pub(super) fn airport_room(world: &crate::World, p: AtcId, airport: Unit) -> i32 {
     free_cargo_weight(world, AtcRef(p), &Planes, airport)
 }
 #[cfg(not(test))]
-pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64) {
+pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64, sim_world: &mut crate::World) {
     let unit = super::host_fwd::p(aircraft);
-    run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None });
+    run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None }, sim_world);
 }
 #[cfg(not(test))]
-pub(super) fn clear_airport_queue(owner: &dyn GameWorld, unit: u64, filter: DepartureFilter) {
+pub(super) fn clear_airport_queue(
+    owner: &dyn GameWorld,
+    unit: u64,
+    filter: DepartureFilter,
+    sim_world: &mut crate::World,
+) {
     let airport = super::host_fwd::p(unit);
     run(
         owner,
         Controller::Airport { unit, traffic: None },
         Departures { mode: Cancel::Idle { airport, filter }, pending: None },
+        sim_world,
     );
 }
 
 #[cfg(not(test))]
-pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64) {
+pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64, sim_world: &mut crate::World) {
     let airport = super::host_fwd::p(unit);
     run(
         owner,
         Controller::Airport { unit, traffic: Some(traffic) },
         Airports { remove: Some(airport), ..Default::default() },
+        sim_world,
     );
 }
 
@@ -1280,16 +1299,16 @@ impl TrafficJob for ClearOrder {
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_order(owner: &dyn GameWorld, id: u32) {
-    ClearOrder { id, queue: None }.drive(owner);
+pub(super) fn clear_order(owner: &dyn GameWorld, id: u32, sim_world: &mut crate::World) {
+    ClearOrder { id, queue: None }.drive(owner, sim_world);
 }
 pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> bool {
     let control = AtcRef(p);
     queue_position(world, control, &Planes, plane, AirportQueue::Landing) >= 0
         || queue_position(world, control, &Planes, plane, AirportQueue::Takeoff) >= 0
 }
-pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit) {
-    run(owner, AtcRef(p), Request::new(airport, unit, None));
+pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit, sim_world: &mut crate::World) {
+    run(owner, AtcRef(p), Request::new(airport, unit, None), sim_world);
 }
 /// A native candidate owns fresh controls, but no published player table.
 /// Check the complete set of saved IDs before taking the first holder.
@@ -1346,18 +1365,18 @@ impl PendingTraffic {
         Some(Box::new(Self { job, callback }))
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld) {
+    pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         let Self { mut job, callback } = self;
-        callback.deliver(owner);
-        job.drive(owner);
+        callback.deliver(owner, sim_world);
+        job.drive(owner, sim_world);
     }
 }
 
 // ---- external C ABI entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
-    run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() });
+pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit, sim_world: &mut crate::World) {
+    run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() }, sim_world);
 }
 /// Air traffic in the player's out-of-sync report, in controller slot order.
 pub fn dump_player(world: &crate::World, player: u64) -> Vec<String> {
@@ -1370,9 +1389,14 @@ pub fn dump_player(world: &crate::World, player: u64) -> Vec<String> {
     lines
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
-pub(super) fn replace_player_units(owner: &dyn GameWorld, player: u64, swaps: &[(u64, u64)]) {
+pub(super) fn replace_player_units(
+    owner: &dyn GameWorld,
+    player: u64,
+    swaps: &[(u64, u64)],
+    sim_world: &mut crate::World,
+) {
     let phases = std::array::from_fn(|_| Swaps { remaining: swaps, sweep: None });
-    PlayerTraffic::new(player.into(), phases).drive(owner);
+    PlayerTraffic::new(player.into(), phases).drive(owner, sim_world);
 }
 
 impl EeUnitsAtc {

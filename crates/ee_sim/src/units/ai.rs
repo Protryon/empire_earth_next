@@ -430,24 +430,30 @@ impl AiStep {
 #[cfg(not(test))]
 impl Effect {
     /// Only conditions supply a result to the next borrowed AI phase.
-    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<Answer> {
+    pub(super) fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<Answer> {
         match self {
             Effect::Check { class, trigger } => {
-                let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger);
+                let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger, sim_world);
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action));
+                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
             }
-            Effect::Changed(change) => change.deliver(owner),
+            Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
-                crate::units::goals::unit_drop_finished_goals_in(owner, unit, false);
+                crate::units::goals::unit_drop_finished_goals_in(owner, unit, false, sim_world);
             }
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
                     unit,
                     crate::units::cu_misc::CamouflageCommand::Script(action),
+                    sim_world,
                 );
             }
         }

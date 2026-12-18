@@ -280,70 +280,83 @@ impl super::goal_obj::GoalMutation for SearchComplete {
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
     /// Conversion result and shield status, if checked, for this target only.
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
-    fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision;
-    fn new_attack(&mut self, unit: u64, target: u64) -> u64;
-    fn set_goal(&mut self, unit: u64, goal: u64, keep: bool);
-    fn finish_search(&mut self, unit: u64, attacked: Option<u64>);
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
-    fn pop_build_target(&mut self, unit: u64) -> u64;
-    fn new_build_repair(&mut self, unit: u64, site: u64) -> u64;
-    fn start_action(&mut self, unit: u64, action: i32);
-    fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
-    fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
-    fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
+    fn conversion(&mut self, priest: u64, target: u64, sim_world: &mut crate::World) -> (bool, Option<bool>);
+    fn target_decision(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> TargetDecision;
+    fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> u64;
+    fn set_goal(&mut self, unit: u64, goal: u64, keep: bool, sim_world: &mut crate::World);
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>, sim_world: &mut crate::World);
+    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3], sim_world: &mut crate::World) -> u64;
+    fn pop_build_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
+    fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> u64;
+    fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
+    fn select_to_release(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool;
+    fn erupt_volcano(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool;
+    fn has_sunk(&mut self, unit: u64, class: u64, sim_world: &crate::World) -> bool;
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
 /// the initial contact or seen, an attack goal on it (ahead of a move, patrol or explore goal); the search timer
 /// restarted. Returns whether it gave the goal.
-pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64, search: Option<(u8, u64)>) -> bool {
+pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    goal: u64,
+    search: Option<(u8, u64)>,
+    sim_world: &mut crate::World,
+) -> bool {
     let mut result = false;
     if let Some((kind, target)) = search {
         if target != 0 {
-            let attack = match h.target_decision(unit, target) {
+            let attack = match h.target_decision(unit, target, sim_world) {
                 TargetDecision::Ignore => return false,
                 TargetDecision::Attack(goal) => Some(goal),
                 TargetDecision::Convert(other) => {
                     // Conversion may reenter. Allocate only after it succeeds.
-                    let (allowed, shielded) = h.conversion(unit, other);
-                    (allowed && shielded != Some(true)).then(|| h.new_attack(unit, target))
+                    let (allowed, shielded) = h.conversion(unit, other, sim_world);
+                    (allowed && shielded != Some(true)).then(|| h.new_attack(unit, target, sim_world))
                 }
             };
             if let Some(new_goal) = attack {
                 let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
-                h.set_goal(unit, new_goal, keep);
+                h.set_goal(unit, new_goal, keep, sim_world);
                 result = true;
             }
         }
-        h.finish_search(unit, result.then_some(target));
+        h.finish_search(unit, result.then_some(target), sim_world);
     }
     result
 }
 
 /// A blocking unit short-circuits the draw. Keep the original goal identity,
 /// but reread its kind and the current motion after the observer returns.
-pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+pub(super) fn obstacle(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> bool {
     use super::step::UnitStep;
     use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
-    owner.draw_phase(|world, resumed| {
-        let (goal, draw) = match resumed {
-            Some(pair) => pair,
-            None => {
-                let record = query.resolve(world).unit();
-                if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-                    return Read(true);
+    owner.draw_phase(
+        |world, resumed| {
+            let (goal, draw) = match resumed {
+                Some(pair) => pair,
+                None => {
+                    let record = query.resolve(world).unit();
+                    if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+                        return Read(true);
+                    }
+                    let goal = record.and_then(|u| u.complex.mActiveGoal);
+                    match world.try_gameplay_draw() {
+                        Ok(draw) => (goal, draw),
+                        Err(wait) => return Probe(goal, wait),
+                    }
                 }
-                let goal = record.and_then(|u| u.complex.mActiveGoal);
-                match world.try_gameplay_draw() {
-                    Ok(draw) => (goal, draw),
-                    Err(wait) => return Probe(goal, wait),
-                }
-            }
-        };
-        Done(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, draw * (1.25 - 0.75) + 0.75))
-    })
+            };
+            Done(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, draw * (1.25 - 0.75) + 0.75))
+        },
+        sim_world,
+    )
 }
 
 impl super::step::UnitStep<'_> {
@@ -431,40 +444,55 @@ impl super::step::UnitStep<'_> {
 
 #[cfg(not(test))]
 impl Departure {
-    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    pub(super) fn finish(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> bool {
         use super::cu_fwd_view::p;
         match self {
             Departure::Ready(ready) => ready,
             Departure::Remove { controller, plane } => {
-                super::atc::host_remove_plane(owner, controller, p(unit), p(plane));
+                super::atc::host_remove_plane(owner, controller, p(unit), p(plane), sim_world);
                 false
             }
         }
     }
 }
 
-pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, [f32; 3]) {
+pub(super) fn drop_location<H: UaiHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> (u64, [f32; 3]) {
     let mut point = [0.0; 3];
-    let target = h.find_drop(unit, &mut point);
+    let target = h.find_drop(unit, &mut point, sim_world);
     (target, point)
 }
 
-pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let site = h.pop_build_target(unit);
+pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> bool {
+    let site = h.pop_build_target(unit, sim_world);
     if site == 0 {
         return false;
     }
-    let goal = h.new_build_repair(unit, site);
-    h.set_goal(unit, goal, false);
-    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
+    let goal = h.new_build_repair(unit, site, sim_world);
+    h.set_goal(unit, goal, false, sim_world);
+    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
     true
 }
 
-pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, member: Member) -> bool {
+pub(super) fn member<H: UaiHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    class: u64,
+    member: Member,
+    sim_world: &mut crate::World,
+) -> bool {
     match member {
-        Member::SelectRelease => h.select_to_release(unit, class),
-        Member::EruptVolcano => h.erupt_volcano(unit, class),
-        Member::HasSunk => h.has_sunk(unit, class),
+        Member::SelectRelease => h.select_to_release(unit, class, sim_world),
+        Member::EruptVolcano => h.erupt_volcano(unit, class, sim_world),
+        Member::HasSunk => h.has_sunk(unit, class, sim_world),
     }
 }
 

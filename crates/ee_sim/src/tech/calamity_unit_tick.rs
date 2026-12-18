@@ -235,7 +235,7 @@ impl<'a> Update<'a> {
             UnitOrder::Morale => Phase::Morale,
             UnitOrder::Teleport => Phase::Teleport(None),
             UnitOrder::Infection if audible => Phase::Timed,
-            UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed, Some(world))),
+            UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed, world)),
             UnitOrder::Warp if audible => Phase::ResumeWarp,
             UnitOrder::Warp => Phase::Warp(warp::Phase::Check),
             UnitOrder::Bomb => Phase::Bomb(BombPhase::Begin),
@@ -334,56 +334,62 @@ impl<'a> Update<'a> {
         }
     }
 
-    fn deliver(&mut self, event: Event, elapsed: f32, random: &ee_base::random::RandomStream) -> Option<i32> {
+    fn deliver(
+        &mut self,
+        event: Event,
+        elapsed: f32,
+        random: &ee_base::random::RandomStream,
+        sim_world: &mut crate::World,
+    ) -> Option<i32> {
         let step = &mut self.step;
         let owner = step.owner;
         match event {
             Event::Sound => {
                 let handle = step.handle;
                 match self.kind {
-                    kind::TIME_WARP => OrderMedia::UpdateWarpSounds { handle }.emit(owner),
+                    kind::TIME_WARP => OrderMedia::UpdateWarpSounds { handle }.emit(owner, sim_world),
                     kind::TELEPORT => {
                         if step.class.sounds[0] != 0 {
-                            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
+                            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
                         }
                         if step.class.sounds[1] != 0 {
-                            OrderMedia::UpdateSecondary { handle }.emit(owner);
+                            OrderMedia::UpdateSecondary { handle }.emit(owner, sim_world);
                         }
                     }
                     kind if INFECTIONS.contains(&kind) => {
-                        self.phase = Phase::Disease(disease::Disease::begin(step, elapsed, None));
+                        self.phase = Phase::Disease(disease::Disease::begin(step, elapsed, sim_world));
                     }
                     _ => {
                         let secondary =
                             self.kind == kind::MORALE && step.fields.mTimeAlive >= step.class.morale_delay as f32;
-                        OrderMedia::UpdateSound { handle, secondary }.emit(owner);
+                        OrderMedia::UpdateSound { handle, secondary }.emit(owner, sim_world);
                     }
                 }
             }
-            Event::ObserveMorale => OrderObservation::Morale.emit(owner),
+            Event::ObserveMorale => OrderObservation::Morale.emit(owner, sim_world),
             Event::PlaySecondary => {
-                OrderMedia::PlaySecondary { handle: step.handle }.emit(owner);
+                OrderMedia::PlaySecondary { handle: step.handle }.emit(owner, sim_world);
                 return Some(if self.expired { 7 } else { 0 });
             }
             Event::ObserveHold => {
-                OrderObservation::TeleportHold.emit(owner);
+                OrderObservation::TeleportHold.emit(owner, sim_world);
                 self.phase = Phase::Hold(None);
             }
             Event::Hold(hold) => {
-                self.phase = match hold.deliver(owner) {
+                self.phase = match hold.deliver(owner, sim_world) {
                     Some(key) => Phase::Hold(Some(key)),
                     None => Phase::Teleport(Some(TeleportStep::Hold)),
                 };
             }
             Event::ObserveJump => {
-                OrderObservation::TeleportJump.emit(owner);
+                OrderObservation::TeleportJump.emit(owner, sim_world);
                 self.phase = Phase::Jump;
             }
             Event::Jump => {
-                OrderMedia::StartSecondary { handle: step.handle }.emit(owner);
+                OrderMedia::StartSecondary { handle: step.handle }.emit(owner, sim_world);
                 #[cfg(not(test))]
                 {
-                    self.phase = teleport::jump(owner, &step.links, &step.class)
+                    self.phase = teleport::jump(owner, &step.links, &step.class, sim_world)
                         .map_or(Phase::Teleport(Some(TeleportStep::Jump)), Phase::Arrival);
                 }
                 #[cfg(test)]
@@ -397,33 +403,35 @@ impl<'a> Update<'a> {
             }
             Event::Disease(event) => {
                 let Phase::Disease(cast) = &mut self.phase else { unreachable!() };
-                if !cast.deliver(step, elapsed, event, random) {
-                    return Some(cast.finish(step));
+                if !cast.deliver(step, elapsed, event, random, sim_world) {
+                    return Some(cast.finish(step, sim_world));
                 }
             }
-            Event::Warp(event) => event.deliver(step),
+            Event::Warp(event) => event.deliver(step, sim_world),
             Event::ObserveMark => {
-                OrderObservation::BombMark.emit(owner);
+                OrderObservation::BombMark.emit(owner, sim_world);
                 self.phase = Phase::Bomb(BombPhase::Mark);
             }
             Event::Marked => self.phase = Phase::Bomb(BombPhase::Trigger),
             Event::ObserveDisable => {
-                OrderObservation::BombDisable.emit(owner);
+                OrderObservation::BombDisable.emit(owner, sim_world);
                 self.phase = Phase::Bomb(BombPhase::Effect);
             }
             Event::Reserved(effect) => self.phase = Phase::Bomb(BombPhase::Attach(effect)),
             Event::Action(call) => {
-                self.phase = Phase::Bomb(call.resume(owner).map_or(BombPhase::Check, BombPhase::Disable))
+                self.phase = Phase::Bomb(call.resume(owner, sim_world).map_or(BombPhase::Check, BombPhase::Disable))
             }
             Event::Special(order) => {
                 if self.capture {
                     match order.observation() {
-                        Some(Observation::SpecialAttack(id)) => OrderObservation::SpecialAttack(id).emit(owner),
-                        Some(Observation::SpecialLocation) => OrderObservation::SpecialLocation.emit(owner),
+                        Some(Observation::SpecialAttack(id)) => {
+                            OrderObservation::SpecialAttack(id).emit(owner, sim_world)
+                        }
+                        Some(Observation::SpecialLocation) => OrderObservation::SpecialLocation.emit(owner, sim_world),
                         None => {}
                     }
                 }
-                return Some(order.execute(owner));
+                return Some(order.execute(owner, sim_world));
             }
             Event::Done(dead) => return Some(if self.expired || dead { 7 } else { 0 }),
         }
@@ -450,9 +458,12 @@ enum Boundary {
 
 impl CalamityTick {
     #[cfg(test)]
-    pub(super) fn update_units(&mut self, owner: &dyn GameWorld) -> Option<Completed> {
-        let random = owner.inspect(|world| world.shared.random.clone());
-        match self.sweep(owner, &random)? {
+    pub(super) fn update_units(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Completed> {
+        let random = {
+            let world = &*sim_world;
+            world.shared.random.clone()
+        };
+        match self.sweep(owner, &random, sim_world)? {
             Next::Unit(completed) => Some(completed),
             Next::Outside(snapshot) => {
                 panic!("unexpected outside order {}", snapshot.1)
@@ -463,7 +474,12 @@ impl CalamityTick {
     /// Read the next live slot under the same edit as its quiet gameplay.
     /// A capture retains the original snapshot, but looks up the class only
     /// after the observer returns. Draws use the session admitted for this pass.
-    pub(super) fn sweep(&mut self, owner: &dyn GameWorld, random: &ee_base::random::RandomStream) -> Option<Next> {
+    pub(super) fn sweep(
+        &mut self,
+        owner: &dyn GameWorld,
+        random: &ee_base::random::RandomStream,
+        sim_world: &mut crate::World,
+    ) -> Option<Next> {
         let db = self.db.clone();
         let elapsed = self.elapsed;
         let mut observed = None;
@@ -473,7 +489,7 @@ impl CalamityTick {
             {
                 Boundary::Deliver(Event::Disease(disease::Event::Done))
             } else {
-                owner.update(|world| loop {
+                (|world: &mut crate::World| loop {
                     // Clear the capture-visible viewer latches once, before the
                     // first order, including empty ticks. Slot zero is nature.
                     // Retirement can return us to slot zero later in this tick.
@@ -523,11 +539,12 @@ impl CalamityTick {
                         .updated(current.before, &current.step.fields, current.step.class.lifetime, 0)
                         .is_none());
                     pending = None;
-                })?
+                })(sim_world)?
             };
+            owner.flush_outputs_in(sim_world);
             let event = match boundary {
                 Boundary::Observe(start) => {
-                    OrderObservation::Updating { handle: start.snapshot.0, elapsed }.emit(owner);
+                    OrderObservation::Updating { handle: start.snapshot.0, elapsed }.emit(owner, sim_world);
                     observed = Some(start);
                     continue;
                 }
@@ -535,7 +552,7 @@ impl CalamityTick {
                 Boundary::Deliver(event) => event,
             };
             let current = pending.as_mut().expect("a pending spell produced the event");
-            if let Some(result) = current.deliver(event, elapsed, random) {
+            if let Some(result) = current.deliver(event, elapsed, random, sim_world) {
                 return Some(Next::Unit(Completed {
                     handle: current.step.handle,
                     kind: current.kind,

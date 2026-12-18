@@ -26,15 +26,18 @@ impl FakeChatHost {
     }
 
     /// The dialog's open event run, then its texts read from the model.
-    fn opened(mut self) -> Texts {
-        assert_eq!(crate::screens::chat::dispatch(&mut self, crate::screens::chat::EE_SCREENS_CL_OPEN), Some(0));
+    fn opened(mut self, sim_world: &mut ee_sim::World) -> Texts {
+        assert_eq!(
+            crate::screens::chat::dispatch(&mut self, crate::screens::chat::EE_SCREENS_CL_OPEN, sim_world),
+            Some(0)
+        );
         let (log, centered) = (self.model.label(CTL_LOG), self.model.label_centered(CTL_LOG));
-        Texts::read(&mut self, &log, centered)
+        Texts::read(&mut self, &log, centered, sim_world)
     }
 }
 
 impl ChatHost for FakeChatHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         use crate::screens::chat::*;
         match op {
             EE_SCREENS_GAME_CL_COUNT => return self.entries.len() as u32,
@@ -48,7 +51,7 @@ impl ChatHost for FakeChatHost {
         0
     }
 
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         use crate::screens::chat::*;
         match which {
             EE_SCREENS_TEXT_CL_PLAYER => self.player.as_bytes().to_vec(),
@@ -62,13 +65,13 @@ impl ChatHost for FakeChatHost {
         }
     }
 
-    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8]) {
+    fn put_text(&mut self, which: u32, _arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
         if which == crate::screens::chat::EE_SCREENS_TEXT_CL_APPEND {
             self.model.label_append(CTL_LOG, text);
         }
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -106,8 +109,9 @@ fn close_message_emits_cl_close_event() {
 
 #[test]
 fn the_open_event_fills_the_model_with_system_self_and_other_messages() {
+    let sim_world = &mut ee_sim::World::new();
     let host = FakeChatHost::new("Caesar", &[("", "Game started."), ("Caesar", "Attack!"), ("Alexander", "Ready.")]);
-    let t = host.opened();
+    let t = host.opened(sim_world);
     assert_eq!(t.title, "S7133");
     assert_eq!(t.close_label, "S31706");
     assert_eq!(t.empty_message, "S31707");
@@ -116,21 +120,23 @@ fn the_open_event_fills_the_model_with_system_self_and_other_messages() {
 
 #[test]
 fn the_open_event_of_an_empty_log_centres_its_message() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    assert_eq!(crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN), Some(0));
+    assert_eq!(crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
     assert!(host.model.label_centered(CTL_LOG));
     assert_eq!(host.model.label(CTL_LOG), b"S31707\n");
-    let t = host.opened();
+    let t = host.opened(sim_world);
     assert!(t.lines.is_empty());
     assert_eq!(t.empty_message, "S31707");
 }
 
 #[test]
 fn a_reopened_log_starts_over_left_aligned() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN);
+    crate::screens::chat::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN, sim_world);
     host.entries.push(("Caesar".into(), "Hi".into()));
-    let t = host.opened();
+    let t = host.opened(sim_world);
     assert_eq!(t.lines, vec!["  <Caesar> Hi"]);
 }
 

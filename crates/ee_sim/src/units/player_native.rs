@@ -4,10 +4,13 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
-pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    OwnedPlayerAreas { owner, player: p }.roster(|roster| {
-        super::town_split::restart(roster.world, roster.player);
-    });
+pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
+    OwnedPlayerAreas { owner, player: p }.roster(
+        |roster| {
+            super::town_split::restart(roster.world, roster.player);
+        },
+        sim_world,
+    );
 }
 
 pub(crate) use super::player::PlayerMutation;
@@ -206,73 +209,93 @@ impl AreaRoster for PlayerEdit<'_> {
 impl Areas for OwnedPlayerAreas<'_> {
     type Patrol = crate::cp::town_world::PatrolPoints;
     type Records<'w> = PlayerEdit<'w>;
-    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        PlayerEdit::run(self.owner, self.player, scan)
+    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R, sim_world: &mut crate::World) -> R {
+        PlayerEdit::run(self.owner, self.player, scan, sim_world)
     }
-    fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
+    fn membership(
+        &mut self,
+        kind: AreaKind,
+        unit: u64,
+        pending: Option<u64>,
+        sim_world: &mut crate::World,
+    ) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
-        let (tie, draw) = match self
-            .roster(|r| r.plan_member(kind, unit, pending).map_continue(|tie| (tie, r.world.try_gameplay_draw())))
-        {
+        let (tie, draw) = match self.roster(
+            |r| r.plan_member(kind, unit, pending).map_continue(|tie| (tie, r.world.try_gameplay_draw())),
+            sim_world,
+        ) {
             Break(choice) => return choice,
             Continue(pair) => pair,
         };
         let draw = match draw {
             Ok(draw) => draw,
             Err(wait) => {
-                let Some(draw) = wait.finish(self.owner) else { return Membership::Rejected };
+                let Some(draw) = wait.finish(self.owner, sim_world) else { return Membership::Rejected };
                 draw
             }
         };
         tie.choose(|hi| ee_base::random::RandomStream::integer_from_draw(draw, 0, hi))
     }
-    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64, sim_world: &mut crate::World) -> bool {
         match kind {
-            Town => town_game::add_unit_in(self.owner, area, unit),
-            Herd => herd_game::add_unit_in(self.owner, area, unit),
+            Town => town_game::add_unit_in(self.owner, area, unit, sim_world),
+            Herd => herd_game::add_unit_in(self.owner, area, unit, sim_world),
         }
     }
-    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64, sim_world: &mut crate::World) {
         match kind {
             Town => {
-                town_game::remove_unit_in(self.owner, area, unit);
+                town_game::remove_unit_in(self.owner, area, unit, sim_world);
             }
             Herd => {
-                herd_game::remove_unit_in(self.owner, area, unit);
+                herd_game::remove_unit_in(self.owner, area, unit, sim_world);
             }
         }
     }
-    fn create_herd(&mut self, animal: i32, id: u16) -> u64 {
-        herd_game::new_herd_in(self.owner, self.player, (animal, id))
+    fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
+        herd_game::new_herd_in(self.owner, self.player, (animal, id), sim_world)
     }
-    fn delete(&mut self, kind: AreaKind, area: u64) {
+    fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {
         match kind {
-            Town => town_game::delete_town_in(self.owner, area),
-            Herd => herd_game::delete_herd_in(self.owner, area),
+            Town => town_game::delete_town_in(self.owner, area, sim_world),
+            Herd => herd_game::delete_herd_in(self.owner, area, sim_world),
         }
     }
-    fn merge_members(&mut self, town: u64, old: u64) {
-        town_game::merge_in(self.owner, town, old);
+    fn merge_members(&mut self, town: u64, old: u64, sim_world: &mut crate::World) {
+        town_game::merge_in(self.owner, town, old, sim_world);
     }
-    fn refresh(&mut self, route: Self::Patrol) {
-        route.apply(self.owner);
+    fn refresh(&mut self, route: Self::Patrol, sim_world: &mut crate::World) {
+        route.apply(self.owner, sim_world);
     }
-    fn unpatrol(&mut self, point: u64) {
-        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);
+    fn unpatrol(&mut self, point: u64, sim_world: &mut crate::World) {
+        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0, sim_world);
     }
-    fn kill(&mut self, point: u64) {
-        super::unit_calls::game::kill_for(self.owner, point, true, false, false);
+    fn kill(&mut self, point: u64, sim_world: &mut crate::World) {
+        super::unit_calls::game::kill_for(self.owner, point, true, false, false, sim_world);
     }
-    fn queue_kill(&mut self, point: u64) {
-        super::player_units::kill_unit(self.owner, super::player_units::Roster::OwnerOf(point), point, false);
+    fn queue_kill(&mut self, point: u64, sim_world: &mut crate::World) {
+        super::player_units::kill_unit(
+            self.owner,
+            super::player_units::Roster::OwnerOf(point),
+            point,
+            false,
+            sim_world,
+        );
     }
-    fn release(&mut self, group: u64) {
-        patrol_group::game_dereference(self.owner, group);
+    fn release(&mut self, group: u64, sim_world: &mut crate::World) {
+        patrol_group::game_dereference(self.owner, group, sim_world);
     }
-    fn patrol_group(&self, goal: u64) -> u64 {
-        super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
+    fn patrol_group(&self, goal: u64, sim_world: &mut crate::World) -> u64 {
+        super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0), sim_world)
+            as u64
     }
-    fn set_patrol(&mut self, goal: u64, group: u64) {
-        super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolSetGroup, (group, 0));
+    fn set_patrol(&mut self, goal: u64, group: u64, sim_world: &mut crate::World) {
+        super::goal_obj::invoke_in(
+            self.owner,
+            goal,
+            super::rust_goal::GoalAction::PatrolSetGroup,
+            (group, 0),
+            sim_world,
+        );
     }
 }

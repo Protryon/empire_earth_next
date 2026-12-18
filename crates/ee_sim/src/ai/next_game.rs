@@ -103,11 +103,15 @@ impl LiveNext {
         (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
     }
 
-    fn existing_for(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Self> {
+    fn existing_for(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        me: CpHandle,
+        sim_world: &crate::World,
+    ) -> Option<Self> {
         if me.is_null() {
             return None;
         }
-        me.read_for(owner, |_, (_, objects)| Self::existing(objects)).expect("registered computer player")
+        me.read_for(owner, |_, (_, objects)| Self::existing(objects), sim_world).expect("registered computer player")
     }
 
     /// Save and shadow verification both leave the player borrow before
@@ -115,14 +119,19 @@ impl LiveNext {
     fn memory_snapshot(
         owner: &dyn crate::world::game_hooks::GameWorld,
         me: CpHandle,
+        sim_world: &crate::World,
     ) -> Option<(Self, Arc<Session>, bool)> {
-        me.read_for(owner, |world, (player, objects)| {
-            Some((
-                Self::existing(objects)?,
-                player.ai_session().clone(),
-                objects.units_state(world).is_some_and(|s| s.used),
-            ))
-        })?
+        me.read_for(
+            owner,
+            |world, (player, objects)| {
+                Some((
+                    Self::existing(objects)?,
+                    player.ai_session().clone(),
+                    objects.units_state(world).is_some_and(|s| s.used),
+                ))
+            },
+            sim_world,
+        )?
     }
 
     fn record(&mut self) -> &mut NextState {
@@ -135,16 +144,24 @@ impl LiveNext {
     }
 }
 
-pub fn engine_ai_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
-    LiveNext::existing_for(owner, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+pub fn engine_ai_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    sim_world: &crate::World,
+) -> Vec<u8> {
+    LiveNext::existing_for(owner, me, sim_world).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
 pub(super) fn capabilities_of(player: &crate::world::Player) -> Option<Capabilities> {
     LiveNext::existing(&player.computer().expect("computer player").objects)?.apply(|s| s.capabilities)
 }
 
-pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
-    display_engine(engine_ai_in(owner, me))
+pub fn engine_name_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    sim_world: &crate::World,
+) -> Vec<u8> {
+    display_engine(engine_ai_in(owner, me, sim_world))
 }
 
 /// port: a computer player's AI id (empty: none yet), as the Diplomacy screen shows it.
@@ -218,8 +235,8 @@ impl PlayerMutation for AssignAi<'_> {
 }
 
 impl Cp<'_, CpHandle> {
-    fn resume_vm(&self) -> LiveNext {
-        self.notify(ResumeScript(self.ctx))
+    fn resume_vm(&self, sim_world: &mut crate::World) -> LiveNext {
+        self.notify(ResumeScript(self.ctx), sim_world)
     }
 }
 
@@ -494,8 +511,13 @@ impl super::units_state::DetachedVm {
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
-pub fn next_state_set_ai(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, ai: &[u8]) {
-    Cp { owner, ctx: me }.notify(AssignAi(me, ai));
+pub fn next_state_set_ai(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    ai: &[u8],
+    sim_world: &mut crate::World,
+) {
+    Cp { owner, ctx: me }.notify(AssignAi(me, ai), sim_world);
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
@@ -1585,14 +1607,14 @@ impl<'t> Strategy<'t> {
 
     /// Complete one external action after the scheduler has left World.
     /// The engine may start Lua only when the final army scan is ready.
-    pub(crate) fn issue(&mut self, cp: &crate::cp::player_game::Cp<'_>) -> bool {
+    pub(crate) fn issue(&mut self, cp: &crate::cp::player_game::Cp<'_>, sim_world: &mut crate::World) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         let next = self.next.take().expect("advanced strategy");
         let g = &self.g;
         let me = g.me_ptr;
         let v = &mut self.view;
         match next {
-            Continue(Step::Flee(flight)) => flight.issue(g),
+            Continue(Step::Flee(flight)) => flight.issue(g, sim_world),
             Continue(Step::Population { epochs }) => {
                 trace_incidents(&g.session, me, g.id(), v.time);
                 if let Some(view) = g.t.view() {
@@ -1621,13 +1643,18 @@ impl<'t> Strategy<'t> {
     }
 
     /// The caller closes the trace scope after sampling this turn's activity.
-    pub(crate) fn finish(self, session: &Arc<Session>, scripts: ScriptInputs<'_>) -> &'static str {
+    pub(crate) fn finish(
+        self,
+        session: &Arc<Session>,
+        scripts: ScriptInputs<'_>,
+        store: &crate::world::game_hooks::WorldStore,
+    ) -> &'static str {
         let Self { g, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let me = g.me_ptr;
         let saved = inputs.expect("completed strategy").saved;
         drop(g);
-        strategy_step(session, me, id, &view, scripts, turn);
+        strategy_step(session, me, id, &view, scripts, turn, store);
         saved
     }
 }
@@ -2108,7 +2135,14 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 ///
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
-fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
+fn open(
+    session: &Arc<Session>,
+    me: CpHandle,
+    seed: u64,
+    scripts: ScriptInputs<'_>,
+    script: &[u8],
+    store: &crate::world::game_hooks::WorldStore,
+) -> bool {
     let seat = Cp { owner: scripts.owner, ctx: me };
     let mut lua = new_host(session, seed, me, Some(scripts));
     lua.set_installed_time(scripts.installed_time);
@@ -2116,13 +2150,13 @@ fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'
     let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
-        seat.resume_vm().apply(|s| {
+        store.update(|world| seat.resume_vm(world)).apply(|s| {
             s.lua = Some(lua);
             error(session, me, Some(s), "load", st, &e);
         });
         return false;
     }
-    let restore = seat.resume_vm().apply(|s| {
+    let restore = store.update(|world| seat.resume_vm(world)).apply(|s| {
         if std::mem::take(&mut s.restore) {
             Some((lua, std::mem::take(&mut s.restore_bytes)))
         } else {
@@ -2133,13 +2167,13 @@ fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'
     if let Some((mut lua, bytes)) = restore {
         if !lua.restore_memory(&bytes) {
             let (st, e) = last_error(&lua);
-            seat.resume_vm().apply(|s| {
+            store.update(|world| seat.resume_vm(world)).apply(|s| {
                 s.lua = Some(lua);
                 error(session, me, Some(s), "restore", st, &e);
             });
             return false;
         }
-        seat.resume_vm().apply(|s| {
+        store.update(|world| seat.resume_vm(world)).apply(|s| {
             s.lua = Some(lua);
             s.started = true;
         });
@@ -2177,7 +2211,13 @@ impl ScriptStart {
         }
     }
 
-    fn issue(self, session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
+    fn issue(
+        self,
+        session: &Arc<Session>,
+        me: CpHandle,
+        scripts: ScriptInputs<'_>,
+        store: &crate::world::game_hooks::WorldStore,
+    ) -> bool {
         let saved = scope(session, "next");
         let ok = match self {
             Self::Missing(text) => {
@@ -2185,10 +2225,10 @@ impl ScriptStart {
                 false
             }
             Self::Open { id, script, seed } => {
-                let loaded = open(session, me, seed, scripts, &script);
+                let loaded = open(session, me, seed, scripts, &script, store);
                 if !loaded {
                     let seat = Cp { owner: scripts.owner, ctx: me };
-                    let message = seat.resume_vm().apply(|s| {
+                    let message = store.update(|world| seat.resume_vm(world)).apply(|s| {
                         s.failed = true;
                         format!(
                             "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
@@ -2281,6 +2321,7 @@ fn strategy_step(
     view: &View,
     scripts: ScriptInputs<'_>,
     turn: ScriptTurn,
+    store: &crate::world::game_hooks::WorldStore,
 ) {
     let seat = Cp { owner: scripts.owner, ctx: me };
     let StepInputs { mut lua, started, results } = match turn {
@@ -2290,12 +2331,16 @@ fn strategy_step(
         }
         ScriptTurn::Failed => return,
         ScriptTurn::Ready(step) => step,
-        ScriptTurn::Open { script, seed } if open(session, me, seed, scripts, &script) => {
-            let Some(step) = seat.resume_vm().apply(|s| s.lua.is_some().then(|| StepInputs::take(s))) else { return };
+        ScriptTurn::Open { script, seed } if open(session, me, seed, scripts, &script, store) => {
+            let Some(step) =
+                store.update(|world| seat.resume_vm(world)).apply(|s| s.lua.is_some().then(|| StepInputs::take(s)))
+            else {
+                return;
+            };
             step
         }
         ScriptTurn::Open { .. } => {
-            seat.resume_vm().apply(|s| s.failed = true);
+            store.update(|world| seat.resume_vm(world)).apply(|s| s.failed = true);
             return;
         }
     };
@@ -2309,37 +2354,43 @@ fn strategy_step(
     if !started {
         if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
-            seat.resume_vm().apply(|s| error(session, me, Some(s), "init", st, &e));
+            store.update(|world| seat.resume_vm(world)).apply(|s| error(session, me, Some(s), "init", st, &e));
         } else {
             trace_step(session, id, "init", &value, &orders);
-            seat.resume_vm().apply(|s| run_orders(session, me, s, &orders, "init"));
+            store.update(|world| seat.resume_vm(world)).apply(|s| run_orders(session, me, s, &orders, "init"));
         }
     }
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        seat.resume_vm().apply(|s| {
+        store.update(|world| seat.resume_vm(world)).apply(|s| {
             s.lua = Some(lua);
             error(session, me, Some(s), "step", st, &e);
         });
         return;
     }
-    let has_shadow = seat.resume_vm().apply(|s| {
+    let has_shadow = store.update(|world| seat.resume_vm(world)).apply(|s| {
         s.lua = Some(lua);
         s.shadow.is_some()
     });
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {
-        shadow_step(scripts.owner, me, &value, &orders);
+        shadow_step(scripts.owner, me, &value, &orders, store);
     }
-    seat.resume_vm().apply(|s| run_orders(session, me, s, &orders, "step"));
+    store.update(|world| seat.resume_vm(world)).apply(|s| run_orders(session, me, s, &orders, "step"));
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, view: &Value, orders: &Value) {
+fn shadow_step(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    view: &Value,
+    orders: &Value,
+    store: &crate::world::game_hooks::WorldStore,
+) {
     // Inspect both states under the same player borrow. Only take the shadow
     // once that borrow ends, since even dropping an interpreter can run Lua.
-    let Some((state, _, used)) = LiveNext::memory_snapshot(owner, me) else {
+    let Some((state, _, used)) = store.inspect(|world| LiveNext::memory_snapshot(owner, me, world)) else {
         return;
     };
     let Some(mut shadow) = state.apply(|s| s.shadow.take()) else { return };
@@ -2352,7 +2403,9 @@ fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, vi
     let (mut live, mut restored) = (Vec::new(), Vec::new());
     let ok = shadow.entry(c"step", false, view, 0, &mut theirs, &mut found)
         && shadow.save_memory(&mut restored)
-        && Cp { owner, ctx: me }.resume_vm().apply(|s| s.lua.as_mut().is_some_and(|l| l.save_memory(&mut live)));
+        && store
+            .update(|world| Cp { owner, ctx: me }.resume_vm(world))
+            .apply(|s| s.lua.as_mut().is_some_and(|l| l.save_memory(&mut live)));
     let same = |b: bool| if b { "same" } else { "DIFFERENT" };
     trace(
         me,
@@ -2489,8 +2542,13 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
-pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
-    save_strategy(owner, me, out, None)
+pub fn next_save(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    out: &mut Vec<u8>,
+    sim_world: &crate::World,
+) -> bool {
+    save_strategy(owner, me, out, None, sim_world)
 }
 
 /// Capture the optional manifest ID from the same state as the strategy.
@@ -2500,8 +2558,9 @@ pub(crate) fn save_strategy(
     me: CpHandle,
     out: &mut Vec<u8>,
     engine: Option<&mut Vec<u8>>,
+    sim_world: &crate::World,
 ) -> bool {
-    let Some((state, session, _)) = LiveNext::memory_snapshot(owner, me) else {
+    let Some((state, session, _)) = LiveNext::memory_snapshot(owner, me, sim_world) else {
         return true;
     };
     state.apply(|s| {
@@ -2603,13 +2662,18 @@ pub(crate) fn install_strategy(
 }
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
-pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, bytes: &[u8]) -> bool {
+pub fn next_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    bytes: &[u8],
+    sim_world: &mut crate::World,
+) -> bool {
     if bytes.is_empty() {
         return true;
     }
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
     Cp { owner, ctx: me }
-        .resume_vm()
+        .resume_vm(sim_world)
         .apply(|s| {
             s.lua = None;
             StrategyLoad::restore(me, s, d, bytes.len())

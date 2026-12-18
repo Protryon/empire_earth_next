@@ -85,20 +85,20 @@ impl Disable {
     }
 }
 impl Callback {
-    pub(super) fn resume(self, owner: &dyn GameWorld) -> Option<Disable> {
+    pub(super) fn resume(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Disable> {
         Some(match self {
             Callback::Disabled(head, change) => {
                 #[cfg(not(test))]
-                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, LOGIC_BOMB);
+                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, LOGIC_BOMB, sim_world);
                 #[cfg(test)]
                 let _ = change;
                 Disable::Remove(head)
             }
-            Callback::Wonder(head, call) => Disable::Resume(head, call.resume(owner)),
+            Callback::Wonder(head, call) => Disable::Resume(head, call.resume(owner, sim_world)),
             Callback::Action(head, gate) => {
                 if !gate {
                     #[cfg(not(test))]
-                    cu_misc::halt(&mut Game::for_owner(owner), head.unit);
+                    cu_misc::halt(&mut Game::for_owner(owner), head.unit, sim_world);
                     return None;
                 }
                 #[cfg(not(test))]
@@ -107,8 +107,9 @@ impl Callback {
                         &mut Game::for_owner(owner),
                         head.unit,
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
+                        sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit, false);
+                    uck_kinds::game::current_action(owner, head.unit, false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -145,16 +146,18 @@ impl Restore {
 }
 
 impl RestorePause {
-    pub(super) fn resume(self, owner: &dyn GameWorld) -> Restore {
+    pub(super) fn resume(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Restore {
         match self {
             Self::Action(class, unit) => {
+                #[cfg(test)]
+                owner.observe_phase(sim_world);
                 #[cfg(not(test))]
-                uck_kinds::game::action_changed_in(owner, class, unit);
+                uck_kinds::game::action_changed_in(owner, class, unit, sim_world);
                 #[cfg(test)]
                 let _ = (owner, class, unit);
                 Restore::Wonder
             }
-            Self::Wonder(call) => Restore::Resume(call.resume(owner)),
+            Self::Wonder(call) => Restore::Resume(call.resume(owner, sim_world)),
         }
     }
 }
@@ -164,8 +167,9 @@ pub(super) fn restore(
     target: u64,
     end: RetiringEffect,
     recording: &crate::app::capture::Recording,
+    sim_world: &mut crate::World,
 ) {
-    end.finish_after(owner, || recording.active(), Some((target, Restore::Enable)));
+    end.finish_after(owner, || recording.active(), Some((target, Restore::Enable)), sim_world);
 }
 
 #[cfg(test)]
@@ -174,10 +178,13 @@ mod tests {
     use super::*;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
-    fn disable(owner: &dyn GameWorld, target: u64) {
+    fn disable(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
         let mut action = Disable::Begin;
-        while let Some(callback) = owner.update(|world| action.advance(world, target)) {
-            let Some(next) = callback.resume(owner) else {
+        while let Some(callback) = {
+            let world = &mut *sim_world;
+            action.advance(world, target)
+        } {
+            let Some(next) = callback.resume(owner, sim_world) else {
                 return;
             };
             action = next;
@@ -204,15 +211,17 @@ mod tests {
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         assert!(!owner.inspect(|w| dead(w, target)));
-        disable(owner, target);
+        owner.update(|sim_world| disable(owner, target, sim_world));
         assert!(owner.inspect(|world| protected(world, target)));
         let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.mOpenFraction));
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
         owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
         assert!(owner.inspect(|w| dead(w, target)));
-        restore(owner, target, EffectEnd::Visual(0).retire(None), &Default::default());
+        owner.update(|sim_world| {
+            restore(owner, target, EffectEnd::Visual(0).retire(None), &Default::default(), sim_world)
+        });
         assert!(!owner.inspect(|world| protected(world, target)));
-        disable(owner, target);
+        owner.update(|sim_world| disable(owner, target, sim_world));
         assert!(!owner.inspect(|world| protected(world, target)));
     }
 
@@ -269,11 +278,15 @@ mod tests {
             fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
                 let mut world = self.world.try_lock().expect("no borrow through a callback");
                 edit(&mut world);
+            }
+            fn observe_phase(&self, world: &mut crate::World) {
                 world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
             }
         }
         let owner = Relink { world: std::sync::Mutex::new(world), part, replacement };
-        restore(&owner, target, EffectEnd::Visual(0).retire(None), &Default::default());
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            restore(&owner, target, EffectEnd::Visual(0).retire(None), &Default::default(), sim_world)
+        });
         {
             let world = owner.world.lock().unwrap();
             assert_eq!(world.units().holders(original), Some(1));
@@ -283,7 +296,7 @@ mod tests {
             assert!(player.fields.mAreaConversion);
             assert_eq!(player.fields.mWonderState.counts[&77], 1);
         }
-        disable(&owner, target);
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| disable(&owner, target, sim_world));
         let world = owner.world.lock().unwrap();
         assert_eq!(world.units().holders(original), Some(1));
         assert_eq!(world.units().holders(replacement), Some(1));
@@ -321,12 +334,18 @@ mod tests {
         }
         impl OutputSink for Session {
             fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.inspect(|world| {
-                    assert!(!world.has_outputs());
-                    if let Some((_, _, _, links)) = world.active_casts.order(0) {
-                        assert_eq!(links.mEffectHandle.mValue, 74);
+                self.store.update(|world| self.deliver_in(batch, world));
+            }
+            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
+                {
+                    let world = &mut *sim_world;
+                    {
+                        assert!(!world.has_outputs());
+                        if let Some((_, _, _, links)) = world.active_casts.order(0) {
+                            assert_eq!(links.mEffectHandle.mValue, 74);
+                        }
                     }
-                });
+                };
                 self.events.lock().unwrap().push(batch.into_records());
             }
         }
@@ -336,10 +355,12 @@ mod tests {
         let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let recording = world.shared.recording.clone();
         let owner = Session { store: WorldStore::new(world), accesses: Default::default(), events: Default::default() };
-        restore(&owner, target, EffectEnd::Visual(71).retire(None), &recording);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| restore(&owner, target, EffectEnd::Visual(71).retire(None), &recording, sim_world));
         assert_eq!(owner.accesses.load(Ordering::SeqCst), 1);
         owner.store.update(|world| world.destroy_effect(EffectHandle(72)));
-        restore(&owner, target, EffectEnd::Visual(73).retire(None), &recording);
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| restore(&owner, target, EffectEnd::Visual(73).retire(None), &recording, sim_world));
         let cast = owner.store.update(|world| {
             use crate::{
                 tech::{calamity_class::ClassSnapshot, calamity_update::kind},
@@ -353,7 +374,9 @@ mod tests {
             (slot as usize, handle)
         });
         recorded_on("bomb retirement", recording, |capture| {
-            restore(&owner, target, EffectEnd::Visual(74).retire(Some(cast)), capture)
+            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+                restore(&owner, target, EffectEnd::Visual(74).retire(Some(cast)), capture, sim_world)
+            })
         });
         assert_eq!(owner.store.inspect(|w| w.active_casts.order(0).unwrap().3.mEffectHandle.mValue), 0);
         assert_eq!(

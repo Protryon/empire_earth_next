@@ -40,12 +40,12 @@ impl Values {
 /// The calls of the debug sound panel.
 pub trait DebugSoundHost {
     /// Keep the first selected unit's matching sound, if available.
-    fn select_sound(&mut self, kind: u32) -> bool;
+    fn select_sound(&mut self, kind: u32, sim_world: &mut ee_sim::World) -> bool;
     /// The event's range value, absent when the source is not a slider.
     fn slider_value(&mut self) -> Option<i32>;
-    fn set_volume(&mut self, volume: f32);
+    fn set_volume(&mut self, volume: f32, sim_world: &mut ee_sim::World);
     fn show_value(&mut self, id: u32, value: i32);
-    fn close(&mut self);
+    fn close(&mut self, sim_world: &mut ee_sim::World);
 }
 
 /// The debug sound panel's event code for a control event id (107..116 the sliders, 117 the close button), 0 for
@@ -61,28 +61,28 @@ pub fn event_for_control(id: u32) -> u32 {
 
 /// `EEDSUIAdjustSound`: the first selected unit's sound of `kind` at the slider's volume (the slider runs from loud,
 /// 0, to quiet, 100), the value shown in the kind's label; false when there is no unit, no slider or no sound.
-fn adjust<H: DebugSoundHost + ?Sized>(h: &mut H, kind: u32) -> bool {
-    if !h.select_sound(kind) {
+fn adjust<H: DebugSoundHost + ?Sized>(h: &mut H, kind: u32, sim_world: &mut ee_sim::World) -> bool {
+    if !h.select_sound(kind, sim_world) {
         return false;
     }
     let Some(range) = h.slider_value() else {
         return false;
     };
     let value = 100i32.wrapping_sub(range);
-    h.set_volume(value as f32 * 0.01f32);
+    h.set_volume(value as f32 * 0.01f32, sim_world);
     h.show_value(DSU_VALUE_LABELS[kind as usize], value);
     true
 }
 
 /// One of the debug sound panel's events; `None` for another form's, else its `ProcessEvent` result (0, or 3 when a
 /// slider's event changed nothing).
-pub fn dispatch<H: DebugSoundHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
+pub fn dispatch<H: DebugSoundHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     match event {
         EE_SCREENS_DSU_ADJUST..=EE_SCREENS_DSU_ADJUST_LAST => {
-            Some(if adjust(h, event - EE_SCREENS_DSU_ADJUST + 1) { 0 } else { DSU_FAILED })
+            Some(if adjust(h, event - EE_SCREENS_DSU_ADJUST + 1, sim_world) { 0 } else { DSU_FAILED })
         }
         EE_SCREENS_DSU_HIDE => {
-            h.close();
+            h.close(sim_world);
             Some(0)
         }
         _ => None,

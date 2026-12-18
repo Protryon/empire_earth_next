@@ -23,10 +23,9 @@ const MOVEMENT_SPACE: u8 = 8;
 /// The editor can be constructed without a live world. Never retain a manager
 /// across a callback that may replace it.
 #[cfg(not(test))]
-pub(super) fn current_manager() -> Option<ee_sim::ids::ScenarioManagerId> {
-    super::hud_views::dispatch(|screen| {
-        ee_sim::ids::ScenarioManagerId::from_raw(screen.live?.fields().get().mScenarioManager as usize as u64)
-    })
+pub(super) fn current_manager(sim_world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
+    let view = ee_sim::world::WorldView::from_world(sim_world)?;
+    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
 }
 
 /// The editor asks about one enemy at a time. Borrow the table only for that op.
@@ -105,6 +104,7 @@ impl EditorWorld for super::hud_views::ScreenWorld<'_> {
 /// An editor tab host op: traced (SGVW), answered here when it is a plain world read, else by `call` (C++).
 #[cfg(not(test))]
 pub(crate) fn host(
+    scope: crate::sim_world::WorldScope<'static>,
     op: u32,
     i: &mut [i32; 4],
     f: &mut [f32; 4],
@@ -121,7 +121,7 @@ pub(crate) fn host(
         ) {
             return call(i, f);
         }
-        let r = super::hud_views::dispatch(|screen| answer(screen, op, i, f));
+        let r = answer(&super::hud_views::ScreenWorld::new(&scope), op, i, f);
         r.unwrap_or_else(|| call(i, f))
     })
 }

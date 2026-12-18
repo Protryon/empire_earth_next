@@ -88,19 +88,25 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (Effects, FrameStarting) => render_object::queue_effects(g, owner, session),
+        (Effects, FrameStarting) => {
+            owner.command(|sim_world| render_object::queue_effects(g, owner, session, sim_world))
+        }
         (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(g),
-        (Terrain, FrameStarting) => ro_views::terrain_frame_starting(g, owner, session),
+        (Terrain, FrameStarting) => {
+            owner.command(|sim_world| ro_views::terrain_frame_starting(g, owner, session, sim_world))
+        }
         (Terrain, RenderScene) => ro_views::terrain_render_scene(g),
         (GroundShadows, FrameStarting) => {
-            render_object::frame_clocks_and_camera(g, owner, &session.camera);
-            render_object::fill_render_lists(g, owner, session);
+            owner.command(|sim_world| render_object::frame_clocks_and_camera(g, owner, &session.camera, sim_world));
+            owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world));
         }
         (GroundShadows, RenderScene) => {
             let quad = ee_render::gfx::shadows::shadow_model(g);
             ro_views::ground_shadows_render_scene(g, &session.graphics, quad);
         }
-        (Units, FrameStarting) => render_object::fill_render_lists(g, owner, session),
+        (Units, FrameStarting) => {
+            owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world))
+        }
         (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, session, false),
         (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, session),
         (Water, FrameStarting) => {
@@ -108,11 +114,12 @@ pub fn pass(
             // water clock. Keep the scene borrow separate from the terrain update.
             let mut clock = crate::gamecpp::rast::scene_in(g, |s| s.terrain_water);
             let now = ee_base::time::current_time();
-            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(&mut clock, now);
+            let map = crate::gamecpp::ro_views::snapshot().map;
+            owner.terrain_views.write(map).update_water_animation(&mut clock, now);
             crate::gamecpp::rast::scene_in(g, |s| s.terrain_water = clock);
         }
         (Water, RenderScene) => ro_views::water_render_scene(g, owner),
-        (UserInterface, FrameStarting) => ro_views::ui_frame_starting(owner),
+        (UserInterface, FrameStarting) => owner.command(|sim_world| ro_views::ui_frame_starting(owner, sim_world)),
         (UserInterface, SceneStarting) => ro_views::ui_scene_starting(g, &session.camera),
         _ => {}
     }

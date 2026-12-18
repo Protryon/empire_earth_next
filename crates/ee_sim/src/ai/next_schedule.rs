@@ -469,7 +469,7 @@ impl<'a> Run<'a> {
 
     /// Deliver the last edit's work before requesting another World borrow.
     /// Lua, profiling and civilization selection can all re-enter the game.
-    pub fn dispatch(&mut self) -> std::ops::ControlFlow<Option<Request>> {
+    pub fn dispatch(&mut self, store: &crate::world::game_hooks::WorldStore) -> std::ops::ControlFlow<Option<Request>> {
         use std::ops::ControlFlow::{Break, Continue};
         let time = self.tick.time;
         let session = &self.tick.session;
@@ -477,11 +477,11 @@ impl<'a> Run<'a> {
         if let Some(work) = self.pending.take() {
             match work {
                 Work::Start(start) => {
-                    start.issue(session, self.player, scripts);
+                    start.issue(session, self.player, scripts, store);
                 }
                 Work::Restore(deadline, start) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
-                    micro.pending = start.issue(session, deadline.player, scripts).then_some(deadline);
+                    micro.pending = start.issue(session, deadline.player, scripts, store).then_some(deadline);
                 }
                 Work::Run(player, mut lua) => {
                     lua.set_installed_time(scripts.installed_time);
@@ -505,7 +505,7 @@ impl<'a> Run<'a> {
                 }
                 Work::Player(action) => {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
-                    match turn.dispatch(action, scripts) {
+                    match turn.dispatch(action, scripts, store) {
                         Some(TurnPause::Civilization(path)) => {
                             return Break(Some(Request::Civilization { player: self.player.0, path }))
                         }
@@ -517,7 +517,7 @@ impl<'a> Run<'a> {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     let previous = scope(session, "cp");
                     report.write_losses(session, self.player);
-                    let population = scripts.owner.inspect(|world| {
+                    let population = store.inspect(|world| {
                         let economy = crate::units::player_econ::game::EconomyView { world, player: self.player.0 };
                         i64::from(economy.total_population(true, true))
                     });

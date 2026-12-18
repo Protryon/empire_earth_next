@@ -30,7 +30,12 @@ enum Edit {
 }
 
 impl Edit {
-    fn apply(self, action: &mut ActionReads<'_>, #[cfg(not(test))] step: &mut crate::units::step::UnitStep<'_>) {
+    fn apply(
+        self,
+        action: &mut ActionReads<'_>,
+        #[cfg(not(test))] step: &mut crate::units::step::UnitStep<'_>,
+        #[cfg(test)] sim_world: &mut crate::World,
+    ) {
         match self {
             Store(edit, tag, value) => {
                 #[cfg(not(test))]
@@ -136,7 +141,7 @@ impl Edit {
                     step.finish_path(None);
                 }
                 #[cfg(test)]
-                if action.host.waypoints() > 0 {
+                if action.host.waypoints(sim_world) > 0 {
                     action.note(ActionNote::DropPath, 0, 0);
                 }
             }
@@ -147,170 +152,195 @@ impl Edit {
 impl ActionReads<'_> {
     /// Edits in a batch can enqueue output but cannot call back into gameplay.
     /// A callback such as an animation starts a new batch.
-    fn stores<const N: usize>(&mut self, edits: [Edit; N]) {
+    fn stores<const N: usize>(&mut self, edits: [Edit; N], sim_world: &mut crate::World) {
         #[cfg(not(test))]
         let actor = self.host;
         #[cfg(not(test))]
-        actor.step(|mut step| {
-            for edit in edits {
-                edit.apply(self, &mut step);
-            }
-        });
+        actor.step(
+            |mut step| {
+                for edit in edits {
+                    edit.apply(self, &mut step);
+                }
+            },
+            sim_world,
+        );
         #[cfg(test)]
         for edit in edits {
-            edit.apply(self);
+            edit.apply(self, sim_world);
         }
     }
-    fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
-        self.stores([Store(edit, tag, value)]);
+    fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64, sim_world: &mut crate::World) {
+        self.stores([Store(edit, tag, value)], sim_world);
     }
-    pub(super) fn gate_sound(&mut self) {
-        self.stores([Edit::GateSound]);
+    pub(super) fn gate_sound(&mut self, sim_world: &mut crate::World) {
+        self.stores([Edit::GateSound], sim_world);
     }
-    pub(super) fn moving(&mut self, action: u32) {
-        self.stores(motion_writes(action));
+    pub(super) fn moving(&mut self, action: u32, sim_world: &mut crate::World) {
+        self.stores(motion_writes(action), sim_world);
     }
-    pub(super) fn arrived_cleared(&mut self) {
-        self.stores([CLEAR_ARRIVED, CLEAR_F220]);
+    pub(super) fn arrived_cleared(&mut self, sim_world: &mut crate::World) {
+        self.stores([CLEAR_ARRIVED, CLEAR_F220], sim_world);
     }
-    pub(super) fn reset_flight_motion(&mut self) {
-        self.stores([physics_action(0), physics_order(5)]);
+    pub(super) fn reset_flight_motion(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(0), physics_order(5)], sim_world);
     }
-    pub(super) fn set_physics_order(&mut self, value: u32) {
-        self.stores([physics_order(value)]);
+    pub(super) fn set_physics_order(&mut self, value: u32, sim_world: &mut crate::World) {
+        self.stores([physics_order(value)], sim_world);
     }
-    pub(super) fn set_work_timer(&mut self, value: i32) {
-        self.store(PendingStore::Ready(UnitStore::WorkTimer(value)), ActionNote::SetWorkTimer, i64::from(value));
+    pub(super) fn set_work_timer(&mut self, value: i32, sim_world: &mut crate::World) {
+        self.store(
+            PendingStore::Ready(UnitStore::WorkTimer(value)),
+            ActionNote::SetWorkTimer,
+            i64::from(value),
+            sim_world,
+        );
     }
-    pub(super) fn set_physics_action(&mut self, value: u32) {
-        self.stores([physics_action(value)]);
+    pub(super) fn set_physics_action(&mut self, value: u32, sim_world: &mut crate::World) {
+        self.stores([physics_action(value)], sim_world);
     }
-    pub(super) fn set_target_search_timer(&mut self, value: i32) {
+    pub(super) fn set_target_search_timer(&mut self, value: i32, sim_world: &mut crate::World) {
         self.store(
             PendingStore::Ready(UnitStore::SearchTimer(value)),
             ActionNote::SetTargetSearchTimer,
             i64::from(value),
+            sim_world,
         );
     }
-    pub(super) fn begin_idle(&mut self) {
-        self.stores([
-            physics_action(3),
-            Store(PendingStore::Ready(UnitStore::NextTrigger(u32::MAX)), ActionNote::SetNextTriggerTime, -1),
-        ]);
+    pub(super) fn begin_idle(&mut self, sim_world: &mut crate::World) {
+        self.stores(
+            [
+                physics_action(3),
+                Store(PendingStore::Ready(UnitStore::NextTrigger(u32::MAX)), ActionNote::SetNextTriggerTime, -1),
+            ],
+            sim_world,
+        );
     }
-    pub(super) fn clear_heading(&mut self) {
-        self.store(PendingStore::Ready(UnitStore::ClearHeading), ActionNote::ClearHeading, 0);
+    pub(super) fn clear_heading(&mut self, sim_world: &mut crate::World) {
+        self.store(PendingStore::Ready(UnitStore::ClearHeading), ActionNote::ClearHeading, 0, sim_world);
     }
-    pub(super) fn set_rotting(&mut self, value: i32) {
-        self.store(PendingStore::Ready(UnitStore::Rotting(value)), ActionNote::SetRotting, i64::from(value));
+    pub(super) fn set_rotting(&mut self, value: i32, sim_world: &mut crate::World) {
+        self.store(PendingStore::Ready(UnitStore::Rotting(value)), ActionNote::SetRotting, i64::from(value), sim_world);
     }
-    pub(super) fn begin_advance(&mut self) {
-        self.stores([physics_action(0), CLEAR_ARRIVED]);
+    pub(super) fn begin_advance(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(0), CLEAR_ARRIVED], sim_world);
     }
-    pub(super) fn set_resource_amount(&mut self, value: i32) {
+    pub(super) fn set_resource_amount(&mut self, value: i32, sim_world: &mut crate::World) {
         self.store(
             PendingStore::Ready(UnitStore::ResourceAmount(value)),
             ActionNote::SetResourceAmount,
             i64::from(value),
+            sim_world,
         );
     }
-    pub(super) fn set_production_time(&mut self, value: i32) {
+    pub(super) fn set_production_time(&mut self, value: i32, sim_world: &mut crate::World) {
         self.store(
             PendingStore::Ready(UnitStore::ProductionTime(value)),
             ActionNote::SetProductionTime,
             i64::from(value),
+            sim_world,
         );
     }
-    pub(super) fn clear_shift_queued(&mut self) {
-        self.store(PendingStore::Ready(UnitStore::ClearShiftQueued), ActionNote::ClearShiftQueued, 0);
+    pub(super) fn clear_shift_queued(&mut self, sim_world: &mut crate::World) {
+        self.store(PendingStore::Ready(UnitStore::ClearShiftQueued), ActionNote::ClearShiftQueued, 0, sim_world);
     }
-    pub(super) fn set_exiting_unit(&mut self, value: i32) {
-        self.store(PendingStore::Ready(UnitStore::ExitingUnit(value)), ActionNote::SetExitingUnit, i64::from(value));
+    pub(super) fn set_exiting_unit(&mut self, value: i32, sim_world: &mut crate::World) {
+        self.store(
+            PendingStore::Ready(UnitStore::ExitingUnit(value)),
+            ActionNote::SetExitingUnit,
+            i64::from(value),
+            sim_world,
+        );
     }
-    pub(super) fn set_commandable(&mut self, value: bool) {
-        self.store(PendingStore::Ready(UnitStore::Commandable(value)), ActionNote::SetCommandable, i64::from(value));
+    pub(super) fn set_commandable(&mut self, value: bool, sim_world: &mut crate::World) {
+        self.store(
+            PendingStore::Ready(UnitStore::Commandable(value)),
+            ActionNote::SetCommandable,
+            i64::from(value),
+            sim_world,
+        );
     }
-    pub(super) fn make_commandable(&mut self) {
-        self.store(PendingStore::Ready(UnitStore::Commandable(true)), ActionNote::MakeCommandable, 0);
+    pub(super) fn make_commandable(&mut self, sim_world: &mut crate::World) {
+        self.store(PendingStore::Ready(UnitStore::Commandable(true)), ActionNote::MakeCommandable, 0, sim_world);
     }
-    pub(super) fn reset_heal_search(&mut self) {
-        self.store(PendingStore::HealDelay, ActionNote::ResetHealSearch, 0);
+    pub(super) fn reset_heal_search(&mut self, sim_world: &mut crate::World) {
+        self.store(PendingStore::HealDelay, ActionNote::ResetHealSearch, 0, sim_world);
     }
-    pub(super) fn set_conversion_start(&mut self, value: i32) {
-        self.store(PendingStore::ConversionStart, ActionNote::SetConversionStart, i64::from(value));
+    pub(super) fn set_conversion_start(&mut self, value: i32, sim_world: &mut crate::World) {
+        self.store(PendingStore::ConversionStart, ActionNote::SetConversionStart, i64::from(value), sim_world);
     }
-    pub(super) fn replenish_flight(&mut self) {
-        self.stores([
-            Store(PendingStore::FlightTime, ActionNote::SetFlightTimeStats, 0),
-            Store(PendingStore::Ammunition, ActionNote::SetAmmunition, 0),
-        ]);
+    pub(super) fn replenish_flight(&mut self, sim_world: &mut crate::World) {
+        self.stores(
+            [
+                Store(PendingStore::FlightTime, ActionNote::SetFlightTimeStats, 0),
+                Store(PendingStore::Ammunition, ActionNote::SetAmmunition, 0),
+            ],
+            sim_world,
+        );
     }
-    pub(super) fn sink(&mut self) {
-        self.stores([
-            Edit::DeathEffect,
-            Edit::DeathSound,
-            physics_action(2),
-            Store(PendingStore::Halt, ActionNote::Stop, 0),
-        ]);
+    pub(super) fn sink(&mut self, sim_world: &mut crate::World) {
+        self.stores(
+            [Edit::DeathEffect, Edit::DeathSound, physics_action(2), Store(PendingStore::Halt, ActionNote::Stop, 0)],
+            sim_world,
+        );
     }
-    pub(super) fn dying_spaceship(&mut self) {
-        self.stores([Edit::DeathSound, Edit::DeathEffect, physics_action(2)]);
+    pub(super) fn dying_spaceship(&mut self, sim_world: &mut crate::World) {
+        self.stores([Edit::DeathSound, Edit::DeathEffect, physics_action(2)], sim_world);
     }
-    pub(super) fn dying_aircraft(&mut self) {
-        self.stores([Edit::DeathSound, physics_action(2)]);
+    pub(super) fn dying_aircraft(&mut self, sim_world: &mut crate::World) {
+        self.stores([Edit::DeathSound, physics_action(2)], sim_world);
     }
-    pub(super) fn mark_dead(&mut self) {
-        self.stores([physics_action(6), Edit::QueueDeath]);
+    pub(super) fn mark_dead(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(6), Edit::QueueDeath], sim_world);
     }
-    pub(super) fn herd_attack_back(&mut self) {
+    pub(super) fn herd_attack_back(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::HerdAttackBack, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, true);
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, true, sim_world);
     }
-    pub(super) fn herd_unit_hit(&mut self) {
+    pub(super) fn herd_unit_hit(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::HerdUnitHit, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, false);
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, false, sim_world);
     }
-    pub(super) fn cancel_paths(&mut self) {
+    pub(super) fn cancel_paths(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::CancelPaths, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::cancel_paths(self.owner, self.host.unit);
+        crate::units::waypoints::cancel_paths(self.owner, self.host.unit, sim_world);
     }
-    pub(super) fn drop_path_after(&mut self, hold: Option<u32>) {
-        self.stores([Edit::Drop(hold)]);
-    }
-
-    pub(super) fn drop_path(&mut self) {
-        self.drop_path_after(None);
+    pub(super) fn drop_path_after(&mut self, hold: Option<u32>, sim_world: &mut crate::World) {
+        self.stores([Edit::Drop(hold)], sim_world);
     }
 
-    pub(super) fn start_circle(&mut self) {
-        self.stores([physics_action(0), CLEAR_ARRIVED, CLEAR_F220, Edit::Circle]);
+    pub(super) fn drop_path(&mut self, sim_world: &mut crate::World) {
+        self.drop_path_after(None, sim_world);
     }
 
-    pub(super) fn prepare_air_route(&mut self) {
-        self.stores([physics_action(0), physics_order(5), Edit::Drop(None)]);
+    pub(super) fn start_circle(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(0), CLEAR_ARRIVED, CLEAR_F220, Edit::Circle], sim_world);
     }
 
-    pub(super) fn prepare_helicopter_route(&mut self) {
-        self.stores([physics_action(6), Edit::Drop(None)]);
+    pub(super) fn prepare_air_route(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(0), physics_order(5), Edit::Drop(None)], sim_world);
     }
 
-    pub(super) fn continue_flying(&mut self) {
-        self.stores([physics_order(5), Edit::Advance]);
+    pub(super) fn prepare_helicopter_route(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_action(6), Edit::Drop(None)], sim_world);
     }
 
-    pub(super) fn begin_flight_path(&mut self) {
+    pub(super) fn continue_flying(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_order(5), Edit::Advance], sim_world);
+    }
+
+    pub(super) fn begin_flight_path(&mut self, sim_world: &mut crate::World) {
         let [action, order, arrived, flag] = motion_writes(0);
-        self.stores([action, order, arrived, flag, Edit::Check]);
+        self.stores([action, order, arrived, flag, Edit::Check], sim_world);
     }
 
-    pub(super) fn continue_flight_path(&mut self) {
-        self.stores([physics_order(5), Edit::Advance, Edit::Check]);
+    pub(super) fn continue_flight_path(&mut self, sim_world: &mut crate::World) {
+        self.stores([physics_order(5), Edit::Advance, Edit::Check], sim_world);
     }
 
-    pub(super) fn drop_path_and_death_effect(&mut self) {
-        self.stores([Edit::Drop(None), Edit::DeathEffect]);
+    pub(super) fn drop_path_and_death_effect(&mut self, sim_world: &mut crate::World) {
+        self.stores([Edit::Drop(None), Edit::DeathEffect], sim_world);
     }
 }

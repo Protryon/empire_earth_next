@@ -84,14 +84,14 @@ impl PostGameHost for Replay {
         // The recorded C++ driver had a real form 33, including both event installations.
         true
     }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         let r = self.answers.pop_front().expect("more calls than the log");
         for v in [b'c' as u64, op as u64, a as u64, b as u64, c as u64, d as u64, r as u64] {
             self.mix(v);
         }
         r
     }
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         let text = if which == EE_SCREENS_TEXT_STRING {
             Some(format!("S{arg}").into_bytes())
         } else {
@@ -109,7 +109,7 @@ impl PostGameHost for Replay {
         }
         text
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         let r = self.answers.pop_front().expect("more puts than the log");
         for v in [b'p' as u64, which as u64, arg as u64, text.len() as u64, r as u64] {
             self.mix(v);
@@ -119,7 +119,7 @@ impl PostGameHost for Replay {
         }
         r
     }
-    fn history(&mut self) -> EeScreensPgsHistory {
+    fn history(&mut self, _sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         self.mix(b'h' as u64);
         self.history.expect("a history in the log")
     }
@@ -135,6 +135,7 @@ impl PostGameHost for Replay {
 
 #[test]
 fn golden_post_game() {
+    let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
@@ -182,7 +183,7 @@ fn golden_post_game() {
             }
         }
         calls += r.answers.len();
-        assert_eq!(dispatch(&mut r, &state, event), Some(0), "case {n}");
+        assert_eq!(dispatch(&mut r, &state, event, sim_world), Some(0), "case {n}");
         assert!(r.answers.is_empty(), "case {n}: {} calls fewer than the log", r.answers.len());
         assert!(r.texts.is_empty(), "case {n}: {} texts fewer than the log", r.texts.len());
         assert_eq!(r.hash, expected, "case {n} ({})", case[0]);

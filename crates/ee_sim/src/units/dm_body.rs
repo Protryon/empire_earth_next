@@ -78,14 +78,18 @@ pub trait DmHost {
     type View: Records;
     #[cfg(test)]
     fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R;
-    fn dispose(&mut self, image: u64);
+    #[cfg(test)]
+    fn read_in<R>(&self, _world: &crate::World, f: impl FnOnce(&Self::View) -> R) -> R {
+        self.read(f)
+    }
+    fn dispose(&mut self, image: u64, sim_world: &mut crate::World);
 }
 
 pub trait ImageManager: super::dm_dop::ImageRecord {
-    fn publish(&mut self, walk: ImageWalk);
-    fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>);
-    fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
-    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
+    fn publish(&mut self, walk: ImageWalk, sim_world: &mut crate::World);
+    fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>, sim_world: &mut crate::World);
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &crate::World);
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &crate::World);
 }
 #[derive(Clone, Copy)]
 struct ImageSource {
@@ -140,8 +144,8 @@ fn load(
 }
 
 /// `Free(doppelganger)`: cleared and returned to its pool.
-pub fn free<H: DmHost + ?Sized>(h: &mut H, d: u64) {
-    h.dispose(d);
+pub fn free<H: DmHost + ?Sized>(h: &mut H, d: u64, sim_world: &mut crate::World) {
+    h.dispose(d, sim_world);
 }
 
 fn lookup(view: &impl Records, tile: u64, unit: u64, player: Option<i64>) -> Option<u64> {
@@ -303,15 +307,15 @@ impl HiddenTile {
         }
     }
 
-    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
-        h.publish(ImageWalk::new(Images::Hidden(self)));
+    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) {
+        h.publish(ImageWalk::new(Images::Hidden(self)), sim_world);
     }
 }
 
 #[cfg(test)]
-pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) {
-    if let Some(hidden) = h.read(|v| HiddenTile::prepare(v, tile, player)) {
-        hidden.apply(h);
+pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64, sim_world: &mut crate::World) {
+    if let Some(hidden) = h.read_in(sim_world, |v| HiddenTile::prepare(v, tile, player)) {
+        hidden.apply(h, sim_world);
     }
 }
 
@@ -396,8 +400,8 @@ impl Unseen {
     }
 }
 
-pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
-    h.publish(ImageWalk::new(Images::Unseen(unit)));
+pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    h.publish(ImageWalk::new(Images::Unseen(unit)), sim_world);
 }
 
 #[path = "dm_publish.rs"]
@@ -406,8 +410,8 @@ pub use publication::ImageWalk;
 use publication::{Images, PublicationStep};
 
 /// The minimap removal of a doppelganger at (x, y).
-fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool) {
-    h.remove_marker(d, [x as i32, y as i32], wall);
+fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool, sim_world: &crate::World) {
+    h.remove_marker(d, [x as i32, y as i32], wall, sim_world);
 }
 
 /// Skip images belonging to other players in the current borrow. After
@@ -460,8 +464,8 @@ impl ShownTile {
         false
     }
 
-    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
-        let _ = self.remove(h);
+    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) {
+        let _ = self.remove(h, sim_world);
     }
     fn footprint(&self) -> Footprint {
         Footprint { origin: Origin::At(self.at.0, self.at.1), runways: self.wall, add: false }
@@ -485,22 +489,29 @@ impl ShownTile {
         Ok(())
     }
 
-    fn remove<H: ImageManager + ?Sized>(mut self, h: &mut H) -> Option<(bool, bool)> {
+    fn remove<H: ImageManager + ?Sized>(mut self, h: &mut H, sim_world: &mut crate::World) -> Option<(bool, bool)> {
         while self.image != 0 {
             let (tx, ty) = self.at;
             if self.current {
-                minimap_remove(h, self.image, tx, ty, self.wall);
+                minimap_remove(h, self.image, tx, ty, self.wall, sim_world);
             }
-            h.remove_image(self.image, self.footprint(), Removal::Tile(&mut self));
+            h.remove_image(self.image, self.footprint(), Removal::Tile(&mut self), sim_world);
         }
         self.after
     }
 }
 
 #[cfg(test)]
-pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
-    if let Some(shown) = h.read(|v| ShownTile::prepare(v, tile, player, (x, y))) {
-        shown.apply(h);
+pub fn tile_shown<H: ImageManager + ?Sized>(
+    h: &mut H,
+    tile: u64,
+    x: i64,
+    y: i64,
+    player: u64,
+    sim_world: &mut crate::World,
+) {
+    if let Some(shown) = h.read_in(sim_world, |v| ShownTile::prepare(v, tile, player, (x, y))) {
+        shown.apply(h, sim_world);
     }
 }
 
@@ -558,13 +569,13 @@ impl ImageSweep {
         }
         None
     }
-    pub fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
+    pub fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H, sim_world: &mut crate::World) {
         while let Some((image, wall, remove)) = self.pending.take() {
             if remove {
-                minimap_remove(h, image, self.x, self.y, wall);
+                minimap_remove(h, image, self.x, self.y, wall, sim_world);
             }
             let footprint = Footprint { origin: Origin::At(self.x, self.y), runways: wall, add: false };
-            h.remove_image(image, footprint, Removal::Player(&mut self));
+            h.remove_image(image, footprint, Removal::Player(&mut self), sim_world);
         }
     }
 }
@@ -609,21 +620,27 @@ pub mod game {
     }
 
     impl Game<'_> {
-        fn retire(&mut self, image: u64, footprint: Option<Footprint>, next: Option<Removal<'_>>) {
+        fn retire(
+            &mut self,
+            image: u64,
+            footprint: Option<Footprint>,
+            next: Option<Removal<'_>>,
+            sim_world: &mut crate::World,
+        ) {
             use retirement::{Delivery, Retirement};
             let mut removal = Retirement::new(footprint, next);
-            while let Some(delivery) = (&mut removal).commit_in(self.owner, image) {
+            while let Some(delivery) = (&mut removal).commit_in(self.owner, image, sim_world) {
                 match delivery {
-                    Delivery::Media(media) => self.media(media, false),
+                    Delivery::Media(media) => self.media(media, false, sim_world),
                     Delivery::Final(last) => {
                         #[cfg(not(test))]
-                        last.finish(self.owner);
+                        last.finish(self.owner, sim_world);
                         #[cfg(test)]
                         let _ = last;
                     }
                     Delivery::Model(assets, model) => {
                         #[cfg(not(test))]
-                        assets.object_media(self.owner, model.raw(), false);
+                        assets.object_media(self.owner, model.raw(), false, sim_world);
                         #[cfg(test)]
                         let _ = (assets, model);
                     }
@@ -633,29 +650,29 @@ pub mod game {
     }
 
     impl ImageManager for Game<'_> {
-        fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>) {
-            self.retire(image, Some(footprint), Some(next));
+        fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>, sim_world: &mut crate::World) {
+            self.retire(image, Some(footprint), Some(next), sim_world);
         }
-        fn publish(&mut self, mut walk: ImageWalk) {
+        fn publish(&mut self, mut walk: ImageWalk, sim_world: &mut crate::World) {
             let mut step = PublicationStep::Create;
-            while let Some(event) = (&mut walk).commit_in(self.owner, step) {
-                step = walk.resume(self, event);
+            while let Some(event) = (&mut walk).commit_in(self.owner, step, sim_world) {
+                step = walk.resume(self, event, sim_world);
             }
         }
-        fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
+        fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &crate::World) {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(self.owner, image, Building::AddAt(unit), wall);
+                building(self.owner, image, Building::AddAt(unit), wall, sim_world);
             }
             #[cfg(test)]
             let _ = (image, unit, wall);
         }
-        fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
+        fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &crate::World) {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(self.owner, image, Building::RemoveAt(at), wall);
+                building(self.owner, image, Building::RemoveAt(at), wall, sim_world);
             }
             #[cfg(test)]
             let _ = (image, at, wall);
@@ -666,11 +683,15 @@ pub mod game {
         #[cfg(test)]
         type View = crate::World;
         #[cfg(test)]
+        fn read_in<R>(&self, world: &crate::World, f: impl FnOnce(&Self::View) -> R) -> R {
+            f(world)
+        }
+        #[cfg(test)]
         fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R {
             self.owner.inspect(f)
         }
-        fn dispose(&mut self, image: u64) {
-            self.retire(image, None, None)
+        fn dispose(&mut self, image: u64, sim_world: &mut crate::World) {
+            self.retire(image, None, None, sim_world)
         }
     }
     use crate::units::{
@@ -678,10 +699,10 @@ pub mod game {
         dop_records::RecordUpdate,
     };
     impl ImageRecord for Game<'_> {
-        fn media(&mut self, media: ImageMedia, load: bool) {
+        fn media(&mut self, media: ImageMedia, load: bool, sim_world: &mut crate::World) {
             if let Some((assets, model)) = media.model {
                 #[cfg(not(test))]
-                assets.object_media(self.owner, model, load);
+                assets.object_media(self.owner, model, load, sim_world);
                 #[cfg(test)]
                 let _ = (assets, model, load);
             }
@@ -793,7 +814,7 @@ mod multi_world_tests {
         });
         use crate::units::dop_records::RecordUpdate;
         let Some(publication::Event::Media { media, image, place }) =
-            (&mut walk).commit_in(owner, PublicationStep::Create)
+            owner.update(|sim_world| (&mut walk).commit_in(owner, PublicationStep::Create, sim_world))
         else {
             panic!("source media must be loaded first")
         };
@@ -802,8 +823,8 @@ mod multi_world_tests {
             assert_eq!(world.units().holders(h.unit_id), Some(before));
             assert_eq!(world.slot(h.tile, 0), None);
         });
-        let Some(publication::Event::Marker { image, unit, airport }) =
-            (&mut walk).commit_in(owner, PublicationStep::AfterMedia { image, place })
+        let Some(publication::Event::Marker { image, unit, airport }) = owner
+            .update(|sim_world| (&mut walk).commit_in(owner, PublicationStep::AfterMedia { image, place }, sim_world))
         else {
             panic!("missing minimap notification")
         };
@@ -813,7 +834,9 @@ mod multi_world_tests {
             assert_eq!(world.image(image).tile, h.tile);
             assert_eq!(world.slot(h.tile, 0), None);
         });
-        assert!((&mut walk).commit_in(owner, PublicationStep::AfterMarker(image)).is_none());
+        assert!(owner
+            .update(|sim_world| (&mut walk).commit_in(owner, PublicationStep::AfterMarker(image), sim_world))
+            .is_none());
         owner.inspect(|world| {
             assert_eq!(world.slot(h.tile, 0), Some(image));
             assert_eq!(world.slot(h.tile, 1), None);
@@ -844,9 +867,11 @@ mod multi_world_tests {
     fn replacing_an_unseen_image_retires_the_old_generation_and_relinks_once() {
         let (cell, handles) = build_session(120);
         let mut game = game::Game::for_owner(&cell);
-        add_for_unseen_unit(&mut game, handles.unit);
+        (&cell as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| add_for_unseen_unit(&mut game, handles.unit, sim_world));
         let old = game.read(|world| world.slot(handles.tile, 0).unwrap());
-        add_for_unseen_unit(&mut game, handles.unit);
+        (&cell as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| add_for_unseen_unit(&mut game, handles.unit, sim_world));
         game.read(|world| {
             let current = world.slot(handles.tile, 0).unwrap();
             assert_ne!(current, old);
@@ -863,14 +888,16 @@ mod multi_world_tests {
         assert_eq!(a.unit_id, b.unit_id);
 
         // Hiding tile (0, 0) in world A creates a doppelganger only in world A.
-        tile_hidden(&mut game::Game::for_owner(&owner_a), a.tile, a.player);
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| tile_hidden(&mut game::Game::for_owner(&owner_a), a.tile, a.player, sim_world));
         assert!(game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));
         assert!(!game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
         assert!(!game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, a.tile, a.unit)));
 
         // Adding an unseen unit in world B allocates the exact same raw DoppelgangerId handle (1)
         // in world B without colliding with world A's live doppelganger.
-        add_for_unseen_unit(&mut game::Game::for_owner(&owner_b), b.unit);
+        (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| add_for_unseen_unit(&mut game::Game::for_owner(&owner_b), b.unit, sim_world));
         let dop_a = game::Game::for_owner(&owner_a).read(|w| w.slot(a.tile, 0).unwrap());
         let dop_b = game::Game::for_owner(&owner_b).read(|w| w.slot(b.tile, 0).unwrap());
         assert_eq!(dop_a, dop_b);
@@ -884,7 +911,8 @@ mod multi_world_tests {
         assert_eq!(packed_b & i32::MAX, 340);
 
         // Showing tile (0, 0) in world A frees world A's doppelganger while leaving world B's intact.
-        tile_shown(&mut game::Game::for_owner(&owner_a), a.tile, 0, 0, a.player);
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| tile_shown(&mut game::Game::for_owner(&owner_a), a.tile, 0, 0, a.player, sim_world));
         assert!(!game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));
         assert!(game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).is_none()));
         assert!(game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
@@ -895,7 +923,8 @@ mod multi_world_tests {
         );
 
         // Showing tile (0, 0) in world B frees world B's doppelganger cleanly.
-        tile_shown(&mut game::Game::for_owner(&owner_b), b.tile, 0, 0, b.player);
+        (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| tile_shown(&mut game::Game::for_owner(&owner_b), b.tile, 0, 0, b.player, sim_world));
         assert!(!game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
         assert!(game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).is_none()));
 

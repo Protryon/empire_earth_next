@@ -11,7 +11,7 @@ use crate::screens::mouse_modes::*;
 use crate::screens::panel_groups::{EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT};
 
 /// Preview the current placement or the form's wall with the caller's tile slice.
-pub(crate) fn preview_wall(c: &mut impl Cpp, rec: &FormCallHead, tiles: &[[i32; 2]]) {
+pub(crate) fn preview_wall(c: &mut impl Cpp, rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     c.mf_tiles_clear();
     for &[x, y] in tiles {
         c.mf_tile_x(i64::from(x));
@@ -19,9 +19,9 @@ pub(crate) fn preview_wall(c: &mut impl Cpp, rec: &FormCallHead, tiles: &[[i32; 
         c.mf_tiles_add();
     }
     if c.mf_has_wall(rec) {
-        c.mf_preview_wall_call(rec);
+        c.mf_preview_wall_call(rec, sim_world);
     } else {
-        c.mf_preview_wall_form(rec);
+        c.mf_preview_wall_form(rec, sim_world);
     }
 }
 
@@ -33,6 +33,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
     a: i64,
     b: i64,
     io: &mut EeScreensMainFormIo,
+    sim_world: &mut ee_sim::World,
+    world_cell: &crate::sim_world::WorldCell,
 ) -> Option<i64> {
     if rec.session.is_none()
         && matches!(
@@ -53,11 +55,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         // ---- the mouse modes' (mouse_modes.rs)
         EE_SCREENS_MF_OP_MD_UI_STATE => {
             if b == 0 {
-                c.mf_set_ui_state(rec, a as i32);
+                c.mf_set_ui_state(rec, a as i32, sim_world);
             } else if c.mf_has_wall(rec) {
-                c.mf_wall_cancel(rec);
+                c.mf_wall_cancel(rec, sim_world);
             } else {
-                c.mf_gate_cancel(rec);
+                c.mf_gate_cancel(rec, sim_world);
             }
             0
         }
@@ -81,58 +83,61 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             }
         }
         EE_SCREENS_MF_OP_MD_UNIT if a == EE_SCREENS_MF_UNIT_HOSTILE_SEEN => {
-            (!c.picked_owned_by_current(rec) && c.picked_owner_hostile(rec) && c.picked_seen_by_current(rec)) as i64
+            (!c.picked_owned_by_current(rec, sim_world)
+                && c.picked_owner_hostile(rec, sim_world)
+                && c.picked_seen_by_current(rec, sim_world)) as i64
         }
         EE_SCREENS_MF_OP_MD_FIRST => {
             if a != 0 {
-                return Some(c.mf_first_from_group(rec) as i64);
+                return Some(c.mf_first_from_group(rec, sim_world) as i64);
             }
             c.mf_first_clear(rec);
-            let found = c.mf_first_selected(rec);
+            let found = c.mf_first_selected(rec, sim_world);
             (found as i64) | ((c.mf_has_first(rec) as i64) << 1)
         }
         EE_SCREENS_MF_OP_MD_FIRST_FIELD if a == EE_SCREENS_MF_FIRST_IN_RANGE => {
-            let d = c.first_distance_squared(rec, io.f[0], io.f[1], io.f[2]);
-            let r = c.first_min_range(rec);
+            let d = c.first_distance_squared(rec, io.f[0], io.f[1], io.f[2], sim_world);
+            let r = c.first_min_range(rec, sim_world);
             (d >= r * r) as i64
         }
         EE_SCREENS_MF_OP_MD_EVENT => {
-            c.player_add_event(io.n[0], io.n[1], a as i32);
+            c.player_add_event(io.n[0], io.n[1], a as i32, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MD_GHOST => {
             if a < 0 {
-                return Some(c.ghost_count(rec) as i64);
+                return Some(c.ghost_count(rec, sim_world) as i64);
             }
             let g = a as u32;
             match b {
-                EE_SCREENS_MF_GHOST_CAN_PLACE => c.ghost_can_place(rec, g) as i64,
-                EE_SCREENS_MF_GHOST_TYPE => c.ghost_type(rec, g) as i64,
-                EE_SCREENS_MF_GHOST_TILE_X => c.ghost_tile_x(rec, g),
-                _ => c.ghost_tile_y(rec, g),
+                EE_SCREENS_MF_GHOST_CAN_PLACE => c.ghost_can_place(rec, g, sim_world) as i64,
+                EE_SCREENS_MF_GHOST_TYPE => c.ghost_type(rec, g, sim_world) as i64,
+                EE_SCREENS_MF_GHOST_TILE_X => c.ghost_tile_x(rec, g, sim_world),
+                _ => c.ghost_tile_y(rec, g, sim_world),
             }
         }
         EE_SCREENS_MF_OP_MD_BUILD => {
             c.build_set_queued(rec, a != 0);
-            c.build_at(rec, x, y);
+            c.build_at(rec, x, y, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MD_CAMERA => {
             if let (Some(owner), Some(session)) = (rec.owner, &rec.session) {
-                let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(owner, &session.camera);
+                let mut camera =
+                    crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
                 if a == 0 {
-                    camera.clear_targets();
+                    camera.clear_targets(sim_world);
                 } else {
-                    camera.stop_following();
+                    camera.stop_following(sim_world);
                 }
             }
             0
         }
         EE_SCREENS_MF_OP_MD_HACK => {
             match a {
-                2 => c.hack_update(rec, x, y),
+                2 => c.hack_update(rec, x, y, sim_world),
                 0 => c.hack_point(rec, x, y),
-                _ => c.hack_place(rec, x, y),
+                _ => c.hack_place(rec, x, y, sim_world),
             }
             0
         }
@@ -149,7 +154,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_MD_CINEMATIC => {
             if a == EE_SCREENS_MF_CINE_ENDING {
-                return Some(c.cinematic_ending() as i64);
+                return Some(c.cinematic_ending(sim_world) as i64);
             }
             if a == EE_SCREENS_MF_CINE_SCREENSHOT {
                 c.post_cinematic_screen_shot();
@@ -166,32 +171,32 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_MD_START => {
             if a == 0 {
-                c.mf_start_selection(rec);
+                c.mf_start_selection(rec, sim_world);
             } else {
-                c.mf_start_command(rec);
+                c.mf_start_command(rec, sim_world);
             }
             0
         }
         EE_SCREENS_MF_OP_MD_BUILD_WALL => {
             if a == 0 {
-                c.mf_wall_build(rec);
+                c.mf_wall_build(rec, sim_world);
             } else {
-                c.mf_gate_build(rec, x, y, b as i32);
+                c.mf_gate_build(rec, x, y, b as i32, sim_world);
             }
             0
         }
         EE_SCREENS_MF_OP_MD_GATE_PREVIEW => {
             let mut direction = io.n[0] as i32;
-            c.mf_gate_create_ghost(rec);
-            c.gate_preview(rec, x, y, OutL::of(&mut direction));
+            c.mf_gate_create_ghost(rec, sim_world);
+            c.gate_preview(rec, x, y, OutL::of(&mut direction), sim_world);
             io.n[0] = direction as i64;
             0
         }
         EE_SCREENS_MF_OP_MD_PLACEMENT => {
             if a == 0 {
-                c.mf_wall_update(rec);
+                c.mf_wall_update(rec, sim_world);
             } else {
-                c.mf_gate_update(rec);
+                c.mf_gate_update(rec, sim_world);
             }
             0
         }
@@ -208,44 +213,46 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             let kind = c.mf_current_group(rec);
             match (kind, a) {
                 (0, EE_SCREENS_MF_GROUP_RESET) => c.mf_group_reset(rec),
-                (0, EE_SCREENS_MF_GROUP_REFRESH) => c.mf_group_refresh(rec),
-                (0, EE_SCREENS_MF_GROUP_WANTS_REFRESH) => return Some(c.mf_group_wants_refresh(rec) as i64),
-                (_, EE_SCREENS_MF_GROUP_REFRESH) => c.panel_group(rec, kind, EE_SCREENS_GROUP_REFRESH),
-                (_, EE_SCREENS_MF_GROUP_SELECT) if kind != 0 => c.panel_group(rec, kind, EE_SCREENS_GROUP_SELECT),
+                (0, EE_SCREENS_MF_GROUP_REFRESH) => c.mf_group_refresh(rec, sim_world),
+                (0, EE_SCREENS_MF_GROUP_WANTS_REFRESH) => return Some(c.mf_group_wants_refresh(rec, sim_world) as i64),
+                (_, EE_SCREENS_MF_GROUP_REFRESH) => c.panel_group(rec, kind, EE_SCREENS_GROUP_REFRESH, sim_world),
+                (_, EE_SCREENS_MF_GROUP_SELECT) if kind != 0 => {
+                    c.panel_group(rec, kind, EE_SCREENS_GROUP_SELECT, sim_world)
+                }
                 _ => {}
             }
             0
         }
         EE_SCREENS_MF_OP_PICK => {
-            if c.mf_pick(rec) == 0 {
+            if c.mf_pick(rec, sim_world) == 0 {
                 0
-            } else if c.mf_picked_is_wall(rec) {
+            } else if c.mf_picked_is_wall(rec, sim_world) {
                 2
             } else {
                 1
             }
         }
         EE_SCREENS_MF_OP_PICKED_TILE => {
-            io.n[0] = c.mf_picked_tile_x(rec);
-            io.n[1] = c.mf_picked_tile_y(rec);
+            io.n[0] = c.mf_picked_tile_x(rec, sim_world);
+            io.n[1] = c.mf_picked_tile_y(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MOUSE_TILE => {
             let (mut tx, mut ty): (i32, i32) = (0, 0);
-            c.mouse_tile(OutL::of(&mut tx), OutL::of(&mut ty));
+            c.mouse_tile(OutL::of(&mut tx), OutL::of(&mut ty), sim_world);
             io.n[0] = tx as i64;
             io.n[1] = ty as i64;
             0
         }
         EE_SCREENS_MF_OP_RELEASE => {
-            c.mf_picked_dereference(rec);
+            c.mf_picked_dereference(rec, sim_world);
             c.mf_picked_clear(rec);
             0
         }
         EE_SCREENS_MF_OP_PREVIEW_GATE => {
             let mut direction = io.n[0] as i32;
-            c.mf_form_gate_create_ghost(rec);
-            c.gate_preview_at_mouse(rec, OutL::of(&mut direction));
+            c.mf_form_gate_create_ghost(rec, sim_world);
+            c.gate_preview_at_mouse(rec, OutL::of(&mut direction), sim_world);
             io.n[0] = direction as i64;
             0
         }
@@ -269,9 +276,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
             0
         }
-        EE_SCREENS_MF_OP_INFO_HAS_BUTTON => c.mf_info_has_button(rec) as i64,
+        EE_SCREENS_MF_OP_INFO_HAS_BUTTON => c.mf_info_has_button(rec, sim_world) as i64,
         EE_SCREENS_MF_OP_INFO_PORTRAIT => {
-            let id = c.mf_info_portrait_id(rec);
+            let id = c.mf_info_portrait_id(rec, sim_world);
             crate::iced_ui::hud_model::record_dialog_portrait(id);
             0
         }
@@ -338,11 +345,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_UNIT => {
-            c.mf_unit_load(rec, a as u32);
-            let unit = c.mf_unit(rec);
+            c.mf_unit_load(rec, a as u32, sim_world);
+            let unit = c.mf_unit(rec, sim_world);
             if unit == 0 {
                 0
-            } else if !c.unit_has_complex(unit) {
+            } else if !c.unit_has_complex(unit, sim_world) {
                 1
             } else {
                 2
@@ -350,27 +357,27 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_GHOST => {
             if a == 0 {
-                c.mf_ghost_of_node(rec);
+                c.mf_ghost_of_node(rec, sim_world);
             } else {
-                c.mf_ghost_of_calamity(rec);
+                c.mf_ghost_of_calamity(rec, sim_world);
             }
             0
         }
         EE_SCREENS_MF_OP_GATE_BEGIN => {
             c.mf_gate_set_technology(rec, a as i32);
-            c.mf_gate_wall_type_from_node(rec);
-            c.mf_gate_class_from_node(rec);
-            c.mf_gate_initialize(rec);
+            c.mf_gate_wall_type_from_node(rec, sim_world);
+            c.mf_gate_class_from_node(rec, sim_world);
+            c.mf_gate_initialize(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_WALL_BEGIN => {
             c.mf_wall_set_technology(rec, a as i32);
-            c.mf_wall_initialize(rec);
+            c.mf_wall_initialize(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_CASTER => {
-            if c.selected_count() != 0 {
-                c.mf_caster_first(rec);
+            if c.selected_count(sim_world) != 0 {
+                c.mf_caster_first(rec, sim_world);
             } else {
                 c.mf_caster_clear(rec);
             }
@@ -378,7 +385,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_CALAMITY_SET => {
             c.mf_calamity_set(rec, a as i32);
-            c.mf_calamity_set_caster(rec);
+            c.mf_calamity_set_caster(rec, sim_world);
             c.mf_calamity_target_kind(rec)
         }
         EE_SCREENS_MF_OP_MOUSE_RESET => {
@@ -404,7 +411,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_CANCEL_EVENT => 0,
         EE_SCREENS_MF_OP_BLINKING => {
             if a == 0 {
-                c.civ_builder_button_blinking(b != 0);
+                c.civ_builder_button_blinking(b != 0, sim_world);
             } else {
                 crate::screens::sci_calls::get(c);
                 crate::screens::sci_calls::set_blinking(c, b != 0);
@@ -413,7 +420,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_MAIN_GROUP => {
             if a == 0 {
-                c.mf_main_group_open(rec);
+                c.mf_main_group_open(rec, sim_world);
             } else {
                 c.mf_main_group_clear_l20(rec);
             }
@@ -432,11 +439,14 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             }
             0
         }
-        EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH => {
-            crate::screens::shells_saved::refresh(c, a as u32, false, crate::iced_ui::hud_model::record_saved_group)
-                as i64
-        }
-        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => c.hud_icon_bar_update() as i64,
+        EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH => crate::screens::shells_saved::refresh(
+            c,
+            a as u32,
+            false,
+            crate::iced_ui::hud_model::record_saved_group,
+            sim_world,
+        ) as i64,
+        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => c.hud_icon_bar_update(sim_world) as i64,
         EE_SCREENS_MF_OP_FPS => {
             io.f[0] = c.mf_fps(rec);
             0
@@ -476,7 +486,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_POLL => c.mf_poll(rec),
         EE_SCREENS_MF_OP_SCROLL => {
-            c.mf_scroll(rec);
+            c.mf_scroll(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_FIND_GATE_WALL => {
@@ -484,27 +494,27 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_tile_x(a);
             c.mf_tile_y(b);
             let mut direction = io.n[0] as i32;
-            let found = c.mf_find_gate_wall(OutL::of(&mut direction));
+            let found = c.mf_find_gate_wall(OutL::of(&mut direction), sim_world, world_cell);
             io.n[0] = direction as i64;
             found as i64
         }
         EE_SCREENS_MF_OP_CLEAR_GHOSTS => {
-            c.mf_clear_ghosts(rec);
+            c.mf_clear_ghosts(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_PREVIEW_PLACEMENT => {
-            c.mf_preview_placement_mouse(rec);
+            c.mf_preview_placement_mouse(rec, sim_world);
             0
         }
-        EE_SCREENS_MF_OP_POPULATION => c.mf_population(),
-        EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(rec),
+        EE_SCREENS_MF_OP_POPULATION => c.mf_population(sim_world),
+        EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(rec, sim_world),
         EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR => {
-            c.mf_label_player_color(rec, a, b);
+            c.mf_label_player_color(rec, a, b, sim_world);
             0
         }
         EE_SCREENS_MF_OP_TEXT_WONDER => {
             c.mf_wonder_format();
-            c.mf_wonder_print(rec, a, b);
+            c.mf_wonder_print(rec, a, b, sim_world);
             0
         }
         EE_SCREENS_MF_OP_TEXT_TIME => {
@@ -513,30 +523,28 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_HAS_COMMS => c.gv_comms() as i64,
         EE_SCREENS_MF_OP_COMMS_PAUSED => c.mf_comms_paused() as i64,
-        EE_SCREENS_MF_OP_HAS_TEAMS => i64::from(
-            rec.owner.is_some_and(|owner| owner.inspect(std::panic::Location::caller(), ee_sim::World::has_teams)),
-        ),
+        EE_SCREENS_MF_OP_HAS_TEAMS => i64::from(rec.owner.is_some_and(|_owner| ee_sim::World::has_teams(sim_world))),
         EE_SCREENS_MF_OP_PAUSE_TEXT => {
-            c.mf_pause_text(rec, a);
+            c.mf_pause_text(rec, a, sim_world);
             0
         }
-        EE_SCREENS_MF_OP_LAG_STATUS => c.mf_lag_status(),
+        EE_SCREENS_MF_OP_LAG_STATUS => c.mf_lag_status(sim_world),
         EE_SCREENS_MF_OP_LAG_COLOR => {
-            c.mf_lag_color(rec, a, b);
+            c.mf_lag_color(rec, a, b, sim_world);
             0
         }
-        EE_SCREENS_MF_OP_HAS_INSTRUCTIONS => c.mf_has_instructions() as i64,
+        EE_SCREENS_MF_OP_HAS_INSTRUCTIONS => c.mf_has_instructions(sim_world) as i64,
         EE_SCREENS_MF_OP_UPDATE_CURSOR => {
-            c.mf_update_cursor(rec);
+            c.mf_update_cursor(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_INFO_DURATION => c.mf_info_duration(rec),
         EE_SCREENS_MF_OP_CHAT_TOP => {
-            c.mf_chat_top(rec, a);
+            c.mf_chat_top(rec, a, sim_world);
             0
         }
         EE_SCREENS_MF_OP_HIDE_MESSAGES => {
-            c.mf_hide_messages(rec);
+            c.mf_hide_messages(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_CREATE_GROUP => {
@@ -544,23 +552,23 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_NEW_UNIT_HACK => {
-            c.mf_new_unit_hack(rec);
+            c.mf_new_unit_hack(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_BUILD_TERMINATE => {
             if a == 0 {
-                c.mf_wall_terminate(rec);
+                c.mf_wall_terminate(rec, sim_world);
             } else {
-                c.mf_gate_terminate(rec);
+                c.mf_gate_terminate(rec, sim_world);
             }
             0
         }
         EE_SCREENS_MF_OP_NODE => {
-            c.mf_node_load(rec, a);
+            c.mf_node_load(rec, a, sim_world);
             c.mf_has_node(rec) as i64
         }
-        EE_SCREENS_MF_OP_NODE_CLASS => (c.mf_has_node(rec) && c.mf_node_class_exists(rec)) as i64,
-        EE_SCREENS_MF_OP_CAN_PRODUCE => c.mf_can_produce(rec, a),
+        EE_SCREENS_MF_OP_NODE_CLASS => (c.mf_has_node(rec) && c.mf_node_class_exists(rec, sim_world)) as i64,
+        EE_SCREENS_MF_OP_CAN_PRODUCE => c.mf_can_produce(rec, a, sim_world),
         EE_SCREENS_MF_OP_PLAY_SOUND => {
             c.mf_play_sound(a);
             0
@@ -569,21 +577,21 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_chat_log_error(rec);
             0
         }
-        EE_SCREENS_MF_OP_SELECTED_COUNT => c.mf_selected_count(),
-        EE_SCREENS_MF_OP_NODE_CALAMITY => c.mf_node_calamity(rec),
+        EE_SCREENS_MF_OP_SELECTED_COUNT => c.mf_selected_count(sim_world),
+        EE_SCREENS_MF_OP_NODE_CALAMITY => c.mf_node_calamity(rec, sim_world),
         EE_SCREENS_MF_OP_CALAMITY_CLASS => {
             c.mf_calamity_load(rec, a);
             c.mf_has_calamity(rec) as i64
         }
         EE_SCREENS_MF_OP_CALAMITY_CAST => {
-            c.mf_calamity_cast(rec);
+            c.mf_calamity_cast(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MOUSE_FREEZE => {
             c.sc_cam_freeze(a != 0);
             0
         }
-        EE_SCREENS_MF_OP_USER_PAUSED => c.mf_user_paused() as i64,
+        EE_SCREENS_MF_OP_USER_PAUSED => c.mf_user_paused(sim_world) as i64,
         EE_SCREENS_MF_OP_IS_SERVER => c.gv_is_server() as i64,
         EE_SCREENS_MF_OP_MASTER_VOLUME => {
             c.mf_master_volume();
@@ -597,17 +605,17 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_fill_hack(rec);
             0
         }
-        EE_SCREENS_MF_OP_HAS_TECHS => c.mf_has_techs() as i64,
+        EE_SCREENS_MF_OP_HAS_TECHS => c.mf_has_techs(sim_world) as i64,
         EE_SCREENS_MF_OP_TEXT_EPOCH_TITLE => {
-            c.mf_text_epoch_title(rec);
+            c.mf_text_epoch_title(rec, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MEDIA_OLD => {
-            c.mf_media_old_load(rec);
+            c.mf_media_old_load(rec, sim_world);
             c.mf_has_media_old(rec) as i64
         }
-        EE_SCREENS_MF_OP_PLAYER_MEDIA_ID => c.mf_player_media_id(),
-        EE_SCREENS_MF_OP_USING_CARBON => c.mf_using_carbon() as i64,
+        EE_SCREENS_MF_OP_PLAYER_MEDIA_ID => c.mf_player_media_id(sim_world),
+        EE_SCREENS_MF_OP_USING_CARBON => c.mf_using_carbon(sim_world) as i64,
         EE_SCREENS_MF_OP_MEDIA => {
             c.mf_media_get(rec, a);
             c.mf_has_media(rec) as i64
@@ -625,81 +633,81 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_MD_POINT => {
             if a == 0 {
                 c.md_point_reset();
-                let found = c.md_point(rec, x, y);
+                let found = c.md_point(rec, x, y, sim_world);
                 io.f[0] = c.md_point_x();
                 io.f[1] = c.md_point_y();
                 io.f[2] = c.md_point_z();
                 found as i64
             } else {
                 let (mut tx, mut ty): (i32, i32) = (-10000, -10000);
-                let found = c.md_point_xy(rec, x, y, OutL::of(&mut tx), OutL::of(&mut ty));
+                let found = c.md_point_xy(rec, x, y, OutL::of(&mut tx), OutL::of(&mut ty), sim_world);
                 io.n[0] = tx as i64;
                 io.n[1] = ty as i64;
                 found as i64
             }
         }
-        EE_SCREENS_MF_OP_MD_TILE_SEEN => c.md_tile_seen(rec) as i64,
-        EE_SCREENS_MF_OP_MD_PICK => c.md_pick(rec, x, y) as i64,
+        EE_SCREENS_MF_OP_MD_TILE_SEEN => c.md_tile_seen(rec, sim_world) as i64,
+        EE_SCREENS_MF_OP_MD_PICK => c.md_pick(rec, x, y, sim_world) as i64,
         // (the unit's plain fields, and the first unit's, are hud_views.rs mouse_mode's)
         EE_SCREENS_MF_OP_MD_UNIT => match a {
-            EE_SCREENS_MF_UNIT_CAN_BE_ATTACKED => c.md_can_be_attacked(rec) as i64,
-            EE_SCREENS_MF_UNIT_IN_WONDER_SET => c.md_in_wonder_set(rec) as i64,
+            EE_SCREENS_MF_UNIT_CAN_BE_ATTACKED => c.md_can_be_attacked(rec, sim_world) as i64,
+            EE_SCREENS_MF_UNIT_IN_WONDER_SET => c.md_in_wonder_set(rec, sim_world) as i64,
             _ => 0,
         },
         EE_SCREENS_MF_OP_MD_DAMAGE => {
-            io.f[0] = c.md_damage(rec, a, b);
+            io.f[0] = c.md_damage(rec, a, b, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MD_FIRST_FIELD => {
             if a == EE_SCREENS_MF_FIRST_IS_CASTER {
-                c.md_is_caster(rec) as i64
+                c.md_is_caster(rec, sim_world) as i64
             } else {
                 0
             }
         }
         EE_SCREENS_MF_OP_MD_CAN_CONVERT => {
             c.md_in_range_set(b != 0);
-            let found = c.md_can_convert(rec, a);
+            let found = c.md_can_convert(rec, a, sim_world);
             (found as i64) | ((c.md_in_range() as i64) << 1)
         }
         EE_SCREENS_MF_OP_MD_SEND => {
             // (the airport's, the attack ground's and the flare's are hud_sends.rs')
             match a {
-                EE_SCREENS_MF_SEND_LOAD_GARRISON => c.md_send_load_garrison(rec),
-                EE_SCREENS_MF_SEND_UNLOAD => c.md_send_unload(rec, io.n[0], io.n[1]),
-                EE_SCREENS_MF_SEND_HEAL => c.md_send_heal(rec),
-                EE_SCREENS_MF_SEND_CONVERT => c.md_send_convert(rec, b != 0),
-                _ => c.md_send_rally(rec, x, y, io.n[0], io.n[1]),
+                EE_SCREENS_MF_SEND_LOAD_GARRISON => c.md_send_load_garrison(rec, sim_world),
+                EE_SCREENS_MF_SEND_UNLOAD => c.md_send_unload(rec, io.n[0], io.n[1], sim_world),
+                EE_SCREENS_MF_SEND_HEAL => c.md_send_heal(rec, sim_world),
+                EE_SCREENS_MF_SEND_CONVERT => c.md_send_convert(rec, b != 0, sim_world),
+                _ => c.md_send_rally(rec, x, y, io.n[0], io.n[1], sim_world),
             }
             0
         }
         EE_SCREENS_MF_OP_MD_ORDER_AT => {
             // no unit, the picked unit or the picked unit's complex one
             match a {
-                0 => c.md_order_at_none(x, y),
-                1 => c.md_order_at_picked(rec, x, y),
-                _ if c.md_has_picked(rec) => c.md_order_at_complex(rec, x, y),
-                _ => c.md_order_at_none(x, y),
+                0 => c.md_order_at_none(x, y, sim_world),
+                1 => c.md_order_at_picked(rec, x, y, sim_world),
+                _ if c.md_has_picked(rec) => c.md_order_at_complex(rec, x, y, sim_world),
+                _ => c.md_order_at_none(x, y, sim_world),
             }
             0
         }
         EE_SCREENS_MF_OP_MD_CALAMITY_EFFECT => {
-            c.md_calamity_effect(rec, x, y, io.f[2]);
+            c.md_calamity_effect(rec, x, y, io.f[2], sim_world);
             0
         }
         EE_SCREENS_MF_OP_MD_PREVIEW => {
-            c.md_preview(rec);
+            c.md_preview(rec, sim_world);
             0
         }
-        EE_SCREENS_MF_OP_MD_CALAMITY_CHECK => c.md_calamity_check(rec, x, y),
+        EE_SCREENS_MF_OP_MD_CALAMITY_CHECK => c.md_calamity_check(rec, x, y, sim_world),
         EE_SCREENS_MF_OP_MD_IN_GAME_VIEW => c.md_in_game_view(rec, x, y) as i64,
         EE_SCREENS_MF_OP_MD_ENTITY_ENABLED => c.md_entity_enabled(rec, a) as i64,
         EE_SCREENS_MF_OP_MD_SET_ENTITY_GROUP => {
-            c.md_set_entity_group(rec, a);
+            c.md_set_entity_group(rec, a, sim_world);
             0
         }
         EE_SCREENS_MF_OP_MD_GATE_CLEAR => {
-            c.md_gate_clear(rec);
+            c.md_gate_clear(rec, sim_world);
             0
         }
         _ => return None,

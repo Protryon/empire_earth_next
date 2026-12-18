@@ -266,22 +266,55 @@ fn player_label_formats_the_localized_number_and_reports_its_full_length() {
 
 #[test]
 fn an_object_op_on_a_missing_object_does_nothing() {
+    let sim_world = &mut ee_sim::World::new();
     let owner = crate::sim_world::cell();
     let (r, fake) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, 1, 2, 0], &mut [0.0; 4])
+        seob(
+            owner,
+            &mut |a, b, c, d, _| x(a, b, c, d),
+            EE_SCREENS_SEOB_OP_OBJ_SET,
+            &mut Statement::default(),
+            &mut [4, 1, 2, 0],
+            &mut [0.0; 4],
+            sim_world,
+        )
     });
     assert_eq!(r, Some(0));
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT]);
     let (r, _) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
+        seob(
+            owner,
+            &mut |a, b, c, d, _| x(a, b, c, d),
+            EE_SCREENS_SEOB_OP_OBJ_EXISTS,
+            &mut Statement::default(),
+            &mut [4, 0, 0, 0],
+            &mut [0.0; 4],
+            sim_world,
+        )
     });
     assert_eq!(r, Some(0));
     let (r, _) = with(&[], |x| {
-        seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
+        seob(
+            owner,
+            &mut |a, b, c, d, _| x(a, b, c, d),
+            EE_SCREENS_SEOB_OP_OBJ_EXISTS,
+            &mut Statement::default(),
+            &mut [4, 0, 0, 0],
+            &mut [0.0; 4],
+            sim_world,
+        )
     });
     assert_eq!(r, Some(1));
     let (r, fake) = with(&[], |x| {
-        seob(owner, x, EE_SCREENS_SEOB_OP_SELECTED_COUNT, &mut Statement::default(), &mut [0; 4], &mut [0.0; 4])
+        seob(
+            owner,
+            &mut |a, b, c, d, _| x(a, b, c, d),
+            EE_SCREENS_SEOB_OP_SELECTED_COUNT,
+            &mut Statement::default(),
+            &mut [0; 4],
+            &mut [0.0; 4],
+            sim_world,
+        )
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty(), "no object for the other ops");
@@ -292,14 +325,17 @@ fn the_object_fields_by_kind() {
     let owner = crate::sim_world::cell();
     // the parent through SetParent; the flags and numbers in the object's record
     let (_, fake) = with(&[], |x| {
-        seob(
-            owner,
-            x,
-            EE_SCREENS_SEOB_OP_OBJ_SET,
-            &mut Statement::default(),
-            &mut [4, EE_SCREENS_SEOB_F_PARENT, -1, 0],
-            &mut [0.0; 4],
-        )
+        owner.command(|sim_world| {
+            seob(
+                owner,
+                &mut |a, b, c, d, _| x(a, b, c, d),
+                EE_SCREENS_SEOB_OP_OBJ_SET,
+                &mut Statement::default(),
+                &mut [4, EE_SCREENS_SEOB_F_PARENT, -1, 0],
+                &mut [0.0; 4],
+                sim_world,
+            )
+        })
     });
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEOBX_SET_PARENT]);
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
@@ -311,20 +347,36 @@ fn the_object_fields_by_kind() {
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {
-        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
+        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4], _: &mut ee_sim::World| {
+            fake.statement(op, p, i, f)
+        };
         for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)]
         {
-            seob(
-                owner,
-                &mut x,
-                EE_SCREENS_SEOB_OP_OBJ_SET,
-                &mut Statement::default(),
-                &mut [4, field, v, 0],
-                &mut [0.0; 4],
-            );
+            owner.command(|sim_world| {
+                seob(
+                    owner,
+                    &mut x,
+                    EE_SCREENS_SEOB_OP_OBJ_SET,
+                    &mut Statement::default(),
+                    &mut [4, field, v, 0],
+                    &mut [0.0; 4],
+                    sim_world,
+                )
+            });
         }
-        let get = |x: &mut Trgx, field| {
-            seob(owner, x, EE_SCREENS_SEOB_OP_OBJ_GET, &mut Statement::default(), &mut [4, field, 0, 0], &mut [0.0; 4])
+        let get = |x: &mut dyn FnMut(u32, &mut Statement, &mut [i32; 4], &mut [f32; 4], &mut ee_sim::World) -> i32,
+                   field| {
+            owner.command(|sim_world| {
+                seob(
+                    owner,
+                    &mut |a, b, c, d, w| x(a, b, c, d, w),
+                    EE_SCREENS_SEOB_OP_OBJ_GET,
+                    &mut Statement::default(),
+                    &mut [4, field, 0, 0],
+                    &mut [0.0; 4],
+                    sim_world,
+                )
+            })
         };
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_DYNAMIC), Some(1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_PERCENT), Some(0));
@@ -344,24 +396,32 @@ fn the_object_fields_by_kind() {
     // an object gone from the store reads 0 and takes no write (never a dereference of its id)
     owner.update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(oid));
     {
-        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
-        let set = seob(
-            owner,
-            &mut x,
-            EE_SCREENS_SEOB_OP_OBJ_SET,
-            &mut Statement::default(),
-            &mut [4, EE_SCREENS_SEOB_F_STATE, 3, 0],
-            &mut [0.0; 4],
-        );
+        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4], _: &mut ee_sim::World| {
+            fake.statement(op, p, i, f)
+        };
+        let set = owner.command(|sim_world| {
+            seob(
+                owner,
+                &mut x,
+                EE_SCREENS_SEOB_OP_OBJ_SET,
+                &mut Statement::default(),
+                &mut [4, EE_SCREENS_SEOB_F_STATE, 3, 0],
+                &mut [0.0; 4],
+                sim_world,
+            )
+        });
         assert_eq!(set, Some(0));
-        let get = seob(
-            owner,
-            &mut x,
-            EE_SCREENS_SEOB_OP_OBJ_GET,
-            &mut Statement::default(),
-            &mut [4, EE_SCREENS_SEOB_F_STATE, 0, 0],
-            &mut [0.0; 4],
-        );
+        let get = owner.command(|sim_world| {
+            seob(
+                owner,
+                &mut x,
+                EE_SCREENS_SEOB_OP_OBJ_GET,
+                &mut Statement::default(),
+                &mut [4, EE_SCREENS_SEOB_F_STATE, 0, 0],
+                &mut [0.0; 4],
+                sim_world,
+            )
+        });
         assert_eq!(get, Some(0));
     }
 }

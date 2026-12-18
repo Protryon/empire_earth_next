@@ -153,13 +153,26 @@ mod live {
     use crate::units::{eu_hit, uu_ffi};
     use crate::world::effects::{EffectPlace, EffectRequest};
 
-    fn hit(step: &DisasterStep<'_>, Victim { unit, id }: Victim, attacker: usize, damage: i32) {
+    fn hit(
+        step: &DisasterStep<'_>,
+        Victim { unit, id }: Victim,
+        attacker: usize,
+        damage: i32,
+        sim_world: &mut crate::World,
+    ) {
         let mode = if step.class.cast.blocked_by_immunity { 2 } else { 3 };
         let player = step.fields.mPlayerNumber;
         if step.capture {
-            OrderObservation::TakeHit { unit: id, damage, player, mode }.emit(step.owner);
+            OrderObservation::TakeHit { unit: id, damage, player, mode }.emit(step.owner, sim_world);
         }
-        eu_hit::game::run_take_hit(step.owner, (unit, attacker as u64), i64::from(damage), player, i64::from(mode));
+        eu_hit::game::run_take_hit(
+            step.owner,
+            (unit, attacker as u64),
+            i64::from(damage),
+            player,
+            i64::from(mode),
+            sim_world,
+        );
     }
 
     #[derive(Debug, PartialEq)]
@@ -227,12 +240,12 @@ mod live {
 
     /// Keep the original candidates, but sample live state after each hit or
     /// graphic. A capture must run before its graphic, even when unreserved.
-    fn damage(step: &mut DisasterStep<'_>, mut source: Source<'_>, radius: f32) {
+    fn damage(step: &mut DisasterStep<'_>, mut source: Source<'_>, radius: f32, sim_world: &mut crate::World) {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
-        let owner = step.owner;
-        while let Some(callback) = owner.update(|world| {
+        let _owner = step.owner;
+        while let Some(callback) = (|world: &mut crate::World| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
                     Source::Earthquake(pulse, random) => match pulse.advance(world, step) {
@@ -291,12 +304,13 @@ mod live {
                     return Some(Callback::Observe(observation));
                 }
             }
-        }) {
+        })(sim_world)
+        {
             match callback {
-                Callback::Cracks(random) => calamity_quake_fx::cracks(step, random),
-                Callback::Observe(event) => event.emit(step.owner),
+                Callback::Cracks(random) => calamity_quake_fx::cracks(step, random, sim_world),
+                Callback::Observe(event) => event.emit(step.owner, sim_world),
                 Callback::Graphic => {}
-                Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount),
+                Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount, sim_world),
             }
         }
         if let Some(remainder) = storm_remainder {
@@ -309,13 +323,14 @@ mod live {
         pulse: Pulse,
         radius: f32,
         random: &ee_base::random::RandomStream,
+        sim_world: &mut crate::World,
     ) {
-        damage(step, Source::Earthquake(pulse, random), radius);
+        damage(step, Source::Earthquake(pulse, random), radius, sim_world);
     }
 
-    pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, elapsed: f32) {
+    pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) {
         let radius = step.class.radius;
-        damage(step, Source::Hurricane(elapsed), radius);
+        damage(step, Source::Hurricane(elapsed), radius, sim_world);
     }
 }
 

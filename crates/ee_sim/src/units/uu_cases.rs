@@ -14,21 +14,26 @@ use super::uu_world_ops::Records;
 
 pub(super) struct View<'w>(pub(super) &'w World);
 pub(super) fn read_records_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    _owner: &dyn crate::world::game_hooks::GameWorld,
     read: impl FnOnce(&mut View<'_>) -> R,
+    sim_world: &crate::World,
 ) -> R {
-    owner.inspect(|w| read(&mut View(w)))
+    read(&mut View(sim_world))
 }
 
 /// Whether visibility updates are permitted during the current phase.
 #[cfg(test)]
-pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-    read_records_in(owner, |v| v.0.sight_updates_enabled)
+pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &crate::World) -> bool {
+    read_records_in(owner, |v| v.0.sight_updates_enabled, sim_world)
 }
 
 /// Suspend updates during load or editing without changing player visibility.
-pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
-    super::eu_more::Game::for_owner(owner).enable_sight(enabled);
+pub fn set_sight_updates_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    enabled: bool,
+    sim_world: &mut crate::World,
+) {
+    super::eu_more::Game::for_owner(owner).enable_sight(enabled, sim_world);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -39,29 +44,33 @@ fn playing(published: Option<WorldView<'_>>, native_restore: bool) -> bool {
 }
 
 pub(super) trait Updates: super::eu_more::UnitRecords {
-    fn enable_sight(&mut self, enabled: bool) {
-        self.records(|world| world.sight_updates_enabled = enabled);
+    fn enable_sight(&mut self, enabled: bool, sim_world: &mut crate::World) {
+        self.records(|world| world.sight_updates_enabled = enabled, sim_world);
     }
+}
 
-    fn change_footprint(&mut self, [x, y]: [i32; 2], size: i32, complex: u64, add: bool) -> bool {
-        self.records(|world| {
+impl crate::World {
+    pub(super) fn change_footprint(&mut self, [x, y]: [i32; 2], size: i32, complex: u64, add: bool) -> bool {
+        {
+            let world = self;
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
             add && playing(WorldView::from_world(world), world.native_restore)
-        })
+        }
     }
 
-    fn upgrade_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
+    pub(super) fn upgrade_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
         if upgrade == 0 {
             return None;
         }
-        self.records(|world| {
+        {
+            let world = self;
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
             let base = classes.get(up.class_id()?)?.fields.mHitPoints;
             let ratio = super::uu_body::raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)?;
             playing(WorldView::from_world(world), world.native_restore).then_some(ratio)
-        })
+        }
     }
 }
 
@@ -392,8 +401,13 @@ impl UnitGraphic {
     }
 
     #[cfg(not(test))]
-    pub(super) fn create(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        Installation::Graphic(self).run(owner, unit);
+    pub(super) fn create(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        Installation::Graphic(self).run(owner, unit, sim_world);
     }
 }
 
@@ -407,10 +421,10 @@ enum Installation {
 impl Installation {
     /// Reserve the graphic with the wall eligibility check. A created effect
     /// can replace the unit during delivery, so commit its handle by generation.
-    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn run(self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut first = true;
         let mut pending: Option<(Attachment, super::uc_body::UnitEdit)> = None;
-        while owner.update(|world| {
+        while (|world: &mut crate::World| {
             if std::mem::take(&mut first) {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
@@ -439,7 +453,8 @@ impl Installation {
                 UnitStep::for_tick(world, unit).ensure_paid();
             }
             false
-        }) {}
+        })(sim_world)
+        {}
     }
 }
 
@@ -461,8 +476,9 @@ impl Attachment {
         owner: &dyn crate::world::game_hooks::GameWorld,
         id: crate::game_ids::EEGraphicEffectID,
         keep: bool,
+        sim_world: &mut crate::World,
     ) {
-        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep);
+        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep, sim_world);
     }
 
     #[cfg(not(test))]
@@ -476,18 +492,16 @@ impl Attachment {
         (target, step.world.create_effect(request))
     }
 
-    pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
-        records.records(|world| {
-            if let Some(unit) = self.generation.and_then(|id| world.units().handle_of(id)) {
-                change.apply_in(world, unit);
-            }
-        });
+    pub(super) fn commit(self, world: &mut crate::World, change: super::uc_body::UnitEdit) {
+        if let Some(unit) = self.generation.and_then(|id| world.units().handle_of(id)) {
+            change.apply_in(world, unit);
+        }
     }
 }
 
 impl super::uu_world::DepositReader for View<'_> {
     type Target = Attachment;
-    fn deposit_site(&mut self, container: u64) -> super::uu_world::DepositSite {
+    fn deposit_site(&mut self, container: u64, _sim_world: &crate::World) -> super::uu_world::DepositSite {
         let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
         super::uu_world::DepositSite {
             factor,
@@ -512,71 +526,96 @@ mod game {
     use super::*;
     use crate::units::host_fwd;
     impl crate::units::uu_world_ops::UuOps for OwnedOps<'_> {
-        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
-            read_records_in(self.0, |view| f(view))
+        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R, sim_world: &crate::World) -> R {
+            read_records_in(self.0, |view| f(view), sim_world)
         }
-        fn add_build_target(&mut self, unit: u64, piece: u64) {
+        fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
                 unit,
                 piece,
+                sim_world,
             );
         }
-        fn clear_goals(&mut self, unit: u64) {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::for_owner(self.0), unit, 0);
+        fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
+            crate::units::cu_life::clear_goals(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                unit,
+                0,
+                sim_world,
+            );
         }
-        fn start_idle(&mut self, unit: u64) {
+        fn start_idle(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
                 unit,
                 crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+                sim_world,
             );
         }
-        fn action_changed(&mut self, unit: u64) {
-            crate::units::uck_kinds::game::current_action(self.0, unit, false);
+        fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World) {
+            crate::units::uck_kinds::game::current_action(self.0, unit, false, sim_world);
         }
-        fn kill(&mut self, unit: u64) {
-            crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false);
+        fn kill(&mut self, unit: u64, sim_world: &mut crate::World) {
+            crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false, sim_world);
         }
-        fn player_kill(&mut self, unit: u64) {
+        fn player_kill(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::player_units::kill_unit(
                 self.0,
                 crate::units::player_units::Roster::OwnerOf(unit),
                 unit,
                 false,
+                sim_world,
             );
         }
-        fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove) {
+        fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
                 self.0,
                 movement.complex,
                 (movement.player, movement.class),
                 (i64::from(movement.at[0]), i64::from(movement.at[1])),
                 movement.force,
+                sim_world,
             );
         }
-        fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
-            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation)
+        fn create_unit(
+            &mut self,
+            class: u64,
+            player: u64,
+            x: i32,
+            y: i32,
+            foundation: bool,
+            sim_world: &mut crate::World,
+        ) -> u64 {
+            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
         }
-        fn set_hit_points(&mut self, unit: u64, amount: i32) {
-            crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount));
+        fn set_hit_points(&mut self, unit: u64, amount: i32, sim_world: &mut crate::World) {
+            crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount), sim_world);
         }
-        fn add_unseen(&mut self, unit: u64) {
-            crate::units::dm_body::add_for_unseen_unit(&mut crate::units::dm_body::game::Game::for_owner(self.0), unit);
+        fn add_unseen(&mut self, unit: u64, sim_world: &mut crate::World) {
+            crate::units::dm_body::add_for_unseen_unit(
+                &mut crate::units::dm_body::game::Game::for_owner(self.0),
+                unit,
+                sim_world,
+            );
         }
-        fn pay(&mut self, class: u64, player: u64) {
-            host_fwd::pay_class(self.0, player, class);
+        fn pay(&mut self, class: u64, player: u64, sim_world: &mut crate::World) {
+            host_fwd::pay_class(self.0, player, class, sim_world);
         }
-        fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>) {
-            Installation::Wall { completed_by }.run(self.0, unit);
+        fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
+            Installation::Wall { completed_by }.run(self.0, unit, sim_world);
         }
-        fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
-            let shape = read_records_in(self.0, |view| {
-                let complex = view.complex(piece);
-                let raised = view.0.map().map_or(0, |m| m.raised_corners(x as u32, y as u32));
-                crate::units::uu_ffi::WallShape::read(view.0, complex, raised)
-            });
-            shape.apply(self.0, corner)
+        fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32, sim_world: &mut crate::World) -> u64 {
+            let shape = read_records_in(
+                self.0,
+                |view| {
+                    let complex = view.complex(piece);
+                    let raised = view.0.map().map_or(0, |m| m.raised_corners(x as u32, y as u32));
+                    crate::units::uu_ffi::WallShape::read(view.0, complex, raised)
+                },
+                sim_world,
+            );
+            shape.apply(self.0, corner, sim_world)
         }
     }
 }
@@ -599,6 +638,7 @@ mod tests {
 
     #[test]
     fn sight_requires_the_owner_radius_and_this_world_enabled() {
+        let sim_world = &mut crate::World::new();
         let mut w = World::new();
         let id = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
@@ -610,10 +650,10 @@ mod tests {
         unit.complex.mSight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
         assert_eq!(View(&w).sight_source(handle), Some((w.player_handle(id), 3.)));
-        w.enable_sight(false);
+        w.enable_sight(false, sim_world);
         assert_eq!(View(&w).sight_source(handle), None);
         assert!(World::new().sight_updates_enabled);
-        w.enable_sight(true);
+        w.enable_sight(true, sim_world);
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
         assert_eq!(View(&w).sight_source(handle), None);
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
@@ -870,22 +910,54 @@ mod tests {
         assert_eq!(uid_a, uid_b);
         assert_eq!(res_id_a, res_id_b);
 
-        assert!(sight_updates_enabled_in(&owner_a));
-        assert!(sight_updates_enabled_in(&owner_b));
-        assert_eq!(read_records_in(&owner_a, |r| r.sight_source(u_a).map(|(_, radius)| radius)), Some(5.));
-        assert_eq!(read_records_in(&owner_b, |r| r.sight_source(u_b)), None);
+        assert!((&owner_a as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| sight_updates_enabled_in(&owner_a, sim_world)));
+        assert!((&owner_b as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| sight_updates_enabled_in(&owner_b, sim_world)));
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
+                &owner_a,
+                |r| r.sight_source(u_a).map(|(_, radius)| radius),
+                sim_world
+            )),
+            Some(5.)
+        );
+        assert_eq!(
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
+                &owner_b,
+                |r| r.sight_source(u_b),
+                sim_world
+            )),
+            None
+        );
 
         // Disabling sight updates in world A leaves world B enabled.
-        set_sight_updates_in(&owner_a, false);
-        assert!(!sight_updates_enabled_in(&owner_a));
-        assert!(sight_updates_enabled_in(&owner_b));
-        assert_eq!(read_records_in(&owner_a, |r| r.sight_source(u_a)), None);
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| set_sight_updates_in(&owner_a, false, sim_world));
+        assert!(!(&owner_a as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| sight_updates_enabled_in(&owner_a, sim_world)));
+        assert!((&owner_b as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| sight_updates_enabled_in(&owner_b, sim_world)));
+        assert_eq!(
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| read_records_in(
+                &owner_a,
+                |r| r.sight_source(u_a),
+                sim_world
+            )),
+            None
+        );
 
         use super::super::uu_world::DepositReader;
         let site = |owner: &dyn GameWorld, unit| {
-            read_records_in(owner, |reader| {
-                let (last, target) = reader.last_resource(unit);
-                (last, reader.resource_amount(last), target.generation)
+            owner.update(|sim_world| {
+                read_records_in(
+                    owner,
+                    |reader| {
+                        let (last, target) = reader.last_resource(unit);
+                        (last, reader.resource_amount(last), target.generation)
+                    },
+                    sim_world,
+                )
             })
         };
         assert_eq!(site(&owner_a, u_a), (res_a, 111, Some(uid_a)));

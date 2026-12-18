@@ -135,20 +135,20 @@ impl Driver {
             self.line(&format!("release #{}", self.pending.0));
         }
     }
-    fn send(&mut self) {
+    fn send(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("sendall #{} 15000 12", self.pending.0));
-        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED));
+        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED, sim_world));
     }
-    fn post(&mut self) {
+    fn post(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("postaction #{}", self.pending.0));
         self.pending.1 += 1;
         self.release_pending();
-        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED));
+        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED, sim_world));
     }
 }
 
 impl SaveLoadHost for Driver {
-    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, _c: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_OP_FORM_LIST_SELECTED => {
                 let list = self.list(b).clone();
@@ -176,15 +176,15 @@ impl SaveLoadHost for Driver {
             }
             EE_SCREENS_OP_POST_EVENT => {
                 self.line(&format!("postevent {} 999", event_name(a)));
-                assert!(dispatch(self, &STATE, a));
+                assert!(dispatch(self, &STATE, a, sim_world));
             }
-            EE_SCREENS_GAME_SAVE_SEND => self.send(),
-            EE_SCREENS_GAME_SAVE_POST => self.post(),
+            EE_SCREENS_GAME_SAVE_SEND => self.send(sim_world),
+            EE_SCREENS_GAME_SAVE_POST => self.post(sim_world),
             _ => panic!("op {op:#x}"),
         }
         0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_EDIT => {
                 assert_eq!(arg, 5);
@@ -205,7 +205,7 @@ impl SaveLoadHost for Driver {
             _ => panic!("text {which:#x}"),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
         let p = parts(text);
         match which {
             EE_SCREENS_TEXT_LOAD_SAVED_NAME => self.saved_name = text.to_vec(),
@@ -232,8 +232,8 @@ impl SaveLoadHost for Driver {
             EE_SCREENS_TEXT_SAVE_QUESTION => {
                 self.bytes(&[b"question '", text, format!("' 1 1 1 {}", self.answer).as_bytes()]);
                 match (self.answer, arg) {
-                    (1, 0) => self.send(),
-                    (1, _) => self.post(),
+                    (1, 0) => self.send(sim_world),
+                    (1, _) => self.post(sim_world),
                     (2, _) => self.release_pending(),
                     _ => {}
                 }
@@ -335,7 +335,7 @@ impl SaveLoadHost for Driver {
         }
         0
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.line(&format!("string {id}"));
         format!("S{id}").into_bytes()
     }
@@ -359,6 +359,7 @@ fn parse_list(part: &[u8]) -> List {
 
 #[test]
 fn replays_the_cpp_golden() {
+    let sim_world = &mut ee_sim::World::new();
     // the driver's text-mode stdout ends its lines CR LF
     let lines: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
@@ -461,7 +462,7 @@ fn replays_the_cpp_golden() {
             }
         } else {
             d.line(&format!("event {}", event_name(code)));
-            assert!(dispatch(&mut d, &STATE, code));
+            assert!(dispatch(&mut d, &STATE, code, sim_world));
         }
         for i in 0..2 {
             for e in std::mem::take(&mut d.extensions[i]) {

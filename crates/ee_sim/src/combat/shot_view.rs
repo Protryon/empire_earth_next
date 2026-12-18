@@ -158,8 +158,8 @@ impl Shot<'_> {
     pub(super) fn source(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
     }
-    pub(super) fn flight(&self) -> Flight {
-        crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u))
+    pub(super) fn flight(&self, sim_world: &crate::World) -> Flight {
+        crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u), sim_world)
             .unwrap_or_default()
     }
     pub(super) fn impact(source: &Target<'_>) -> Impact {
@@ -176,7 +176,7 @@ impl Shot<'_> {
     /// Finish position and physics together unless the effect queues a
     /// callback. SetAnimation can replace the shot, so reset the live path
     /// and read the next fire/unload decision only after it returns.
-    pub(super) fn animate(&self, animation: ShotAnimation) -> Flight {
+    pub(super) fn animate(&self, animation: ShotAnimation, sim_world: &mut crate::World) -> Flight {
         use std::ops::ControlFlow::{Break, Continue};
         let mut stage = match animation {
             ShotAnimation::Impact(effect) => AnimationStage::Impact(effect),
@@ -191,11 +191,14 @@ impl Shot<'_> {
                     i64::from(animation.index()),
                     -1,
                     false,
+                    sim_world,
                 );
                 stage = AnimationStage::Resume;
             }
-            let next =
-                self.owner.update(|world| stage.advance(UnitStep::for_tick(world, self.unit), self.class, animation));
+            let next = stage.advance(UnitStep::for_tick(sim_world, self.unit), self.class, animation);
+            self.owner.flush_outputs_in(sim_world);
+            #[cfg(test)]
+            self.owner.observe_phase(sim_world);
             match next {
                 Break(flight) => return flight,
                 Continue(resume) => stage = resume,
@@ -278,26 +281,29 @@ impl Shot<'_> {
 
     /// Run local edits together up to the next sight, UI, RNG or cast callback.
     /// Each callback may replace the shot or its goal before we continue.
-    pub(super) fn settle_projectile(&self) -> i32 {
+    pub(super) fn settle_projectile(&self, sim_world: &mut crate::World) -> i32 {
         use crate::world::game_hooks::DrawStep::{Done, Wait};
         let mut phase = PostFire::Fired;
         loop {
             let mut initial = Some(phase);
-            let next = self.owner.draw_phase(|world, resumed| {
-                let phase = match resumed {
-                    Some(((), draw)) => PostFire::Roll(IgnitionRoll::from_draw(draw)),
-                    None => initial.take().expect("one projectile phase"),
-                };
-                match phase.advance(&mut UnitStep::for_tick(world, self.unit)) {
-                    Err(wait) => Wait((), wait),
-                    Ok(next) => Done(Some(next)),
-                }
-            });
+            let next = self.owner.draw_phase(
+                |world, resumed| {
+                    let phase = match resumed {
+                        Some(((), draw)) => PostFire::Roll(IgnitionRoll::from_draw(draw)),
+                        None => initial.take().expect("one projectile phase"),
+                    };
+                    match phase.advance(&mut UnitStep::for_tick(world, self.unit)) {
+                        Err(wait) => Wait((), wait),
+                        Ok(next) => Done(Some(next)),
+                    }
+                },
+                sim_world,
+            );
             let Some(next) = next else { return -1 };
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
-                    prepared.run(self.owner, point, on);
+                    prepared.run(self.owner, point, on, sim_world);
                     if on {
                         PostFire::Ignite
                     } else {
@@ -313,8 +319,8 @@ impl Shot<'_> {
                     }
                 }
                 Resume::Cast(admission) => {
-                    let _ = admission.finish(self.owner);
-                    return self.flight().goal;
+                    let _ = admission.finish(self.owner, sim_world);
+                    return self.flight(sim_world).goal;
                 }
                 Resume::Done(goal) => return goal,
             };
@@ -344,11 +350,11 @@ impl Shot<'_> {
     }
     /// Capture the state just written before releasing the final edit.
     /// A torpedo transform or pending output requires a later live sample.
-    pub(super) fn finish(&self, end: ShotEnd, capture: bool) -> ShotResult {
+    pub(super) fn finish(&self, end: ShotEnd, capture: bool, sim_world: &mut crate::World) -> ShotResult {
         if matches!(end, ShotEnd::Action) {
             return ShotResult::default();
         }
-        let committed = self.owner.update(|world| end.commit(UnitStep::for_tick(world, self.unit), capture));
+        let committed = end.commit(UnitStep::for_tick(sim_world, self.unit), capture);
         #[cfg(not(test))]
         if let Some(dot) = committed.dot {
             dot.apply(crate::app::minimap::live::Movement::Hide);
@@ -456,61 +462,76 @@ impl UnitStep<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
-    pub(super) fn unload(&self, x: i32, y: i32) {
+    pub(super) fn unload(&self, x: i32, y: i32, sim_world: &mut crate::World) {
         crate::units::cu_cargo::unload_cargo_at_tile(
             &mut cu_body::game::Game::for_owner(self.owner),
             self.unit,
             i64::from(x),
             i64::from(y),
             false,
+            sim_world,
         );
     }
-    pub(super) fn kill_cargo(&self) {
-        crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit);
+    pub(super) fn kill_cargo(&self, sim_world: &mut crate::World) {
+        crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit, sim_world);
     }
-    pub(super) fn fire(&self) {
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit);
+    pub(super) fn fire(&self, sim_world: &mut crate::World) {
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit, sim_world);
     }
-    pub(super) fn start_action(&self, action: i32) {
-        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action));
+    pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
+        cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
     }
-    pub(super) fn action_changed(&self) {
-        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
+    pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
+        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
     }
-    pub(super) fn create_remains(&self) {
-        self.remains().spawn(self.owner);
+    pub(super) fn create_remains(&self, sim_world: &mut crate::World) {
+        self.remains().spawn(self.owner, sim_world);
     }
-    pub(super) fn retarget(&self, goal: u64, target: u64) {
-        crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
+    pub(super) fn retarget(&self, goal: u64, target: u64, sim_world: &mut crate::World) {
+        crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0), sim_world);
     }
-    pub(super) fn switch_to_ground(&self, previous: u64) {
+    pub(super) fn switch_to_ground(&self, previous: u64, sim_world: &mut crate::World) {
         let mut point = [0.; 3];
-        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, previous, 0, &mut point, true);
-        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit);
+        crate::units::goal_calls::goal_point_in(
+            self.owner,
+            GoalAction::Location,
+            previous,
+            0,
+            &mut point,
+            true,
+            sim_world,
+        );
+        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit, sim_world);
     }
-    pub(super) fn attack_ground(&self, point: [f32; 3]) {
-        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit);
+    pub(super) fn attack_ground(&self, point: [f32; 3], sim_world: &mut crate::World) {
+        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit, sim_world);
     }
-    pub(super) fn base_action(&self) {
-        self.action.expect("shot action").run(self.owner, self.class, crate::units::actions::ActionSequence::Base);
+    pub(super) fn base_action(&self, sim_world: &mut crate::World) {
+        self.action.expect("shot action").run(
+            self.owner,
+            self.class,
+            crate::units::actions::ActionSequence::Base,
+            sim_world,
+        );
     }
-    pub(super) fn step_physics(&self) {
-        crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
+    pub(super) fn step_physics(&self, sim_world: &mut crate::World) {
+        crate::units::pm::step_of_class_in(self.owner, self.class, self.unit, sim_world);
     }
-    pub(super) fn orbitals(&self) {
-        crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::for_owner(self.owner), self.unit);
+    pub(super) fn orbitals(&self, sim_world: &mut crate::World) {
+        crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::for_owner(self.owner), self.unit, sim_world);
     }
-    pub(super) fn effects(&self) {
-        crate::units::uck_kinds::game::update_effects(self.owner, self.class, self.unit);
+    pub(super) fn effects(&self, sim_world: &mut crate::World) {
+        crate::units::uck_kinds::game::update_effects(self.owner, self.class, self.unit, sim_world);
     }
-    pub(super) fn refresh_sound(&self) {
-        uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit);
+    pub(super) fn refresh_sound(&self, sim_world: &mut crate::World) {
+        uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit, sim_world);
     }
-    pub(super) fn water_plane(&self, m: [[f32; 4]; 4]) {
+    pub(super) fn water_plane(&self, m: [[f32; 4]; 4], sim_world: &mut crate::World) {
         crate::combat::cg_view::cg_set_transformation(
             self.owner,
             self.unit,
             &ee_base::math::types::GeTransformation { m },
+            sim_world,
         );
     }
 }
@@ -659,6 +680,8 @@ mod tests {
             fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
                 let mut world = self.session.0.try_lock().unwrap();
                 edit(&mut world);
+            }
+            fn observe_phase(&self, world: &mut crate::World) {
                 let u = world.units().get(self.id).unwrap();
                 assert_eq!(u.physical_model.location.m[2][3], 5.5);
                 let mut physics = self.physics.lock().unwrap();
@@ -678,11 +701,12 @@ mod tests {
         let owner = Observe { session, id: ids.shot_id, physics: Mutex::default() };
         let shot =
             Shot { owner: &owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        shot.animate(ShotAnimation::Impact(Some(ImpactEffect::Death {
-            graphic: 200,
-            at: [3., 4., 5.5],
-            project: false,
-        })));
+        shot.owner.update(|sim_world| {
+            shot.animate(
+                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                sim_world,
+            )
+        });
         assert_eq!(*owner.physics.lock().unwrap(), [1, 2, 2]);
     }
 
@@ -712,7 +736,7 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
-        shot.animate(ShotAnimation::Impact(None));
+        shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world));
         owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
     }
 
@@ -723,15 +747,37 @@ mod tests {
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
         owner.update(|w| w.set_physics_rate(16, 1.));
         // Live load has a clock but has not published an RTS header.
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 16);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 16);
         owner.update(|w| w.set_standalone_rate(20, 1.));
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 66);
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Missile), false).water.is_none());
-        assert_eq!((shot.flight().flight_time, shot.flight().cloak), (16, 0));
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false).water.is_some());
-        assert_eq!(shot.flight().flight_time, 0);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 66);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Missile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(
+            (
+                shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time,
+                shot.owner.update(|sim_world| shot.flight(sim_world)).cloak
+            ),
+            (16, 0)
+        );
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false, sim_world))
+            .water
+            .is_some());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 0);
     }
 
     #[test]
@@ -747,15 +793,27 @@ mod tests {
             w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);
         });
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 16);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 16);
         live.set_physics_rate(10, 1.);
         live.publish_clock();
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 116);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 116);
         live.retire_clock();
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 117);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 117);
     }
 
     #[test]
@@ -763,15 +821,16 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let shot =
             Shot { owner: &world, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        let motion = shot.finish(ShotEnd::Motion(FlightTimer::Missile), true);
+        let motion = shot.owner.update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Missile), true, sim_world));
         let facts = motion.facts.unwrap();
         assert_eq!((facts.flight_time, facts.cloaked, facts.population), (14, 6, 50));
-        let retired = shot.finish(ShotEnd::Retire, true);
+        let retired = shot.owner.update(|sim_world| shot.finish(ShotEnd::Retire, true, sim_world));
         assert_eq!(retired.facts.unwrap().population, 47);
-        let torpedo = shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), true);
+        let torpedo =
+            shot.owner.update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), true, sim_world));
         assert!(torpedo.water.is_some());
         assert!(torpedo.facts.is_none());
-        assert_eq!(shot.flight().flight_time, 13);
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 13);
     }
 
     #[test]
@@ -779,14 +838,22 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        let m = shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false).water.unwrap();
+        let m = shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false, sim_world))
+            .water
+            .unwrap();
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1., 2., 0.]);
-        let flight = shot.flight();
+        let flight = shot.owner.update(|sim_world| shot.flight(sim_world));
         assert_eq!((flight.flight_time, flight.cloak), (14, 6));
         assert_eq!(flight.location[2], 9.);
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = -1.);
-        assert!(shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false).water.is_none());
-        assert_eq!(shot.flight().flight_time, 13);
+        assert!(shot
+            .owner
+            .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Torpedo), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 13);
     }
 
     #[test]
@@ -807,16 +874,15 @@ mod tests {
                 assert!(Shot::can_ignite(w, ids.shot_handle));
                 w.shared.random.clone()
             });
-            let probe = owner.clone();
+
             let key = ids.shot_id;
             random.set_seed(27);
-            random.set_trace(Some(Arc::new(move |_, _| {
-                let world: &dyn GameWorld = probe.as_ref();
-                world.update(|w| w.units_mut().get_mut(key).unwrap().complex.mGoalState = None);
-            })));
+            random.set_trace_in(move |_, _, w: &mut crate::World| {
+                w.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
+            });
             let shot =
                 Shot { owner: world, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-            let result = shot.settle_projectile();
+            let result = shot.owner.update(|sim_world| shot.settle_projectile(sim_world));
             random.set_trace(None);
             assert_eq!(result, -1);
             assert_eq!(random.seed(), ee_base::random::URandom::new(27).next_in_series());
@@ -829,7 +895,7 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().complex.mCollisionResolutionCount = 3.);
-        assert_eq!(shot.animate(ShotAnimation::Impact(None)).health, 10);
+        assert_eq!(shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world)).health, 10);
         owner.update(|w| {
             assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
@@ -856,14 +922,17 @@ mod tests {
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
         });
-        assert_eq!(shot.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
+        assert_eq!(
+            shot.owner.update(|sim_world| shot.settle_projectile(sim_world)),
+            super::super::shots::GOAL_ATTACK_UNIT
+        );
         owner.update(|w| {
             assert_eq!(w.units().get(ids.shot_id).unwrap().unit.mHitPoints, 0);
             assert!(w.units().get(ids.target_id).unwrap().complex.mIsTinted);
             assert!(!w.units().get(ids.container_id).unwrap().complex.mIsTinted);
             w.units_mut().remove(ids.shot_id);
         });
-        assert_eq!(shot.settle_projectile(), Flight::default().goal);
+        assert_eq!(shot.owner.update(|sim_world| shot.settle_projectile(sim_world)), Flight::default().goal);
     }
 
     #[test]
@@ -885,12 +954,32 @@ mod tests {
         let shot_b =
             Shot { owner: owner_b, capture: CaptureScope::default(), unit: b.shot_handle, class: b.class_handle };
 
-        assert_eq!(shot_a.flight().flight_time, 15);
-        assert_eq!(shot_b.flight().flight_time, 35);
-        assert_eq!(shot_a.flight().location[2], 9.0);
-        assert_eq!(shot_b.flight().location[2], 29.0);
-        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::impact(&source)).splash, 100);
-        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| Shot::impact(&source)).splash, 120);
+        assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).flight_time, 15);
+        assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).flight_time, 35);
+        assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).location[2], 9.0);
+        assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).location[2], 29.0);
+        assert_eq!(
+            shot_a
+                .owner
+                .update(|sim_world| shot_a.source().inspect_target_for(
+                    shot_a.owner,
+                    |source| Shot::impact(&source),
+                    sim_world
+                ))
+                .splash,
+            100
+        );
+        assert_eq!(
+            shot_b
+                .owner
+                .update(|sim_world| shot_b.source().inspect_target_for(
+                    shot_b.owner,
+                    |source| Shot::impact(&source),
+                    sim_world
+                ))
+                .splash,
+            120
+        );
         assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
@@ -899,39 +988,64 @@ mod tests {
         assert_eq!([p.x, p.y], [4, 5]);
         let (p, _) = owner_b.inspect(|w| shot_b.remains().placement(w)).unwrap();
         assert_eq!([p.x, p.y], [24, 5]);
-        assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
+        assert_eq!(
+            shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
+            super::super::shots::GOAL_ATTACK_UNIT
+        );
 
         assert_eq!(
-            shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::target(&source)).container,
+            shot_a
+                .owner
+                .update(|sim_world| shot_a.source().inspect_target_for(
+                    shot_a.owner,
+                    |source| Shot::target(&source),
+                    sim_world
+                ))
+                .container,
             a.container_handle
         );
         assert_eq!(
-            shot_b.source().inspect_target_for(shot_b.owner, |source| Shot::target(&source)).container,
+            shot_b
+                .owner
+                .update(|sim_world| shot_b.source().inspect_target_for(
+                    shot_b.owner,
+                    |source| Shot::target(&source),
+                    sim_world
+                ))
+                .container,
             b.container_handle
         );
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
-        assert!(shot_a.finish(ShotEnd::Motion(FlightTimer::Missile), false).water.is_none());
-        shot_a.animate(ShotAnimation::Impact(Some(ImpactEffect::Death {
-            graphic: 200,
-            at: [3., 4., 5.5],
-            project: false,
-        })));
-        shot_a.animate(ShotAnimation::Rotting);
+        assert!(shot_a
+            .owner
+            .update(|sim_world| shot_a.finish(ShotEnd::Motion(FlightTimer::Missile), false, sim_world))
+            .water
+            .is_none());
+        shot_a.owner.update(|sim_world| {
+            shot_a.animate(
+                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                sim_world,
+            )
+        });
+        shot_a.owner.update(|sim_world| shot_a.animate(ShotAnimation::Rotting, sim_world));
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
             w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
                 super::super::shots::TYPE_BOMB_FOR_SAS as u32;
         });
-        assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
-        shot_a.finish(ShotEnd::Retire, false);
+        assert_eq!(
+            shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
+            super::super::shots::GOAL_ATTACK_UNIT
+        );
+        shot_a.owner.update(|sim_world| shot_a.finish(ShotEnd::Retire, false, sim_world));
 
-        assert_eq!(shot_a.flight().flight_time, 14);
-        assert_eq!(shot_b.flight().flight_time, 35);
-        assert_eq!(shot_a.flight().cloak, 6);
-        assert_eq!(shot_b.flight().cloak, 7);
-        assert_eq!(shot_a.flight().location[2], 5.5);
-        assert_eq!(shot_b.flight().location[2], 29.0);
+        assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).flight_time, 14);
+        assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).flight_time, 35);
+        assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).cloak, 6);
+        assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).cloak, 7);
+        assert_eq!(shot_a.owner.update(|sim_world| shot_a.flight(sim_world)).location[2], 5.5);
+        assert_eq!(shot_b.owner.update(|sim_world| shot_b.flight(sim_world)).location[2], 29.0);
 
         owner_a.inspect(|w| {
             let u = w.units().get(a.shot_id).unwrap();
@@ -969,8 +1083,12 @@ mod tests {
         assert!(nested_scope != CaptureScope::default());
         let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
         let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
-        assert!(nested_a.finish(ShotEnd::Motion(FlightTimer::Projectile), false).water.is_none());
-        assert_eq!(nested_a.flight().flight_time, 15);
-        assert_eq!(nested_b.flight().flight_time, 35);
+        assert!(nested_a
+            .owner
+            .update(|sim_world| nested_a.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
+            .water
+            .is_none());
+        assert_eq!(nested_a.owner.update(|sim_world| nested_a.flight(sim_world)).flight_time, 15);
+        assert_eq!(nested_b.owner.update(|sim_world| nested_b.flight(sim_world)).flight_time, 35);
     }
 }

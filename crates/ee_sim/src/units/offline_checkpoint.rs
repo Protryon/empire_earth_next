@@ -83,7 +83,7 @@ impl Server {
         put_bytes(&mut out, &world.checkpoint_clock()?)?;
         let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
         put_bytes(&mut out, &shots)?;
-        let casts = effects.casts.encode().map_err(|_| "unsettled cast store")?;
+        let casts = effects.casts.encode(world).map_err(|_| "unsettled cast store")?;
         put_bytes(&mut out, &casts)?;
         let areas = effects.areas.encode().map_err(|_| "unsettled area store")?;
         put_bytes(&mut out, &areas)?;
@@ -202,27 +202,35 @@ impl Server {
             casts.restore(world).map_err(|_| "invalid cast links")?;
             areas.restore(world).map_err(|_| "invalid area links")
         })?;
-        loads.deliver(store);
-        let weather = if let Some((manager, limit)) = weather {
-            let schedule = if let Some(groups) = groups {
-                StormSchedule::restore_with_groups(store, manager, limit, routes, groups)
-                    .map_err(|_| "invalid mixed group queue")?
+        store.update(|sim_world| {
+            loads.deliver(store, sim_world);
+            let weather = if let Some((manager, limit)) = weather {
+                let schedule = if let Some(groups) = groups {
+                    StormSchedule::restore_with_groups(store, manager, limit, routes, groups, sim_world)
+                        .map_err(|_| "invalid mixed group queue")?
+                } else {
+                    StormSchedule::restore_checkpoint(store, manager, limit, routes, sim_world)
+                        .map_err(|_| "invalid weather archive")?
+                };
+                Some(WeatherManager::Installed { manager, schedule })
             } else {
-                StormSchedule::restore_checkpoint(store, manager, limit, routes)
-                    .map_err(|_| "invalid weather archive")?
-            };
-            Some(WeatherManager::Installed { manager, schedule })
-        } else {
-            if let Some(groups) = groups {
-                StormSchedule::restore_group_queue(store, graph.expect("group continuation"), routes, groups)
+                if let Some(groups) = groups {
+                    StormSchedule::restore_group_queue(
+                        store,
+                        graph.expect("group continuation"),
+                        routes,
+                        groups,
+                        sim_world,
+                    )
                     .map_err(|_| "invalid group path queue")?;
+                }
+                deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
+            };
+            if let Some(units) = saved.and_then(|archive| archive.units.as_ref()) {
+                units.check_walkers(sim_world)?;
             }
-            deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
-        };
-        if let Some(units) = saved.and_then(|archive| archive.units.as_ref()) {
-            store.inspect(|world| units.check_walkers(world))?;
-        }
-        Ok(Self { cursor, time_of_day, yaw, weather })
+            Ok(Self { cursor, time_of_day, yaw, weather })
+        })
     }
 }
 

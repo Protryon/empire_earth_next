@@ -15,7 +15,11 @@ fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<
 }
 
 /// TSWP (EETechCaptureSweep) over an explicit simulation owner and read token.
-pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &ee_sim::world::WorldRead) {
+pub fn capture_sweep(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    token: &ee_sim::world::WorldRead,
+    sim_world: &ee_sim::World,
+) {
     let Some(view) = token.view() else { return };
     let count = view.num_players() as usize;
     let mut classes = None;
@@ -24,7 +28,8 @@ pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &e
         if player == 0 {
             continue;
         }
-        let Some((mut sweep, tech_sum)) = owner.inspect(|world| {
+        let Some((mut sweep, tech_sum)) = ({
+            let world = &*sim_world;
             classes.get_or_insert_with(|| class_technologies(world.unit_classes()));
             Sweep::prepare(world, player, p as i32)
         }) else {
@@ -36,7 +41,7 @@ pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &e
         checksum.add(b"EETechTree", tech_sum.verified());
         sweep.write_header(checksum.total());
         for &id in sweep.ids() {
-            owner.inspect(|world| sweep.write_node(world, id, classes));
+            sweep.write_node(sim_world, id, classes);
         }
     }
 }

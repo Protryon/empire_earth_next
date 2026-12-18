@@ -11,12 +11,14 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl SeplHost for Host {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
         if op >= 900 {
             use super::editor_tabsx::{seel, seelx};
-            return seel(&mut seelx, op, p, i, f);
+            return seel(&mut seelx, op, p, i, f, sim_world);
         }
-        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(None, op, p, i, f))
+        crate::screens::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+            crate::screens::editor_direct::sepl(None, op, p, i, f, sim_world)
+        })
     }
 }
 
@@ -27,15 +29,15 @@ pub fn ee_screens_seel_new(form: *mut c_void, index: &mut u32) -> Arc<ElevationT
 }
 
 /// `Update` (`EE_SCREENS_SEEL_UPDATE`) or `MouseMove` at (`x`, `y`).
-pub fn ee_screens_seel_call(tab: &ElevationTab, what: u32, x: f32, y: f32) {
+pub fn ee_screens_seel_call(tab: &ElevationTab, what: u32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
     match what {
         EE_SCREENS_SEEL_UPDATE => {
-            tab.update(&mut Host);
-            tab.canvas.tick();
+            tab.update(&mut Host, sim_world);
+            tab.canvas.tick(sim_world);
         }
         EE_SCREENS_SEEL_MOUSE_MOVE => {
-            tab.mouse_move(&mut Host, [x, y]);
-            tab.canvas.input([x, y], None);
+            tab.mouse_move(&mut Host, [x, y], sim_world);
+            tab.canvas.input([x, y], None, sim_world);
         }
         _ => {}
     }

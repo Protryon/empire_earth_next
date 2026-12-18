@@ -285,7 +285,7 @@ mod live {
     /// A scene block's recording begins: `target` from now, its camera, viewport and sampler set from the frame's
     /// view.
     fn begin_block(g: &mut System, target: RecordTarget) {
-        let viewport = rast::frame_viewport();
+        let viewport = rast::frame_viewport(g);
         let orthographic = render_object::orthographic();
         let sampler = current_sampler();
         let r = g.renderer();
@@ -427,7 +427,7 @@ mod live {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
-        let viewport = rast::frame_viewport();
+        let viewport = rast::frame_viewport(g);
         let view = ModelView::from_viewport(&viewport, orthographic);
         let r = g.renderer();
         let state = r.model_state();
@@ -485,7 +485,7 @@ mod live {
         orthographic: bool,
     ) {
         let EeGfxModel::Built(id) = model else { return };
-        let viewport = rast::frame_viewport();
+        let viewport = rast::frame_viewport(g);
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
 
@@ -526,7 +526,7 @@ mod live {
         if model.is_null() {
             return;
         }
-        let viewport = rast::frame_viewport();
+        let viewport = rast::frame_viewport(g);
         let sampler = current_sampler();
         let r_ = viewport.view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
@@ -552,7 +552,7 @@ mod live {
     }
 
     pub(super) fn bar_draw(g: &mut System, slot: ee_render::renderer::world2d::BarSlot) {
-        let r_ = rast::frame_viewport().view_rectangle;
+        let r_ = rast::frame_viewport(g).view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let r = g.renderer();
         if let Some(frame) = r.frame_mut() {
@@ -567,7 +567,7 @@ mod live {
         start_u: f32,
         end_u: f32,
     ) {
-        let r_ = rast::frame_viewport().view_rectangle;
+        let r_ = rast::frame_viewport(g).view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
         if let (_, mut textures, Some(frame)) = g.renderer().models_parts() {

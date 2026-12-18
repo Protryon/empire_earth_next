@@ -288,12 +288,18 @@ pub(crate) mod game {
             owner: &dyn crate::world::game_hooks::GameWorld,
             recording: &crate::app::capture::Recording,
             sample: Option<UnitFacts>,
+            sim_world: &crate::World,
         ) {
             let facts = sample.or_else(|| {
-                crate::units::rec::with_world_unit_in(owner, self.unit, |world, id, _| {
-                    let view = UnitView::from_world_id(world, id).expect("resolved shot");
-                    facts_in(world, &view)
-                })
+                crate::units::rec::with_world_unit_in(
+                    owner,
+                    self.unit,
+                    |world, id, _| {
+                        let view = UnitView::from_world_id(world, id).expect("resolved shot");
+                        facts_in(world, &view)
+                    },
+                    sim_world,
+                )
             });
             if let Some(u) = facts {
                 recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(self.func, &u, self.before)));
@@ -345,13 +351,18 @@ pub(crate) mod game {
         world_owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         prepare: impl FnOnce(Option<&crate::world::Unit>) -> ReadCapture,
+        sim_world: &crate::World,
     ) {
         let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-        if let Some(sample) = query.inspect_target_for(world_owner, |source| {
-            let view = source.unit();
-            let id = view.map_or(0, |v| v.rts.mUnitID);
-            ReadSample::read(source.world, id, || prepare(view))
-        }) {
+        if let Some(sample) = query.inspect_target_for(
+            world_owner,
+            |source| {
+                let view = source.unit();
+                let id = view.map_or(0, |v| v.rts.mUnitID);
+                ReadSample::read(source.world, id, || prepare(view))
+            },
+            sim_world,
+        ) {
             sample.commit();
         }
     }

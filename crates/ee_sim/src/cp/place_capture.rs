@@ -92,8 +92,9 @@ fn with_player_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     f: impl FnOnce(&crate::World, Option<&Player>) -> R,
+    sim_world: &crate::World,
 ) -> R {
-    CapturePlayer(player).read_for(owner, f).expect("capture permits missing players")
+    CapturePlayer(player).read_for(owner, f, sim_world).expect("capture permits missing players")
 }
 
 impl EeCpPlaceScope {
@@ -138,14 +139,20 @@ pub(crate) fn scope_begin_in(
     method: u32,
     events: bool,
     unit: Option<u64>,
+    sim_world: &crate::World,
 ) -> Option<EeCpPlaceScope> {
     let mut unit_id = None;
     let mut scope = begin(owner, player, method, events, || {
-        with_player_in(world, player, |world, installed| {
-            unit_id =
-                unit.map(|handle| super::LiveUnit(handle.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
-            installed.map(Player::raw_id)
-        })
+        with_player_in(
+            world,
+            player,
+            |world, installed| {
+                unit_id =
+                    unit.map(|handle| super::LiveUnit(handle.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
+                installed.map(Player::raw_id)
+            },
+            sim_world,
+        )
     })?;
     if let Some(id) = unit_id {
         scope.word(id);
@@ -198,21 +205,31 @@ pub(crate) fn scope_end_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     scope: Option<EeCpPlaceScope>,
     events: bool,
+    sim_world: &crate::World,
 ) {
     let Some(mut s) = scope else { return };
     debug_assert_eq!(events, s.events);
     s.owner.with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
     if s.events {
-        with_player_in(world, s.player, |_, player| {
-            if let Some(p) = player {
-                s.player_state(p);
-            }
-        });
+        with_player_in(
+            world,
+            s.player,
+            |_, player| {
+                if let Some(p) = player {
+                    s.player_state(p);
+                }
+            },
+            sim_world,
+        );
     }
     record(s).commit();
 }
 
 impl EeCpPlaceScope {
+    pub(super) fn cancel(self) {
+        self.owner.with_placement(|scopes| scopes.leave(self.events, std::thread::current().id()));
+    }
+
     pub(crate) fn finish_event(mut self, world: &crate::World) {
         debug_assert!(self.events);
         self.owner.with_placement(|scopes| scopes.leave(true, std::thread::current().id()));
@@ -290,24 +307,26 @@ mod tests {
 
     #[test]
     fn missing_placement_records_use_the_supplied_world() {
+        let sim_world = &mut crate::World::new();
         let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
-        let mut scope = scope_begin_in(&world, &recording, 0, 2, false, Some(0)).unwrap();
+        let mut scope = scope_begin_in(&world, &recording, 0, 2, false, Some(0), sim_world).unwrap();
         assert_eq!(scope.player_id, u32::MAX);
         let owner: &dyn crate::world::game_hooks::GameWorld = &world;
         owner.inspect(|w| scope.record_centers_in(w, 0));
         assert_eq!(scope.words, [0xffff_fffe]);
-        scope_end_in(&world, Some(scope), false);
+        scope_end_in(&world, Some(scope), false, sim_world);
         let (unit, id) = owner.update(|world| {
             let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.mUnitID)
         });
-        let next = scope_begin_in(owner, &recording, 0, 2, false, Some(unit)).unwrap();
+        let next =
+            owner.update(|sim_world| scope_begin_in(owner, &recording, 0, 2, false, Some(unit), sim_world)).unwrap();
         assert_eq!(next.player_id, u32::MAX);
         assert_eq!(next.words, [id]);
-        assert!(scope_begin_in(owner, &recording, 0, 3, false, Some(0)).is_none());
-        scope_end_in(owner, Some(next), false);
+        assert!(owner.update(|sim_world| scope_begin_in(owner, &recording, 0, 3, false, Some(0), sim_world)).is_none());
+        owner.update(|sim_world| scope_end_in(owner, Some(next), false, sim_world));
     }
 
     #[test]

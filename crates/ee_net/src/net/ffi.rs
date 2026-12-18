@@ -22,7 +22,7 @@ pub struct MessageIo {
     pub transfer_data: fn(Msg) -> Vec<u8>,
     pub set_transfer_data: fn(Msg, &[u8]),
     /// The received transfer's file, made and open for writing (None: none made).
-    pub create_transfer_file: fn(&[u8], u32) -> Option<FileHandle>,
+    pub create_transfer_file: Box<dyn Fn(&[u8], u32) -> Option<FileHandle> + Send + Sync>,
     pub file_name: fn(FileHandle) -> Vec<u8>,
     /// How many bytes were written.
     pub file_write: fn(FileHandle, &[u8]) -> fs::Result<usize>,
@@ -221,7 +221,7 @@ pub(crate) mod tests {
             import_transfer: |_| 0,
             transfer_data: |_| Vec::new(),
             set_transfer_data: |_, _| {},
-            create_transfer_file: |_, _| None,
+            create_transfer_file: Box::new(|_, _| None),
             file_name: |_| Vec::new(),
             file_write: |_, data| Ok(data.len()),
             file_read: |_, _| Ok(0),

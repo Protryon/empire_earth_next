@@ -34,7 +34,7 @@ pub trait ContagionFile {
 /// The mutable helper list for [`manager_load`].
 pub trait ManagerLoad: ContagionFile {
     /// Every helper deleted and the calamity indexes cleared.
-    fn clear(&mut self);
+    fn clear(&mut self, sim_world: &mut crate::World);
     /// A new helper loaded by its own `Load` (its result ignored) and kept with its calamity index.
     fn load_helper(&mut self, calamity_index: u32);
 }
@@ -128,9 +128,9 @@ pub fn helper_checksum(f: &EeContagionHelperFields, unit_ids: i32, calamity: i32
 
 /// `EEContagionManager::Load`: the helpers deleted, then each helper's calamity index and the helper (read while
 /// every read succeeded), then the last helper id when `counter` (0.273 on; `next_id` 0 otherwise); the first error.
-pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool) -> i32 {
+pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool, sim_world: &mut crate::World) -> i32 {
     let mut count: u32 = 0;
-    h.clear();
+    h.clear(sim_world);
     let mut result = read_ulong(h, &mut count);
     if result == 0 {
         let mut i: u32 = 0;

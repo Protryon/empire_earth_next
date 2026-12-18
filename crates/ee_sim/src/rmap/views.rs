@@ -139,7 +139,8 @@ mod tests {
 
     #[test]
     fn the_map_tiles_classes_units_and_players_from_the_views() {
-        let f = fixture();
+        let sim_world = &mut crate::World::new();
+        let f = fixture(sim_world);
         let map = f.map_addr;
         let mut names = Vec::new();
         let slots = crate::world::game_hooks::with_world_mut(|world| {

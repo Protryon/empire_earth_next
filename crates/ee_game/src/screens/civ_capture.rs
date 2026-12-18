@@ -72,14 +72,6 @@ pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     capture.commit(b"CVMG", &r.0);
 }
 
-#[track_caller]
-fn inspect_world<R>(f: impl FnOnce(&ee_sim::World) -> R) -> R {
-    let caller = std::panic::Location::caller();
-    crate::sim_world::WorldScope::with_current(|scope| {
-        scope.owner.expect("live civilization capture world").inspect(caller, f)
-    })
-}
-
 /// CVLD after `EELoadCivilization(name, EEGetCivilizationDirectory(user))`.
 pub(crate) fn load<C: Cpp + ?Sized>(
     c: &mut C,
@@ -104,12 +96,11 @@ pub(crate) fn load<C: Cpp + ?Sized>(
 }
 
 /// CVAF after `EEApplyCivilizationFile(name, player)`.
-pub(crate) fn apply_file(name: &[u8], player: usize, result: i32) -> Vec<u8> {
+pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: usize, result: i32) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
     let found = player != 0
-        && inspect_world(|world| {
-            let p = world.player_by_handle(player as u64)?;
+        && world.player_by_handle(player as u64).is_some_and(|p| {
             let (fields, upgrades_purchased) = civilization_fields(Some(p));
             r.0.extend(fields);
             r.i32(result.into());
@@ -121,9 +112,8 @@ pub(crate) fn apply_file(name: &[u8], player: usize, result: i32) -> Vec<u8> {
             r.u32(civ.mMaxPoints);
             r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
             r.u32(u32::from(upgrades_purchased));
-            Some(())
-        })
-        .is_some();
+            true
+        });
     if !found {
         r.i32(-1);
         r.i32(result.into());
@@ -158,6 +148,9 @@ mod tests {
 
     #[test]
     fn a_file_without_a_player_has_its_hook_record_only() {
-        assert_eq!(apply_file(b"x", 0, -2), [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]);
+        assert_eq!(
+            apply_file(&ee_sim::World::new(), b"x", 0, -2),
+            [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]
+        );
     }
 }

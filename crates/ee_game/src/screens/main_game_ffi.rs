@@ -5,12 +5,12 @@ use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::menus_ffi::Form;
 
 /// One of the main game form's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
-    crate::screens::main_game::dispatch(host, event)
+pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+    crate::screens::main_game::dispatch(host, event, sim_world)
 }
 
 impl MainGameHost for Form {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         use crate::screens::main_game::{EE_SCREENS_GAME_MG_CLOCK, EE_SCREENS_GAME_MG_SET_CLOCK};
         match op {
             EE_SCREENS_GAME_MG_CLOCK => crate::iced_ui::hud_model::clock_mode(None),
@@ -22,13 +22,13 @@ impl MainGameHost for Form {
                 crate::iced_ui::hud_model::record_visible(a, b != 0);
                 0
             }
-            _ => self.op(op, a, b, 0, 0),
+            _ => self.op(op, a, b, 0, 0, sim_world),
         }
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
-        self.put(which, arg, text);
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) {
+        self.put(which, arg, text, sim_world);
     }
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id)
+    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
     }
 }

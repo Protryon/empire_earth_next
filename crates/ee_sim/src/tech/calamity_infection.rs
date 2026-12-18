@@ -54,12 +54,12 @@ impl ContagionRuntime for Infection<'_, '_> {
         self.functor.update(elapsed, &mut self.updating.as_deref_mut().expect("helper update").fields);
     }
 
-    fn timers_updated(&mut self, _elapsed: f32) {
+    fn timers_updated(&mut self, _elapsed: f32, sim_world: &mut crate::World) {
         let step = self.updating.as_deref_mut().expect("helper update");
         // The unit fixture records functor calls instead of applying them.
         #[cfg(test)]
         self.functor.update(_elapsed, &mut step.fields);
-        step.commit();
+        step.commit(sim_world);
     }
 
     #[cfg(test)]
@@ -87,11 +87,17 @@ pub(super) fn create(step: &UnitSpell<'_>, target: u64) -> i32 {
     contagion_store::create(&mut ContagionSession::new(step.owner, Infection::read(step)), source, target)
 }
 
-pub(super) fn infect(step: &UnitSpell<'_>, active: &contagion_store::ActiveHelper, unit: u64) {
+pub(super) fn infect(
+    step: &UnitSpell<'_>,
+    active: &contagion_store::ActiveHelper,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     ContagionSession::new(step.owner, Infection::read(step)).infect(
         active.helper.functor,
         unit,
         active.helper.calamity,
+        sim_world,
     );
 }
 
@@ -100,8 +106,8 @@ pub(super) fn add_target(step: &UnitSpell<'_>, id: i32, target: u64) {
     contagion_store::add_target(&mut ContagionSession::new(step.owner, Infection::read(step)), id, target);
 }
 
-pub(super) fn destroy(step: &UnitSpell<'_>, id: i32) {
-    contagion_store::destroy(&mut ContagionSession::new(step.owner, Infection::read(step)), id);
+pub(super) fn destroy(step: &UnitSpell<'_>, id: i32, sim_world: &mut crate::World) {
+    contagion_store::destroy(&mut ContagionSession::new(step.owner, Infection::read(step)), id, sim_world);
 }
 
 /// A nested helper sees the old slot until every observation has finished.
@@ -112,23 +118,25 @@ pub(super) fn update(
     elapsed: f32,
     pending: Option<contagion_store::ActiveHelper>,
     random: &ee_base::random::RandomStream,
+    sim_world: &mut crate::World,
 ) -> Option<contagion_store::ActiveHelper> {
     let owner = step.owner;
     let capture = step.capture;
     if capture {
-        OrderObservation::HelperUpdate { id, present: pending.is_some() }.emit(owner);
+        OrderObservation::HelperUpdate { id, present: pending.is_some() }.emit(owner, sim_world);
     }
     let mut active = pending?;
 
     if capture {
-        OrderObservation::ContagionBegin { helper: ContagionSnapshot::from(&active.helper), elapsed }.emit(owner);
+        OrderObservation::ContagionBegin { helper: ContagionSnapshot::from(&active.helper), elapsed }
+            .emit(owner, sim_world);
     }
     let mut runtime = Infection::read(step);
     let params = runtime.functor.fields.params(step.class.cast.blocked_by_immunity);
     runtime.updating = Some(step);
-    active.helper.update(&mut ContagionSession::new(owner, runtime), &params, elapsed, random);
+    active.helper.update(&mut ContagionSession::new(owner, runtime), &params, elapsed, random, sim_world);
     if capture {
-        OrderObservation::ContagionEnd(ContagionSnapshot::from(&active.helper)).emit(owner);
+        OrderObservation::ContagionEnd(ContagionSnapshot::from(&active.helper)).emit(owner, sim_world);
     }
     Some(active)
 }
@@ -175,7 +183,7 @@ mod tests {
             assert_eq!(w.units().get(key).unwrap().complex.mCalamityFlags, 8);
         });
         let pending = owner.update(|world| world.contagions.begin_update(id));
-        let active = update(&mut step, id, 110., pending, &random).unwrap();
+        let active = owner.update(|sim_world| update(&mut step, id, 110., pending, &random, sim_world)).unwrap();
         owner.update(|world| {
             assert!(world.contagions.helper(id).unwrap().units.is_empty());
             active.finish(&mut world.contagions);
@@ -183,9 +191,9 @@ mod tests {
         });
         assert_eq!((step.fields.mDiscreteUpdateTime, step.fields.mTimeElapsedSinceLastUpdate), (100., 10.));
         assert_eq!(class.functor.unwrap().fields.mUpdates, 0);
-        destroy(&step, id);
+        owner.update(|sim_world| destroy(&step, id, sim_world));
         let pending = owner.update(|world| world.contagions.begin_update(id));
-        assert!(update(&mut step, id, 25., pending, &random).is_none());
+        assert!(owner.update(|sim_world| update(&mut step, id, 25., pending, &random, sim_world)).is_none());
         assert_eq!(step.fields.mTimeElapsedSinceLastUpdate, 10.);
         owner.inspect(|w| {
             assert!(w.contagions.helper(id).is_none());

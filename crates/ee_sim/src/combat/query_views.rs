@@ -12,15 +12,15 @@ macro_rules! query_reads {
      direct { $($(#[$attr:meta])* $direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
         pub trait QueryReads {
             $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
-            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out;)*
+            $($(#[$attr])* fn $direct(&mut self,sim_world: &mut crate::World,$($d:$dt),*)->$out;)*
         }
 
         impl<H:QueryHost> QueryReads for Stored<'_,H> {
             $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
-                self.read_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
+                self.fixture_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
             })*
-            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
-                self.host.$direct($($d),*)
+            $($(#[$attr])* fn $direct(&mut self,sim_world: &mut crate::World,$($d:$dt),*)->$out {
+                self.host.$direct(sim_world,$($d),*)
             })*
         }
 
@@ -28,14 +28,14 @@ macro_rules! query_reads {
             $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.query.$method($($arg),*)
             })*
-            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
-                self.query.$direct($($d),*)
+            $($(#[$attr])* fn $direct(&mut self,sim_world: &mut crate::World,$($d:$dt),*)->$out {
+                self.query.$direct(sim_world,$($d),*)
             })*
         }
 
         #[cfg(not(test))]
         impl QueryReads for EeCombatQueryHost<'_> {
-            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out { live::$direct(self,$($d),*) })*
+            $($(#[$attr])* fn $direct(&mut self,sim_world: &mut crate::World,$($d:$dt),*)->$out { live::$direct(self,$($d),*,sim_world) })*
         }
 
         #[cfg(test)]
@@ -47,7 +47,7 @@ macro_rules! query_reads {
             $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 fixture_value!($ret,self.sample(Field::$key, fixture_object!($($arg),*), fixture_arg!($($arg:$arg_ty),*)))
             })*
-            $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
+            $($(#[$attr])* fn $direct(&mut self,_sim_world: &mut crate::World,$($d:$dt),*)->$out {
                 fixture_value!($out,self.sample(Field::$direct_key,fixture_object!($($d),*),fixture_arg!($($d:$dt),*)))
             })*
         }
@@ -230,8 +230,8 @@ mod live {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
 
-    pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
+    pub(super) fn ballistic_hit(h: &Host<'_>, object: u64, sim_world: &mut crate::World) -> bool {
+        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object, sim_world))
     }
 }
 

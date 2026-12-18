@@ -29,7 +29,7 @@ impl Fixture {
     }
 }
 impl UnitRecords for Fixture {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R, _sim_world: &mut crate::World) -> R {
         change(&mut self.world)
     }
 }
@@ -46,12 +46,12 @@ impl Lifecycle for Fixture {
     fn free_node(&mut self, u: u64) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
-    fn removal_media(&mut self, unit: u64, complex: bool) {
+    fn removal_media(&mut self, unit: u64, complex: bool, _sim_world: &mut crate::World) {
         self.log.push(Removed);
         let background = removal_media(&mut self.world, unit, complex, 81);
         self.log.push(Media(false, background))
     }
-    fn invalidate(&mut self, u: u64) {
+    fn invalidate(&mut self, u: u64, _sim_world: &mut crate::World) {
         deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
@@ -65,10 +65,11 @@ impl Lifecycle for Fixture {
 }
 #[test]
 fn remove_unloads_in_the_background_unless_shutting_down() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fixture::new();
     let (_, u) = h.add();
     h.world.units_mut().get_by_handle_mut(u).unwrap().complex.mIsFoundation = true;
-    remove(&mut h, u, true);
+    remove(&mut h, u, true, sim_world);
     assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
     h.log.clear();
     h.world.shared.begin_shutdown();
@@ -80,10 +81,10 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     unit.rts.mUnitID = u32::MAX;
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
-    remove(&mut h, u, true);
+    remove(&mut h, u, true, sim_world);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
     h.log.clear();
-    remove(&mut h, u, false);
+    remove(&mut h, u, false, sim_world);
     assert_eq!(h.world.class(class).unwrap().fields.mLastUnitGoneTime, 81);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
 }
@@ -143,6 +144,7 @@ fn the_inits() {
 
 #[test]
 fn clear_and_last_dereference_in_the_originals_order() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
@@ -153,13 +155,14 @@ fn clear_and_last_dereference_in_the_originals_order() {
     h.log.clear();
     clear(rec::unit_mut_in(&mut h.world, u).unwrap());
     assert!(!h.unit(u).rts.mIsValid);
-    last_dereference(&mut h, u);
+    last_dereference(&mut h, u, sim_world);
     assert_eq!(h.log, [Free(EE_OBJECT_UNIT)]);
     assert!(h.world.units().get(id).is_none());
 }
 
 #[test]
 fn the_constructors_and_the_destructor_in_the_originals_order() {
+    let sim_world = &mut crate::World::new();
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mDisabledReason = 4;
@@ -167,7 +170,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     unit.unit.mHitPoints = 15;
     h.world.units_mut().configure_diagnostics(true, false);
     let (id, u) = publish(&mut h.world, unit, true, true);
-    finish_complex(&mut h, u);
+    finish_complex(&mut h, u, sim_world);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);

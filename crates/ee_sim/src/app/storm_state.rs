@@ -88,12 +88,12 @@ impl StormState {
         recording.commit(tag(b"STRM"), &record.0);
     }
 
-    pub fn begin(&mut self, owner: &dyn GameWorld, tiles: Vec<[i32; 2]>) {
+    pub fn begin(&mut self, owner: &dyn GameWorld, tiles: Vec<[i32; 2]>, sim_world: &mut crate::World) {
         self.tiles = tiles;
         if let Some(&last) = self.tiles.last() {
             self.recenter(last);
         }
-        self.request_route(owner);
+        self.request_route(owner, sim_world);
     }
 
     /// The legacy archive stores the center and tiles in the effect record,
@@ -110,16 +110,16 @@ impl StormState {
         self.fields.mState == 6
     }
 
-    pub fn cancel(&mut self, owner: &dyn GameWorld) {
+    pub fn cancel(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if self.request != 0 {
-            request::cancel_and_release(owner, self.request);
+            request::cancel_and_release(owner, self.request, sim_world);
             self.request = 0;
         }
     }
 
-    pub(crate) fn request_route(&mut self, owner: &dyn GameWorld) {
-        self.cancel(owner);
-        self.request = self.route.request(owner, self.fields.mType.into());
+    pub(crate) fn request_route(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
+        self.cancel(owner, sim_world);
+        self.request = self.route.request(owner, self.fields.mType.into(), sim_world);
         self.fields.mState = 2;
     }
 
@@ -198,15 +198,15 @@ impl StormState {
 
     /// The driver publishes the footprint and releases the world before
     /// drawing. The observer sees the motion but not the new deadline.
-    pub(crate) fn draw_delay(&mut self, random: &RandomStream) -> f32 {
+    pub(crate) fn draw_delay(&mut self, random: &RandomStream, world: &mut crate::World) -> f32 {
         if self.fields.mState == 4 {
-            if random.generate() <= 0.4 {
+            if random.generate_in(world) <= 0.4 {
                 self.fields.mState = 3;
             }
         } else if near(self.center, self.route.goal) {
             self.fields.mState = 7;
-            return random.generate() * (super::MAXIMUM_STAY - 15000.) + 15000.;
-        } else if random.generate() <= 0.25 {
+            return random.generate_in(world) * (super::MAXIMUM_STAY - 15000.) + 15000.;
+        } else if random.generate_in(world) <= 0.25 {
             self.fields.mState = 4;
         }
         15000.

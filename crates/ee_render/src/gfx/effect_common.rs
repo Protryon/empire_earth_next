@@ -69,50 +69,53 @@ fn with_lists<T>(r: &mut EeGfxEffectRecord, f: impl FnOnce(&mut bool, &mut EeGfx
 }
 
 /// The terrain a bouncing particle asks (`gWorld.mMap->mTerrainMesh`).
-pub struct EeGfxParticleGround {
-    pub is_valid_tile: fn(x: u32, y: u32) -> bool,
-    pub is_space_tile: fn(x: u32, y: u32) -> bool,
-    pub mesh_z: fn(x: f32, y: f32) -> f32,
-    pub mesh_normal: fn(x: f32, y: f32) -> Ge3DPoint,
+pub enum EeGfxParticleGround<'a> {
+    Terrain(&'a ee_sim::terrain::TerrainField),
+    Flat,
+    Empty,
 }
 
-pub(crate) struct Ground<'a>(pub(crate) &'a EeGfxParticleGround);
-
-fn flat_valid(_x: u32, _y: u32) -> bool {
-    true
-}
-fn flat_space(_x: u32, _y: u32) -> bool {
-    false
-}
-fn flat_z(_x: f32, _y: f32) -> f32 {
-    0.0
-}
-fn flat_normal(_x: f32, _y: f32) -> Ge3DPoint {
-    Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 }
-}
-
-/// Flat ground at height 0 everywhere (the tests' hosts' particle ground).
-pub(crate) fn flat_ground() -> EeGfxParticleGround {
-    EeGfxParticleGround {
-        is_valid_tile: flat_valid,
-        is_space_tile: flat_space,
-        mesh_z: flat_z,
-        mesh_normal: flat_normal,
+impl EeGfxParticleGround<'_> {
+    pub(crate) fn valid(&self, x: u32, y: u32) -> bool {
+        match self {
+            Self::Terrain(t) => t.is_valid_tile(x, y),
+            Self::Flat => true,
+            Self::Empty => false,
+        }
     }
+    pub(crate) fn z(&self, x: f32, y: f32) -> f32 {
+        match self {
+            Self::Terrain(t) => t.mesh_z(x, y),
+            _ => 0.0,
+        }
+    }
+}
+
+pub(crate) struct Ground<'a>(pub(crate) &'a EeGfxParticleGround<'a>);
+
+pub(crate) fn flat_ground() -> EeGfxParticleGround<'static> {
+    EeGfxParticleGround::Flat
 }
 
 impl ParticleGround for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_valid_tile)(x, y)
+        self.0.valid(x, y)
     }
     fn is_space_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_space_tile)(x, y)
+        matches!(self.0, EeGfxParticleGround::Terrain(t) if t.is_space_tile(x, y))
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(x, y)
+        self.0.z(x, y)
     }
     fn mesh_normal(&mut self, x: f32, y: f32) -> Ge3DPoint {
-        (self.0.mesh_normal)(x, y)
+        match self.0 {
+            EeGfxParticleGround::Terrain(t) => {
+                let n = t.mesh_normal(x, y);
+                Ge3DPoint { x: n.x, y: n.y, z: n.z }
+            }
+            EeGfxParticleGround::Flat => Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 },
+            EeGfxParticleGround::Empty => Ge3DPoint::default(),
+        }
     }
 }
 
@@ -150,9 +153,9 @@ pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, has_linke
 #[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
     /// the tile is deep or shallow water (false off the map)
-    pub is_water: fn(x: i32, y: i32) -> bool,
+    pub is_water: fn(crate::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> bool,
     /// the terrain mesh's `GetZ(x, y)`
-    pub ground_z: fn(x: i32, y: i32) -> f32,
+    pub ground_z: fn(crate::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> f32,
 }
 
 /// Runs `f` on the record and the storm's lists taken out of it (empty when it has none yet), then puts them back

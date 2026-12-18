@@ -100,13 +100,16 @@ impl Server {
     ) -> Step {
         let mut valid = Self::validate(batch.as_ref(), &turn);
         let admission = Admission { server: self, has_batch: batch.is_some(), valid: &mut valid };
-        let skipped_dumps = crate::world::game_hooks::LoadQueue::server_records(
-            store,
-            turn.round.as_ref().map(|r| r.victory),
-            admission,
-        )
-        .map(|RestoreRecord::Dump(path)| path)
-        .collect();
+        let skipped_dumps = store.update(|sim_world| {
+            crate::world::game_hooks::LoadQueue::server_records(
+                store,
+                turn.round.as_ref().map(|r| r.victory),
+                admission,
+                sim_world,
+            )
+            .map(|RestoreRecord::Dump(path)| path)
+            .collect()
+        });
         let tick = valid.and_then(|()| self.run(store, batch, turn, speed));
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }
@@ -140,8 +143,10 @@ impl Server {
                 victory: turn.round.as_ref().map(|round| round.victory),
             };
             let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields, dialog: turn.dialog };
-            self.cursor
-                .play_at_speed(store, rules, input.header, input.messages, local, game_speed)
+            store
+                .update(|sim_world| {
+                    self.cursor.play_at_speed(store, rules, input.header, input.messages, local, game_speed, sim_world)
+                })
                 .map_err(ServerError::Input)?;
         }
         let inputs = Inputs {

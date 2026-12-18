@@ -47,11 +47,11 @@ pub trait UnitHackHost {
     /// when the box writes none).
     fn list_selection(&mut self, list: HackList, selection: &mut u32) -> i32;
     /// Whether the map has the tile at the point.
-    fn has_tile(&mut self, point: [f32; 2]) -> bool;
+    fn has_tile(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> bool;
     /// The key's value (0 when up).
     fn key(&mut self, key: HackKey) -> i32;
     /// Whether player slot `player` is empty or the local player.
-    fn player_skipped(&mut self, player: i32) -> bool;
+    fn player_skipped(&mut self, player: i32, sim_world: &ee_sim::World) -> bool;
     fn local_player(&mut self) -> i32;
     /// `EEMHackANewUnit(unit_type, tile, player)` sent as local input.
     fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]);
@@ -62,7 +62,7 @@ pub trait UnitHackHost {
     fn left_just_pressed(&mut self) -> bool;
     fn left_just_released(&mut self) -> bool;
     /// `EEPointUnitOrTile(point, ..., true)`: the point found.
-    fn point_under(&mut self, point: [f32; 2]) -> Option<[f32; 2]>;
+    fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]>;
 }
 
 /// The hack's record (`mNames`, `mClassIDs`, `mMode`, `mL28`).
@@ -138,8 +138,8 @@ impl UnitHack {
 
     /// 0x262aa5: in mode 1 with Shift or Ctrl held, a unit of the listed class placed at the tile: for the player
     /// list's player (counted past the empty slots and the local player) with Ctrl alone, else for the local player.
-    pub fn place_unit(&self, h: &mut (impl UnitHackHost + ?Sized), tile: [f32; 2]) {
-        if !h.has_tile(tile) {
+    pub fn place_unit(&self, h: &mut (impl UnitHackHost + ?Sized), tile: [f32; 2], sim_world: &ee_sim::World) {
+        if !h.has_tile(tile, sim_world) {
             return;
         }
         let shift = h.key(HackKey::Shift) != 0;
@@ -156,21 +156,21 @@ impl UnitHack {
             h.list_selection(HackList::Players, &mut entry) == LIST_OK
                 || h.list_selection(HackList::Players, &mut entry) == LIST_ERROR_D
         };
-        let player = if listed { listed_player(h, entry) } else { h.local_player() };
+        let player = if listed { listed_player(h, entry, sim_world) } else { h.local_player() };
         h.send_place(unit_type, player, tile);
     }
 
     /// 0x262d66: the left button over the game view: a press finds the point (and does nothing more: the
     /// original's empty 0x157269), a release places a unit at the found tile.
-    pub fn update(&self, h: &mut (impl UnitHackHost + ?Sized), location: [f32; 2]) {
+    pub fn update(&self, h: &mut (impl UnitHackHost + ?Sized), location: [f32; 2], sim_world: &ee_sim::World) {
         let inside = h.in_view(location);
         if h.left_just_pressed() {
             if inside {
-                h.point_under(location);
+                h.point_under(location, sim_world);
             }
         } else if h.left_just_released() && inside {
-            if let Some(point) = h.point_under(location) {
-                self.place_unit(h, point);
+            if let Some(point) = h.point_under(location, sim_world) {
+                self.place_unit(h, point, sim_world);
             }
         }
     }
@@ -178,12 +178,12 @@ impl UnitHack {
 
 /// The player slot of the player list's entry `entry`: the slots counted past the empty ones and the local
 /// player's.
-fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32) -> i32 {
+fn listed_player(h: &mut (impl UnitHackHost + ?Sized), entry: u32, sim_world: &ee_sim::World) -> i32 {
     let mut slot = 0i32;
     let mut left = entry.wrapping_add(1);
     loop {
         slot += 1;
-        while h.player_skipped(slot) {
+        while h.player_skipped(slot, sim_world) {
             slot += 1;
         }
         left = left.wrapping_sub(1);

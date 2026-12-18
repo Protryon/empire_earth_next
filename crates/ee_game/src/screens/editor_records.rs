@@ -9,7 +9,6 @@ use ee_sim::scenario::{
     trigger_members::TriggerList,
 };
 use ee_sim::world::unit_arrays::VecMember;
-use std::panic::Location;
 
 pub(crate) enum Fields {
     Trigger(EeScenarioTriggerFields),
@@ -20,8 +19,8 @@ pub(crate) enum Fields {
 }
 
 impl Fields {
-    pub(crate) fn read(owner: &WorldCell, id: ScenarioElementId) -> Option<Self> {
-        owner.inspect(Location::caller(), |world| {
+    pub(crate) fn read(_owner: &WorldCell, id: ScenarioElementId, sim_world: &ee_sim::World) -> Option<Self> {
+        (|world: &ee_sim::World| {
             Some(match world.scenario().element(id)? {
                 ScenarioElement::Trigger(t) => Self::Trigger(t.mFields),
                 ScenarioElement::Condition(c) => Self::Condition(c.mFields),
@@ -29,7 +28,7 @@ impl Fields {
                 ScenarioElement::Area(a) => Self::Area(a.mFields),
                 ScenarioElement::Object(o) => Self::Object(o.mFields),
             })
-        })
+        })(sim_world)
     }
     pub(crate) fn trigger(self) -> Option<EeScenarioTriggerFields> {
         if let Self::Trigger(f) = self {
@@ -105,8 +104,8 @@ impl RecordText {
             Self::AreaText => &row.as_area()?.mText,
         })
     }
-    pub(crate) fn read(self, owner: &WorldCell, id: ScenarioElementId) -> Option<Vec<u8>> {
-        owner.inspect(Location::caller(), |world| Some(self.value(world.scenario().element(id)?)?.bytes_vec()))
+    pub(crate) fn read(self, _owner: &WorldCell, id: ScenarioElementId, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        (|world: &ee_sim::World| Some(self.value(world.scenario().element(id)?)?.bytes_vec()))(sim_world)
     }
     fn assign(self, row: &mut ScenarioElement, bytes: &[u8]) -> Option<()> {
         let field = match self {
@@ -150,8 +149,9 @@ pub(crate) enum Edit<'a> {
 }
 
 impl Edit<'_> {
-    pub(crate) fn commit(self, owner: &WorldCell, id: ScenarioElementId) {
-        owner.update(Location::caller(), |world| {
+    pub(crate) fn commit(self, _owner: &WorldCell, id: ScenarioElementId, sim_world: &mut ee_sim::World) {
+        ({
+            let world = &mut *sim_world;
             if let Self::Text(RecordText::ObjectName, name) = self {
                 ee_sim::scenario::entry::object_set_name_for(world, id, name);
             } else {

@@ -220,16 +220,17 @@ pub use ee_sim::netmsg::batch::Framing;
 /// Run the message on a private copy of its fields, releasing the record
 /// table before entering the simulation or the fast-selection lock.
 pub fn execute(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     m: P,
     framing: Framing,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
 ) {
     let (kind, slot, fast) =
         RECORDS.with(m, |r| (r.header.message_type, r.header.originating_slot, r.fast_selection_id));
     execute_body(m, |fields, list| {
         let frame = super::msg_host::Frame { message: m as u64, kind, slot, fast, fields, list };
-        super::msg_host::Network { owner, shared }.execute(frame, framing);
+        super::msg_host::Network { owner, shared }.execute(frame, framing, sim_world);
     });
 }
 
@@ -364,9 +365,9 @@ impl EeGamecppMrValue<'_> {
 }
 
 /// Copy the options before allocating a message or calling any host code.
-pub(crate) fn new_full_options() -> P {
-    let o = crate::gamecpp::records::lobby_options();
-    let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
+pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
+    let o = crate::gamecpp::records::lobby_options(shared);
+    let map_type = super::records::lobby_options_ptr(shared) + super::global_objects::OPT_MAP_TYPE;
     let map_name = super::wstr::bytes(map_type);
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [

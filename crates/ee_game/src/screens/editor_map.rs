@@ -174,14 +174,15 @@ fn call<H: SeplHost + ?Sized>(
     p: [usize; 3],
     i: [i32; 4],
     f: [f32; 4],
+    sim_world: &mut ee_sim::World,
 ) -> (i32, [i32; 4], [f32; 4]) {
     let (mut i, mut f) = (i, f);
-    let r = h.op(op, p, &mut i, &mut f);
+    let r = h.op(op, p, &mut i, &mut f, sim_world);
     (r, i, f)
 }
 
-fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p0: usize, a: i32, b: i32) -> i32 {
-    call(h, op, [p0, 0, 0], [a, b, 0, 0], [0.0; 4]).0
+fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p0: usize, a: i32, b: i32, sim_world: &mut ee_sim::World) -> i32 {
+    call(h, op, [p0, 0, 0], [a, b, 0, 0], [0.0; 4], sim_world).0
 }
 
 /// One blank-map elevation import. The base name is in the game's encoding, without an extension.
@@ -202,12 +203,16 @@ pub struct MapTab {
 }
 
 impl MapTab {
-    pub(crate) fn from_tables<H: SeplHost + ?Sized>(h: &mut H, model: SharedEditorModel) -> Self {
+    pub(crate) fn from_tables<H: SeplHost + ?Sized>(
+        h: &mut H,
+        model: SharedEditorModel,
+        sim_world: &mut ee_sim::World,
+    ) -> Self {
         let mut t = MapTab { model, terrains: Vec::new() };
         let mut names = Vec::new();
-        let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0);
+        let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0, sim_world);
         for k in 0..n.max(0) {
-            let (ok, i, _) = call(h, EE_SCREENS_SEMP_OP_TERRAIN, [0; 3], [k, 0, 0, 0], [0.0; 4]);
+            let (ok, i, _) = call(h, EE_SCREENS_SEMP_OP_TERRAIN, [0; 3], [k, 0, 0, 0], [0.0; 4], sim_world);
             if ok != 0 {
                 t.terrains.push(i[1]);
                 names.push(i[2] as u32);
@@ -269,7 +274,14 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(
+            &mut self,
+            op: u32,
+            p: [usize; 3],
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+            _sim_world: &mut ee_sim::World,
+        ) -> i32 {
             match op {
                 EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return 3,
                 EE_SCREENS_SEMP_OP_TERRAIN => {
@@ -324,8 +336,9 @@ mod tests {
 
     #[test]
     fn draft_creation_uses_only_world_actions_and_keeps_the_request_stable() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
-        let tab = MapTab::from_tables(&mut h, SharedEditorModel::default());
+        let tab = MapTab::from_tables(&mut h, SharedEditorModel::default(), sim_world);
 
         assert_eq!(tab.terrains, [100, 102]);
 
@@ -357,7 +370,7 @@ mod tests {
             }
         }
         h.ops.clear();
-        tab.create_from_model(&mut h);
+        tab.create_from_model(&mut h, sim_world);
         assert_eq!(
             h.ops,
             [(EE_SCREENS_SEMP_OP_BLANK_MAP, 0, [50, 60, 102, 0]), (EE_SCREENS_SEMP_OP_SEED_DRAW, 0, [0; 4]),]
@@ -380,7 +393,7 @@ mod tests {
             tab.model.lock().map_mode = mode;
             h.ops.clear();
             h.values.insert(0, 9876);
-            tab.create_from_model(&mut h);
+            tab.create_from_model(&mut h, sim_world);
             assert_eq!(h.ops, [seed_call, (EE_SCREENS_SEMP_OP_RANDOM_MAP, 0, [2, 1, 0, 0])]);
             assert!(tab.model.lock().map_elevation.is_none());
         }

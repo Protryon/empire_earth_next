@@ -18,26 +18,26 @@ pub(crate) use stubs::*;
 mod stubs {
     use super::super::P;
 
-    pub(crate) fn un_get_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_get_complex(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
         unreachable!("UnGetComplex: no C++ in the tests")
     }
 
-    pub(crate) fn un_player(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_player(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
         unreachable!("UnPlayer: no C++ in the tests")
     }
 
-    pub(crate) fn un_tile_node(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_tile_node(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
-    pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_position(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
 
-    pub(crate) fn unit_model_in(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> P {
+    pub(crate) fn unit_model_in(_: P, _sim_world: &ee_sim::World) -> P {
         unreachable!("no game models in tests")
     }
-    pub(crate) fn un_get_model(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_get_model(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
         unreachable!("UnGetModel: no C++ in the tests")
     }
 
@@ -45,35 +45,51 @@ mod stubs {
         unreachable!("SetLocation: no C++ in the tests")
     }
 
-    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> P {
+    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _sim_world: &ee_sim::World) -> P {
         unreachable!("EEGatherGoalCast: no C++ in the tests")
     }
 
-    pub(crate) fn pw_gather_units(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> (P, P) {
+    pub(crate) fn pw_gather_units(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: P,
+        _sim_world: &ee_sim::World,
+    ) -> (P, P) {
         unreachable!("the gather goal's units: no C++ in the tests")
     }
 
-    pub(crate) fn cx_num_goal_queues(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_num_goal_queues(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
         unreachable!("CxNumGoalQueues: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_launcher_class(_: P, _: P) {
+    pub(crate) fn cx_set_launcher_class(_: P, _: P, _sim_world: &mut ee_sim::World) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_velocity(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_velocity(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
         unreachable!("CxSetVelocity: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_flight_time(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_flight_time(_: P, _: &[i64], _: &[f32], _sim_world: &mut ee_sim::World) -> i64 {
         unreachable!("CxSetFlightTime: no C++ in the tests")
     }
 
-    pub(crate) fn new_attack_ground(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_attack_ground(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: P,
+        _: &[i64],
+        _: &[f32],
+        _sim_world: &mut ee_sim::World,
+    ) -> i64 {
         unreachable!("NewAttackGround: no C++ in the tests")
     }
 
-    pub(crate) fn new_attack_unit(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_attack_unit(
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
+        _: P,
+        _: &[i64],
+        _: &[f32],
+        _sim_world: &mut ee_sim::World,
+    ) -> i64 {
         unreachable!("NewAttackUnit: no C++ in the tests")
     }
 
@@ -85,24 +101,8 @@ mod stubs {
         unreachable!("WorldAddr: no C++ in the tests")
     }
 
-    pub(crate) fn world_current_player(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("WorldCurrentPlayer: no C++ in the tests")
-    }
-
-    pub(crate) fn world_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn world_unit(_: P, _: &[i64], _: &[f32], _sim_world: &ee_sim::World) -> i64 {
         unreachable!("WorldUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn map_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MapTile: no C++ in the tests")
-    }
-
-    pub(crate) fn mesh_valid_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MeshValidTile: no C++ in the tests")
-    }
-
-    pub(crate) fn mesh_is_space_map(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
     pub(crate) fn verify(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -149,14 +149,6 @@ mod stubs {
         unreachable!("TileHeight: no C++ in the tests")
     }
 
-    pub(crate) fn mesh_z_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("MeshZ: no C++ in the tests")
-    }
-
-    pub(crate) fn mesh_get_z_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("MeshGetZ: no C++ in the tests")
-    }
-
     pub(crate) fn so_volume_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("SoVolume: no C++ in the tests")
     }
@@ -187,11 +179,11 @@ mod imp {
     }
 
     /// `EEUnitCast<EEComplexUnit>(unit)`.
-    fn complex_cast(u: P) -> P {
+    fn complex_cast(u: P, sim_world: &ee_sim::World) -> P {
         if u == 0 {
             return 0;
         }
-        let kind = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue) as usize;
+        let kind = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue, sim_world) as usize;
         if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
             u
         } else {
@@ -207,28 +199,37 @@ mod imp {
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    pub(crate) fn unit_position(u: P) -> Ge3DPoint {
-        if complex_cast(u) != 0 {
+    pub(crate) fn unit_position(u: P, sim_world: &ee_sim::World) -> Ge3DPoint {
+        if complex_cast(u, sim_world) != 0 {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
-        let r = rec::with_unit(u, |rec| rec.rts);
-        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::unit_tile(u)) }
+        let r = rec::with_unit(u, |rec| rec.rts, sim_world);
+        Ge3DPoint {
+            x: r.mTileX as f32 + 0.5,
+            y: r.mTileY as f32 + 0.5,
+            z: map::tile_height(rec::unit_tile(u, sim_world)),
+        }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
-    pub(crate) fn unit_model_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
-        let cx = complex_cast(u);
-        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation) {
-            return rec::read_unit_in(owner, rec::UnitKey::Handle(u), |world, unit| {
-                let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-                Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
-            })
+    pub(crate) fn unit_model_in(u: P, sim_world: &ee_sim::World) -> P {
+        let cx = complex_cast(u, sim_world);
+        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world) {
+            return rec::read_unit_in(
+                rec::UnitKey::Handle(u),
+                |world, unit| {
+                    let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+                    Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
+                },
+                sim_world,
+            )
             .unwrap_or_default();
         }
         crate::gamecpp::records::with_upgrade(
-            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats)),
+            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world)),
             |rec| rec.links.mModel,
+            sim_world,
         )
         .raw()
     }
@@ -262,32 +263,33 @@ mod imp {
 
     /// `UnGetComplex`.
     #[allow(unused_variables)]
-    pub(crate) fn un_get_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_get_complex(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
-        rec::complex_of(p) as i64
+        rec::complex_of(p, sim_world) as i64
     }
 
     /// `UnPlayer`.
     #[allow(unused_variables)]
-    pub(crate) fn un_player(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_player(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
-        rec::unit_player(p) as i64
+        rec::unit_player(p, sim_world) as i64
     }
 
     /// `UnTileNode`.
     #[allow(unused_variables)]
-    pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
-        ee_sim::ids::TileNodeHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode)) as i64
+        ee_sim::ids::TileNodeHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode, sim_world))
+            as i64
     }
 
     /// `UnPosition`.
     #[allow(unused_variables)]
-    pub(crate) fn un_position(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_position(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
-                *at::<Ge3DPoint>(a[0]) = unit_position(p);
+                *at::<Ge3DPoint>(a[0]) = unit_position(p, sim_world);
                 0
             }
         }
@@ -295,9 +297,9 @@ mod imp {
 
     /// `UnGetModel`.
     #[allow(unused_variables)]
-    pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
-        unit_model_in(crate::sim_world::cell(), p) as i64
+        unit_model_in(p, sim_world) as i64
     }
 
     // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
@@ -308,8 +310,12 @@ mod imp {
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
-    pub(crate) fn pw_gather_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
-        if goal != 0 && crate::gamecpp::goal_kind(owner, goal) == 6 {
+    pub(crate) fn pw_gather_goal(
+        _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        goal: P,
+        sim_world: &ee_sim::World,
+    ) -> P {
+        if goal != 0 && crate::gamecpp::goal_kind(goal, sim_world) == 6 {
             goal
         } else {
             0
@@ -317,47 +323,57 @@ mod imp {
     }
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
-    pub(crate) fn pw_gather_units(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> (P, P) {
-        let (resource, storage) = owner.inspect(|w| ee_sim::units::goal_obj::gather_units_in(w, goal as u64));
+    pub(crate) fn pw_gather_units(
+        _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        goal: P,
+        sim_world: &ee_sim::World,
+    ) -> (P, P) {
+        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal as u64);
         (resource as P, storage as P)
     }
 
     /// Count live queues without copying their handles.
-    pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32]) -> i64 {
-        rec::try_with_unit_in(crate::sim_world::cell(), p, |unit| {
-            if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                i64::from(unit.goal_queues().len() as u32)
-            } else {
-                0
-            }
-        })
+    pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32], sim_world: &ee_sim::World) -> i64 {
+        rec::try_with_unit_in(
+            p,
+            |unit| {
+                if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                    i64::from(unit.goal_queues().len() as u32)
+                } else {
+                    0
+                }
+            },
+            sim_world,
+        )
         .unwrap_or(0)
     }
 
-    pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
-        let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
-        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id);
+    pub(crate) fn cx_set_launcher_class(unit: P, class: P, sim_world: &mut ee_sim::World) {
+        let id = rec::try_with_class_in(sim_world, class, ee_sim::world::UnitClass::id);
+        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id, sim_world);
     }
 
     /// `CxSetVelocity`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32], sim_world: &mut ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        let stats = rec::with_unit(p, |rec| rec.unit.mStats);
-        let bc = stats.map_or(0.0, |s| rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC));
-        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, f[0]));
+        let stats = rec::with_unit(p, |rec| rec.unit.mStats, sim_world);
+        let bc = stats.map_or(0.0, |s| {
+            rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC, sim_world)
+        });
+        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, f[0]), sim_world);
         0
     }
 
     /// `CxSetFlightTime`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32], sim_world: &mut ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
                 let value = l(a[0]);
-                rec::with_unit_mut(p, |rec| rec.complex.mFlightTime = value);
+                rec::with_unit_mut(p, |rec| rec.complex.mFlightTime = value, sim_world);
                 0
             }
         }
@@ -370,23 +386,30 @@ mod imp {
         p: P,
         a: &[i64],
         f: &[f32],
+        sim_world: &mut ee_sim::World,
     ) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
-                ee_sim::units::goal_calls::attack_ground_in(owner, b(a[1]), [t.x, t.y, t.z]) as i64
+                ee_sim::units::goal_calls::attack_ground_in(owner, b(a[1]), [t.x, t.y, t.z], sim_world) as i64
             }
         }
     }
 
     /// `NewAttackUnit`.
     #[allow(unused_variables)]
-    pub(crate) fn new_attack_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn new_attack_unit(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        p: P,
+        a: &[i64],
+        f: &[f32],
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
+            ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2]), sim_world) as i64
         }
     }
 
@@ -399,44 +422,12 @@ mod imp {
 
     /// `WorldAddr`.
     #[allow(unused_variables)]
-    pub(crate) fn world_addr(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        rec::g_world() as i64
-    }
-
-    /// `WorldCurrentPlayer`.
-    #[allow(unused_variables)]
-    pub(crate) fn world_current_player(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        map::local_player() as i64
-    }
 
     /// `WorldUnit`.
     #[allow(unused_variables)]
-    pub(crate) fn world_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn world_unit(p: P, a: &[i64], f: &[f32], sim_world: &ee_sim::World) -> i64 {
         let (a, f) = pad(a, f);
-        map::world_unit(a[0] as u32 as i64) as i64
-    }
-
-    /// `MapTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn map_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        map::map_tile(map::world_map(), l(a[0]) as i64, l(a[1]) as i64) as i64
-    }
-
-    /// `MeshValidTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        crate::gamecpp::map::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
-    }
-
-    /// `MeshIsSpaceMap`.
-    #[allow(unused_variables)]
-    pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        crate::gamecpp::map::world_terrain().is_space_map() as i64
+        map::world_unit(a[0] as u32 as i64, sim_world) as i64
     }
 
     /// `Verify`.
@@ -533,20 +524,6 @@ mod imp {
     pub(crate) fn tile_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(map::tile_height(p))
-    }
-
-    /// `MeshZ`.
-    #[allow(unused_variables)]
-    pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(crate::gamecpp::map::world_terrain().mesh_z(f[0], f[1]))
-    }
-
-    /// `MeshGetZ`.
-    #[allow(unused_variables)]
-    pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(crate::gamecpp::map::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
     }
 
     /// `SoVolume`.
