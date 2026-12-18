@@ -720,3 +720,61 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     source.units_mut().get_mut(actor).unwrap().clear_contacts();
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_before_install() {
+    use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
+    use ee_sim::ids::BehaviorId;
+
+    fn behavior(world: &mut World, handle: usize, can_flee: bool) {
+        let mut data = SimulationData::default();
+        let fields = EeDataUnitBehaviorFields {
+            mCanFlee: can_flee,
+            mCanTargetEnemies: true,
+            mCanPursuePastInitialContactLOS: true,
+            ..Default::default()
+        };
+        data.behaviors = vec![Some((handle, fields)), None, Some((handle + 1, fields))];
+        world.install_data(data.into());
+        world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap().links.mBehavior = Some(BehaviorId::new(2));
+    }
+
+    let (mut source, [_, actor]) = roster(false, true);
+    behavior(&mut source, 0x1234, true);
+    source.units_mut().get_mut(actor).unwrap().complex.mBehavior = Some(BehaviorId::new(1));
+    assert!(UnitArchive::capture(&source).is_err());
+    let id = BehaviorId::new(0);
+    source.units_mut().get_mut(actor).unwrap().complex.mBehavior = Some(id);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut bad = bytes.clone();
+    *bad.last_mut().unwrap() |= 128;
+    assert!(UnitArchive::decode(&bad).is_err());
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+
+    let (mut fresh, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    fresh.set_player(seat(), owner);
+    assert!(archive.install(&mut fresh).is_err());
+    assert!(fresh.units().is_empty());
+    behavior(&mut fresh, 0x5678, false);
+    assert!(archive.install(&mut fresh).is_err());
+    assert!(fresh.units().is_empty());
+    behavior(&mut fresh, 0x5678, true);
+    archive.install(&mut fresh).unwrap();
+    let installed = fresh.units().get_by_saved(SavedUnitId::from_parts(seat(), 2)).unwrap();
+    assert_eq!(installed.complex.mBehavior, Some(id));
+    assert_eq!(fresh.data().behavior_handle(id.index()), 0x5678);
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+
+    let (mut target, [first, second]) = roster(true, true);
+    target.units_mut().get_mut(first).unwrap().unit.mHitPoints = 3;
+    behavior(&mut target, 0x9000, false);
+    assert!(archive.restore(&mut target).is_err());
+    assert_eq!(target.units().get(first).unwrap().unit.mHitPoints, 3);
+    behavior(&mut target, 0x9000, true);
+    archive.restore(&mut target).unwrap();
+    assert_eq!(target.units().get(second).unwrap().complex.mBehavior, Some(id));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}
