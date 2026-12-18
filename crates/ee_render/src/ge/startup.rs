@@ -33,14 +33,13 @@ pub struct GameStart<'a>(&'a mut dyn crate::dx7::api::Gx);
 
 /// The T&L rasterizer's record (its address is the rasterizer's name in the engine's list and `gRasterizer`).
 #[cfg(not(test))]
-static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+static TNL: std::sync::OnceLock<&'static RasterizerRecord> = std::sync::OnceLock::new();
 
 /// The rasterizer at `rasterizer`: the T&L one, the only one the start-up makes; None for any other address (and
 /// before the start-up made it).
 #[cfg(not(test))]
 pub fn game_rasterizer(rasterizer: usize) -> Option<&'static RasterizerRecord> {
-    // SAFETY: the record `tnl_rasterizer` leaked for the program
-    TNL.get().filter(|&&made| made == rasterizer).map(|&made| unsafe { &*(made as *const RasterizerRecord) })
+    TNL.get().copied().filter(|&made| crate::ge::rastobj::RasterizerId::of(made).address() == rasterizer)
 }
 
 #[cfg(not(test))]
@@ -55,31 +54,28 @@ impl GeStart for GameStart<'_> {
 
     fn tnl_rasterizer(&mut self) -> &'static RasterizerRecord {
         use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
-        let record = *TNL.get_or_init(|| {
-            let record =
-                Box::leak(Box::new(RasterizerRecord { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
-            let owner = core::ptr::from_mut(record);
-            record.rust =
-                Box::into_raw(EeGeRasterizer::new(&GameRasterizerHost, owner as usize, "Direct3D Hardware TnL"));
-            record.dx7 = crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, true);
-            owner as usize
-        });
-        game_rasterizer(record).expect("the T&L rasterizer's record")
+        TNL.get_or_init(|| {
+            let record: &'static RasterizerRecord = Box::leak(Box::default());
+            let owner = crate::ge::rastobj::RasterizerId::of(record).address();
+            record.set(
+                EeGeRasterizer::new(&GameRasterizerHost, owner, "Direct3D Hardware TnL"),
+                crate::dx7::rastobj::EeDx7Rasterizer::create(owner, true),
+            );
+            record
+        })
     }
 
     fn activate(&mut self, rasterizer: &RasterizerRecord) -> i32 {
-        // SAFETY: the record's live Rust rasterizer, not borrowed elsewhere during the start-up
-        unsafe { (*rasterizer.rust).activate(self.0) as i32 }
+        rasterizer.with_base(|base| base.activate(self.0)) as i32
     }
 
     fn screen_count(&mut self, rasterizer: &RasterizerRecord) -> u32 {
-        // SAFETY: as above
-        unsafe { (*rasterizer.rust).screen_count() as u32 }
+        rasterizer.with_base(|base| base.screen_count()) as u32
     }
 
     fn deactivate(&mut self, rasterizer: &RasterizerRecord) {
-        // SAFETY: the record's live plug-in and its live base, two objects, neither borrowed elsewhere
-        unsafe { (*rasterizer.dx7).deactivate(&mut self.0, &mut *rasterizer.rust) };
+        let gx = &mut self.0;
+        rasterizer.with_dx7(|dx7| rasterizer.with_base(|base| dx7.deactivate(gx, base)));
     }
 
     fn register_shutdown(&mut self, function: fn(bool)) {
@@ -138,7 +134,7 @@ mod tests {
 
     impl FakeStart {
         fn new(fonts: bool, activate: i32, screens: u32) -> Self {
-            let tnl = Box::leak(Box::new(RasterizerRecord { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
+            let tnl = Box::leak(Box::<RasterizerRecord>::default());
             Self { fonts, activate, screens, tnl, calls: Vec::new() }
         }
 
