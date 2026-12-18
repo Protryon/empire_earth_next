@@ -153,6 +153,12 @@ pub use ordinary::UnitArchive;
 
 #[path = "offline_match.rs"]
 mod archive;
+#[path = "offline_civilizations.rs"]
+mod civilizations;
+#[path = "offline_research.rs"]
+mod research;
+#[path = "offline_upgrades.rs"]
+mod upgrades;
 pub use archive::{MatchArchive, MatchSections, MatchUnits};
 
 #[path = "offline_terrain.rs"]

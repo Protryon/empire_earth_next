@@ -3,6 +3,9 @@
 //! server turn, scenario, AI and terrain. An empty optional block means the caller
 //! owns that part of the match. Version 3 adds a seventh block for match
 //! options and population rules, with an empty sixth block for mapless saves.
+//! Version 4 adds three blocks for civilizations, research and class
+//! upgrades after the optional rules block. Install the same fixed catalogs
+//! before applying player progress and binding any saved unit.
 //! A failed capture is never silently omitted.
 //!
 //! Install fixed definitions, roster and upgrade tables, then call
@@ -12,9 +15,9 @@
 //! and AI state after their prerequisites. The input and reply
 //! tapes remain separate. Discard a partially restored destination on error.
 use super::{
-    checkpoint,
+    checkpoint, civilizations, research,
     sections::{put_bytes, Reader},
-    AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
+    upgrades, AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
 };
 use crate::{ids::PlayerId, scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
 
@@ -24,6 +27,7 @@ use rules::Rules;
 
 const MAGIC: &[u8] = b"EEMA\x01";
 const WITH_TERRAIN: &[u8] = b"EEMA\x02";
+const WITH_PROGRESS: &[u8] = b"EEMA\x04";
 const WITH_RULES: &[u8] = b"EEMA\x03";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,12 +51,44 @@ pub struct MatchSections<'a> {
     pub terrain: bool,
 }
 
+#[derive(PartialEq, Eq)]
+struct Progress<'a> {
+    civilizations: &'a [u8],
+    research: &'a [u8],
+    upgrades: &'a [u8],
+}
+
+impl<'a> Progress<'a> {
+    fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
+        let mut bytes = Vec::new();
+        put_bytes(&mut bytes, &civilizations::capture(world)?)?;
+        put_bytes(&mut bytes, &research::capture(world)?)?;
+        put_bytes(&mut bytes, &upgrades::capture(world)?)?;
+        Ok(bytes)
+    }
+
+    fn read(input: &mut Reader<'a>) -> Result<Self, &'static str> {
+        let progress = Self { civilizations: input.bytes()?, research: input.bytes()?, upgrades: input.bytes()? };
+        if !progress.civilizations.is_empty() {
+            civilizations::validate(progress.civilizations)?;
+        }
+        if !progress.research.is_empty() {
+            research::validate(progress.research)?;
+        }
+        if !progress.upgrades.is_empty() {
+            upgrades::validate(progress.upgrades)?;
+        }
+        Ok(progress)
+    }
+}
+
 pub struct MatchArchive<'a> {
     pub roster: Roster,
     pub terrain: Option<TerrainArchive<'a>>,
     pub units: Option<UnitArchive>,
     pub ai: Option<AiCheckpoint<'a>>,
     rules: Option<Rules>,
+    progress: Option<Progress<'a>>,
     turn: &'a [u8],
     round: Option<&'a [u8]>,
 }
@@ -68,7 +104,29 @@ impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
     /// same borrow as the turn and weather. Lua checkpoints run after release.
     pub fn save(store: &WorldStore, server: &Server, sections: MatchSections<'_>) -> Result<Vec<u8>, &'static str> {
-        let (roster, units, round, terrain, turn, controllers, rules) = store.update(|world| {
+        Self::encode_match(store, server, sections, false)
+    }
+
+    /// Also capture live per-seat definitions. The destination provides
+    /// the base catalogs and fresh seat tables before applying progress.
+    pub fn save_with_progress(
+        store: &WorldStore,
+        server: &Server,
+        sections: MatchSections<'_>,
+    ) -> Result<Vec<u8>, &'static str> {
+        if sections.units != MatchUnits::All {
+            return Err("player progress requires the full unit roster");
+        }
+        Self::encode_match(store, server, sections, true)
+    }
+
+    fn encode_match(
+        store: &WorldStore,
+        server: &Server,
+        sections: MatchSections<'_>,
+        include_progress: bool,
+    ) -> Result<Vec<u8>, &'static str> {
+        let (roster, units, round, terrain, turn, controllers, rules, progress) = store.update(|world| {
             if world.has_outputs() {
                 return Err("drain match outputs before saving");
             }
@@ -88,9 +146,12 @@ impl<'a> MatchArchive<'a> {
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
             let turn = server.checkpoint_turn_in(world, units.as_ref(), &effects)?;
-            Ok((roster, units, round, terrain, turn, controllers, rules))
+            let progress = include_progress.then(|| Progress::capture(world)).transpose()?;
+            Ok((roster, units, round, terrain, turn, controllers, rules, progress))
         })?;
-        let mut bytes = if rules.is_some() {
+        let mut bytes = if progress.is_some() {
+            WITH_PROGRESS
+        } else if rules.is_some() {
             WITH_RULES
         } else if terrain.is_some() {
             WITH_TERRAIN
@@ -104,11 +165,16 @@ impl<'a> MatchArchive<'a> {
         put_bytes(&mut bytes, round.as_deref().unwrap_or_default())?;
         let ai = controllers.map(|ai| ai.finish(store)).transpose()?.unwrap_or_default();
         put_bytes(&mut bytes, &ai)?;
-        if terrain.is_some() || rules.is_some() {
+        if terrain.is_some() || rules.is_some() || progress.is_some() {
             put_bytes(&mut bytes, terrain.as_deref().unwrap_or_default())?;
         }
         if let Some(saved) = rules {
             put_bytes(&mut bytes, &saved.encode())?;
+        } else if progress.is_some() {
+            put_bytes(&mut bytes, &[])?;
+        }
+        if let Some(progress) = progress {
+            bytes.extend(progress);
         }
         Ok(bytes)
     }
@@ -117,13 +183,17 @@ impl<'a> MatchArchive<'a> {
     /// destination. Turn and scenario payloads bind to destination records
     /// and receive their full validation in the respective restore calls.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let has_rules = bytes.starts_with(WITH_RULES);
-        let (payload, has_map_block) =
-            if let Some(bytes) = bytes.strip_prefix(WITH_RULES).or_else(|| bytes.strip_prefix(WITH_TERRAIN)) {
-                (bytes, true)
-            } else {
-                (bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?, false)
-            };
+        let has_progress = bytes.starts_with(WITH_PROGRESS);
+        let has_rules = has_progress || bytes.starts_with(WITH_RULES);
+        let (payload, has_map_block) = if let Some(bytes) = bytes
+            .strip_prefix(WITH_PROGRESS)
+            .or_else(|| bytes.strip_prefix(WITH_RULES))
+            .or_else(|| bytes.strip_prefix(WITH_TERRAIN))
+        {
+            (bytes, true)
+        } else {
+            (bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?, false)
+        };
         let mut input = Reader(payload);
         let roster = input.bytes()?;
         let units = input.bytes()?;
@@ -136,7 +206,17 @@ impl<'a> MatchArchive<'a> {
         } else {
             None
         };
-        let rules = if has_rules { Some(Rules::decode(input.bytes()?)?) } else { None };
+        let rules = if has_rules {
+            let block = input.bytes()?;
+            if has_progress && block.is_empty() {
+                None
+            } else {
+                Some(Rules::decode(block)?)
+            }
+        } else {
+            None
+        };
+        let progress = has_progress.then(|| Progress::read(&mut input)).transpose()?;
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
@@ -151,6 +231,9 @@ impl<'a> MatchArchive<'a> {
             archive.check_roster(&roster)?;
             Some(archive)
         };
+        if has_progress && units.as_ref().is_none_or(|u| !u.covers_all_units()) {
+            return Err("missing full unit roster for player progress");
+        }
         let terrain = match (map, &units) {
             (Some(bytes), Some(units)) => Some(TerrainArchive::decode_with_units(bytes, units)?),
             (Some(bytes), None) => Some(TerrainArchive::decode(bytes)?),
@@ -169,7 +252,7 @@ impl<'a> MatchArchive<'a> {
             }
             Some(saved)
         };
-        Ok(Self { roster, terrain, units, ai, rules, turn, round: (!round.is_empty()).then_some(round) })
+        Ok(Self { roster, terrain, units, ai, rules, progress, turn, round: (!round.is_empty()).then_some(round) })
     }
 
     /// Install match inputs early when building class tables or restoring
@@ -179,6 +262,23 @@ impl<'a> MatchArchive<'a> {
         if let Some(rules) = self.rules {
             rules.install(world);
         }
+    }
+
+    /// Apply saved progress to a fresh, unpublished destination after
+    /// installing the roster and fixed tables. Discard on error. Stored
+    /// upgrades already reflect civilization and research effects.
+    pub fn install_progress(&self, world: &mut World) -> Result<(), &'static str> {
+        let Some(progress) = &self.progress else { return Ok(()) };
+        if !progress.civilizations.is_empty() {
+            civilizations::install(world, progress.civilizations)?;
+        }
+        if !progress.research.is_empty() {
+            research::install(world, progress.research)?;
+        }
+        if !progress.upgrades.is_empty() {
+            upgrades::install(world, progress.upgrades)?;
+        }
+        Ok(())
     }
 
     /// Install the terrain and routing grid before allocating any units.
@@ -194,6 +294,7 @@ impl<'a> MatchArchive<'a> {
         if let Some(ai) = &self.ai {
             ai.install_rules(world)?;
         }
+        self.install_progress(world)?;
         terrain.install_with_units(world, units)
     }
 
@@ -224,6 +325,12 @@ impl<'a> MatchArchive<'a> {
     /// A seat-only archive leaves other seats' units to the caller.
     pub(super) fn check_installed(&self, world: &World) -> Result<(), &'static str> {
         check_improvements(world)?;
+        if let Some(saved) = &self.progress {
+            let current = Progress::capture(world)?;
+            if &Progress::read(&mut Reader(&current))? != saved {
+                return Err("player progress differs from checkpoint");
+            }
+        }
         if Roster::capture(world)? != self.roster {
             return Err("restore the roster before the server turn");
         }

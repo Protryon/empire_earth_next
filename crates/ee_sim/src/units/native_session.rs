@@ -110,7 +110,7 @@ impl NativeSession {
         use crate::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits};
         let before = self.sample();
         let sections = MatchSections { units: MatchUnits::All, round: Some(&self.round), ai: true, terrain: true };
-        let bytes = MatchArchive::save(&self.store, &self.server, sections);
+        let bytes = MatchArchive::save_with_progress(&self.store, &self.server, sections);
         if self.sample() != before {
             return Err("checkpoint changed the native simulation sample");
         }

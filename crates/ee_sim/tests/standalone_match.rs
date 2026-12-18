@@ -449,3 +449,29 @@ fn variant_only_matches_retain_their_selection_and_old_matches_leave_inputs_to_t
     bytes[end - 4..].fill(0);
     assert!(MatchArchive::decode(&bytes).is_err());
 }
+
+#[test]
+fn per_seat_progress_requires_all_units_and_an_intact_envelope() {
+    let (store, server, _) = source();
+    let sections = |units| MatchSections { terrain: false, units, round: None, ai: false };
+    for scope in [MatchUnits::Player(human()), MatchUnits::External, MatchUnits::Roster] {
+        assert!(MatchArchive::save_with_progress(&store, &server, sections(scope)).is_err());
+    }
+    let bytes = MatchArchive::save_with_progress(&store, &server, sections(MatchUnits::All)).unwrap();
+    assert!(bytes.starts_with(b"EEMA\x04"));
+    for end in bytes.len() - 12..bytes.len() {
+        assert!(MatchArchive::decode(&bytes[..end]).is_err());
+    }
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert!(MatchArchive::decode(&trailing).is_err());
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let mut world = World::new();
+    archive.roster.install(&mut world).unwrap();
+    archive.install_rules(&mut world);
+    archive.install_progress(&mut world).unwrap();
+    archive.units.as_ref().unwrap().install(&mut world).unwrap();
+    let dest = WorldStore::new(world);
+    let resumed = archive.restore_turn(&dest, None).unwrap();
+    assert_eq!(MatchArchive::save_with_progress(&dest, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
+}

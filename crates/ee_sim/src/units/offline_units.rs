@@ -271,6 +271,10 @@ impl UnitArchive {
         self.player.is_none().then_some(&self.walkers)
     }
 
+    pub(super) fn covers_all_units(&self) -> bool {
+        self.player.is_none() && !self.roster_only
+    }
+
     pub fn player(&self) -> Option<PlayerId> {
         self.player
     }
