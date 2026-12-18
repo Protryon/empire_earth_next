@@ -2,7 +2,7 @@
 //! row per advancing communications tick and omits the actual packets.
 use ee_sim::{
     netmsg::batch::TickHeader,
-    units::{physics_save::EeUnitsPhysicsSaved, world_save::NativeSample},
+    units::{physics_save::EeUnitsPhysicsSaved, tick_driver::offline::InputTape, world_save::NativeSample},
 };
 use std::{
     io::ErrorKind,
@@ -37,6 +37,16 @@ pub fn tape(path: &Path) -> Option<Vec<u8>> {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => panic!("{}: {e}", file.display()),
+    }
+}
+
+/// Validate the whole recording and start at this archive's exact save marker.
+/// Only a missing optional tape permits inferred empty batches.
+pub fn open_tape(bytes: Option<&[u8]>, pt: u32, required: bool) -> Result<Option<InputTape<'_>>, &'static str> {
+    match bytes {
+        Some(data) => InputTape::at_save(data, pt).map(Some),
+        None if required => Err("missing required input tape"),
+        None => Ok(None),
     }
 }
 
@@ -162,6 +172,20 @@ fn expected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn required_tape_needs_a_matching_save_even_without_new_commands() {
+        assert!(open_tape(None, 42, false).unwrap().is_none());
+        assert!(open_tape(None, 42, true).is_err());
+        let mut bytes = b"EEIT\x01".to_vec();
+        bytes.extend(42u32.to_le_bytes());
+        bytes.extend(0u32.to_le_bytes());
+        assert!(open_tape(Some(&bytes), 42, true).unwrap().is_some());
+        for required in [true, false] {
+            assert!(open_tape(Some(&bytes), 43, required).is_err());
+            assert!(open_tape(Some(&bytes[..12]), 42, required).is_err());
+        }
+    }
 
     const LOG: &str =
         "CT 1143 pt=16002 tick=16002 ms=1000125 rng=77b0754e oos=ca91002d units=231/1a121a06 ai=38ce3254 inputs=3\r\n\
