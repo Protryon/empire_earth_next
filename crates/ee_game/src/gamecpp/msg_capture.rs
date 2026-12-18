@@ -59,7 +59,7 @@ fn members(r: &mut Record, m: P, extension: &[u8]) {
         let mut count = ee_netmsg_import_fields(class) as usize;
         if !extension.is_empty() {
             count -= 1;
-            assert!(matches!(&msg.members[count], Member::Fixed(value) if value.as_slice() == extension));
+            assert!(matches!(&msg.members[count], Member::Fixed(value) if *value == extension));
         }
         for member in msg.members.iter().take(count) {
             match member {
