@@ -187,7 +187,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     h.advance_orbitals(unit);
-    h.advance_command(unit, CommandTick::BodyOrResources);
+    h.finish_tick(unit, None, Some(CommandTick::BodyOrResources));
 }
 
 #[cfg(not(test))]

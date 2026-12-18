@@ -686,8 +686,7 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit:
     h.advance_camouflage(class, unit);
     h.advance_combat_timers(unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
-    crate::units::uc_body::refresh_sound(h, class, unit);
-    let command = h.advance_command(unit, CommandTick::Body);
+    let command = h.finish_tick(unit, Some(class), Some(CommandTick::Body));
     if is_firing_command(command, true) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     }
@@ -714,7 +713,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     if h.update_healing(class, unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
-    let command = h.advance_command(unit, CommandTick::Priest { class });
+    let command = h.finish_tick(unit, None, Some(CommandTick::Priest { class }));
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
