@@ -675,43 +675,46 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
-            let mut remaining = expected.header.ticks;
+            let remaining = expected.header.ticks;
             if let Some(tape) = &mut tape {
                 loop {
                     let mut recording = tape.next_batch(expected.loaded.completed).unwrap();
-                    let (ticks, result) = session
-                        .admit_recording(
+                    let (ticks, steps) = session
+                        .replay_batch(
                             &mut recording,
                             database.ai.scripts(&database.engines, &mut replies),
                             Default::default(),
                         )
                         .unwrap();
-                    assert!(result.skipped_dumps.is_empty());
-                    assert_eq!(result.tick.unwrap().is_some(), ticks != 0);
+                    for result in &steps {
+                        assert!(result.skipped_dumps.is_empty());
+                        assert_eq!(result.tick.as_ref().unwrap().is_some(), ticks != 0);
+                    }
+                    assert_eq!(steps.len(), usize::from(ticks.max(1)), "partial batch at CT {}", expected.ct);
                     if ticks != 0 {
                         assert_eq!(ticks, remaining, "recorded physics batch length at CT {}", expected.ct);
-                        remaining -= 1;
                         break;
                     }
                 }
-            }
-            for index in 0..remaining {
-                let mut messages = [];
-                let batch = (index == 0 && tape.is_none()).then_some(ee_sim::units::tick_driver::offline::Batch {
-                    header: expected.header,
-                    messages: &mut messages,
-                    ticks_per_second: expected.ticks_per_second,
-                    cheats_enabled: false,
-                });
-                let result = session.step(
-                    batch,
-                    database.ai.scripts(&database.engines, &mut replies),
-                    Default::default(),
-                    &[],
-                    None,
-                );
-                assert!(result.skipped_dumps.is_empty());
-                assert!(result.tick.unwrap().is_some());
+            } else {
+                for index in 0..remaining {
+                    let mut messages = [];
+                    let batch = (index == 0).then_some(ee_sim::units::tick_driver::offline::Batch {
+                        header: expected.header,
+                        messages: &mut messages,
+                        ticks_per_second: expected.ticks_per_second,
+                        cheats_enabled: false,
+                    });
+                    let result = session.step(
+                        batch,
+                        database.ai.scripts(&database.engines, &mut replies),
+                        Default::default(),
+                        &[],
+                        None,
+                    );
+                    assert!(result.skipped_dumps.is_empty());
+                    assert!(result.tick.unwrap().is_some());
+                }
             }
             assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
             assert_eq!(

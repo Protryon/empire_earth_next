@@ -71,18 +71,36 @@ impl NativeSession {
 
     /// Admit an ordered recording against the seat and scenario that were
     /// actually restored. A zero-tick batch still delivers its commands.
-    /// Drain remaining physics ticks with step(None, ...).
-    pub fn admit_recording(
+    /// Return one step per physics tick, or one command-only step when paused.
+    /// Stop at the first failed or terminal step, keeping its output and
+    /// all preceding output in order. Discard a failed session before retrying.
+    pub fn replay_batch(
         &mut self,
         recorded: &mut RestoredBatch<'_>,
         scripts: Scripts<'_>,
         scenario: OfflineInputs<'_>,
-    ) -> Result<(u8, Step), &'static str> {
+    ) -> Result<(u8, Vec<Step>), &'static str> {
         let (batch, turn) = recorded.resume(Turn::default());
         if turn.local != self.round.victory.local || turn.scenario_game != self.round.victory.scenario {
             return Err("recorded batch belongs to a different seat or scenario");
         }
-        Ok((batch.header.ticks, self.step(Some(batch), scripts, scenario, turn.message_fields, turn.dialog)))
+        let ticks = batch.header.ticks;
+        let mut steps = Vec::with_capacity(usize::from(ticks.max(1)));
+        let mut first = Some(batch);
+        for _ in 0..ticks.max(1) {
+            // Commands and dialog receipts belong only to admission. The
+            // same script reply cursor advances across the entire batch.
+            let (fields, dialog) = if first.is_some() { (turn.message_fields, turn.dialog) } else { (&[][..], None) };
+            let inputs =
+                Scripts { catalog: scripts.catalog, civilizations: scripts.civilizations, replies: scripts.replies };
+            let step = self.step(first.take(), inputs, scenario, fields, dialog);
+            let stop = !matches!(step.tick, Ok(Some(_)));
+            steps.push(step);
+            if stop {
+                break;
+            }
+        }
+        Ok((ticks, steps))
     }
 
     pub fn processed_inputs(&self) -> u32 {
