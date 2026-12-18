@@ -231,10 +231,53 @@ pub(super) fn bounded_kind(domains: u8) -> i32 {
     }
 }
 
+pub struct Escape {
+    direction: i32,
+    distance: i32,
+    recording: std::sync::Arc<crate::app::capture::Recording>,
+}
+
+impl Escape {
+    /// Player zero draws a distance before reading either tile. A trace may
+    /// move the pursuer, so resume at that read after the observer returns.
+    pub(super) fn plan(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, enemy: u64) -> Option<Self> {
+        use super::uu_note::{tile_direction, Note, Session};
+        use crate::world::game_hooks::GameplayPair;
+        let turn = |world: &mut crate::World, distance, spread: bool| {
+            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            let recording = world.shared.recording.clone();
+            let direction = tile_direction(&recording, tile(unit), tile(enemy));
+            let note = Note::for_session(32, Some(Session::from_world(world)));
+            note.i(direction.into()).i(i64::from(spread));
+            (Self { direction, distance, recording }, spread, note, GameplayPair::begin(world))
+        };
+        let distance = |draw| ee_base::random::RandomStream::integer_from_draw(draw, 1, 2);
+        let prepared = owner.update(|world| {
+            let view = crate::world::UnitView::from_world_handle(world, unit)?;
+            if view.player_in(world).is_some_and(|p| p.id() == 0) {
+                Some(world.try_gameplay_draw().map(|draw| turn(world, distance(draw), false)))
+            } else {
+                let sight = super::unit_geom::line_of_sight(&view);
+                Some(Ok(turn(world, lrintf(sight * MV_FLEE_DISTANCE_SCALE), true)))
+            }
+        })?;
+        let (mut escape, spread, note, draws) = match prepared {
+            Ok(action) => action,
+            Err(wait) => {
+                let steps = distance(wait.finish(owner)?);
+                owner.update(|world| turn(world, steps, false))
+            }
+        };
+        escape.direction = super::uu::turn_away(draws.finish(owner)?, escape.direction, i32::from(spread));
+        note.i(escape.direction.into());
+        Some(escape)
+    }
+}
+
 /// The world the movement bodies ask (the game's: cls_move_host.rs). Units, classes and goals are their objects'
 /// addresses; 0 is NULL.
 pub trait MoveHost {
-    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
+    fn escape(&mut self, unit: u64, enemy: u64) -> Option<Escape>;
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R) -> R;
@@ -273,12 +316,7 @@ pub trait MoveHost {
         direction: i32,
         distance: i32,
     ) -> [f32; 2];
-    fn turn_away(&mut self, shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32;
-    /// `EEGetPursuerOf(unit)`, `EEGetDirectionTo(from, to)`, the unit's `GetLineOfSight()`, `GetMaxVelocity()`,
-    /// `GetMaxAngularVelocity()`, `gPhysics->GetRandom(1, 2)`
     fn pursuer_of(&mut self, unit: u64) -> u64;
-    fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32;
-    fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
@@ -842,26 +880,14 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.route_to_goal((class, unit), goal, goal_point);
 }
 
-/// The flight of `Flee` and `FleeAttacker` from `enemy`: the first standable spot of up to 8 directions, true when
-/// one was found (the goal set, the unit preparing to move).
-fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64, old_goal: u64) -> bool {
-    let distance;
-    let mut direction;
-    let (sight, shared) = h.flee_sight(unit);
-    if let Some(sight) = sight {
-        distance = lrintf(sight * MV_FLEE_DISTANCE_SCALE);
-        direction = h.direction_to(&shared.recording, unit, enemy);
-        direction = h.turn_away(&shared, direction, true);
-    } else {
-        distance = h.random_1_2(&shared.random);
-        direction = h.direction_to(&shared.recording, unit, enemy);
-        direction = h.turn_away(&shared, direction, false);
-    }
+/// Try up to eight directions. A stale session cancels the remaining actions.
+fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64, old_goal: u64) -> Option<()> {
+    let Escape { mut direction, distance, recording } = h.escape(unit, enemy)?;
     let mut count = 0;
     let mut destination;
     loop {
         let here = h.unit(unit).location;
-        destination = h.move_in_direction(&shared.recording, here[0], here[1], direction, distance);
+        destination = h.move_in_direction(&recording, here[0], here[1], direction, distance);
         direction = direction.wrapping_add(1) % 8;
         count += 1;
         if count > 7 {
@@ -875,9 +901,10 @@ fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64,
         h.flee_goal(unit, destination, old_goal);
         h.start_action(unit, MV_ACTION_PREPARE_TO_MOVE);
         h.action_changed(class, unit);
-        return true;
+    } else {
+        idle(h, unit);
     }
-    false
+    Some(())
 }
 
 /// Idles the unit through its own class (`mUnitClass->ActionChanged`).
@@ -889,12 +916,17 @@ fn idle<H: MoveHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `EEUnitClass::Flee(unit)`: runs from the unit's pursuer, else idles.
 pub fn flee<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    let _ = flee_pursuer(h, class, unit);
+}
+
+fn flee_pursuer<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> Option<()> {
     let old_goal = h.goal(unit);
     let enemy = h.pursuer_of(unit);
-    if enemy != 0 && flee_from(h, class, unit, enemy, old_goal) {
-        return;
+    if enemy != 0 {
+        return flee_from(h, class, unit, enemy, old_goal);
     }
     idle(h, unit);
+    Some(())
 }
 
 /// `EEUnitClass::FleeAttacker(unit)`: runs from the last attacker (else the pursuer; neither: `Flee`), then
@@ -905,14 +937,10 @@ pub fn flee_attacker<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if enemy == 0 {
         enemy = h.pursuer_of(unit);
     }
-    if enemy != 0 {
-        if !flee_from(h, class, unit, enemy, old_goal) {
-            idle(h, unit);
-        }
-    } else {
-        flee(h, class, unit);
+    let completed = if enemy != 0 { flee_from(h, class, unit, enemy, old_goal) } else { flee_pursuer(h, class, unit) };
+    if completed.is_some() {
+        h.clear_last_attacker(unit);
     }
-    h.clear_last_attacker(unit);
 }
 
 #[cfg(test)]

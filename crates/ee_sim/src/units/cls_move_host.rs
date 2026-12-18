@@ -117,15 +117,8 @@ impl RoutePlan {
 }
 
 impl MoveHost for ClsGame<'_> {
-    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-        use super::uu::PlacementReader;
-        super::uu_cases::read_records_in(self.owner, |records| {
-            let sight = (records.placed(unit, None).0.player_id != 0).then(|| {
-                let u = crate::world::UnitView::from_world_handle(records.0, unit).expect("a live unit");
-                crate::units::unit_geom::line_of_sight(&u)
-            });
-            (sight, records.0.shared.clone())
-        })
+    fn escape(&mut self, unit: u64, enemy: u64) -> Option<mv::Escape> {
+        mv::Escape::plan(self.owner, unit, enemy)
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.queries.unit(obj)
@@ -216,22 +209,8 @@ impl MoveHost for ClsGame<'_> {
     ) -> [f32; 2] {
         uu_ffi::move_in_direction(recording, x, y, direction, distance)
     }
-    fn turn_away(&mut self, shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
-        uu_ffi::ee_units_uu_turn_away(shared, direction, i32::from(spread))
-    }
     fn pursuer_of(&mut self, unit: u64) -> u64 {
         crate::units::uu_search::game::pursuer_of_in(self.owner, unit)
-    }
-    fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32 {
-        // `EEGetDirectionTo` of the two units' tiles (its UUNT note)
-        let (a, b) = super::uu_cases::read_records_in(self.owner, |reader| {
-            let tile = |unit| rec::unit_in(reader.0, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
-            (tile(from), tile(to))
-        });
-        uu_ffi::tile_direction(recording, a, b)
-    }
-    fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32 {
-        random.generate_int(1, 2)
     }
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::cls_host::current_goal(self.owner, unit)

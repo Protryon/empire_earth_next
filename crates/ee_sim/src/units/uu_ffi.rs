@@ -592,15 +592,6 @@ pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32,
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
-/// `EETurnAway` (32).
-pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
-    let n = Note::for_session(32, Some(Session::borrowed(&shared.recording)));
-    n.i(direction.into()).i(spread.into());
-    let r = uu::turn_away(&shared.random, direction, spread);
-    n.i(r.into());
-    r
-}
-
 /// `EEJitterHeading` (48).
 pub fn ee_units_uu_jitter_heading(
     shared: &crate::world::game_hooks::SharedWorld,

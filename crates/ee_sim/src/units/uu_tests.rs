@@ -709,7 +709,7 @@ fn the_random_turns_draw_as_the_cpp() {
     expected.set_seed(404);
     let turn = expected.generate_int(0, 3) + 3;
     let side = expected.generate_int(0, 1) != 0;
-    assert_eq!(turn_away(&stream, 0, 1), turn_direction(0, turn, side));
+    assert_eq!(turn_away([stream.generate(), stream.generate()], 0, 1), turn_direction(0, turn, side));
     assert_eq!(stream.seed(), expected.seed());
     assert_eq!(jitter(&stream, 1.0, 5.0, 5.0), jitter_heading(1.0, 5.0));
     assert_eq!(stream.seed(), expected.seed());

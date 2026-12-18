@@ -1182,7 +1182,7 @@ pub(super) struct Collapse {
     original: GeTransformation,
     unit_type: u32,
     gate: bool,
-    jitter: [Result<f32, crate::world::game_hooks::PendingDraw>; 2],
+    jitter: crate::world::game_hooks::GameplayPair,
     tick: EeUnitsPmTick,
     pending: Vec<u64>,
 }
@@ -1209,29 +1209,19 @@ impl Collapse {
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
             unit_type: class.map_or(0, |c| c.fields.mUnitType),
             gate: class.is_some_and(|c| c.fields.mCategory == CATEGORY_GATE),
-            jitter: {
-                // A pending first draw can reset the stream before the second.
-                let x = world.try_gameplay_draw();
-                let y = if x.is_ok() { world.try_gameplay_draw() } else { Err(world.defer_gameplay_draw()) };
-                [x, y]
-            },
+            jitter: crate::world::game_hooks::GameplayPair::begin(world),
             tick,
             pending,
         }
     }
 
     pub(super) fn draw(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<FallenPart> {
-        let finish = |draw: Result<f32, crate::world::game_hooks::PendingDraw>| match draw {
-            Ok(value) => Some(value),
-            Err(wait) => wait.finish(owner),
-        };
-        let [x, y] = self.jitter;
         let transform = collapse_pose(
             self.original,
             self.unit_type,
             self.tick.tick_seconds,
             self.tick.height_epsilon,
-            [finish(x)?, finish(y)?],
+            self.jitter.finish(owner)?,
         );
         Some(FallenPart { unit: self.unit, transform, gate: self.gate, tick: self.tick, pending: self.pending })
     }
