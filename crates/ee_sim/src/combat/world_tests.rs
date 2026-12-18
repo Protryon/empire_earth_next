@@ -702,6 +702,24 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     let _ = shot();
     assert_eq!(timer(), 2253);
     assert_eq!(random.seed(), seed);
+
+    // A new arena can reuse the exact key sampled by the shooter. Its
+    // timer and launch must be independent of the retired stream.
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0);
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let owner: &dyn GameWorld = observer.as_ref();
+        owner.update(|w| {
+            *w = crate::World::new();
+            let mut replacement = Box::new(crate::world::Unit::new(true));
+            replacement.complex.mReloadTimer = 47;
+            let (next, _) = w.units_mut().insert(replacement, false);
+            assert_eq!(next, key);
+        });
+    })));
+    assert_eq!(shot(), (0, None));
+    assert_eq!(timer(), 47);
 }
 
 #[test]
