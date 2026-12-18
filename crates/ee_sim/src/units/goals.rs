@@ -736,6 +736,7 @@ pub(super) enum Callback {
 
 enum AfterQueue {
     Done,
+    Enable,
     Flight(u32),
     Passenger { building: u64, refresh: bool, rally: Option<super::ucb_release::Rally> },
 }
@@ -1017,9 +1018,19 @@ pub(crate) enum QueueActor {
 }
 
 impl QueuePass {
-    #[cfg(not(test))]
-    pub(super) fn cancel(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
-        Self::new(index, Phase::Cancel).run(owner, unit);
+    /// Cancellation starts in the final resource edit. A released spell
+    /// restores the unit only after the last goal has finished running.
+    pub(super) fn begin_cancel(
+        step: super::step::UnitStep<'_>,
+        index: usize,
+        enable: bool,
+    ) -> (u64, Self, Option<Callback>) {
+        let mut pass = Self::new(index, Phase::Cancel);
+        if enable {
+            pass.after = AfterQueue::Enable;
+        }
+        let callback = (&mut pass).apply(step.world, step.handle);
+        (step.handle, pass, callback)
     }
 
     pub(super) fn abandon(index: usize) -> Self {
@@ -1057,6 +1068,7 @@ impl RecordUpdate for &mut QueuePass {
             }
             match &mut self.after {
                 AfterQueue::Done => {}
+                AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(0),
                 AfterQueue::Flight(command) => {
                     *command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
                 }
@@ -1661,6 +1673,25 @@ mod tests {
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Abandon(_))));
         assert!(pass.apply(&mut world, unit).is_none());
         assert!(world.units().get(key).unwrap().owned_goal_queue(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn release_from_spell_enables_only_after_the_last_goal_callback() {
+        use super::super::step::UnitStep;
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let actor = world.units_mut().get_mut(key).unwrap();
+        actor.complex.mIsDisabled = true;
+        actor.push_owned_goal_queue(Box::new(queue(unit, &[0])));
+        let (_, mut pass, callback) = QueuePass::begin_cancel(UnitStep::retained(&mut world, key), 0, true);
+        assert!(matches!(callback, Some(Callback::Abandon(_))));
+        assert!(world.units().get(key).unwrap().complex.mIsDisabled);
+        assert!(pass.apply(&mut world, unit).is_none());
+        assert!(!world.units().get(key).unwrap().complex.mIsDisabled);
+        world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+        let (_, _, callback) = QueuePass::begin_cancel(UnitStep::retained(&mut world, key), 0, false);
+        assert!(callback.is_none());
+        assert!(world.units().get(key).unwrap().complex.mIsDisabled);
     }
 
     #[test]

@@ -379,15 +379,7 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
 /// planet).
 #[cfg(not(test))]
 pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    let actor = super::unit_queries::UnitQueries { unit, class: 0 };
-    match actor.inspect_target_for(h.world_owner(), |t| Continent::target(t.world, unit, other)) {
-        Continent::Different(result) => result,
-        Continent::Flight(tile) => {
-            // The reachability callback can change the destination's class.
-            !h.can_get_to(unit, tile)
-                && actor.inspect_target_for(h.world_owner(), |t| different_planet(t.world, unit, other))
-        }
-    }
+    ReachDestination::Unit(other).evaluate(h.world_owner(), unit).1
 }
 
 #[cfg(test)]
@@ -474,20 +466,60 @@ impl TileReach {
     }
 }
 
+#[cfg(not(test))]
+enum ReachDestination {
+    Unit(u64),
+    Tile([i64; 2]),
+}
+
+#[cfg(not(test))]
+impl ReachDestination {
+    /// Classify under a read and promote only flight to a write. Continent
+    /// queries can assign a planet, so compare the destination afterward.
+    fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (Option<TileReach>, bool) {
+        use std::ops::ControlFlow::{Break, Continue};
+        owner.prepare_update(|world| {
+            let (reach, continent) = match self {
+                Self::Unit(other) => (None, Continent::target(world, unit, other)),
+                Self::Tile(tile) => {
+                    let actor = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                    let (reach, continent) =
+                        TileReach::read(&actor, tile).plan(|| Continent::read(world, unit, tile.into()));
+                    (Some(reach), continent)
+                }
+            };
+            match continent {
+                Continent::Different(result) => Break((reach, result)),
+                Continent::Flight((x, y)) => Continue(move |world: &mut crate::World| {
+                    let reachable = crate::astar::cm_unit::can_get_to_in(world, unit, (x as i32, y as i32));
+                    let different = !reachable
+                        && match self {
+                            Self::Unit(other) => different_planet(world, unit, other),
+                            Self::Tile(_) => true,
+                        };
+                    (reach, different)
+                }),
+            }
+        })
+    }
+}
+
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let (reach, continent) =
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
-            let reach = TileReach::read(&source, [x, y]);
-            reach.plan(|| Continent::read(source.world, unit, (x, y)))
-        });
+    let (reach, different) = {
+        let (reach, different) = ReachDestination::Tile([x, y]).evaluate(h.world_owner(), unit);
+        (reach.expect("tile reach was sampled"), different)
+    };
     #[cfg(test)]
-    let (reach, continent) =
-        TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
-    let different = match continent {
-        Continent::Different(result) => result,
-        Continent::Flight(tile) => !h.can_get_to(unit, tile),
+    let (reach, different) = {
+        let (reach, continent) =
+            TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
+        let different = match continent {
+            Continent::Different(result) => result,
+            Continent::Flight(tile) => !h.can_get_to(unit, tile),
+        };
+        (reach, different)
     };
     if different {
         return false;

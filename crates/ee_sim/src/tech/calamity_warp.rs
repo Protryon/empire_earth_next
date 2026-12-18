@@ -56,10 +56,9 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
             cu_misc::finish_disabled(game, recipient, TIME_WARP);
         }
         let target = step.links.mTargetUnit as u64;
-        let Some(complex) = rec::with_unit_in(owner, UnitKey::ComplexOf(target), |unit| unit.as_handle()) else {
+        if !cu_misc::halt_complex(game, target) {
             return false;
-        };
-        cu_misc::halt(game, complex);
+        }
     }
     if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, &step.class) {
         step.links.mEffectHandle.mValue = handle;
