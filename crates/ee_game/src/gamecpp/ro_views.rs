@@ -322,7 +322,7 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
     // the sky's textures (the renderer's media: read before the renderer is borrowed)
-    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
+    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures(g);
     {
         let r = g.renderer();
         if r.frame_mut().is_none() {
