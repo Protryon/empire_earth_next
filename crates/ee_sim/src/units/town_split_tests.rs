@@ -194,6 +194,9 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     }
     let encoded = cm_io::write_regions_in(&source, &record);
     let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town) };
+    assert!(archive(&source).1.is_empty());
+    source.set_standalone_rate(2, 1.);
+    assert_eq!(archive(&source).1, vec![vec![], vec![saved.clone()]]);
     let mut dst = crate::World::new();
     dst.install_map(Box::new(crate::world::Map::new(1.0)));
     let (owner, herd) = install(&mut dst);
