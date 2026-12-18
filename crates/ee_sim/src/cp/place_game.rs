@@ -744,7 +744,7 @@ impl SiteSearch {
 
 /// The centre destructor releases members in list order, never the main
 /// building. Resolve later members only after a final release has finished.
-pub(super) fn centers_delete_in(cp: &Cp<'_>) {
+pub(super) fn clear_centers_and_placement(cp: &Cp<'_>) {
     let mut centers = None;
     let mut index = 0;
     while let Some(last) = cp.owner.update(|world| {
@@ -762,6 +762,8 @@ pub(super) fn centers_delete_in(cp: &Cp<'_>) {
             remaining.next();
             index = 0;
         }
+        super::player_ops::ClearAfterCenters { player: cp.me(), recording: &cp.session().recording }
+            .apply_in(game.world);
         None
     }) {
         last.finish(cp.owner);
@@ -774,20 +776,32 @@ pub(super) fn centers_adopt_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, cen
 
 /// Release the main building while its link is still observable. If it
 /// was the last holder, close the PLCE record only after unit teardown.
-pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
-    let mut remaining = centers.iter();
-    let mut pending = None;
-    while let Some(last) = cp.owner.update(|world| {
-        let mut game = game_in(world, &cp.ctx);
+pub(super) struct CenterReleases {
+    remaining: std::vec::IntoIter<u64>,
+    pending: Option<(u64, Option<pc::EeCpPlaceScope>)>,
+}
+
+impl CenterReleases {
+    pub(super) fn new(centers: Vec<u64>) -> Self {
+        Self { remaining: centers.into_iter(), pending: None }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        ctx: &EeCpPlaceCtx,
+        unit: u64,
+    ) -> Option<crate::units::FinalRelease> {
+        let mut game = game_in(world, ctx);
         loop {
-            let (center, scope, clear) = if let Some(resume) = pending.take() {
-                resume
+            let (center, scope, clear) = if let Some((center, scope)) = self.pending.take() {
+                (center, scope, true)
             } else {
-                let &center = remaining.next()?;
+                let center = self.remaining.next()?;
                 let mut scope = pc::placement_in(
                     game.world,
-                    &cp.session().recording,
-                    cp.me(),
+                    &ctx.session.recording,
+                    ctx.player,
                     lists::EE_CP_PLCE_CENTER_RELEASE_UNIT,
                 );
                 if let Some(s) = &mut scope {
@@ -797,7 +811,7 @@ pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
                 let clear = game.resolve(id) == unit;
                 if clear {
                     if let Some(last) = crate::units::FinalRelease::take(game.world, unit) {
-                        pending = Some((center, scope, true));
+                        self.pending = Some((center, scope));
                         return Some(last);
                     }
                 }
@@ -813,8 +827,6 @@ pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
                 }
             });
         }
-    }) {
-        last.finish(cp.owner);
     }
 }
 
