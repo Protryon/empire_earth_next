@@ -41,7 +41,9 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
     let section = thread.as_ref().map(|t| t.message_lock());
     let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
     let _relock = Relock(section, depth);
-    world_cell.command(|sim_world| pump_one(sim_world, world_cell))
+    // A lobby event can start the local host. Deliver its input after command
+    // drops the world writer, before reacquiring the thread message lock.
+    super::net::before_local_delivery(|| world_cell.command(|sim_world| pump_one(sim_world, world_cell)))
 }
 
 #[cfg(not(test))]
