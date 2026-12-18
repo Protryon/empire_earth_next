@@ -1721,3 +1721,38 @@ fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() 
         assert!(UnitArchive::capture(&source).is_err());
     }
 }
+
+#[test]
+fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
+    for initialized in [false, true] {
+        for growth in [0_f32, -0., 0.625, 1.] {
+            let (mut source, key) = actor();
+            if initialized {
+                worker_content(&mut source, true);
+            }
+            let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+            if initialized {
+                cx.mHealEffect.mValue = u32::MAX;
+                cx.mExitingUnitID = -1;
+                cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+            }
+            cx.mGrazeTime = u32::MAX;
+            cx.mGrowTime = 1 << 31;
+            cx.mGrowth = growth;
+            cx.mF21C = -0.;
+            cx.mF24C = 2.25;
+            let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+            let mut dest = prepared();
+            if initialized {
+                worker_content(&mut dest, true);
+            }
+            UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+            let restored = &dest.units().get_by_saved(saved()).unwrap().complex;
+            assert_eq!((restored.mGrazeTime, restored.mGrowTime), (u32::MAX, 1 << 31));
+            assert_eq!(restored.mGrowth.to_bits(), growth.to_bits());
+            assert_eq!(restored.mF21C.to_bits(), (-0_f32).to_bits());
+            assert_eq!(restored.mF24C, 2.25);
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+    }
+}

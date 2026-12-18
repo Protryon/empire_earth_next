@@ -6,6 +6,16 @@ use crate::ids::{ActionHandle, BehaviorId, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
+#[path = "offline_units/scalars.rs"]
+mod scalars;
+use scalars::Scalars;
+
+// Aircraft store growth with their flight state. The initialization flag
+// implies one for workers. Other idle records begin with positive zero.
+fn growth_base(initial_angle: Option<f32>, flight: Option<&Flight>) -> Option<u32> {
+    flight.is_none().then_some(if initial_angle.is_some() { 1f32.to_bits() } else { 0 })
+}
+
 // Both a zero-initialized record and the explicitly cleared research slot
 // occur in running sessions. Preserve the distinction without admitting a job.
 pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
@@ -89,6 +99,7 @@ pub(super) struct Status {
     morale: [i32; 2],
     calamity: u32,
     concealment: Concealment,
+    scalars: Scalars,
     behavior: Option<Behavior>,
     // Native target repair can create a dead complex unit outside every
     // player list. It survives only while an attack or victim retains it.
@@ -101,6 +112,7 @@ impl Status {
         file.write_u32(self.direction)?;
         file.write_u32(self.reason)?;
         file.write_u16(self.experience)?;
+        let has_scalars = self.scalars != Scalars::default();
         let has_morale = self.morale != [0; 2];
         let has_concealment = self.concealment != Concealment::default();
         file.write_u8(
@@ -110,7 +122,8 @@ impl Status {
                 | u8::from(self.calamity != 0) << 3
                 | u8::from(has_concealment) << 4
                 | u8::from(self.ghost) << 5
-                | u8::from(self.behavior.is_some()) << 6,
+                | u8::from(self.behavior.is_some()) << 6
+                | u8::from(has_scalars) << 7,
         )?;
         if has_morale {
             file.write_i32(self.morale[0])?;
@@ -126,16 +139,19 @@ impl Status {
             file.write_u8(behavior.id.raw())?;
             file.write_u8(behavior.flags)?;
         }
+        if has_scalars {
+            self.scalars.write(file)?;
+        }
         Ok(())
     }
 
-    pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, idle: &Idle) -> Result<Self> {
         let opening = file.read_u32()?;
         let direction = file.read_u32()?;
         let reason = file.read_u32()?;
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
-        if !f32::from_bits(opening).is_finite() || flags > 127 {
+        if !f32::from_bits(opening).is_finite() {
             return Err(Error::Failed);
         }
         let morale = if flags & 4 != 0 {
@@ -176,6 +192,11 @@ impl Status {
                 Some(Behavior { id, flags })
             } else {
                 None
+            },
+            scalars: if flags & 128 != 0 {
+                Scalars::read(file, growth_base(idle.initial_angle, idle.flight.as_ref()))?
+            } else {
+                Scalars::default()
             },
         })
     }
@@ -245,9 +266,12 @@ impl Idle {
         if !cx.mOpenFraction.is_finite() {
             return Err("invalid gate fraction");
         }
+        let initial_angle = (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
+            .then_some(cx.mF220);
         let idle = Self {
             status: Status {
                 ghost: false,
+                scalars: Scalars::capture(cx, growth_base(initial_angle, flight.as_ref()))?,
                 behavior: cx.mBehavior.map(|id| Behavior::capture(world, id)).transpose()?,
                 opening: cx.mOpenFraction.to_bits(),
                 direction: cx.mGateDirection,
@@ -271,8 +295,7 @@ impl Idle {
 
             paused: worker.is_none() && cx.mIsAnimationPaused,
             ai_state: if worker.is_none() { cx.mAIState } else { 0 },
-            initial_angle: (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
-                .then_some(cx.mF220),
+            initial_angle,
             flight,
             worker,
             last_attacker,
@@ -398,6 +421,7 @@ impl Idle {
         if let Some(flight) = &self.flight {
             flight.apply(&mut fields);
         }
+        self.status.scalars.apply(&mut fields);
         fields
     }
 
