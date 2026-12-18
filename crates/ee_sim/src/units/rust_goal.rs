@@ -1162,6 +1162,51 @@ impl crate::units::world::WorldHost for OpHost<'_> {
     }
 }
 
+impl OpHost<'_> {
+    fn gather(&self, unit: u64, resource: u64, mut phase: super::world::GatherStep) {
+        use super::world::{GatherCall, GatherStep};
+        while let Some(call) = super::step::UnitStep::for_owner(self.owner, unit, |step| phase.advance(step, resource))
+        {
+            phase = match call {
+                GatherCall::Turn(facing) => {
+                    #[cfg(not(test))]
+                    {
+                        use crate::units::{cu_more, world::Facing};
+                        let game = &mut super::cu_body::game::Game::for_owner(self.owner);
+                        match facing {
+                            Facing::Point(target) => cu_more::face_point_target(game, unit, target),
+                            Facing::Square { x, y, size } => cu_more::face_toward_square(game, unit, x, y, size),
+                        }
+                    }
+                    #[cfg(test)]
+                    let _ = facing;
+                    GatherStep::Begin
+                }
+                GatherCall::Release(link, last) => {
+                    #[cfg(not(test))]
+                    last.finish(self.owner);
+                    #[cfg(test)]
+                    let _ = last;
+                    GatherStep::Relink(link)
+                }
+                GatherCall::Tree(tree) => {
+                    #[cfg(not(test))]
+                    let handle = {
+                        use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
+                        const TYPE_RES_EAGLE: u16 = 0x147;
+                        create_from_slot(self.owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tree.tile, 0)
+                            .unwrap_or_else(|| create_unit(self.owner, 0, 0, tree.tile, 0, false))
+                            as u64
+                    };
+                    #[cfg(test)]
+                    let handle = 0;
+                    GatherStep::Created(tree, handle)
+                }
+            };
+        }
+    }
+}
+
 impl crate::units::world::GatheringHost for OpHost<'_> {
     fn harvest(&mut self, unit: u64, resource: u64) -> super::world::Harvest {
         use super::world::Harvest;
@@ -1192,31 +1237,17 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             let _ = (resource, unit);
         }
     }
-    fn take_one(&mut self, resource: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            // Depletion can reenter. Read the gatherer only after that completes.
+    fn finish_work(&mut self, unit: u64, resource: u64, take: bool) {
+        use super::world::GatherStep;
+        let phase = if take {
+            // Depletion may retire the worker or change its previous resource.
+            #[cfg(not(test))]
             super::eu_body::game::deplete_resource_in(self.owner, resource, 1);
-            let change = super::step::UnitStep::for_owner(self.owner, unit, |step| step.credit_gatherer(resource));
-            change.apply(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = (resource, unit);
-        }
-    }
-    fn regrow(&mut self, resource: u64, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::eu_more::regrow_forest(&mut super::eu_more::game::Game::for_owner(self.owner), resource, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = (resource, unit);
-        }
-    }
-    fn work_timer(&mut self, unit: u64, resource: u64, cycle: super::world::GatherCycle) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.gather_timer(resource, cycle));
+            GatherStep::Credit
+        } else {
+            GatherStep::Regrow
+        };
+        self.gather(unit, resource, phase);
     }
     fn prepare_tools(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
@@ -1229,21 +1260,8 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             false
         }
     }
-    fn adopt_resource(&mut self, unit: u64, work: super::world::AdoptResource) {
-        use super::dop_records::RecordUpdate;
-        let facing = work.commit_in(self.owner, unit);
-        #[cfg(not(test))]
-        {
-            use crate::units::{cu_more, world::Facing};
-            let game = &mut crate::units::cu_body::game::Game::for_owner(self.owner);
-            match facing {
-                None => {}
-                Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),
-                Some(Facing::Square { x, y, size }) => cu_more::face_toward_square(game, unit, x, y, size),
-            }
-        }
-        #[cfg(test)]
-        let _ = facing;
+    fn adopt_resource(&mut self, unit: u64, resource: u64, work: super::world::AdoptResource) {
+        self.gather(unit, resource, super::world::GatherStep::Adopt(work));
     }
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
         // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type
