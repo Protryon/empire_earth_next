@@ -27,11 +27,12 @@ pub fn of_hit(game: usize, attacker: (bool, Option<u8>), target: (bool, Option<u
 #[cfg(not(test))]
 pub fn set_in(world: &mut crate::World, player: u64, difficulty: Option<u8>) {
     let rule = difficulty.map_or_else(|| super::player_game::lobby_difficulty(world), u32::from);
+    let data = world.data().clone();
+    let level = super::init::ai_level(&data.rules, rule) as u32;
     let Some(pl) = world.player_by_handle_mut(player) else { return };
     let id = u64::from(pl.raw_id());
     let session = pl.ai_session();
-    let level = super::init::ai_level(&session.data().rules, rule) as u32;
-    let cheat_cost = session.switches().cheat_on(id, rule, super::player_ops::CHEAT_COST as i32);
+    let cheat_cost = session.switches_for(data).cheat_on(id, rule, super::player_ops::CHEAT_COST as i32);
     if let Some(cp) = pl.computer_mut() {
         cp.objects.mOwnDifficulty = difficulty;
         cp.fields.mDifficulty = level;

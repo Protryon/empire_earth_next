@@ -561,7 +561,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P) {
     };
     let switched = !old.is_empty() && old != ai.id;
     if switched {
-        crate::ai_host::engine_set_fresh(owner, player as *mut c_void, choice);
+        crate::ai_host::engine_set_fresh(owner, std::ptr::with_exposed_provenance_mut(player as usize), choice);
         crate::ai_host::engine_log(&format!(
             "p{id}: plays the AI '{}' from now on (was '{}')",
             String::from_utf8_lossy(&ai.id),
