@@ -333,7 +333,7 @@ impl AgHost for AgGame<'_> {
             Some((unit, call, removal))
         })?;
         if let Some(removal) = removal {
-            removal.finish(&mut host);
+            host.remove_member(group_key(walk.group), go::RemovalSource::Held(removal));
         } else if !matches!(call, ag::Departure::CheckRange { .. }) {
             self.remove(walk.group, unit);
         }

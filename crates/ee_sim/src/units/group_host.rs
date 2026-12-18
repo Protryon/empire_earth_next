@@ -239,6 +239,9 @@ mod live {
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
         }
+        fn remove_member(&mut self, group: G, source: go::RemovalSource<'_>) -> Option<usize> {
+            go::remove_live(self, group, source)
+        }
         fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
             let mut pending = None;
             loop {
