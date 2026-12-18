@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
 use crate::units::uu::{
-    extend_wall_line, make_wall_junctions, tile_unit_of_type, wall_line, wall_pieces_in, Overlap, PlacementRead,
-    PlacementReader, UnitEdits, UuClassView, UuHost, UuView,
+    extend_wall_line, install_junction, tile_unit_of_type_in, wall_junction, wall_line, wall_pieces_in, Overlap,
+    PlacementRead, PlacementReader, UnitEdits, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::{check_site, PlacementSite};
 use crate::units::uu_tiles::{
@@ -90,7 +90,8 @@ pub struct EeUnitsUuSoundView {
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: super::uu::SearchTerrain {
     fn valid_ground(&mut self, at: Tile) -> bool;
-    fn group_len(&mut self, group: u64) -> i32;
+    fn wall_crew(&mut self, group: u64, pieces: &[u64]) -> WallCrew;
+    fn record_assignment(&mut self, builder: u64, piece: u64);
     fn group_unit(&mut self, group: u64, index: i32) -> u64;
     fn line_of_sight(&mut self, complex: u64) -> f32;
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
@@ -122,8 +123,6 @@ pub trait UuWorld: UnitEdits {
         limit: u32,
         walls: bool,
     ) -> Option<Tile>;
-    /// `player->CanProduce(class->GetTechnology(), 0x20, 1, true, 3, NULL)`
-    fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
     fn make_wall_piece(
@@ -145,10 +144,6 @@ pub trait UuWorld: UnitEdits {
     fn deposit_effect(&mut self, target: Self::DepositTarget);
     #[cfg(test)]
     fn credit_deposit(&mut self, container: u64, unit: u64, credit: DepositCredit);
-}
-
-fn view<H: UuHost + ?Sized>(h: &mut H, obj: u64) -> UuView {
-    UuView(h.unit(obj))
 }
 
 fn vec3(p: [f32; 3]) -> Ge3DPoint {
@@ -803,13 +798,43 @@ impl SiteClearance {
 
 // ---- the walls ----
 
+/// Retain the note through all callbacks, but resolve membership again
+/// after each assigned target. A callback can replace the next builder.
+pub struct WallCrew {
+    pub(super) count: i32,
+    pub(super) _note: Option<super::uu_note::Note<'static>>,
+}
+
+fn select_builder(
+    reader: &mut dyn WorldSearch,
+    group: u64,
+    index: i32,
+    piece: u64,
+    restart: &mut BTreeMap<u32, u64>,
+) -> u64 {
+    let unit = reader.group_unit(group, index);
+    let kind = reader.goal(unit);
+    if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+        restart.insert(reader.id(unit), unit);
+    }
+    reader.record_assignment(unit, piece);
+    unit
+}
+
 /// `EEBuildWall` (0x23e630): the wall pieces handed out to the group's builders: spread evenly first (the first
 /// builder at the first piece, the last at the last), then every builder steps along (the first forward, the last
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
 /// Use the builder count sampled with the piece IDs for capture. Membership itself stays live.
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, units: i32, pieces: &[u64]) {
+pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
     let n = pieces.len() as i32;
+    let mut restart = BTreeMap::new();
+    let (crew, mut first) = h.read_search(|reader| {
+        let crew = reader.wall_crew(group, pieces);
+        let first = (crew.count > 0 && n > 0).then(|| select_builder(reader, group, 0, pieces[0], &mut restart));
+        (crew, first)
+    });
+    let units = crew.count;
     if units <= 0 || n == 0 {
         return;
     }
@@ -817,21 +842,15 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, units: i32, pieces
     let mut counts = vec![0i32; n as usize];
     let mut targets = vec![0i32; units as usize];
     let mut steps = vec![0i32; units as usize];
-    let mut restart: BTreeMap<u32, u64> = BTreeMap::new();
     let mut assign = |h: &mut H, i: i32, piece: i32, targets: &mut [i32], steps: &mut [i32], counts: &mut [i32]| {
         // a target off the list (only an impossible spread) wraps instead of reading past it
         let piece = piece.rem_euclid(n);
         targets[i as usize] = piece;
-        // The preceding assignment can have changed goals or membership.
-        let u = h.read_search(|reader| {
-            let u = reader.group_unit(group, i);
-            let kind = reader.goal(u);
-            if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
-                restart.insert(reader.id(u), u);
-            }
-            u
-        });
-        h.add_build_target(u, pieces[piece as usize]);
+        let target = pieces[piece as usize];
+        let u = first
+            .take()
+            .unwrap_or_else(|| h.read_search(|reader| select_builder(reader, group, i, target, &mut restart)));
+        h.add_build_target(u, target);
         steps[i as usize] += 1;
         counts[piece as usize] += 1;
     };
@@ -913,68 +932,133 @@ impl WallClass {
     }
 }
 
-/// `EEPlanWall` (0x23ebb2): the wall of `class` from `start` to `end` for the player: a new piece on every tile of
-/// the line (extended to the walls it joins) that it can afford (as a foundation) and place; the player's existing
-/// pieces on the others reshaped, and those with three neighbours made junctions. The new pieces are appended.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn plan_wall<H: UuWorld + ?Sized>(
-    h: &mut H,
-    start: [f32; 2],
-    end: [f32; 2],
-    wall: WallClass,
+/// `EEPlanWall` (0x23ebb2) extends the initial line to nearby walls, then
+/// places affordable pieces and reshapes existing ones. Keep the original
+/// line and corners but recheck the live world after every placement or
+/// animation. Junctions are determined only after all pieces are in place.
+pub(super) struct WallPlan {
+    class: u64,
+    unit_type: u32,
     player: u64,
-    mut placement: WallPlacement<'_>,
-    skip_player_checks: bool,
-    out: &mut Vec<u64>,
-) {
-    let WallClass { handle: class, unit_type, capture } = wall;
-    let line =
-        wall_line(h, &capture, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
-    let mut tiles = Vec::new();
-    extend_wall_line(h, &line, player, unit_type, &mut tiles);
-    let (map, corners) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        (map, wall_pieces_in(reader, map, &tiles))
-    });
-    let mut existing = Vec::new();
-    let mut placed = Vec::new();
-    for (i, &[x, y]) in tiles.iter().enumerate() {
-        let mut flag = None;
-        if (!matches!(placement, WallPlacement::Foundation) || h.can_produce(player, class))
-            && h.read_search(|reader| {
-                let site = PlacementSite::read(reader, unit_type as i32, [x, y]);
-                check_site(reader, player, 0, site, skip_player_checks, false, &mut flag)
-            })
-        {
-            let piece = h.make_wall_piece(class, player, x, y, corners[i], &mut placement);
-            placed.push([x, y]);
-            out.push(piece);
-        } else if h.map_tile(map, x, y) != 0 {
-            // (the C++ reads the tile's raised corners here for EEShapeWall, which does not use them)
-            let piece = tile_unit_of_type(h, [x, y], unit_type, Some(player));
-            if piece != 0 {
-                let (p, transform) = h.read_placement(|reader| {
-                    let p = reader.record(piece);
-                    (p, (p.0.complex != 0).then(|| reader.transform(p.0.complex)))
-                });
-                let complex = p.0.complex;
-                if let Some(transform) = transform {
-                    shape_wall(h, complex, corners[i], transform);
-                }
-                let pc = p.class();
-                if p.hit_points() > 0
-                    && p.0.player == player
-                    && pc.is_wall()
-                    && pc.category() != UU_CATEGORY_GATE
-                    && complex != 0
-                    && view(h, complex).animation() != 0xb
-                {
-                    existing.push(complex);
-                }
-            }
+    map: u64,
+    tiles: std::vec::IntoIter<Tile>,
+    corners: std::vec::IntoIter<i32>,
+    existing: std::collections::VecDeque<u64>,
+    placed: Vec<Tile>,
+    reshaped: Option<u64>,
+    foundation: bool,
+    approved: Option<bool>,
+}
+
+pub(super) enum WallAction {
+    CheckCost(u64),
+    Place(Tile, i32),
+    Shape(u64, i32, GeTransformation),
+    Junction(u64),
+}
+
+impl WallPlan {
+    pub(super) fn new(
+        h: &mut impl UuHost,
+        start: [f32; 2],
+        end: [f32; 2],
+        wall: WallClass,
+        player: u64,
+        foundation: bool,
+    ) -> Self {
+        let WallClass { handle: class, unit_type, capture } = wall;
+        let line = wall_line(h, &capture, start.map(trunc_long), end.map(trunc_long));
+        let mut tiles = Vec::new();
+        extend_wall_line(h, &line, player, unit_type, &mut tiles);
+        let (map, corners) = h.read_placement(|reader| {
+            let map = reader.map_handle();
+            (map, wall_pieces_in(reader, map, &tiles))
+        });
+        Self {
+            class,
+            unit_type,
+            player,
+            map,
+            tiles: tiles.into_iter(),
+            corners: corners.into_iter(),
+            existing: Default::default(),
+            placed: Vec::new(),
+            reshaped: None,
+            foundation,
+            approved: None,
         }
     }
-    make_wall_junctions(h, &existing, &placed, player, map);
+
+    pub(super) fn priced(&mut self, approved: bool) {
+        self.approved = Some(approved);
+    }
+
+    pub(super) fn next(&mut self, reader: &mut impl WorldSearch, skip_player_checks: bool) -> Option<WallAction> {
+        if let Some(complex) = self.reshaped.take() {
+            if reader.record(complex).animation() != 0xb {
+                self.existing.push_back(complex);
+            }
+        }
+        while !self.tiles.as_slice().is_empty() {
+            let allowed = if self.foundation {
+                let Some(result) = self.approved.take() else { return Some(WallAction::CheckCost(self.class)) };
+                result
+            } else {
+                true
+            };
+            let at = self.tiles.next()?;
+            let corner = self.corners.next().expect("one corner per wall tile");
+            if allowed {
+                let site = PlacementSite::read(reader, self.unit_type as i32, at);
+                if check_site(reader, self.player, 0, site, skip_player_checks, false, &mut None) {
+                    self.placed.push(at);
+                    return Some(WallAction::Place(at, corner));
+                }
+            }
+            if reader.tile_handle(self.map, at) == 0 {
+                continue;
+            }
+            let piece = tile_unit_of_type_in(reader, at, self.unit_type, Some(self.player));
+            if piece == 0 {
+                continue;
+            }
+            let p = reader.record(piece);
+            let complex = p.0.complex;
+            if complex == 0 {
+                continue;
+            }
+            let pc = p.class();
+            if p.hit_points() > 0 && p.0.player == self.player && pc.is_wall() && pc.category() != UU_CATEGORY_GATE {
+                self.reshaped = Some(complex);
+            }
+            return Some(WallAction::Shape(complex, corner, reader.transform(complex)));
+        }
+        while let Some(unit) = self.existing.pop_front() {
+            if wall_junction(reader, unit, &self.placed, self.player, self.map) {
+                return Some(WallAction::Junction(unit));
+            }
+        }
+        None
+    }
+
+    pub(super) fn apply(
+        &self,
+        h: &mut impl UuWorld,
+        action: WallAction,
+        placement: &mut WallPlacement<'_>,
+        out: &mut Vec<u64>,
+    ) {
+        match action {
+            WallAction::Place([x, y], corner) => {
+                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement));
+            }
+            WallAction::Shape(complex, corner, transform) => {
+                shape_wall(h, complex, corner, transform);
+            }
+            WallAction::Junction(unit) => install_junction(h, unit),
+            WallAction::CheckCost(_) => unreachable!("cost checks run in the player edit"),
+        }
+    }
 }
 
 // ---- the scenario editor's placement ----
