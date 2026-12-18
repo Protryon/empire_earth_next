@@ -781,7 +781,7 @@ pub(super) fn round_in(
     let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
     let cinematic = view.is_some_and(|view| view.in_cinematic());
-    let now = world.shared.random.seed();
+    let now = world.gameplay_seed();
     let mut round = Record::payload(tag(b"SMUP"));
     let lists = ScenarioLists::new(world.scenario(), Some(manager));
     let manager = lists.manager();

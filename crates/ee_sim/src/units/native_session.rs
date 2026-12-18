@@ -38,7 +38,7 @@ impl NativeSession {
                 tick: clock.mCurrentTick,
                 completed: clock.mNumTicksDone,
                 ms: clock.mGameTime,
-                rng: world.shared.random.seed(),
+                rng: parts.gameplay_seed(),
                 oos: parts.finish_in(world, 0),
                 units: placed_units(world),
                 ai: crate::ai::installed_checksum(world),
