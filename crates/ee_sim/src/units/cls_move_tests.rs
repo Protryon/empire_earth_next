@@ -127,8 +127,16 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
-    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-        ((self.unit(unit).player_id != 0).then_some(3.), Default::default())
+    fn escape(&mut self, unit: u64, _enemy: u64) -> Option<Escape> {
+        let spread = self.unit(unit).player_id != 0;
+        let distance = if spread {
+            lrintf(3. * MV_FLEE_DISTANCE_SCALE)
+        } else {
+            self.say("random".into());
+            2
+        };
+        self.say(format!("turn_away 6 {spread}"));
+        Some(Escape { direction: 2, distance, recording: Default::default() })
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         if obj == 0 {
@@ -245,19 +253,8 @@ impl MoveHost for Mock {
     ) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn turn_away(&mut self, _: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
-        self.say(format!("turn_away {direction} {spread}"));
-        (direction + 4) % 8
-    }
     fn pursuer_of(&mut self, _unit: u64) -> u64 {
         self.pursuer
-    }
-    fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
-        6
-    }
-    fn random_1_2(&mut self, _: &ee_base::random::RandomStream) -> i32 {
-        self.say("random".into());
-        2
     }
     fn goal(&mut self, unit: u64) -> u64 {
         self.u(unit).goal
@@ -859,6 +856,40 @@ fn path_to_goal_requests_or_cancels() {
     m.g(g).kind = MV_GOAL_EXPLORE;
     path_to_goal(&mut m, c, u);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false false"]);
+}
+
+#[test]
+fn escape_samples_direction_after_the_animal_distance_observer() {
+    use std::sync::{Arc, Mutex};
+    let mut world = crate::World::new();
+    let seat = crate::ids::PlayerId::new(0).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 0;
+    world.set_player(seat, player);
+    let mut animal = Box::new(crate::world::Unit::new(true));
+    animal.rts.mPlayer = Some(seat);
+    let (_, unit) = world.units_mut().insert(animal, true);
+    let (pursuer, enemy) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.restore_gameplay_seed(42);
+    let random = world.shared.random.clone();
+    let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let mut world = observer.0.try_lock().expect("distance observer after release");
+        world.units_mut().get_mut(pursuer).unwrap().rts.mTileX = 4;
+        world.restore_gameplay_seed(8000);
+    })));
+    let escape = Escape::plan(session.as_ref(), unit, enemy).unwrap();
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(42);
+    assert_eq!(escape.distance, expected.generate_int(1, 2));
+    expected.set_seed(8000);
+    let direction = crate::units::uu_tiles::tile_direction(0, 0, 4, 0);
+    let turn = expected.generate_int(0, 1) + 4;
+    let clockwise = expected.generate_int(0, 1) != 0;
+    assert_eq!(escape.direction, crate::units::uu_tiles::turn_direction(direction, turn, clockwise));
+    assert_eq!(random.seed(), expected.seed());
 }
 
 #[test]

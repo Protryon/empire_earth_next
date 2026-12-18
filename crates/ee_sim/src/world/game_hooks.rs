@@ -161,6 +161,28 @@ impl PendingDraw {
     }
 }
 
+/// Two successive draws with no gameplay decision between them. When
+/// the first has an observer, defer both so a reseed affects the second.
+#[must_use]
+pub(crate) struct GameplayPair([Result<f32, PendingDraw>; 2]);
+
+impl GameplayPair {
+    pub(crate) fn begin(world: &mut crate::World) -> Self {
+        let first = world.try_gameplay_draw();
+        let second = if first.is_ok() { world.try_gameplay_draw() } else { Err(world.defer_gameplay_draw()) };
+        Self([first, second])
+    }
+
+    pub(crate) fn finish(self, owner: &dyn GameWorld) -> Option<[f32; 2]> {
+        let resolve = |draw: Result<f32, PendingDraw>| match draw {
+            Ok(value) => Some(value),
+            Err(wait) => wait.finish(owner),
+        };
+        let [first, second] = self.0;
+        Some([resolve(first)?, resolve(second)?])
+    }
+}
+
 /// A shuffle uses the session that supplied the candidates. Only local
 /// slices are rearranged. The host cannot run code inside a swap.
 pub(crate) struct GameplayShuffle(std::sync::Weak<SharedWorld>);
