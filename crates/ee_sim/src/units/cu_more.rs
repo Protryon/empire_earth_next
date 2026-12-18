@@ -308,15 +308,14 @@ pub mod game {
         fn target_point(&mut self, target: u64) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
-            let model =
-                match ops.read(|r| if r.has_complex(target) { Ok(r.model(target)) } else { Err(r.position(target)) }) {
-                    Ok(model) => model,
-                    Err(at) => return TargetPoint::Position(at),
-                };
-            match ops.top_point(model) {
-                Some(top) => TargetPoint::ModelTop(top),
-                None => TargetPoint::Position(ops.read(|r| r.position(target))),
-            }
+            ops.read(|r| {
+                if r.has_complex(target) {
+                    if let Some(top) = r.top_point(target) {
+                        return TargetPoint::ModelTop(top);
+                    }
+                }
+                TargetPoint::Position(r.position(target))
+            })
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
             let loc = crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(
