@@ -152,6 +152,8 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"TurnToFaceHealee",
         b"MoveToResource",
         b"GatherResource",
+        b"CheckPreviousResource",
+        b"ReacquireGoal",
         b"RepairBuilding",
         b"WaitForTransport",
         b"ResourcesRotting",
@@ -872,6 +874,41 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
             Some(ActionHandle::from_u64(command).unwrap());
     });
     store
+}
+
+#[test]
+fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
+    use ee_sim::{
+        ids::ActionHandle,
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_SEA, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    fn fishing_boat(w: &mut World) {
+        let class = w.class_mut(ClassId::new(18)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+    }
+    for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal"] {
+        let source = gather_order(true);
+        let kind = script::action_id(name);
+        let bytes = source.update(|w| {
+            fishing_boat(w);
+            let handle = script::class_action(w, w.class(ClassId::new(18)).unwrap(), kind);
+            let key = w.units().id_by_saved(saved()).unwrap();
+            w.units_mut().get_mut(key).unwrap().complex.mCommand = Some(ActionHandle::from_u64(handle).unwrap());
+            UnitArchive::capture(w).unwrap().encode().unwrap()
+        });
+        let mut world = prepared();
+        add_enemy_seat(&mut world);
+        worker_content(&mut world, true);
+        fishing_boat(&mut world);
+        UnitArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
+        let command = world.units().get_by_saved(saved()).unwrap().complex.mCommand;
+        assert_eq!(script::registered_command(&world, command), Some(kind as u32));
+        assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+    }
 }
 
 #[test]

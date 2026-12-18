@@ -278,7 +278,7 @@ impl Worker {
                         .is_none_or(|(kind, _)| kind == kActionAdvance as u32 || kind == kActionUnitRotting as u32)
             }
             FISHER => self.command.is_none_or(|(kind, _)| {
-                [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
+                [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint, kActionReacquireGoal]
                     .map(|id| id as u32)
                     .contains(&kind)
                     || Self::gather_action(kind)
@@ -383,6 +383,7 @@ impl Worker {
     fn gather_action(kind: u32) -> bool {
         use EEUnitActionID::*;
         [
+            kActionCheckPreviousResource,
             kActionGatherResource,
             kActionMoveToResource,
             kActionMoveToStorage,
@@ -409,6 +410,7 @@ impl Worker {
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
         let actions = [
+            kActionReacquireGoal,
             kActionResourcesRotting,
             kActionResourcesDepleting,
             kActionIdle,
