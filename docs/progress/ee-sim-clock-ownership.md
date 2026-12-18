@@ -400,6 +400,15 @@ consecutive quiet swaps in one World edit. A trace splits the sequence
 at the observed draw so a seed reset takes effect before the next swap.
 The rejected-mine fallback tracks only the first shuffled slot.
 
+The eight remaining callers of `GameWorld::gameplay_random` now commit
+draws through World and the stream accessor is gone. Aircraft routing and
+citizen production take the quiet path during the decision. Action sequences,
+group acknowledgements and construction orders check the original session
+when resuming after callbacks. Exploration stops interrupted sparse tile
+sampling. Air exploration first chooses a continent and then resolves its
+current tiles and session, even if the choice observer replaced the arena.
+Direct users of `SharedWorld.random` still need migration.
+
 Remaining ownership work
 
 1. Move gameplay draws into the phases that use their results. Where an

@@ -237,7 +237,12 @@ impl BuildJob<'_> {
         !self.farms.is_empty() && self.ordinal >= self.farms.len()
     }
 
-    pub(super) fn issue<H: Host>(self, host: &mut H, worker: u32, choose: impl FnOnce(&mut H, usize) -> usize) {
+    pub(super) fn issue<H: Host>(
+        self,
+        host: &mut H,
+        worker: u32,
+        choose: impl FnOnce(&mut H, usize) -> Option<usize>,
+    ) -> Option<()> {
         let Self { queued, building, farms, ordinal, .. } = self;
         if queued {
             host.unit_add_build_target(worker, building);
@@ -249,9 +254,13 @@ impl BuildJob<'_> {
             host.unit_order_build(worker, building);
         }
         if !farms.is_empty() {
-            let farm = farms.get(ordinal).copied().unwrap_or_else(|| farms[choose(host, farms.len())]);
+            let farm = match farms.get(ordinal) {
+                Some(&farm) => farm,
+                None => farms[choose(host, farms.len())?],
+            };
             host.unit_add_farm_target(worker, farm);
         }
+        Some(())
     }
 }
 
@@ -651,6 +660,11 @@ mod tests {
         assert!(!job(0, 0).needs_draw(&ids));
         assert!(job(1, 1).needs_draw(&ids));
         assert!(!job(2, 2).needs_draw(&ids));
+
+        let mut host = host_with(&ids);
+        assert_eq!(GroupRead::Pick.finish(&mut host, &ids, |_, _| None), None);
+        assert_eq!(job(1, 1).finish(&mut host, &ids, |_, _| None), None);
+        assert_eq!(host.calls, [Call::OrderBuild(20, 40)]);
     }
 
     #[test]

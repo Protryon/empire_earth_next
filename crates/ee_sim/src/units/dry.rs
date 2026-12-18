@@ -467,7 +467,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: super::host::GroupRead<'_>) -> Option<u32> {
         out.clone_from(&self.groups[tag(group)]);
-        request.finish(self, out, |host, len| host.random(0, len as i32 - 1) as usize)
+        request.finish(self, out, |host, len| Some(host.random(0, len as i32 - 1) as usize))
     }
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
         use EeGoalSpec::*;

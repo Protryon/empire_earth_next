@@ -1540,17 +1540,17 @@ impl ProductionPhase {
     }
 }
 
-/// `StartProduction()`: leave the world before drawing, playing research
-/// media or notifying the UI. Resume against the queue those callbacks left.
+/// `StartProduction()`: draw the citizen variant when the decision is made.
+/// Observers, media and UI notices run outside the borrow and can change the queue.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut phase = ProductionPhase::Start;
     loop {
         #[cfg(not(test))]
-        let (action, pinned) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        let (action, citizen_draw) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
             let action = phase.advance(&mut step);
-            let pinned = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
-                .then(|| step.world.shared.random.clone());
-            (action, pinned)
+            let draw = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
+                .then(|| step.world.try_gameplay_draw());
+            (action, draw)
         });
         #[cfg(test)]
         let action = phase.advance(&mut (&mut *h, unit));
@@ -1563,8 +1563,13 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             Some(ProductionPause::Play { mut technology, time, citizen }) => {
                 if citizen {
                     #[cfg(not(test))]
-                    let draw =
-                        h.world_owner().gameplay_random().or(pinned.as_deref()).expect("citizen stream").generate();
+                    let draw = match citizen_draw.expect("citizen roll") {
+                        Ok(draw) => draw,
+                        Err(wait) => {
+                            let Some(draw) = wait.finish(h.world_owner()) else { return };
+                            draw
+                        }
+                    };
                     #[cfg(test)]
                     let draw =
                         f32::from_bits(h.record(super::cu_records::Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32);

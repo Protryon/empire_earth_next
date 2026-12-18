@@ -83,7 +83,7 @@ pub(super) enum Holding {
 pub(super) enum HoldingPause {
     Kill(Ge3DPoint),
     Release(Ge3DPoint, super::cu_world::PendingLink, super::cu_records::FinalRelease),
-    Draw(std::sync::Arc<ee_base::random::RandomStream>),
+    Draw(crate::world::game_hooks::PendingDraw),
 }
 
 impl Holding {
@@ -132,7 +132,16 @@ impl Holding {
             }
         };
         let home = home_in(world, super::rec::unit_in(world, unit));
-        step.holding_route(class, from, home).then(|| HoldingPause::Draw(step.world.shared.random.clone()))
+        if !step.holding_route(class, from, home) {
+            return None;
+        }
+        match step.world.try_gameplay_draw() {
+            Ok(draw) => {
+                step.update_route_height(class, cr::RouteHeight::Holding(cr::CircleSide::from_draw(draw)));
+                None
+            }
+            Err(wait) => Some(HoldingPause::Draw(wait)),
+        }
     }
 
     pub(super) fn resume(
@@ -140,9 +149,9 @@ impl Holding {
         pause: HoldingPause,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-    ) -> super::cls_move_host::RoutePlan {
+    ) -> Option<super::cls_move_host::RoutePlan> {
         use super::cls_move_host::RoutePlan;
-        match pause {
+        Some(match pause {
             HoldingPause::Kill(from) => {
                 let mut host = super::cu_body::game::Game::for_owner(owner);
                 super::cu_body::kill(&mut host, unit, true, false, false);
@@ -152,11 +161,11 @@ impl Holding {
                 last.finish(owner);
                 RoutePlan::Holding(class, Self::Resume(from, Some(pending)))
             }
-            HoldingPause::Draw(pinned) => {
-                let draw = owner.gameplay_random().unwrap_or(&pinned).generate();
+            HoldingPause::Draw(wait) => {
+                let draw = wait.finish(owner)?;
                 RoutePlan::Height(class, cr::RouteHeight::Holding(cr::CircleSide::from_draw(draw)))
             }
-        }
+        })
     }
 }
 

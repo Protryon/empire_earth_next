@@ -16,11 +16,11 @@ impl UpdateTarget {
 }
 
 /// The action and its notes use the identity and session that selected the
-/// class. A script can enter via a weak owner, so retain the random stream.
+/// class. Retain only a weak session identity across action callbacks.
 #[cfg(not(test))]
 pub(crate) struct ActionEntry {
     target: Option<UpdateTarget>,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
     pub(crate) capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
@@ -30,7 +30,7 @@ impl ActionEntry {
         let shared = &source.world.shared;
         Self {
             target: source.unit().map(UpdateTarget::from_unit),
-            random: shared.random.clone(),
+            session: std::sync::Arc::downgrade(shared),
             capture: shared.recording.active().then(|| shared.recording.clone()),
         }
     }
@@ -43,7 +43,7 @@ impl ActionEntry {
     ) {
         let target = self.target.expect("a live unit");
         let host = crate::units::unit_queries::ActionQueries { unit: target.unit, class, owner };
-        let random = owner.gameplay_random().unwrap_or(&self.random);
+        let Some(session) = self.session.upgrade() else { return };
         let capture = &self.capture;
         action_scope(
             target,
@@ -53,7 +53,7 @@ impl ActionEntry {
                 }
             },
             |target| {
-                sequence.run(host, owner, random, capture.as_deref(), target.id);
+                sequence.run(host, owner, &session, capture.as_deref(), target.id);
             },
             || {
                 if let Some(owner) = capture {

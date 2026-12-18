@@ -1043,30 +1043,13 @@ impl ExploreHost for OpHost<'_> {
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let installed = self.owner.gameplay_random();
-        let (plan, pinned) = read_unit_for(self.owner, unit, |w, u| {
-            (search.fallback_in(w, u), installed.is_none().then(|| w.shared.random.clone()))
-        });
-        let random = installed.or(pinned.as_deref()).expect("exploration stream");
+        let (plan, session) = read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.clone()));
         match plan {
-            Fallback::OnMap(choice) => {
-                use crate::cp::Selection;
-                match choice?.choose(|| random.generate()) {
-                    std::ops::ControlFlow::Break(result) => result,
-                    std::ops::ControlFlow::Continue(area) => {
-                        // Re-read the area after the choice draw. Its point can
-                        // belong to a replacement session.
-                        let (sample, changed) = area.read_for(self.owner, |w, sample| {
-                            let changed =
-                                (!std::ptr::eq(random, w.shared.random.as_ref())).then(|| w.shared.random.clone());
-                            (sample, changed)
-                        })?;
-                        let point = sample.draw(|| changed.as_deref().unwrap_or(random).generate());
-                        Some((point.mX, point.mY))
-                    }
-                }
-            }
-            Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
+            Fallback::OnMap(choice) => choice?.point_for(self.owner, &session),
+            Fallback::OffMap { limits } => super::explore::off_map(limits, |lo, hi| {
+                let draw = self.owner.draw_after_delivery(&session)?;
+                Some(ee_base::random::RandomStream::integer_from_draw(draw, lo, hi))
+            }),
         }
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
