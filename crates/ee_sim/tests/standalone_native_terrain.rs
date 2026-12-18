@@ -7,6 +7,8 @@
 //! and stage all players and computer controller records from the oracle saves.
 #[path = "support/native_ai.rs"]
 mod native_ai;
+#[path = "support/native_geometry.rs"]
+mod native_geometry;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
@@ -74,6 +76,7 @@ struct Catalog {
     area_effects: Vec<u8>,
     calamities: Vec<u8>,
     graphics: Vec<u8>,
+    geometry: native_geometry::GeometryTable,
     graphic_effects: Vec<u8>,
     engines: Vec<manifest::Entry>,
     data: Arc<SimulationData>,
@@ -89,7 +92,7 @@ impl Catalog {
         use ee_sim::tech::civ::CivDatabase;
         let mut world = World::new();
         world.install_data(self.data.clone());
-        world.install_native_graphics(&self.graphics, |_, _| Default::default()).unwrap();
+        world.install_native_graphics(&self.graphics, |_, f| self.geometry.get(f.mMediaIndex)).unwrap();
         // Match the default effect detail of the reference EE-SIM session.
         world.shared.graphic_effects.set_detail(2);
         world.install_native_calamity_templates(&self.calamities, &self.graphic_effects).unwrap();
@@ -830,6 +833,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             effects,
             area_effects,
             calamities,
+            geometry: native_geometry::GeometryTable::read(&root, &graphics),
             graphics,
             graphic_effects,
             engines: manifest.entries,
