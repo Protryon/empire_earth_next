@@ -110,7 +110,7 @@ pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
     if map != 0 {
         draw_water(g, &owner.terrain_views.read(map));
     }
-    super::effect_queues_draw_in(g, 6);
+    super::effect_queues_draw_in(g, super::EffectQueue::Water);
     scene_in(g, |s| s.alpha_ref = alpha_ref);
 }
 
@@ -164,7 +164,7 @@ fn gs_tile_water(x: u32, y: u32) -> i32 {
 fn gs_effects(g: &mut System) {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
     super::ro_models::held::scene_shadows(g, false);
-    super::effect_queues_draw_in(g, 2);
+    super::effect_queues_draw_in(g, super::EffectQueue::Ground);
 }
 
 /// The frame's static shadows (`mShadows2`) and unit shadows (`mUnits2`, not the submerged units nor those without a
@@ -597,7 +597,7 @@ fn te_draw(g: &mut System) {
 }
 
 fn te_effects(g: &mut System) {
-    super::effect_queues_draw_in(g, 4);
+    super::effect_queues_draw_in(g, super::EffectQueue::Terrain);
 }
 
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
