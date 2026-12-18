@@ -951,9 +951,9 @@ impl CalamityHost for OpHost<'_> {
             cast.finish(self.owner);
         }
     }
-    fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool {
+    fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: super::calamity::CastTrigger) -> bool {
         // Fallback for actions dispatched without a prepared unit and event.
-        goal_obj::read_goal(self.owner, goal, |record| super::calamity::CastCondition::read(record, unit, event))
+        goal_obj::read_goal(self.owner, goal, |record| super::calamity::CastCondition::read(record, unit, trigger))
             .finish()
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
