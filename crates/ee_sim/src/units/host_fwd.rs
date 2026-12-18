@@ -411,9 +411,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
-    fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
-    }
     fn try_create_remains(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         super::uc_create::RemainsSource::Dying(unit).spawn(owner);
