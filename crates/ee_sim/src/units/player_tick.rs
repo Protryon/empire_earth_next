@@ -340,13 +340,16 @@ impl<'a> PlayerSweep<'a> {
                     self.events = None;
                     Resume::Start
                 };
+                // A standalone store may keep buffered outputs until the end
+                // of the tick. Only cross this boundary once per timer walk.
+                let needs_flush = !matches!(resume, Resume::Flushed(_)) && world.has_outputs();
                 let mut resume = resume;
                 while let Some(timer) = self.tick.timers(world, player, resume) {
                     let TimerAction::Advance(key) = timer else { return Some((player, PlayerAction::Timer(timer))) };
                     // Publish any prior events before sampling the new queue.
                     // Flushed resumes directly at this key, without subtracting
                     // elapsed time or removing the applied head a second time.
-                    if world.has_outputs() {
+                    if needs_flush {
                         return Some((player, PlayerAction::Timer(timer)));
                     }
                     match super::player_econ::advance_queue(world, player, key) {
