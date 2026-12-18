@@ -67,7 +67,7 @@ impl CarrierHost for Mock {
     }
     fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide) {
         let waypoint = self.u(unit).waypoints.first().copied();
-        with_cx_mut(self, unit, |cx| {
+        self.edit_cx(unit, |cx| {
             side.apply(cx);
             cx.mIsCommandable = false;
             if let Some(p) = waypoint {
@@ -77,16 +77,17 @@ impl CarrierHost for Mock {
             }
         });
     }
-    fn circling_side(&mut self, unit: u64) -> CircleSide {
-        if self.space {
-            let s = self.stats(unit);
-            let rates = (s.mMaxVelocity, s.mMaxAngularVelocity);
-            if let Some(side) = CircleSide::reachable(self.location(unit), rates, |(x, y)| self.reach.contains(&[x, y]))
-            {
-                return side;
-            }
-        }
-        CircleSide::from_draw(self.circle_random.generate())
+    fn circle(&mut self, unit: u64) {
+        let side = self
+            .space
+            .then(|| {
+                let s = self.stats(unit);
+                let rates = (s.mMaxVelocity, s.mMaxAngularVelocity);
+                CircleSide::reachable(self.location(unit), rates, |(x, y)| self.reach.contains(&[x, y]))
+            })
+            .flatten()
+            .unwrap_or_else(|| CircleSide::from_draw(self.circle_random.generate()));
+        self.edit_cx(unit, |cx| side.apply(cx));
     }
 }
 
@@ -346,4 +347,16 @@ fn route_control_tracks_the_current_waypoint_and_plane_kind() {
     let aircraft = step.world.units().get(key).unwrap();
     assert!(!aircraft.complex.mIsCommandable);
     assert_eq!(aircraft.complex.mCurrentPhysicsOrder, 1);
+}
+
+#[test]
+fn circle_checks_the_second_near_tile_even_when_left_is_reachable() {
+    let mut probes = Vec::new();
+    let side = CircleSide::reachable(GeTransformation::IDENTITY, (2., 1.), |tile| {
+        probes.push(tile);
+        probes.len() == 1
+    });
+    assert!(matches!(side, Some(CircleSide::Left)));
+    assert_eq!(probes.len(), 2);
+    assert_ne!(probes[0], probes[1]);
 }
