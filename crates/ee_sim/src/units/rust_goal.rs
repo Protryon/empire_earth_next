@@ -1886,6 +1886,38 @@ impl crate::units::location::LocationHost for OpHost<'_> {
 #[cfg(not(test))]
 use super::ucn_noted::ResourceSearch;
 
+/// Use one path snapshot for the endpoint, the reach test and activation.
+struct GatherPath {
+    unit: u64,
+    goal: u64,
+}
+
+impl goal_obj::GoalMutation for GatherPath {
+    type Pending = ();
+    fn prepare_in(self, world: &mut crate::World) {
+        use super::gather::PathEnd;
+        let Self { unit, goal } = self;
+        let worker = world.units().get_by_handle(unit).expect("a live worker");
+        let point = worker
+            .waypoints
+            .as_deref()
+            .and_then(|path| path.back())
+            .expect("the unit's path has a last waypoint")
+            .location;
+        let end = super::gather::state_in(world, goal).path_end(point, |storage| {
+            let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
+            let c = s.complex_unit_in(world).expect("a storage's complex unit");
+            let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
+            distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+        });
+        let active = match end {
+            PathEnd::Active(flag) => flag,
+            PathEnd::Resource(resource) => super::uu_direct::within_reach_in(world, unit, resource, Some(point)),
+        };
+        GoalUpdate::Active(active).apply_in(world.goals_mut(), goal);
+    }
+}
+
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
         // the farm's footprint (noted) sorted the MSVC way by EETileDistanceLess(near's tile): the nearest first
@@ -2022,32 +2054,12 @@ impl GatherHost for OpHost<'_> {
         super::cu_misc::gather_room(self.owner, unit, resource, arrival)
     }
     fn path_taken(&mut self, goal: u64, unit: u64) {
-        use super::gather::PathEnd;
-        let (end, point) = super::rec::with_world_unit_in(self.owner, unit, |world, _, worker| {
-            let point = worker
-                .waypoints
-                .as_deref()
-                .and_then(|path| path.back())
-                .expect("the unit's path has a last waypoint")
-                .location;
-            let end = super::gather::state_in(world, goal).path_end(point, |storage| {
-                let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
-                let c = s.complex_unit_in(world).expect("a storage's complex unit");
-                let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
-                distance_squared_2d(world, &c, point[0], point[1]) <= range * range
-            });
-            (end, point)
-        })
-        .expect("a live worker");
-        let active = match end {
-            PathEnd::Active(flag) => flag,
-            PathEnd::Resource(resource) => super::uu_direct::within_reach_of(self.owner, point, unit, resource),
-        };
-        GoalUpdate::Active(active).apply_for(self.owner, goal);
+        use goal_obj::GoalMutation;
+        GatherPath { unit, goal }.commit_for(self.owner);
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (farm_occupied, naval) = read_unit_for(self.owner, unit, |world, u| {
+        let (result, naval) = read_unit_for(self.owner, unit, |world, u| {
             let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
             let farm = resource.class_in(world).is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
             let occupied = farm.then(|| {
@@ -2057,9 +2069,10 @@ impl GatherHost for OpHost<'_> {
                     .and_then(|map| map.tile(x, y))
                     .is_some_and(|tile| tile.has_unit(resource.handle()))
             });
-            (occupied, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
+            let reached =
+                occupied.unwrap_or_else(|| super::uu_direct::within_reach_in(world, unit, resource.handle(), None));
+            (reached, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
         });
-        let result = farm_occupied.unwrap_or_else(|| crate::units::uu_direct::within_reach(self.owner, unit, resource));
         if result && !naval {
             BuildHost::face_target(self, unit, resource);
         }

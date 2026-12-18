@@ -818,23 +818,20 @@ pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
 }
 
 /// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
-pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
-    // The target's top is installed geometry. Resolve the worker, target and
-    // their classes together, then emit CBRT before completing the UUTL note.
-    let (session, ids, recording, measurement) = super::uu_cases::read_records_in(owner, |view| {
-        let session = Session::from_world(view.0);
-        let ids = [unit, target].map(|u| session.unit_id(view.0, u));
-        let distance = uu_world::gather_distance_squared(view, unit, target, at);
-        let recording = session.active().then(|| view.0.shared.recording.clone());
-        let measurement = crate::combat::cg_query::cgq_in_gather_reach(view.0, distance, unit, target);
-        (session, ids, recording, measurement)
-    });
+pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+    // Resolve the worker and target from the path decision's world. CBRT
+    // must still be emitted before the UUTL note is closed.
+    let session = Session::borrowed(&world.shared.recording);
+    let ids = [unit, target].map(|u| session.unit_id(world, u));
+    let distance = uu_world::gather_distance_squared(&mut super::uu_cases::View(world), unit, target, at);
+    let recording = session.active().then_some(world.shared.recording.as_ref());
+    let measurement = crate::combat::cg_query::cgq_in_gather_reach(world, distance, unit, target);
     let n = Note::for_session(if at.is_none() { 60 } else { 61 }, Some(session));
     if let Some(p) = at {
         n.p(p);
     }
     n.i(ids[0]).i(ids[1]);
-    let r = measurement.finish(recording.as_deref());
+    let r = measurement.finish(recording);
     n.b(r);
     r
 }

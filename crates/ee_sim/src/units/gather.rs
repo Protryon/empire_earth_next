@@ -1226,6 +1226,25 @@ mod tests {
     }
 
     #[test]
+    fn path_activation_uses_the_last_waypoint_on_the_worker() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let gather = Gather { waiting: true, waiting_area: [3., 4., 2.], ..Gather::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.waypoints = Some(Box::<crate::units::waypoints::EeUnitsWaypoints>::default());
+        let (key, unit) = world.units_mut().insert(worker, true);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        for (point, reached) in [([3., 4., 0.], true), ([3., 6., 0.], false)] {
+            session.0.lock().unwrap().units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap().add(point, [0.; 3]);
+            host.path_taken(goal, unit);
+            assert_eq!(session.0.lock().unwrap().goals().get_raw(goal).unwrap().is_active, reached);
+        }
+    }
+
+    #[test]
     fn reservation_updates_the_original_gather_goal_even_if_the_unit_has_left_its_group() {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
