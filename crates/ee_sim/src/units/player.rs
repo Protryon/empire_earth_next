@@ -419,6 +419,7 @@ impl Metals {
 
 #[path = "player_improvement.rs"]
 mod improvement;
+pub(super) use improvement::Advance;
 #[cfg(test)]
 use improvement::Offer;
 pub(crate) use improvement::Order as ImprovementOrder;
@@ -812,6 +813,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `AdvanceImprovement`: the queue's first improvement started when it can be done (instantly with instant build,
     /// else the world's time for its level); true when the queue is empty.
+    #[cfg(test)]
     pub fn advance(&mut self, unit_type: u32) -> bool {
         match &self.backing {
             PlayerBacking::World(player) => {

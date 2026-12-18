@@ -390,15 +390,17 @@ impl StanceEdit {
 enum SightChange {
     Sweep { on: bool, scope: SightScope },
     Sharing(bool),
+    Sharer { other: u64, add: bool },
 }
 
 impl SightChange {
-    fn run(self, host: &mut EeUnitsPlayerRefs<'_>, session: &dyn GameWorld, player: u64) {
+    fn run(self, host: &mut (impl PlayerHost + ?Sized), session: &dyn GameWorld, player: u64) {
         use super::player_events::EventBatch;
         use std::ops::ControlFlow::{Break, Continue};
-        let (mut on, scope, mut sharing) = match self {
-            Self::Sweep { on, scope } => (on, scope, None),
-            Self::Sharing(flag) => (false, SightScope::UnitsAndEvents, Some(flag)),
+        let (mut on, scope) = match self {
+            Self::Sweep { on, scope } => (on, scope),
+            Self::Sharing(_) => (false, SightScope::UnitsAndEvents),
+            Self::Sharer { .. } => (false, SightScope::Land),
         };
         let mut previous = Some(0);
         let mut events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
@@ -406,12 +408,13 @@ impl SightChange {
             let step = PlayerEdit::run(session, player, |r| {
                 // Check once before removing any sight. A nested callback may
                 // change the flag, but the requested transition must finish.
-                if previous == Some(0)
-                    && sharing.is_some_and(|flag| {
-                        r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
-                    })
-                {
-                    return None;
+                if let Self::Sharing(flag) = self {
+                    if !on
+                        && previous == Some(0)
+                        && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
+                    {
+                        return None;
+                    }
                 }
                 loop {
                     // Once event delivery begins, a callback cannot restart the unit walk.
@@ -419,15 +422,19 @@ impl SightChange {
                     if let Some(unit) = previous {
                         return Some(Continue(unit));
                     }
-                    if let Some(boundary) = events.as_mut()?.advance(r.world) {
+                    if let Some(boundary) = events.as_mut().and_then(|batch| batch.advance(r.world)) {
                         return Some(Break(boundary));
                     }
-                    // Finish removing the events, change sharing, and start
-                    // the first restore walk in the same borrowed edit.
-                    r.share_sight(sharing.take()?);
+                    // The last removal, the relationship change and the first
+                    // restore scan share a borrow. Only LOS sweeps touch events.
+                    match self {
+                        Self::Sharing(flag) if !on => r.share_sight(flag),
+                        Self::Sharer { other, add } if !on => r.set_sharer(other, add),
+                        _ => return None,
+                    }
                     on = true;
                     previous = Some(0);
-                    events = Some(EventBatch::show(player, on));
+                    events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
                 }
             });
             match step {
@@ -538,24 +545,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     pub fn sight_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         if let super::player::PlayerBacking::World(player) = self.backing {
             if std::ptr::addr_eq(self.h.live().owner, owner) {
-                // Finish the first walk, change the list and look for the first
-                // building to restore without releasing the world in between.
-                let mut previous = 0;
-                let mut restoring = false;
-                while let Some(unit) = PlayerEdit::run(owner, player, |r| {
-                    if let Some(unit) = r.next_sight(previous, true) {
-                        return Some(unit);
-                    }
-                    if restoring {
-                        return None;
-                    }
-                    r.set_sharer(other, add);
-                    restoring = true;
-                    r.next_sight(0, true)
-                }) {
-                    self.h.complex_sight(owner, unit, restoring);
-                    previous = unit;
-                }
+                SightChange::Sharer { other, add }.run(self.h, owner, player);
                 return;
             }
         }

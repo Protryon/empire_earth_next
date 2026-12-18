@@ -166,7 +166,7 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
     }
 }
 
-pub(super) enum Advance {
+pub(in crate::units) enum Advance {
     Missing,
     Empty,
     Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
@@ -241,7 +241,7 @@ impl PlayerEdit<'_> {
         }
     }
 
-    pub(super) fn advance(&mut self, unit_type: u32) -> Advance {
+    pub(in crate::units) fn advance(&mut self, unit_type: u32) -> Advance {
         let world = &mut *self.world;
         let player = self.player;
         let fields = &world.player_by_handle(player).expect("improvement owner").fields;
