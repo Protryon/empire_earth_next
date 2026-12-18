@@ -839,3 +839,47 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     assert_eq!(plane.mCollisionResolutionCount, 0.);
     assert_eq!(plane.mCollisionTile.mX, -10000);
 }
+
+#[test]
+fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
+    use crate::ids::{PlayerId, SavedUnitId};
+
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(2).unwrap();
+    world.set_player(owner, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(owner);
+    initialize_player(&mut world, player);
+    let control = world.player(owner).unwrap().objects.mAirTraffic[3].unwrap();
+    let mut insert = |id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().register_saved_id(SavedUnitId::new(id), key);
+        (key, handle)
+    };
+    let (base, airport) = insert(0x0200_0001);
+    let (incoming, landing) = insert(0x0200_0002);
+    let (outgoing, takeoff) = insert(0x0200_0003);
+    let mut slot = Slot::new(0x0200_0001usize as Unit);
+    slot.landing.push_back(Item::new(0x0200_0002usize as Unit, 1));
+    slot.takeoff.push_back(Item::new(0x0200_0004usize as Unit, 3));
+    let mut saved = std::array::from_fn(|_| EeUnitsAtc::default());
+    saved[3] = EeUnitsAtc { slots: vec![slot], max_cargo: 10, used_cargo: 4 };
+
+    assert_eq!(restore_native(&mut world, player, &saved), Err("unresolved native air traffic unit"));
+    assert_eq!(world.units().holders(base), Some(1));
+    assert!(world.atcs().get(control).unwrap().slots.is_empty());
+    saved[3].slots[0].takeoff[0] = Item::new(0x0200_0003usize as Unit, 3);
+    restore_native(&mut world, player, &saved).unwrap();
+    let current = world.atcs().get(control).unwrap();
+    let bound = &current.slots[0];
+    assert_eq!(bound.airport_ptr() as u64, airport);
+    assert_eq!(bound.landing[0].unit_ptr() as u64, landing);
+    assert_eq!(bound.takeoff[0].unit_ptr() as u64, takeoff);
+    assert_eq!(current.checksum(&world), 0x0600_0006 + 1 + 3 + 10 + 4);
+    assert_eq!(restore_native(&mut world, player, &saved), Err("native air traffic already installed"));
+    for key in [base, incoming, outgoing] {
+        assert_eq!(world.units().holders(key), Some(2));
+    }
+}

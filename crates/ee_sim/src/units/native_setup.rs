@@ -130,6 +130,7 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
+            crate::units::atc::restore_native(&mut self.world, player, &state.air)?;
             state.link_herds(&mut self.world)?;
             state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
