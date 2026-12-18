@@ -60,6 +60,7 @@ impl ListWalk {
 
 /// Player lifecycle and gameplay operations beyond groups and selection.
 pub trait PlayerBodyHost: SelectionHost {
+    #[cfg(test)]
     type MediaOwner;
     fn delete_town(&mut self, town: u64);
     fn delete_herd(&mut self, herd: u64);
@@ -67,11 +68,14 @@ pub trait PlayerBodyHost: SelectionHost {
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
+    #[cfg(test)]
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
+    #[cfg(test)]
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
     fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32)) -> i32;
+    #[cfg(test)]
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
@@ -314,21 +318,8 @@ impl PlayerEffects {
     }
 }
 
-/// `UnloadPlayerEffects()`: the effects the player's media holds, unloaded.
-#[cfg(not(test))]
-fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::MediaOwner) {
-    for id in PLAYER_EFFECTS {
-        let media = h.graphic_effect(assets, id);
-        if media == 0 {
-            continue;
-        }
-        if h.list_op(p, PlayerList::Media, ListOp::Remove(media)) != 0 {
-            h.media_unload(assets, media);
-        }
-    }
-}
-
 /// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
+#[cfg(test)]
 pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     let (assets, count) = h.media_batch(p);
     let mut walk = ListWalk::Backward(Some(count));
@@ -561,7 +552,7 @@ fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
 /// the air traffic, the upgrades, the areas, the containers, the effects and the Rust objects released.
 #[cfg(not(test))]
-fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
+fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     h.clear_events(p, false);
     go::release_others(h, p);
@@ -569,15 +560,13 @@ fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     h.replace_view(p, 0);
     set_selected_viewed_unit(h, p, 0);
     h.unregister_doppelgangers(p);
-    unload_all_media(h, p)
 }
 
 #[cfg(not(test))]
-fn release_after_upgrades<H: PlayerBodyHost>(h: &mut H, p: u64, assets: H::MediaOwner) {
+fn release_after_upgrades<H: PlayerBodyHost>(h: &mut H, p: u64) {
     drop_areas(h, p, true);
     h.list_clear(p, PlayerList::Wonders, true);
     h.list_clear(p, PlayerList::Sites, true);
-    unload_player_effects(h, p, &assets);
 }
 
 /// `Clear()`: the doppelgangers, the running groups, the selection and hot-key groups, the viewed unit, the events,
@@ -1585,6 +1574,7 @@ pub(super) fn finish_editor_reset(world: &mut crate::World, player: u64) {
 }
 
 enum RetireAssets {
+    Media(ListWalk),
     Tree,
     Unlink,
     Traffic(super::atc::RetireTraffic),
@@ -1592,6 +1582,7 @@ enum RetireAssets {
 }
 
 enum ReleaseAsset {
+    Media(u64),
     Tree(crate::ids::TechTreeId),
     Airport(super::atc::AirportRelease),
     Upgrade(super::upgrade_media::MediaSession),
@@ -1604,6 +1595,20 @@ impl RetireAssets {
     fn advance(&mut self, world: &mut crate::World, player: u64) -> Option<ReleaseAsset> {
         loop {
             match self {
+                Self::Media(walk) => {
+                    // Freeze the original length only. A callback may replace
+                    // any earlier entry before we reach it.
+                    let lists =
+                        world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
+                    let entries = &mut lists[PlayerList::Media];
+                    while let Some(media) = walk.next(entries) {
+                        if media != 0 {
+                            return Some(ReleaseAsset::Media(media));
+                        }
+                    }
+                    *entries = Vec::new();
+                    *self = Self::Tree;
+                }
                 Self::Tree => {
                     *self = Self::Unlink;
                     if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
@@ -1634,6 +1639,26 @@ impl RetireAssets {
             }
         }
     }
+}
+
+/// An earlier release may have loaded effects again. Remove only the
+/// first matching handle for each effect before unloading it.
+fn retire_effect(
+    world: &mut crate::World,
+    player: u64,
+    assets: &crate::world::game_hooks::SharedWorld,
+    remaining: &mut std::array::IntoIter<i64, 3>,
+) -> Option<u64> {
+    for id in remaining {
+        let media = assets.graphic_effects.get(id as u32) as u64;
+        if media != 0 {
+            let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
+            if lists.remove(PlayerList::Media, media) {
+                return Some(media);
+            }
+        }
+    }
+    None
 }
 
 struct RetirePlayer(u64);
@@ -1911,8 +1936,9 @@ pub mod game {
 
     enum Phase {
         Scripts(Scripts),
+        BeginResources,
         Resources(RetireAssets, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
-        Detach,
+        Effects(std::array::IntoIter<i64, 3>, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
     }
 
     enum Callback {
@@ -1947,6 +1973,13 @@ pub mod game {
             world: &mut crate::World,
         ) -> ControlFlow<Option<Box<crate::world::Player>>, RetirementPause> {
             let callback = match &mut self.phase {
+                Phase::BeginResources => {
+                    let mut cursor = RetireAssets::Media(ListWalk::Backward(None));
+                    let assets = world.shared.clone();
+                    let next = cursor.advance(world, self.player);
+                    self.phase = Phase::Resources(cursor, assets);
+                    next.map_or(Callback::Areas, Callback::Asset)
+                }
                 Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
                     None => return Break(None),
                     Some(Continue(pause)) => Callback::Script(pause),
@@ -1955,7 +1988,10 @@ pub mod game {
                 Phase::Resources(cursor, _) => {
                     cursor.advance(world, self.player).map_or(Callback::Areas, Callback::Asset)
                 }
-                Phase::Detach => return Break(RetirePlayer(self.player).detach(world)),
+                Phase::Effects(remaining, assets) => match retire_effect(world, self.player, assets, remaining) {
+                    Some(media) => Callback::Asset(ReleaseAsset::Media(media)),
+                    None => return Break(RetirePlayer(self.player).detach(world)),
+                },
             };
             Continue(RetirementPause { cursor: self, callback })
         }
@@ -1975,8 +2011,14 @@ pub mod game {
                     if cursor.reason == Retirement::Reset {
                         return None;
                     }
-                    let assets = release_before_tree(&mut GameGroups::for_owner(owner), p);
-                    cursor.phase = Phase::Resources(RetireAssets::Tree, assets);
+                    release_before_tree(&mut GameGroups::for_owner(owner), p);
+                    cursor.phase = Phase::BeginResources;
+                }
+                Callback::Asset(ReleaseAsset::Media(media)) => {
+                    let (Phase::Resources(_, assets) | Phase::Effects(_, assets)) = &cursor.phase else {
+                        unreachable!()
+                    };
+                    assets.object_media(owner, media as usize, false);
                 }
                 Callback::Asset(ReleaseAsset::Tree(id)) => to::delete_tree_in(owner, id),
                 Callback::Asset(ReleaseAsset::Airport(airport)) => airport.release(owner),
@@ -1985,8 +2027,8 @@ pub mod game {
                 }
                 Callback::Areas => {
                     let Phase::Resources(_, assets) = cursor.phase else { unreachable!() };
-                    release_after_upgrades(&mut GameGroups::for_owner(owner), p, assets);
-                    cursor.phase = Phase::Detach;
+                    release_after_upgrades(&mut GameGroups::for_owner(owner), p);
+                    cursor.phase = Phase::Effects(PLAYER_EFFECTS.into_iter(), assets);
                 }
             }
             Some(cursor)
@@ -2063,7 +2105,6 @@ pub mod game {
     macro_rules! impl_player_body_host {
         ($($ty:tt)+) => {
             impl PlayerBodyHost for $($ty)+ {
-                type MediaOwner = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
                 fn delete_town(&mut self, town: u64) {
                     crate::cp::town_game::delete_town_in(self.world_owner(), town);
                 }
@@ -2092,12 +2133,6 @@ pub mod game {
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     self.deliver_events(player_events::EventBatch::clear(player,owned), None);
                 }
-                fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
-                    assets.graphic_effects.get(id as u32) as u64
-                }
-                fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64) {
-                    assets.object_media(self.world_owner(), media as usize, false);
-                }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
                 }
@@ -2108,15 +2143,6 @@ pub mod game {
                 fn repair_events_and_selection(&mut self, player: u64, _version: (u32, u32)) -> i32 {
                     self.deliver_events(player_events::EventBatch::repair(player), Some(player));
                     0
-                }
-                fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
-                    self.inspect(|world, _| {
-                        let lists = world
-                            .player_by_handle(player)
-                            .and_then(|p| p.lists.as_deref())
-                            .expect("live player for mLists");
-                        (world.shared.clone(), lists[PlayerList::Media].len())
-                    })
                 }
                 fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64> {
                     self.inspect(|world, _| {
@@ -3120,9 +3146,20 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mTechnologies = Some(tree);
     let player = world.register_unplaced_player(player);
-    let mut phase = RetireAssets::Tree;
+    let lists = world.player_by_handle_mut(player).unwrap().lists.get_or_insert_with(Box::default);
+    lists[PlayerList::Media].extend([4, 0, 9]);
+    let mut phase = RetireAssets::Media(ListWalk::Backward(None));
+    assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Media(9))));
+    // An unload can replace an earlier handle or append a new one. The
+    // callback sees the original list, and the walk keeps its initial end.
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
+    assert_eq!(lists[PlayerList::Media], [4, 0, 9]);
+    lists[PlayerList::Media][0] = 8;
+    lists[PlayerList::Media].push(10);
+    assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Media(8))));
     assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Tree(id)) if id == tree));
     assert_eq!(world.player_by_handle(player).unwrap().objects.mTechnologies, Some(tree));
+    assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media].is_empty());
     // Simulate slots installed by the deletion callback.
     super::atc::initialize_player(&mut world, player);
     let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
@@ -3210,4 +3247,13 @@ fn effect_loading_records_only_successive_nonempty_handles_after_each_callback()
     assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first]);
     assert_eq!(effects.advance(&mut world, player), None);
     assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first, last]);
+
+    // Effects reloaded during retirement are removed one at a time. The
+    // first unload can remove the later effect before its turn.
+    let mut remaining = PLAYER_EFFECTS.into_iter();
+    assert_eq!(retire_effect(&mut world, player, &effects.assets, &mut remaining), Some(first));
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
+    assert_eq!(lists[PlayerList::Media], [42, last]);
+    lists[PlayerList::Media].pop();
+    assert_eq!(retire_effect(&mut world, player, &effects.assets, &mut remaining), None);
 }
