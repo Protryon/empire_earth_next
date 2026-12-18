@@ -254,3 +254,26 @@ fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Plague), None);
     assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
 }
+
+#[test]
+fn silent_plague_finishes_in_place_but_visible_hits_wait_for_delivery() {
+    let mut world = World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let row = world.units_mut().get_mut(key).unwrap();
+    row.unit.mComplexUnit = Some(key);
+    row.complex.mIsDeletable = true;
+    let mut plague = ContagionFunctor::default();
+    plague.fields.mKind = EE_CALAMITY_FUNCTOR_PLAGUE;
+    assert!(plague.apply_step(UnitStep::for_tick(&mut world, unit)).is_none());
+    assert!(!world.units().get(key).unwrap().complex.mIsDeletable);
+
+    plague.fields.mUpdates = 1;
+    plague.fields.mDamage = 7;
+    let pending = plague.apply_step(UnitStep::for_tick(&mut world, unit)).unwrap();
+    assert_eq!(pending.victim.key, key);
+    assert!(matches!(pending.pause,Pause::Command(FollowUp::Hit {unit: target, damage:7}) if target == unit));
+
+    world.emit_effect(unit_effect(unit, 83));
+    let pending = plague.apply_step(UnitStep::for_tick(&mut world, unit)).unwrap();
+    assert!(matches!(pending.pause, Pause::Delivery(AfterEffect::TickDamage(7))));
+}
