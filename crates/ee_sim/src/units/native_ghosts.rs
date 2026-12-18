@@ -146,6 +146,54 @@ mod tests {
     }
 
     #[test]
+    fn portable_roster_keeps_a_native_last_attacker_outside_the_live_population() {
+        use crate::units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle, tick_driver::offline::UnitArchive,
+        };
+        let (mut world, attacker, _) = fixture();
+        let owner = attacker.player().unwrap();
+        let victim = SavedUnitId::from_parts(owner, 7);
+        let ghost = native_target(&mut world, attacker, true).unwrap();
+        let key = world.units().id_of_handle(ghost).unwrap();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = victim.raw();
+        unit.rts.mPlayer = Some(owner);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mIsValid = true;
+        unit.unit.mUnitClass = Some(ClassId::new(3));
+        unit.complex.mLastAttacker = Some(key);
+        let (live, h) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(live).unwrap().unit.mComplexUnit = Some(live);
+        world.units_mut().register_saved_id(victim, live);
+        let player = world.player_mut(owner).unwrap();
+        player.objects.mFirstUnit = UnitPtrHandle::from_raw(h as usize);
+        player.objects.mLastUnit = player.objects.mFirstUnit;
+        player.buckets[7].first = h as usize;
+        player.buckets[7].count = 1;
+        player.rts.mUnitCount = 1;
+        world.units_mut().add_holder(key);
+        assert!(UnitArchive::capture_roster(&world).is_err());
+        assert_eq!(take_ghost_references(&mut world), [ghost as usize]);
+        world.units_mut().release_holder(key);
+        let bytes = UnitArchive::capture_roster(&world).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let (mut replay, _, _) = fixture();
+        archive.install(&mut replay).unwrap();
+        archive.restore(&mut replay).unwrap();
+        let dead = replay.units().get_by_saved(victim).unwrap().complex.mLastAttacker.unwrap();
+        let unit = replay.units().get(dead).unwrap();
+        assert_ne!(unit.as_handle(), ghost);
+        assert_eq!(unit.rts.mUnitID, attacker.raw());
+        assert_eq!(unit.reference_count, 1);
+        assert!(!unit.rts.mIsValid && unit.tile_node == Some(Default::default()));
+        assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), unit.as_handle() as usize);
+        assert!(replay.units().first_placed().is_none());
+        assert!(replay.units().get_by_saved(attacker).is_none());
+        assert_eq!(replay.player(owner).unwrap().rts.mUnitCount, 1);
+        assert_eq!(UnitArchive::capture_roster(&replay).unwrap().encode().unwrap(), bytes);
+    }
+
+    #[test]
     fn resource_ghost_keeps_the_tile_without_occupying_it_or_becoming_storage() {
         let (mut world, _, resource) = fixture();
         let mut map = Box::new(Map::new(1.));

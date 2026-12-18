@@ -109,7 +109,7 @@ impl QueuedGoals {
         })
     }
 
-    fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
+    pub(super) fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
         self.queues.iter().flat_map(|(&(id, _), entries)| {
             entries.iter().filter_map(move |entry| match entry.body {
                 Body::Attack(attack) => Some((id, attack)),
