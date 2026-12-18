@@ -181,9 +181,6 @@ impl PathHost for Fake {
     fn uses_fixture_units(&self) -> bool {
         true
     }
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
-    }
 }
 fn unit(id: u64) -> u64 {
     UNIT + id
@@ -904,6 +901,40 @@ impl std::io::Write for TileWriter {
 }
 
 #[test]
+fn bounded_queries_select_the_map_once_and_run_outside_the_opening_edit() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let map = owner.update(movement_map);
+    let tiles = [(1, 3), (6, 3)];
+    let (input, result) = crate::astar::pm_capture::bounded(
+        owner,
+        4,
+        0,
+        tiles,
+        |world| (map, world.map().unwrap().as_handle()),
+        |_, _| panic!("no capture installed"),
+        |_, _, capture| {
+            assert!(capture.is_none());
+            assert!(cell.0.try_lock().is_ok());
+        },
+    );
+    assert_eq!((input, result), (map, Some(())));
+
+    // Still return the caller's data when the manager is missing. An
+    // unowned map must never be resolved on this path.
+    let result = crate::astar::pm_capture::bounded(
+        &TestOwner::default(),
+        4,
+        0,
+        tiles,
+        |_| (map, 29),
+        |_, _| unreachable!(),
+        |_, _, _| unreachable!(),
+    );
+    assert_eq!(result, (29, None::<()>));
+}
+
+#[test]
 fn bounded_readers_skip_a_replacement_after_asrn() {
     use crate::astar::{path_search::tile_info_in, pm_bounded};
     for with_margin in [true, false] {
@@ -913,12 +944,13 @@ fn bounded_readers_skip_a_replacement_after_asrn() {
         let recording = owner.inspect(|world| world.shared.recording.clone());
         recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace: true }, &[]).unwrap();
         let mut host = test_services(owner);
+        let route = owner.inspect(|world| pm_bounded::BoundedRoute::read(world, map, [(1, 3), (6, 3)]));
         if with_margin {
-            let result = pm_bounded::find_bounded_path(&mut host, 0, map, 1, (1, 3), (6, 3), 6);
+            let result = pm_bounded::find_bounded_path(&mut host, 0, route, 1, 6);
             assert_eq!(result, (false, Vec::new()));
         } else {
             let mut path = Vec::new();
-            pm_bounded::find_path(&mut host, 0, map, (1, 3), (6, 3), [0; 4], &mut path, 1, 6, None, None);
+            pm_bounded::find_path(&mut host, 0, route, [0; 4], &mut path, 1, 6, None, None);
             assert!(path.is_empty());
         }
         assert_eq!(owner.inspect(|world| tile_info_in(world, 1, false).machine_type), 77);
@@ -2404,7 +2436,6 @@ fn bounded_searches_use_the_manager_session_recording() {
 #[test]
 fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let services = test_services(owner);
     let tiles = [(-2, 4), (30, 35)];
     let (editor, expected) = owner.update(|world| {
         let mut alternate = Box::new(crate::world::Map::new(1.0));
@@ -2416,8 +2447,11 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
         world.install_map(current);
         (editor, expected)
     });
-    assert_eq!(services.endpoints(editor, tiles), Endpoints { map: editor, tiles: expected });
-    assert_ne!(services.endpoints(0, tiles).tiles, expected);
+    assert_eq!(
+        owner.inspect(|world| Endpoints::read(world, editor, tiles)),
+        Endpoints { map: editor, tiles: expected }
+    );
+    assert_ne!(owner.inspect(|world| Endpoints::read(world, 0, tiles)).tiles, expected);
 }
 
 #[test]
@@ -2425,7 +2459,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
 fn foreign_map_is_rejected_without_dereferencing_its_handle() {
     let mut other = crate::World::new();
     let foreign = other.install_map(Box::new(crate::world::Map::new(1.0)));
-    test_services(&TestOwner::default()).endpoints(foreign, [(0, 0); 2]);
+    Endpoints::read(&crate::World::new(), foreign, [(0, 0); 2]);
 }
 
 #[test]
@@ -2540,7 +2574,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let mut services = test_services(owner);
     let tiles = [(1, 2), (2, 3)];
-    assert_eq!(services.endpoints(0, tiles), Endpoints { map: 0, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, 0, tiles)), Endpoints { map: 0, tiles });
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = 4;
     map.rts.mU19561C = 4;
@@ -2551,8 +2585,8 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
         map.set_grid_slot(x as usize, y as usize, Some(idx));
     }
     let handle = owner.update(|world| world.install_map(map));
-    assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
-    assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, 0, tiles)), Endpoints { map: handle, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, handle, tiles)), Endpoints { map: handle, tiles });
     let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };
     let bound = services.begin_unit_path(PathWalker::Handle(0), origin).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
@@ -2752,7 +2786,8 @@ impl crate::astar::pm_host::PathUnits for Fake {
             }
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
-        let (endpoints, attempt) = resumed.unwrap_or_else(|| (self.endpoints(0, [from, to]), GraphAttempt::Skipped));
+        let (endpoints, attempt) =
+            resumed.unwrap_or_else(|| (Endpoints { map: 0x77, tiles: [from, to] }, GraphAttempt::Skipped));
         let search = if graph {
             UnitSearch::Graph { player: 1, count: 10 }
         } else {

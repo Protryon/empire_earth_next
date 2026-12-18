@@ -121,20 +121,19 @@ mod game {
             owner,
             3,
             unit,
+            [from, to],
             select_map,
             |id, record| {
                 put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier.is_some(), visited));
             },
-            |host, map, capture| {
+            |host, route, capture| {
                 let mut path: Vec<TilePoint> = Vec::new();
                 let mut seen: Vec<TilePoint> = Vec::new();
                 let window = [b.bottom, b.left, b.right, b.top];
                 crate::astar::pm_bounded::find_path(
                     host,
                     unit,
-                    map,
-                    from,
-                    to,
+                    route,
                     window,
                     &mut path,
                     i64::from(kind),
@@ -193,13 +192,14 @@ mod game {
             owner,
             4,
             unit,
+            [from, to],
             |_| (map, ()),
             |id, record| {
                 put(record, &bounded_inputs(id, kind, from, to, margin));
             },
-            |host, map, capture| {
+            |host, route, capture| {
                 let (reached, path) =
-                    crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);
+                    crate::astar::pm_bounded::find_bounded_path(host, unit, route, i64::from(kind), margin);
                 if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.i(reached as i32).points(&path);

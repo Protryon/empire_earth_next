@@ -164,7 +164,6 @@ pub trait PathHost:
     fn uses_fixture_units(&self) -> bool {
         false
     }
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
 }
 
 /// `EEPathManagerNode`: a search in progress.
@@ -2097,18 +2096,19 @@ impl SearchSession for PathServices<'_> {
         self.owner
     }
 }
+impl PathHost for PathServices<'_> {}
+
 impl Endpoints {
     pub(super) fn on_map(map: &crate::world::Map, tiles: [(i32, i32); 2]) -> Self {
         Self { map: map.as_handle(), tiles: tiles.map(|tile| crate::astar::pm_apply::clamp(map, tile)) }
     }
-}
 
-impl PathHost for PathServices<'_> {
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+    pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
         use crate::units::rec::MapSource;
         let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
         source
-            .read(self.owner, |world, selected| {
+            .select(world)
+            .map(|selected| {
                 if world.map().is_some_and(|active| std::ptr::eq(active, selected)) {
                     return Endpoints::on_map(selected, tiles);
                 }
