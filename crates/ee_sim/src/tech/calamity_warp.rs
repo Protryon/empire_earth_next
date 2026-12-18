@@ -15,9 +15,7 @@ use {
     super::contagion_functor,
     crate::units::{
         cu_body::{self, game::Game},
-        cu_misc, rec,
-        step::StepUnit,
-        uck_kinds,
+        cu_misc, rec, uck_kinds,
     },
 };
 
@@ -283,22 +281,25 @@ fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
     }
 }
 
+/// Stop runs after the Stopping observer. Resolve the current complex
+/// generation while borrowing the active cast and remove its tint before
+/// clearing orders. A dead or missing target has no callbacks left here.
+pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -> Option<u64> {
+    let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
+    if let Some((id, _)) = target.resolve(world).filter(|(_, unit)| unit.unit.mHitPoints > 0) {
+        let live = world.units_mut().get_mut(id).expect("resolved warp target");
+        live.complex.mIsTinted = false;
+        return Some(live.as_handle());
+    }
+    step.fields.mIntPlaceHolder2 = -1;
+    step.commit_in(world);
+    None
+}
+
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut UnitSpell<'_>) {
+pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64) {
     let owner = step.owner;
     let target = step.links.mTargetUnit as u64;
-    let complex = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |unit| {
-        let live = unit.world.units_mut().get_mut(unit.key?)?;
-        if live.unit.mHitPoints <= 0 {
-            return None;
-        }
-        live.complex.mIsTinted = false;
-        Some(unit.handle)
-    });
-    let Some(complex) = complex else {
-        step.fields.mIntPlaceHolder2 = -1;
-        return;
-    };
     contagion_functor::clear_orders(owner, complex);
     // Clearing the queues can change the class and relink the target part.
     let next = rec::with_world_unit_in(owner, complex, |world, _, unit| {

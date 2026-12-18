@@ -1174,6 +1174,12 @@ pub struct ActiveCasts {
 pub(super) type DisasterStep<'a> = CastStep<'a, &'a ClassSnapshot>;
 pub(super) type UnitSpell<'a> = CastStep<'a, ClassSnapshot>;
 
+#[cfg(not(test))]
+enum StoppingSpell<'a> {
+    Warp { step: UnitSpell<'a>, complex: Option<u64> },
+    Infection(UnitSpell<'a>),
+}
+
 pub(super) struct CastStep<'a, C> {
     pub(super) owner: &'a dyn GameWorld,
     pub(super) class: C,
@@ -1390,7 +1396,7 @@ impl Calamities {
         owner: &dyn GameWorld,
         slot: usize,
         snapshot: OrderSnapshot,
-        unit_spell: Option<UnitSpell<'_>>,
+        unit_spell: Option<StoppingSpell<'_>>,
         sight: Option<super::calamity_orders::SightChange>,
     ) {
         use super::calamity_update::kind;
@@ -1404,14 +1410,19 @@ impl Calamities {
                 _ => {}
             }
             step.commit();
-        } else if let Some(mut step) = unit_spell {
-            if kind == kind::TIME_WARP {
-                super::calamity_warp::stop(&mut step);
-                step.commit();
-                OrderMedia::StopSounds { handle }.emit(owner);
-            } else {
-                super::calamity_disease::stop(&mut step);
-                step.commit();
+        } else if let Some(stop) = unit_spell {
+            match stop {
+                StoppingSpell::Warp { mut step, complex } => {
+                    if let Some(complex) = complex {
+                        super::calamity_warp::stop(&mut step, complex);
+                        step.commit();
+                    }
+                    OrderMedia::StopSounds { handle }.emit(owner);
+                }
+                StoppingSpell::Infection(mut step) => {
+                    super::calamity_disease::stop(&mut step);
+                    step.commit();
+                }
             }
         } else if kind == kind::TELEPORT {
             super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
@@ -1505,7 +1516,13 @@ impl Calamities {
                         if kind == kind::TIME_WARP || INFECTIONS.contains(&kind) {
                             let class =
                                 self.class(ClassKey::Handle(links.mClass as u64)).expect("live unit spell class");
-                            spell = Some(self.unit_spell_in(world, owner, &class, slot));
+                            let mut step = self.unit_spell_in(world, owner, &class, slot);
+                            spell = Some(if kind == kind::TIME_WARP {
+                                let complex = super::calamity_warp::prepare_stop(world, &mut step);
+                                StoppingSpell::Warp { step, complex }
+                            } else {
+                                StoppingSpell::Infection(step)
+                            });
                         } else if kind == kind::LINE_OF_SIGHT {
                             sight =
                                 super::calamity_orders::SightChange::prepare(world, links.mCasterUnit as u64, false);
