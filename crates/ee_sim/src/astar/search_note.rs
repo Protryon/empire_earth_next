@@ -108,9 +108,12 @@ pub(crate) struct CaptureRun {
 
 impl CaptureRun {
     /// A queued pass can retain its borrow only when there is no writer.
-    /// An actual capture starts after the manager publishes the queues.
     pub(super) fn quiet(notes: &Notes) -> Option<Self> {
-        if notes.owner.as_ref().is_some_and(|owner| owner.active()) {
+        Self::without_writer(notes.owner.as_deref())
+    }
+
+    pub(super) fn without_writer(recording: Option<&Recording>) -> Option<Self> {
+        if recording.is_some_and(Recording::active) {
             return None;
         }
         Some(Self { owner: None, data: Vec::new(), storage_hash: FNV_BASIS })

@@ -197,14 +197,24 @@ pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(true).run(owner, None);
+    Phase::placement(true).run(owner, None, None);
 }
 
 /// Deliver swaps to the installed round only. The game path instead reads
 /// the current published manager after each camera notification.
 #[cfg(not(test))]
 pub fn flush_scenario(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId) {
-    Phase::placement(true).run(owner, Some(manager));
+    Phase::placement(true).run(owner, Some(manager), None);
+}
+
+#[cfg(not(test))]
+pub(crate) fn finish_tick(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: Option<crate::ids::ScenarioManagerId>,
+    clock: &crate::units::physics_save::SessionClock,
+    end_ms: u32,
+) -> bool {
+    Phase::placement(true).run(owner, manager, Some((clock, end_ms)))
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -417,7 +427,7 @@ fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item 
 
 #[cfg(not(test))]
 pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(false).run(owner, None);
+    Phase::placement(false).run(owner, None, None);
 }
 
 #[cfg(not(test))]
@@ -425,10 +435,24 @@ pub(crate) fn drain_roster(
     owner: &dyn crate::world::game_hooks::GameWorld,
     walk: crate::units::player_roster::RosterWalk,
 ) {
-    Phase::Roster(walk).run(owner, None);
+    Phase::Roster(walk).run(owner, None, None);
+}
+
+#[cfg(not(test))]
+use crate::units::physics_tick::{PhysicsTick, TickStart};
+
+#[cfg(not(test))]
+type TurnData = std::sync::Arc<ee_data::tables::SimulationData>;
+
+#[cfg(not(test))]
+pub(crate) struct AdmittedTurn {
+    pub(crate) timing: PhysicsTick,
+    pub(crate) data: TurnData,
 }
 
 enum DrainStep {
+    #[cfg(not(test))]
+    Draw(TickStart, TurnData),
     #[cfg(not(test))]
     NotifyRoster,
     #[cfg(not(test))]
@@ -446,6 +470,34 @@ impl From<Option<LastHolder>> for DrainStep {
     }
 }
 
+/// A server installed the round and projectile store before load repairs.
+/// Direct stepping must install them here, including on an idle turn.
+#[cfg(not(test))]
+pub(crate) enum TurnSetup<'a> {
+    Live,
+    Direct(Option<crate::units::game_over::OfflineVictory>),
+    Server(Option<&'a mut f32>),
+}
+
+#[cfg(not(test))]
+impl TurnSetup<'_> {
+    fn prepare(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Live => {}
+            Self::Direct(victory) => {
+                world.bind_offline_round(*victory);
+                world.start_offline_projectiles();
+            }
+            Self::Server(speed) => {
+                // An idle batch can still change the scenario rate.
+                if let (Some(target), Some(value)) = (speed.take(), world.standalone_speed()) {
+                    *target = value;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 enum Phase<'a> {
     Placement {
@@ -458,7 +510,16 @@ enum Phase<'a> {
     Births(Transfers, usize),
     Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
     Swaps(SwapCursor, usize),
-    Tick(Transfers, Option<&'a mut LocalChoice>),
+    Start {
+        session: &'a crate::world::game_hooks::SharedWorld,
+        start_ms: u32,
+        turn: &'a mut Option<AdmittedTurn>,
+        setup: TurnSetup<'a>,
+        choice: Option<&'a mut CivilizationChoice>,
+        resumed: Option<(TickStart, f32, TurnData)>,
+    },
+    Tick(Transfers, Option<CivilizationCheck<'a>>),
+    Civilization(CivilizationCheck<'a>),
 }
 
 #[cfg(not(test))]
@@ -522,14 +583,41 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Tick(pending, local) => {
+                Self::Start { session, start_ms, turn, setup, choice, resumed } => {
+                    let session = *session;
+                    if !std::ptr::eq(session, world.shared.as_ref()) {
+                        return DrainStep::Done;
+                    }
+                    let Some((start, draw, data)) = resumed.take() else {
+                        setup.prepare(world);
+                        // The draw can reenter and install a different table.
+                        return world
+                            .start_physics_tick()
+                            .map_or(DrainStep::Done, |start| DrainStep::Draw(start, world.data().clone()));
+                    };
+                    let Some(timing) = world.consume_physics_tick(start, *start_ms, draw) else {
+                        return DrainStep::Done;
+                    };
+                    **turn = Some(AdmittedTurn { timing, data });
+                    Self::Tick(Transfers::default(), choice.take().map(|choice| CivilizationCheck { session, choice }))
+                }
+                Self::Tick(pending, check) => {
+                    if check.as_ref().is_some_and(|c| !std::ptr::eq(c.session, world.shared.as_ref())) {
+                        return DrainStep::Done;
+                    }
                     if let Some(last) = pending.tick(world) {
                         return DrainStep::Destroy(last);
                     }
-                    // A final holder can run a destructor that changes the seat.
-                    // Sample only after every activation and removal has settled.
-                    if let Some(local) = local {
-                        local.pending = world.player(local.id).is_some_and(needs_civilization);
+                    let Some(check) = check.take() else { return DrainStep::Done };
+                    Self::Civilization(check)
+                }
+                Self::Civilization(check) => {
+                    // Destructors and delivery can change both the clock and seat.
+                    // Resolve the original session only after the last release.
+                    if std::ptr::eq(check.session, world.shared.as_ref()) {
+                        let choice = &mut check.choice;
+                        choice.enabled = world.saved_physics().mCivTimerRuns;
+                        choice.pending = choice.local.and_then(|id| world.player(id)).is_some_and(needs_civilization);
                     }
                     return DrainStep::Done;
                 }
@@ -544,9 +632,37 @@ impl Phase<'_> {
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         installed: Option<crate::ids::ScenarioManagerId>,
-    ) {
+        completion: Option<(&crate::units::physics_save::SessionClock, u32)>,
+    ) -> bool {
+        let mut started = false;
+        let mut drained = false;
         loop {
-            match owner.update(|world| self.advance(world, installed)) {
+            let step = owner.update(|world| {
+                // A callback can retire the round between any two edits.
+                // Never drain a replacement arena or charge it an old tick.
+                if completion.is_some_and(|(clock, _)| !std::ptr::eq(clock, world.shared.clock.as_ref())) {
+                    return DrainStep::Done;
+                }
+                if !drained {
+                    let step = self.advance(world, installed);
+                    if !matches!(step, DrainStep::Done) {
+                        return step;
+                    }
+                    // A delivery can set the start flag. Let it finish before
+                    // consuming the flag, without replaying roster removals.
+                    if completion.is_some() && world.has_outputs() {
+                        drained = true;
+                        return DrainStep::Deliver;
+                    }
+                }
+                started = completion.is_some_and(|(_, end)| world.finish_physics_tick(end));
+                DrainStep::Done
+            });
+            match step {
+                DrainStep::Draw(start, data) => {
+                    let Self::Start { session, resumed, .. } = &mut self else { unreachable!() };
+                    *resumed = Some((start, session.random.generate(), data));
+                }
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
@@ -558,7 +674,7 @@ impl Phase<'_> {
                 DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
                 DrainStep::Destroy(last) => last.finish(owner),
                 DrainStep::Deliver => continue,
-                DrainStep::Done => return,
+                DrainStep::Done => return started,
             }
         }
     }
@@ -566,13 +682,21 @@ impl Phase<'_> {
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Tick(Transfers::default(), None).run(owner, None);
+    Phase::Tick(Transfers::default(), None).run(owner, None, None);
 }
 
 #[cfg(not(test))]
-struct LocalChoice {
-    id: crate::ids::PlayerId,
-    pending: bool,
+struct CivilizationCheck<'a> {
+    session: &'a crate::world::game_hooks::SharedWorld,
+    choice: &'a mut CivilizationChoice,
+}
+
+#[cfg(not(test))]
+#[derive(Default)]
+pub(crate) struct CivilizationChoice {
+    local: Option<crate::ids::PlayerId>,
+    pub(crate) enabled: bool,
+    pub(crate) pending: bool,
 }
 
 #[cfg(not(test))]
@@ -584,12 +708,17 @@ pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
 /// game resolves its viewer after delivering the final activation outputs.
 #[cfg(not(test))]
 pub(crate) fn activate_for_turn(
-    store: &crate::world::game_hooks::WorldStore,
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    session: &crate::world::game_hooks::SharedWorld,
+    start_ms: u32,
     local: Option<crate::ids::PlayerId>,
-) -> bool {
-    let mut choice = local.map(|id| LocalChoice { id, pending: false });
-    Phase::Tick(Transfers::default(), choice.as_mut()).run(store, None);
-    choice.is_some_and(|choice| choice.pending)
+    setup: TurnSetup<'_>,
+) -> Option<(AdmittedTurn, CivilizationChoice)> {
+    let mut choice = CivilizationChoice { local, ..Default::default() };
+    let mut turn = None;
+    Phase::Start { session, start_ms, setup, turn: &mut turn, choice: Some(&mut choice), resumed: None }
+        .run(owner, None, None);
+    Some((turn?, choice))
 }
 
 /// Drain the old references before optionally rebuilding the active set.

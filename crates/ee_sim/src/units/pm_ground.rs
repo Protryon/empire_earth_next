@@ -1175,19 +1175,64 @@ pub(super) fn collapse_pose(
     t
 }
 
-/// `EEPMBuilding::Step2`: a collapsing building tilted (not an airport), jittered within its tile (two draws) and
-/// lowered; a gate's first part also sinks its last linked carrier and its last linked part.
-pub(crate) fn building_step2(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let (t, gate) = c.h.collapse_pose(u.obj, c.t.tick_seconds, c.t.height_epsilon);
-    if let Some([carrier, last]) = c.h.collapse(u.obj, &t, gate) {
-        if carrier != 0 {
-            let part = c.h.view(carrier);
-            building_step2(c, part);
+/// Freeze the tick and current part before the two jitter draws. Draw
+/// observers may reenter movement, so no unit or class borrow escapes.
+pub(super) struct Collapse {
+    unit: u64,
+    original: GeTransformation,
+    unit_type: u32,
+    gate: bool,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    tick: EeUnitsPmTick,
+    pending: Vec<u64>,
+}
+
+pub(super) struct FallenPart {
+    unit: u64,
+    transform: GeTransformation,
+    gate: bool,
+    tick: EeUnitsPmTick,
+    pending: Vec<u64>,
+}
+
+impl Collapse {
+    pub(super) fn begin(step: crate::units::step::UnitStep<'_>) -> Self {
+        Self::read(step.world, step.handle, EeUnitsPmTick::from_world(step.world), Vec::new())
+    }
+
+    fn read(world: &crate::World, unit: u64, tick: EeUnitsPmTick, pending: Vec<u64>) -> Self {
+        let row = world.units().get_by_handle(unit);
+        let class = row.and_then(|u| world.class(u.unit.mUnitClass?));
+        Self {
+            unit,
+            original: row.map(|u| u.physical_model.location).unwrap_or_default(),
+            unit_type: class.map_or(0, |c| c.fields.mUnitType),
+            gate: class.is_some_and(|c| c.fields.mCategory == CATEGORY_GATE),
+            random: world.shared.random.clone(),
+            tick,
+            pending,
         }
-        if last != 0 {
-            let part = c.h.view(last);
-            building_step2(c, part);
+    }
+
+    pub(super) fn draw(self) -> FallenPart {
+        let transform =
+            collapse_pose(self.original, self.unit_type, self.tick.tick_seconds, self.tick.height_epsilon, || {
+                self.random.generate()
+            });
+        FallenPart { unit: self.unit, transform, gate: self.gate, tick: self.tick, pending: self.pending }
+    }
+}
+
+impl FallenPart {
+    pub(super) fn commit(mut self, world: &mut crate::World) -> Option<Collapse> {
+        let step = crate::units::step::UnitStep::for_tick(world, self.unit);
+        if let Some(parts) = step.collapse(&self.transform, self.gate) {
+            // The carrier falls first. Capture the last part's pose only
+            // after the carrier and any of its descendants have finished.
+            self.pending.extend(parts.into_iter().rev().filter(|&part| part != 0));
         }
+        let next = self.pending.pop()?;
+        Some(Collapse::read(world, next, self.tick, self.pending))
     }
 }
 

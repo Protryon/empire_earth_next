@@ -33,12 +33,13 @@ const CAT_PROJECTILE: u64 = 9;
 struct Retreat {
     me: CpHandle,
     tile: [i32; 2],
-    time: u32,
+    published_time: Option<u32>,
 }
 impl PlayerMutation for Retreat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        self.me.report_danger(world, self.tile, self.time, DANGER_RANGE);
+        let time = self.published_time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+        self.me.report_danger(world, self.tile, time, DANGER_RANGE);
     }
 }
 
@@ -90,16 +91,19 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
     type Output = Option<Response<'t>>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { g, citizen, attacker, militia } = self;
+        let settings = g.session.switches_for(world.data().clone());
+        let militia = settings.militia_on(u64::from(g.id())) && militia;
         let foe = g.player_in(world, u64::from(attacker))?;
         let citizen = UnitView::of_handle_in(g.t, world, citizen)?;
         if militia {
             let mut enemies = Scan::new(g.t, &foe);
-            if world.reflexes.too_soon(g.id(), true, g.game_time(), MILITIA_MS) {
+            let now = g.game_time_in(world);
+            if world.reflexes.too_soon(g.id(), true, now, MILITIA_MS) {
                 return None;
             }
             return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
         }
-        if !g.human_controller(&foe) && !experiment(&g.session, g.id(), c"flee") {
+        if !g.human_controller(&foe) && !settings.experiment(u64::from(g.id()), "flee") {
             return None;
         }
         let (cx, cy) = xy(&citizen);
@@ -132,7 +136,8 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
                 return None;
             }
         }
-        if !g.me_ptr.report_danger(world, [cx, cy], g.game_time(), DANGER_RANGE) {
+        let now = g.game_time_in(world);
+        if !g.me_ptr.report_danger(world, [cx, cy], now, DANGER_RANGE) {
             return None;
         }
         let attacker = citizen.complex_unit_in(world)?.complex_fields().mLastAttacker?;
@@ -241,7 +246,7 @@ fn militia_in<'t>(
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
     let mut defending = Scan::new(g.t, &g.me);
     let mut tower = None;
-    let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
+    let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(u64::from(g.id()));
     let (fight, home) = (attacking, &mut defending)
         .read_in(world, |world, (enemies, own)| {
             for u in enemies {
@@ -414,7 +419,7 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
             }
         }
         if !citizens.is_empty() {
-            cp.notify(Retreat { me, tile: [x, y], time: g.game_time() });
+            cp.notify(Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) });
         }
     }
     if trace_on(&g.session) {
@@ -451,8 +456,7 @@ pub(crate) fn ee_ai_next_note_danger(
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
-    let mobilize = g.session.switches().militia_on(u64::from(g.id())) && militia_enabled;
-    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: mobilize }) {
+    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: militia_enabled }) {
         None => return,
         Some(Response::Militia(plan)) => return militia(cp, &g, plan),
         Some(Response::Defend { raider, near }) => (raider, near),
@@ -564,7 +568,7 @@ pub(crate) fn ee_ai_next_naval_flee(
         count += 1;
     }
     if count > 0 {
-        cp.notify(Retreat { me, tile: [x, y], time: g.game_time() });
+        cp.notify(Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) });
     }
     trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
 }

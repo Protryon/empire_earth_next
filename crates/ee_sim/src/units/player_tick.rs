@@ -50,7 +50,7 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 enum TimerAction {
     Apply { key: u32, improvement: u32 },
     Advance(u32),
-    Refresh { owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>, unit: crate::ids::UnitId, heal: i32 },
+    Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
 enum Resume {
@@ -158,8 +158,8 @@ fn heal_units(
             let max = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints);
             let value = points.wrapping_add(heal).min(max);
             let handle = u.as_handle();
-            if let Some(owner) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
-                return Some(TimerAction::Refresh { owner, unit: id, heal });
+            if let Some(notice) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
+                return Some(TimerAction::Refresh { notice, unit: id, heal });
             }
         }
     }
@@ -442,8 +442,8 @@ impl PlayerTick {
                             super::player::refs_of(owner, player).is_some_and(|refs| refs.economy(|e| e.advance(key)));
                         Resume::Advanced { key, remove }
                     }
-                    TimerAction::Refresh { owner, unit, heal } => {
-                        super::host_fwd::post_424(&owner);
+                    TimerAction::Refresh { notice, unit, heal } => {
+                        notice.deliver();
                         Resume::Refreshed { unit, heal }
                     }
                 },
@@ -458,6 +458,7 @@ pub use sweep::{UnitPhase, UnitUpdates};
 #[cfg(not(test))]
 mod sweep {
     use super::{PlayerAction, PlayerResume, PlayerSweep, PlayerTick};
+    use crate::app::capture::Recording;
     use crate::units::{
         ai, notes,
         tick::{UnitSweep, UnitTurn},
@@ -465,23 +466,8 @@ mod sweep {
         update::Read,
         update_steps::{ClassAction, Sequence},
     };
-    use crate::world::game_hooks::{GameWorld, SharedWorld};
+    use crate::world::game_hooks::GameWorld;
     use std::ops::ControlFlow;
-    use std::sync::Arc;
-
-    impl PlayerTick {
-        /// Only the player count is fixed at entry. Unit count freezes when
-        /// the last player callback finishes, before the first unit is resolved.
-        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>) -> UnitUpdates<'_> {
-            UnitUpdates {
-                players: PlayerSweep::new(self, roster),
-                units: UnitSweep::default(),
-                session: None,
-                trace: None,
-                work: Some(Work::Begin),
-            }
-        }
-    }
 
     struct ActiveAi {
         id: u32,
@@ -500,7 +486,7 @@ mod sweep {
 
     enum Work {
         Begin,
-        Player(u64, PlayerAction),
+        Player(PlayerTick, u64, PlayerAction),
         Unit(u32, u64, UnitTurn),
         Effect(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
@@ -515,9 +501,10 @@ mod sweep {
     }
 
     pub struct UnitUpdates<'a> {
-        players: PlayerSweep<'a>,
+        roster: Option<crate::world::WorldView<'a>>,
+        players: Option<PlayerSweep<'a>>,
         units: UnitSweep,
-        session: Option<Arc<SharedWorld>>,
+        recording: &'a Recording,
         trace: Option<ee_base::random::UnitTrace>,
         work: Option<Work>,
     }
@@ -533,14 +520,19 @@ mod sweep {
     impl UnitPhase<'_, '_> {
         pub fn prepare(self, world: &mut crate::World) {
             let sweep = self.sweep;
-            if sweep.session.is_none() {
+            assert!(std::ptr::eq(sweep.recording, world.shared.recording.as_ref()), "foreign unit recording");
+            if matches!(self.resume, Resume::Player(PlayerResume::Start)) {
                 sweep.trace = world.shared.random.trace_units();
-                sweep.session = Some(world.shared.clone());
             }
             match self.resume {
                 Resume::Player(state) => {
-                    if let Some((player, action)) = sweep.players.advance(world, state) {
-                        sweep.work = Some(Work::Player(player, action));
+                    // Sample timing and the roster in the first edit, after any
+                    // shift notification. Keep both through later player callbacks.
+                    let players = sweep.players.get_or_insert_with(|| {
+                        PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take())
+                    });
+                    if let Some((player, action)) = players.advance(world, state) {
+                        sweep.work = Some(Work::Player(players.tick, player, action));
                         return;
                     }
                 }
@@ -573,8 +565,8 @@ mod sweep {
     }
 
     impl<'a> UnitUpdates<'a> {
-        fn shared(&self) -> &SharedWorld {
-            self.session.as_deref().expect("unit sweep started")
+        pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
+            Self { roster, players: None, units: UnitSweep::default(), recording, trace: None, work: Some(Work::Begin) }
         }
 
         /// Release the arena before every callback, including between a
@@ -582,7 +574,7 @@ mod sweep {
         pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
                 Work::Begin => Resume::Player(PlayerResume::Start),
-                Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
+                Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action)),
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
                         trace.set_unit(if unit == 0 { 0 } else { id });
@@ -613,14 +605,15 @@ mod sweep {
         }
 
         fn commit_unit(&self, id: u32) -> Option<Resume> {
-            notes::ee_units_note_update_commit(id, &self.shared().recording);
+            notes::ee_units_note_update_commit(id, self.recording);
             (!self.units.finished()).then_some(Resume::NextUnit)
         }
 
-        pub fn finish(mut self) -> Result<(), crate::app::capture::Divergence> {
+        /// Sample the admitted tick after the final unit callback. A staged
+        /// session may have saved ticks even before publishing its clock.
+        pub fn finish(mut self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
             drop(self.trace.take());
-            let shared = self.shared();
-            notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
+            notes::ee_units_note_step_commit(ticks, self.recording)
         }
     }
 }

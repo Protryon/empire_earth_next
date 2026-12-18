@@ -116,6 +116,7 @@ impl EeGfxEffect3DOp {
 /// What the effects read of their graphic effect and the tick, gathered by the C++ for each call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGraphicFacts {
+    pub icon: ee_sim::world::effect_store::IconFrame,
     pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
     /// `mSize`
     pub size: f32,

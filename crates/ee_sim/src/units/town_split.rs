@@ -204,6 +204,21 @@ impl<'w> TownRepair<'w> {
     }
 }
 
+/// During native setup the continent manager is still private. File its
+/// player areas only once, with the serials from the enclosing CMRG block.
+pub(super) fn stage_native(world: &mut crate::World, owner: u64, towns: &[SavedTown]) -> Result<(), &'static str> {
+    let mut repair = TownRepair::new(world, owner);
+    let player = repair.world.player_by_handle(owner).ok_or("missing native town owner")?.raw_id();
+    for town in towns {
+        if !repair.stage(player, town) {
+            repair.discard();
+            return Err("invalid native town area");
+        }
+    }
+    slots_mut(repair.world, owner).append(&mut repair.made);
+    Ok(())
+}
+
 impl TownHost for TownRepair<'_> {
     fn occupied(&mut self, _: u32) -> Vec<usize> {
         slots(self.world, self.player).iter().enumerate().filter_map(|(i, &h)| (h != 0).then_some(i)).collect()

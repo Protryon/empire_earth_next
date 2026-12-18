@@ -136,7 +136,10 @@ mod tests {
             assert_eq!(world.shared.random.seed(), expected.seed);
             assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, 0);
         }
-        world.shared.clock.update(|p| p.mGameTime = i32::MAX);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: i32::MAX,
+            ..world.shared.clock.saved()
+        });
         world.shared.clock.publish();
         assert!(tree.created(&mut world, created).is_none());
         let renewal = i32::MAX.wrapping_add(expected.generate_int(125_000, 275_000));
@@ -147,17 +150,23 @@ mod tests {
     #[test]
     fn staged_time_is_hidden_and_standalone_renewal_resamples_after_spawn() {
         let (mut world, forest, unit) = fixture();
-        world.shared.clock.update(|p| p.mGameTime = 50);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 50,
+            ..world.shared.clock.saved()
+        });
         cm_io::set_forest_next_renewal_in(&mut world, forest, 50);
         assert!(Regrowth::begin(&mut world, unit, 0).is_none());
         assert_eq!(world.shared.random.seed(), 1);
-        world.shared.clock.set_standalone_rate(20, 1.);
+        world.set_standalone_rate(20, 1.);
         let first = Regrowth::begin(&mut world, unit, 0).unwrap();
         let second = first.created(&mut world, 0).unwrap();
         let third = second.created(&mut world, 0).unwrap();
         // Creation can consume a draw and advance the simulation before returning.
         world.shared.random.generate();
-        world.shared.clock.update(|p| p.mGameTime = 17_123);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 17_123,
+            ..world.shared.clock.saved()
+        });
         let mut expected = URandom::new(world.shared.random.seed());
         let renewal = 17_123 + expected.generate_int(125_000, 275_000);
         assert!(third.created(&mut world, 0).is_none());

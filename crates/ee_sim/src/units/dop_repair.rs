@@ -113,7 +113,9 @@ impl RecordUpdate for AfterGoals {
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         super::dop_records::RestorePatrol(self.status).apply(world, unit);
         let missing_transport = links::Parts.apply(world, unit);
-        RepairResearch.apply(world, unit);
+        if let Some(key) = world.units().id_of_handle(unit) {
+            repair_research_in(world, key);
+        }
         links::Resource::Gathered.apply(world, unit);
         let references = links::References { allow_ghosts: self.allow_ghosts }.apply(world, unit);
         (missing_transport, references)
@@ -122,51 +124,47 @@ impl RecordUpdate for AfterGoals {
 
 /// The current task, its class and the queue refer to one player's
 /// technology tree. No media or action callback runs until repair ends.
-struct RepairResearch;
-
-impl RecordUpdate for RepairResearch {
-    type Output = ();
-
-    fn apply(self, world: &mut crate::World, unit: u64) {
-        use super::tech_cases::repair_technology;
-        let Some(key) = world.units().id_of_handle(unit) else { return };
-        let Some(record) = world.units_mut().get_mut(key) else { return };
-        let current = record.complex.mCurrentResearch;
-        let class = record.unit.mUnitClass;
-        let queue = std::mem::take(&mut record.complex.mBuildQueue);
-        let building = class
-            .and_then(|id| world.class(id))
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
-        let clear =
-            current == TECH_NONE || (current < TECH_LIMIT && !repair_technology(world, unit, current, building));
-        let queue = repair_build_queue(queue, |tech| repair_technology(world, unit, tech, true));
-        let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
-        if clear {
-            record.complex.mCurrentResearch = TECH_NONE;
-            record.complex.mProductionTime = 0;
-        }
-        record.complex.mBuildQueue = queue;
+pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
+    use super::tech_cases::repair_technology;
+    let Some(record) = world.units_mut().get_mut(key) else { return };
+    let current = record.complex.mCurrentResearch;
+    let class = record.unit.mUnitClass;
+    let owner = record.rts.mPlayer;
+    let queue = std::mem::take(&mut record.complex.mBuildQueue);
+    let player = owner.map_or(0, |id| world.player_handle(id));
+    let building = class
+        .and_then(|id| world.class(id))
+        .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+    // Special production actions at and above TECH_LIMIT can be current,
+    // but the pending build queue contains only technology orders.
+    let clear = current == TECH_NONE || (current < TECH_LIMIT && !repair_technology(world, player, current, building));
+    let queue = repair_build_queue(queue, |tech| repair_technology(world, player, tech, true));
+    let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
+    if clear {
+        record.complex.mCurrentResearch = TECH_NONE;
+        record.complex.mProductionTime = 0;
     }
+    record.complex.mBuildQueue = queue;
 }
 
 #[test]
 fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
-    fn setup() -> (crate::World, u64) {
+    fn setup() -> (crate::World, UnitId) {
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
         unit.complex.mCurrentResearch = 42;
         unit.complex.mProductionTime = 44;
         unit.complex.mBuildQueue.push(super::cu_records::production_entry(42, 0));
-        let (_, handle) = world.units_mut().insert(unit, true);
-        (world, handle)
+        let (key, _) = world.units_mut().insert(unit, true);
+        (world, key)
     }
     let (mut first, unit) = setup();
     let (second, other) = setup();
-    RepairResearch.apply(&mut first, unit);
-    let repaired = &first.units().get_by_handle(unit).unwrap().complex;
+    repair_research_in(&mut first, unit);
+    let repaired = &first.units().get(unit).unwrap().complex;
     assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (TECH_NONE, 0));
     assert!(repaired.mBuildQueue.is_empty());
-    let retained = &second.units().get_by_handle(other).unwrap().complex;
+    let retained = &second.units().get(other).unwrap().complex;
     assert_eq!((retained.mCurrentResearch, retained.mProductionTime), (42, 44));
     assert_eq!(retained.mBuildQueue.len(), 1);
 }
@@ -188,6 +186,19 @@ fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Op
     (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
 }
 
+#[cfg(not(test))]
+pub(super) fn restored_behavior(
+    world: &crate::World,
+    unit: &Unit,
+    class: Option<&crate::world::UnitClass>,
+    (major, minor): (u32, u32),
+) -> Option<BehaviorId> {
+    let index = unit.pending_load_refs().map_or(0, |p| p.behavior);
+    behavior(Version { major, minor }, index, unit.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+        crate::world::unit_fields::behavior_id_from_index(world, i)
+    })
+}
+
 fn behavior(
     version: Version,
     index: u32,
@@ -207,7 +218,7 @@ fn behavior(
 /// resulting record only after the dispatch returns. None of these link
 /// fixes invokes media, goal destruction, or unit callbacks.
 #[derive(Clone, Copy)]
-struct Repaired {
+pub(super) struct Repaired {
     goal: u64,
     version: Version,
     classed: bool,
@@ -225,6 +236,11 @@ enum FollowUp {
 }
 
 impl Repaired {
+    /// The native staging pass requires a class and rejects failed repairs.
+    pub(super) fn native(goal: u64, (major, minor): (u32, u32), primary: bool) -> Self {
+        Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
+    }
+
     fn follow_up(self, kind: u8) -> FollowUp {
         if self.success && kind == Goal::kGoalAttackUnit as u8 && self.version.major == 0 && self.version.minor < 0xe0 {
             FollowUp::RestoreAttacker
@@ -463,7 +479,7 @@ impl RepairTail {
 
 #[cfg(not(test))]
 pub(crate) mod game;
-mod links;
+pub(super) mod links;
 #[cfg(test)]
 #[path = "dop_repair_tests.rs"]
 mod tests;

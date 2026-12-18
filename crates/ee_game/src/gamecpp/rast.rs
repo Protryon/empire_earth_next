@@ -158,6 +158,11 @@ impl Rast {
     pub(crate) fn show_scene(self) -> i32 {
         self.with_dx7_base(|d, base, gx| d.show_scene(gx, base, self.screen))
     }
+    /// `ShowScene` on the GX of a caller that holds the graphics system.
+    #[cfg(not(test))]
+    pub(crate) fn show_scene_on(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.show_scene(gx, base, self.screen)))
+    }
     /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
     pub(crate) fn begin_scene(self) -> i32 {
@@ -225,6 +230,11 @@ impl Rast {
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
         self.with_dx7(|d, gx| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
+    }
+    /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
+    #[cfg(not(test))]
+    pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
+        borrow_for_call(self.dx7, |d| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
@@ -319,17 +329,11 @@ pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraT
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
-pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
-    // SAFETY: a live texture of the game's, not borrowed elsewhere during the calls
-    let texture = unsafe { cppobj::TextureShell::from_handle(texture) }.expect("a texture").get();
+pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
+    let texture = texture.get();
     for &setting in settings {
         texture.set_stage(setting);
     }
-}
-
-/// `texture->Reference()`.
-pub(crate) fn tex_reference(texture: usize) {
-    super::reference_counted(texture);
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

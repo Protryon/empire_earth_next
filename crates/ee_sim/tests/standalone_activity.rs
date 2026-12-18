@@ -529,7 +529,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 }
             }
             w.install_map(map);
-            w.shared.clock.set_standalone_rate(3, 1.5);
+            w.set_standalone_rate(3, 1.5);
         });
         route::install(&store, false);
         update_active_units(&store);

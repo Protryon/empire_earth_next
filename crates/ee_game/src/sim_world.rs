@@ -474,8 +474,6 @@ impl WorldScope {
 
     /// Borrow published records during a synchronous physics callback.
     /// The caller already owns the simulation thread or a game lock.
-    /// In particular StopAndReset updates timing before the writer enters
-    /// the gate, while the UI may be waiting for that acknowledgement.
     /// Never reacquire the gate here. Arena accesses still require their
     /// normal guards and this scope cannot escape the callback.
     #[track_caller]
@@ -490,7 +488,6 @@ impl WorldScope {
         let (token, owner) = if let Some(owner) = installed_cell() {
             let records = owner.publication();
             let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
-                // StopAndReset may need game speed before entering the writer.
                 // Only the publication is available until the gate is held.
                 WorldRead::records_only(&records)
             } else {
@@ -647,7 +644,16 @@ impl WorldCell {
     }
 
     fn dispatch_outputs(&self, batch: PendingOutputs) {
+        #[cfg(not(test))]
+        use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
         use ee_sim::world::outputs::Output;
+        #[cfg(not(test))]
+        let effect_world = || {
+            // Effect setup may re-enter the game. Keep this cell even
+            // when another session has a matching unit ID.
+            self.check_access(Location::caller());
+            ee_sim::world::WorldRead::from_store(&self.world, &self.publication())
+        };
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
@@ -656,16 +662,13 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
-                    use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
-                    // A renderer setup may re-enter the game. Use this cell even
-                    // when another session has a matching unit ID.
-                    self.check_access(Location::caller());
-                    let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
-                    RenderEffects::create(
-                        EffectScope { world: &world, session: self.shared.effect_resources() },
-                        &request,
-                        reserved,
-                    );
+                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    RenderEffects::create(token, &request, reserved);
+                }
+                #[cfg(not(test))]
+                Output::AreaIcon(icon) => {
+                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    RenderEffects::create_icon(token, icon);
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
@@ -679,7 +682,7 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
-                    use ee_render::gfx::{effect_state::EE_GFX_EFFECT_KIND_DAMAGED, sim_effects::RenderEffects};
+                    use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
                     match RenderEffects::kind(handle) {
                         Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
                             RenderEffects::finish_damaged(handle);
@@ -693,7 +696,11 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
-                Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::Effect { .. }
+                | Output::AreaIcon(_)
+                | Output::FinishFire(_)
+                | Output::DestroyEffect(_)
+                | Output::PlayerAlert(_) => {}
                 Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
                 Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
                 Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
@@ -1072,25 +1079,6 @@ mod tests {
         assert_eq!(held_depths(), (0, 0));
         WorldScope::with_current(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
-    }
-
-    #[test]
-    fn worker_rate_is_visible_while_ui_holds_the_frame_writer() {
-        let clock = Arc::new(ee_sim::units::physics_save::SessionClock::default());
-        let worker = clock.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let ui = WorldScope::write_if(true);
-        let handle = std::thread::spawn(move || {
-            crate::rts::physics::apply_timing(&worker, 16, 1.5);
-            tx.send(()).unwrap();
-        });
-        let ack = rx.recv_timeout(std::time::Duration::from_secs(5));
-        let saved = clock.saved();
-        drop(ui);
-        handle.join().unwrap();
-        ack.expect("timer input must not wait on the UI writer");
-        assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
-        assert_eq!(saved.mTickTime, 93.75);
     }
 
     #[test]

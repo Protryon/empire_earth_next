@@ -67,14 +67,13 @@ impl CaptureWorld for Game<'_> {
         sm_capture::CaptureScene {
             manager: self.scene.manager().map_or(0, |id| id.to_raw()),
             cinematic: self.scene.cinematic(),
-            players: self.scene.players(),
         }
     }
     fn player(&mut self, index: usize) -> u64 {
         self.scene.player(index).unwrap_or(0)
     }
-    fn clock(&mut self, weather: bool) -> sm_capture::CaptureClock {
-        super::world_views::capture_clock(self.scene, weather)
+    fn player_count(&mut self) -> usize {
+        self.scene.players()
     }
     fn commit_effect(&mut self, mut record: crate::app::capture_record::Record) {
         use crate::world::{game_hooks::Access, outputs::Output};

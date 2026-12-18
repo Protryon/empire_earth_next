@@ -1086,7 +1086,7 @@ fn headerless_wall_reads_the_diagonal_slope_from_the_installed_mesh() {
     let handle = world.install_map(map);
     let tiles = [[15, 15], [16, 16], [17, 17]];
     assert_eq!(crate::units::uu_cases::View(&world).map_handle(), 0);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut reader = crate::units::uu_cases::View(&world);
     let map = reader.map_handle();
     assert_eq!(map, handle);

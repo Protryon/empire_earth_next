@@ -254,6 +254,10 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
         match action {
             EffectAction::UpdateGoals => h.goals_update(),
             EffectAction::Release(effect) => h.release(effect),
+            EffectAction::AreaIcon(effect) => {
+                // Presentation cannot extend or shorten this lifetime.
+                h.step(effect, update.step_icon(owner));
+            }
             EffectAction::Step(effect, time) => {
                 let finished = (h.step(effect, time) == REMOVE).then(|| h.handle(effect));
                 update.finish_step(owner, finished);

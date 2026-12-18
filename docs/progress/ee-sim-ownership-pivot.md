@@ -91,6 +91,7 @@ Use the same target and compiler for both committed revisions.
 ```sh
 mkdir -p build
 python3 -I tools/port/sim_owner_calls.py HEAD > build/owner-calls.txt
+python3 -I tools/port/sim_owner_calls.py HEAD --boundaries > build/owner-boundaries.txt
 python3 -I tools/port/unsafe_census.py --world-sites ee_sim
 python3 -I tools/port/sim_globals.py
 ```
@@ -274,6 +275,29 @@ other two uses of each are in the owner and store implementations.
 The connected owner also has one `commit_at` to detach ordered output.
 Neither the view nor the standalone driver is a borrowed simulation
 phase. Keep both visible until the driver can supply all required data.
+
+### Clock and command boundaries on 2026-12-17
+
+Use the probe from the measured revision when a helper has changed names.
+The timer helper is private. The probe resolves all five callers and the
+separate direct edit in that helper. Each row counts source sites once.
+
+| Production calls | `1913c15af5` | `c18333627b` |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 188 | 183 |
+| SessionClock::saved | 8 | 6 |
+| SessionClock::snapshot / standalone_daylight | 1 / 1 | 1 / 1 |
+| TickDriver::timer | 5 | 5 |
+| WorldStore::inspect / update | 5 / 8 | 5 / 8 |
+| WorldStore::read_at / write_at / commit_at | 3 / 3 / 1 | 4 / 4 / 1 |
+
+The two extra low-level calls handle [script commands](ee-sim-lua-ownership.md).
+A Rust command holds its originating store only until returning to Lua.
+It can borrow the gameplay RNG without permission to start another tick.
+Count both access branches until the command runs on borrowed state.
+The two retired clock reads move civilization admission into activation
+and compare saved area timers before installing any state. The remaining
+saved reads are the effect observer and five tick driver samples.
 
 ### Checking changes to shared traits
 

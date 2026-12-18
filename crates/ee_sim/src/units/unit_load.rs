@@ -159,6 +159,10 @@ impl RecordUpdate for TakeSavedQueue {
 }
 
 pub(super) trait Loader: Restore {
+    /// Slice-backed imports can reject an impossible length before resizing.
+    fn check_turret_count(&mut self, _count: i64) -> bool {
+        true
+    }
     fn link(&mut self, link: Link, id: u32) {
         self.edit(UnitEdit::SavedLink(link, id));
     }
@@ -310,7 +314,6 @@ pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
 
 /// The saved fraction occupies the hit-point word until FinishLoad. A
 /// truncated float still replaces that word with the bytes read so far.
-#[cfg(test)]
 pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &mut EeUnitsUnitFields) -> i32 {
     chain!(rts_load(host, rts), unit_load_rest(host, unit))
 }
@@ -559,9 +562,12 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
 
 /// The action callback has finished. Turret angles, movement and timers
 /// now come from one uninterrupted section of the primitive stream.
-fn load_motion(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields) -> i32 {
+fn load_motion(rd: &mut R<'_, impl Loader>, cx: &mut EeUnitsComplexUnitFields) -> i32 {
     // thePartsResult and theCount
     let (parts, count) = rd.long(0);
+    if parts == 0 && !rd.host.check_turret_count(count) {
+        return 1;
+    }
     let parts = chain!(parts, load_turrets(rd.host, cx, count));
     if parts != 0 {
         return parts;
@@ -663,16 +669,16 @@ fn load_effects(host: &mut impl SaveIo, cx: &mut impl RecordAccess<EeUnitsComple
 /// A failed read still installs each field the decoder attempted. The first
 /// operation that can reenter the simulation is starting the resolved action.
 pub(super) struct SavedPose {
-    scale: f32,
+    pub(super) scale: f32,
     frame: u32,
     collision: Option<[i32; 2]>,
-    launcher: Option<u32>,
+    pub(super) launcher: Option<u32>,
     links: [Option<u32>; 5],
-    action: Option<u32>,
+    pub(super) action: Option<u32>,
 }
 
 impl SavedPose {
-    fn install(&self, unit: &mut Unit) {
+    pub(super) fn install(&self, unit: &mut Unit) {
         unit.physical_model.frame = self.frame;
         if let Some([x, y]) = self.collision {
             unit.complex.mCollisionTile.mX = x;

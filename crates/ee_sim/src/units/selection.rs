@@ -465,9 +465,19 @@ impl Speaker {
 }
 
 /// Draw exactly once for each nonempty group, even during the acknowledgement delay.
-pub(super) fn acknowledge_group(h: &mut impl SelectionHost, player: u64, group: u64) {
-    let (count, random) = h.inspect(|world, _| (go::len(world, group as G), world.shared.random.clone()));
+pub(super) fn acknowledge_group(
+    h: &mut impl SelectionHost,
+    player: u64,
+    group: u64,
+    installed: Option<&ee_base::random::RandomStream>,
+) {
+    let (count, pinned) = h.inspect(|world, _| {
+        let count = go::len(world, group as G);
+        let pinned = (count != 0 && installed.is_none()).then(|| world.shared.random.clone());
+        (count, pinned)
+    });
     if count != 0 {
+        let random = installed.or(pinned.as_deref()).expect("acknowledgement stream");
         let index = random.generate_int(0, (count - 1) as i32) as usize;
         Speaker::Member { group, index }.play(h, player);
     }
@@ -591,7 +601,7 @@ impl MemberUpgrade {
 
 pub(super) enum UpgradeAction {
     Media(crate::ids::StatsHandle, [(super::upgrade_media::MediaSlot, usize); 7]),
-    Panel(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Panel(crate::world::ui_posts::IconRefresh),
     AreaEffects(super::cu_world::EffectWork),
 }
 
@@ -674,7 +684,7 @@ impl UpgradeAction {
                     super::upgrade_media::game::set_slot(owner, handle, slot, value as u64);
                 }
             }
-            UpgradeAction::Panel(panel) => super::host_fwd::post_424(&panel),
+            UpgradeAction::Panel(panel) => panel.deliver(),
             UpgradeAction::AreaEffects(work) => work.deliver(owner),
         }
     }
@@ -745,10 +755,16 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
     let mut refresh =
         UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
+    let ui = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
+    world.shared.ui.register(&ui);
     let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {
         panic!("the selected unit posts its changed health before flight adjustment");
     };
-    assert!(std::sync::Arc::ptr_eq(&panel, &world.shared));
+    let replacement = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
+    world.shared.ui.register(&replacement);
+    panel.deliver();
+    assert!(ui.icon_bar_once());
+    assert!(!replacement.icon_bar_once());
     let unit = world.units_mut().get_mut(first).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;

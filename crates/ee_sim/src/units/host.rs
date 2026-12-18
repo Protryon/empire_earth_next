@@ -331,8 +331,8 @@ pub trait Host {
     fn work_farm(&mut self, farm: u32, unit: u32);
     /// `unit->SetGoal(goal, false, 0)`: the unit takes the goal
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle);
-    /// `EEActiveGroup::Finish`
-    fn group_finish(&mut self, group: HostRef);
+    /// Queue the group before retiring its goal and publishing completion.
+    fn finish_pending_group(&mut self, player: HostRef, group: HostRef);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
@@ -522,10 +522,6 @@ pub mod game {
         pub(in crate::units) fn sender(&self, player: HostRef) -> (u32, HostRef) {
             crate::units::player::ee_units_player_refs(self.owner, player.0).read(CommandSender)
         }
-        fn live_pair(&self, actor: u32, target: u32) -> (u64, u64) {
-            UnitQueries::order(actor).inspect_target_for(self.owner, |order| (order.handle, order.target(target)))
-        }
-
         fn view_of<R>(&self, id: u32, f: impl FnOnce(&crate::World, &crate::world::UnitView) -> R) -> Option<R> {
             if id == EE_UNIT_ID_NONE {
                 return None;
@@ -594,10 +590,12 @@ pub mod game {
             goal_from_u64(finish(self.owner, prepared))
         }
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
-            let random = GameGroups::for_owner(self.owner).inspect(|world, _| {
+            let installed = self.owner.gameplay_random();
+            let pinned = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
-                request.needs_draw(out).then(|| world.shared.random.clone())
+                (request.needs_draw(out) && installed.is_none()).then(|| world.shared.random.clone())
             });
+            let random = installed.or(pinned.as_deref());
             request.finish(self, out, |_, len| random.expect("group draw").generate_int(0, len as i32 - 1) as usize)
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
@@ -654,6 +652,7 @@ pub mod game {
                 &mut GameGroups::for_owner(self.owner),
                 player.0 as u64,
                 group.0 as u64,
+                self.owner.gameplay_random(),
             );
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
@@ -848,16 +847,11 @@ pub mod game {
             })
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            let (unit, target) = self.live_pair(unit, target);
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
-            )
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }.append(self.owner);
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            crate::units::cu_cargo::RepairOrder::Build { unit, target }
-                .issue(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }
+                .repair(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action)
@@ -890,17 +884,14 @@ pub mod game {
             );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
-            let (farm, unit) = self.live_pair(farm, unit);
-            // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
-            // SAFETY: registered units are live
             crate::units::uu_body::work_farm(&mut crate::units::uu_body::game::Game::for_owner(self.owner), farm, unit);
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
             crate::units::goals::set_order_goal(self.owner, unit, goal.as_ptr() as usize as u64);
         }
-        fn group_finish(&mut self, group: HostRef) {
-            go::finish(&mut GameGroups::for_owner(self.owner), grp(group))
+        fn finish_pending_group(&mut self, player: HostRef, group: HostRef) {
+            GameGroups::for_owner(self.owner).end_order(group.0 as u64, go::OrderEnd::FinishPending(player.0 as u64));
         }
         fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
             let (class, class_enum, all) =
@@ -1148,19 +1139,12 @@ pub mod game {
             .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            let (handle, recording) = UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
-                let recording = &order.world.shared.recording;
-                (order.handle, recording.active().then(|| recording.clone()))
-            });
-            if let Some(record) = crate::units::cu_more::queue_research(
+            crate::units::cu_cargo::queue_order(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                handle,
+                unit,
                 technology,
                 front,
-                recording,
-            ) {
-                record.commit();
-            }
+            );
         }
         fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
             crate::units::player::ee_units_player_refs(self.owner, sender.0).read(request)
@@ -1743,7 +1727,8 @@ pub(crate) mod tests {
             self.goal_release(goal);
             self.calls.push(Call::UnitSetGoal(unit, kind));
         }
-        fn group_finish(&mut self, group: HostRef) {
+        fn finish_pending_group(&mut self, player: HostRef, group: HostRef) {
+            self.pending_push(player, group);
             self.calls.push(Call::Finish(group));
         }
         fn calamity_of(&mut self, _player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {

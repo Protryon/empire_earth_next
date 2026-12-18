@@ -1,10 +1,11 @@
-//! Between-tick land routing. The caller restores the same map, unit roster,
+//! Between-tick land and surface ship routing. The caller restores the same map, unit roster,
 //! transforms and simulation clock first. Preserve the actual open/closed
 //! frontier rather than rerunning searches against potentially moved units.
-use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, SavedSearch};
+use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedSearch};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::ids::UnitId;
+use crate::units::group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA};
 use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 use crate::World;
 use ee_base::fs::{Error, Result};
@@ -62,6 +63,18 @@ impl FileIn for Reader<'_> {
     }
 }
 
+/// Share the checked little-endian reader with native world-chunk records.
+/// Commit the caller's cursor only after the whole record was decoded.
+pub(crate) fn read_native<T>(
+    bytes: &mut &[u8],
+    read: impl FnOnce(&mut dyn FileIn) -> std::result::Result<T, i32>,
+) -> std::result::Result<T, i32> {
+    let mut file = Reader(bytes);
+    let record = read(&mut file)?;
+    *bytes = file.0;
+    Ok(record)
+}
+
 fn terrain(world: &World) -> Option<u64> {
     if !crate::units::rec::standalone_orders(world) {
         return None;
@@ -91,8 +104,14 @@ fn terrain(world: &World) -> Option<u64> {
     Some(hash.0)
 }
 
-fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
-    let handle = pm_host::stranded_unit(world, id);
+struct Walker {
+    key: UnitId,
+    fingerprint: u64,
+    machine: i32,
+}
+
+fn walker(world: &World, id: u32) -> Option<Walker> {
+    let handle = pm_host::saved_unit(world, id);
     if handle == 0 || pm_host::resolve(world, id) != handle {
         return None;
     }
@@ -100,7 +119,7 @@ fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
     let unit = world.units().get_live(key)?;
     let class = unit.unit.mUnitClass?;
     let row = &world.class(class)?.fields;
-    if row.mDomains != 2 || !unit.complex.mBoundedPathTiles.is_empty() {
+    if !unit.complex.mBoundedPathTiles.is_empty() {
         return None;
     }
     let mut hash = Fnv::default();
@@ -115,23 +134,119 @@ fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
         hash.f32(unit.physical_model.location.m[i][3]);
     }
     let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
+    // Keep land fingerprints byte-compatible. Plain surface ships also
+    // depend on the region grid, water state and epoch for blocker costs.
+    // Submerged, air and mixed-domain walkers require different checks.
+    let machine = match row.mDomains {
+        EE_MOVEMENT_LAND => 1,
+        EE_MOVEMENT_SEA
+            if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32
+                && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
+        {
+            let regions = world.map()?.unit_regions_ref()?;
+            if regions.size() <= 0 {
+                return None;
+            }
+            let owner = world.player(unit.rts.mPlayer?)?;
+            let epoch = owner.objects.mTechnologies.map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+            hash.u8(row.mDomains);
+            hash.i32(regions.size());
+            hash.u32(regions.count().try_into().ok()?);
+            hash.i32(unit.complex.mWaterState);
+            hash.i32(epoch);
+            2
+        }
+        _ => return None,
+    };
     for tile in 0..17 {
         hash.u8(u8::from(crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), tile)));
     }
-    Some((key, hash.0))
+    Some(Walker { key, fingerprint: hash.0, machine })
+}
+
+/// The graph archive owns the ordered batches. A restored timer must run
+/// against these same sectors, including every pending tile within a batch.
+pub(crate) fn valid_sector_queue(world: &World, cm: &crate::astar::cm::EeAStarCmRecord) -> bool {
+    let Some(map) = world.map() else { return false };
+    let mut previous = 0;
+    for batch in &cm.tables().sector_tiles {
+        if batch.id <= previous || batch.tiles.is_empty() || cm.sector_size <= 0 || cm.clearing {
+            return false;
+        }
+        let handle = cm.table_at(crate::astar::cm::EeAStarCmTable::PathSectors, usize::from(batch.id));
+        if world.areas().sector(handle).is_none_or(|s| s.id != batch.id)
+            || batch
+                .tiles
+                .iter()
+                .any(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_none() || cm.sector_at(p.x, p.y) != handle)
+        {
+            return false;
+        }
+        previous = batch.id;
+    }
+    true
+}
+
+fn repair_hash(world: &World) -> Option<u64> {
+    let cm = world.path_manager.as_ref()?.terrain.as_deref()?;
+    if cm.tables().sector_tiles.is_empty() || !valid_sector_queue(world, cm) {
+        return None;
+    }
+    Some(fnv(FNV_BASIS, &crate::astar::cm_io::write_regions_in(world, cm)))
 }
 
 fn supported(manager: &PathManager, graphs: bool) -> bool {
     manager.active.is_empty()
         && manager.pending.is_empty()
-        && !manager.updating_regions
         && manager.loaded_running.is_none()
         && manager.loaded_graphs.is_empty()
         && manager.loaded_searches.is_empty()
         && (graphs || manager.auto_paths.is_empty())
 }
 
-/// Save all pending searches and completed land waypoints. Reject graph
+impl RunningState {
+    /// Consume the current native WorldPart::PathRunning block. Reject
+    /// duplicate history-map keys instead of silently dropping records.
+    pub fn read_native(bytes: &mut &[u8]) -> Result<Self> {
+        let original = *bytes;
+        let mut file = Reader(original);
+        let state = Self::read(&mut file).map_err(|_| Error::Failed)?;
+        let mut canonical = Bytes(Vec::new());
+        state.write(&mut canonical);
+        if state.next_request_id < 0 || canonical.0 != original[..original.len() - file.0.len()] {
+            return Err(Error::Failed);
+        }
+        *bytes = file.0;
+        Ok(state)
+    }
+
+    /// Install native history and the repair clock after the matching
+    /// continent graph. Search owners are restored separately.
+    pub fn restore_native(self, world: &mut World) -> Result<()> {
+        let manager = world.path_manager.as_ref().ok_or(Error::NotFound)?.queues().ok_or(Error::AlreadyExists)?;
+        if !supported(manager, false)
+            || manager.updating_regions
+            || !manager.paths.is_empty()
+            || manager.record != PathRecord::default()
+            || manager.lcc != 0
+            || manager.next_request_id != 0
+        {
+            return Err(Error::AlreadyExists);
+        }
+        if self.next_request_id < 0
+            || terrain(world).is_none()
+            || (self.updating_regions && repair_hash(world).is_none())
+        {
+            return Err(Error::Failed);
+        }
+        let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+        manager.loaded_running = Some(self);
+        manager.apply_running();
+        Ok(())
+    }
+}
+
+/// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
     capture(world, false)?.ok_or(Error::Failed)
@@ -146,28 +261,51 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
         let active = unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty());
-        if active && roster.insert(unit.rts.mUnitID, key).is_some() {
-            return Err(Error::Failed);
+        if active {
+            let id = unit.rts.mUnitID;
+            let walker = walker(world, id).ok_or(Error::Failed)?;
+            if walker.key != key || roster.insert(id, walker).is_some() {
+                return Err(Error::Failed);
+            }
         }
     }
-    if graphs && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
+    if graphs && !m.updating_regions && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
         return Ok(None);
     }
-    let mut bytes = Bytes(b"LR01".to_vec());
+    // LR03 stores the complete native manager record, including the
+    // allocator cursor. Keep legacy layouts for ordinary idle counters.
+    if m.next_request_id < 0 {
+        return Err(Error::Failed);
+    }
+    let full = m.lcc != 0 || m.next_request_id != 0;
+    let magic = if full {
+        b"LR03"
+    } else if m.updating_regions {
+        b"LR02"
+    } else {
+        b"LR01"
+    };
+    let mut bytes = Bytes(magic.to_vec());
     bytes.0.extend(terrain(world).ok_or(Error::Failed)?.to_le_bytes());
-    for word in m.record.save_words() {
-        bytes.put(Item::U32(word));
+    if full {
+        m.save_running(&mut bytes);
+    } else if m.updating_regions {
+        bytes.put(Item::U32(m.next_region_time));
+    }
+    if m.updating_regions {
+        bytes.0.extend(repair_hash(world).ok_or(Error::Failed)?.to_le_bytes());
+    }
+    if !full {
+        for word in m.record.save_words() {
+            bytes.put(Item::U32(word));
+        }
     }
     bytes.put(Item::U32(roster.len() as u32));
-    for (&id, &key) in &roster {
-        let (live, fingerprint) = walker(world, id).ok_or(Error::Failed)?;
-        if key != live {
-            return Err(Error::Failed);
-        }
-        let u = world.units().get(key).ok_or(Error::NotFound)?;
+    for (&id, walker) in &roster {
+        let u = world.units().get(walker.key).ok_or(Error::NotFound)?;
         let list = u.waypoints.as_deref().ok_or(Error::Failed)?;
         bytes.put(Item::U32(id));
-        bytes.0.extend(fingerprint.to_le_bytes());
+        bytes.0.extend(walker.fingerprint.to_le_bytes());
         bytes.put(Item::I32(u.complex.mNumPathRequests));
         bytes.put(Item::Bool(u.complex.mIsPathDone));
         bytes.put(Item::U32(list.len() as u32));
@@ -188,9 +326,9 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
         if node.request != 0 || node.graph_machine != 0 || !seen.insert(node.unit) {
             return Err(Error::Failed);
         }
-        let key = roster.get(&node.unit).ok_or(Error::Failed)?;
-        let handle = world.units().handle_of(*key).ok_or(Error::Failed)?;
-        let saved = PathSearch::save_land(world, node, handle).ok_or(Error::Failed)?;
+        let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
+        let handle = world.units().handle_of(walker.key).ok_or(Error::Failed)?;
+        let saved = PathSearch::save_route(world, node, handle, walker.machine).ok_or(Error::Failed)?;
         saved.write(&mut bytes);
         bytes.put(Item::I32(node.l34));
     }
@@ -199,15 +337,15 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
 }
 
 struct Route {
-    key: UnitId,
+    walker: Walker,
     count: i32,
     done: bool,
     points: Box<EeUnitsWaypoints>,
 }
 
 pub(crate) struct Prepared {
+    running: RunningState,
     routes: BTreeMap<u32, Route>,
-    record: PathRecord,
     searches: Vec<(Node, PathSearch)>,
 }
 
@@ -215,27 +353,54 @@ impl Prepared {
     pub(crate) fn read(world: &World, bytes: &[u8], graphs: bool) -> Result<Self> {
         let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
         let m = installed.queues().ok_or(Error::AlreadyExists)?;
-        if !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
+        if m.updating_regions || !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
             return Err(Error::AlreadyExists);
         }
         let (data, check) = bytes.split_last_chunk::<8>().ok_or(Error::Failed)?;
         if fnv(FNV_BASIS, data) != u64::from_le_bytes(*check) {
             return Err(Error::Failed);
         }
-        Self::decode(world, &mut Reader(data)).map_err(|_| Error::Failed)
+        Self::decode(world, m, &mut Reader(data)).map_err(|_| Error::Failed)
     }
 
-    fn decode(world: &World, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
-        if file.take()? != *b"LR01" || Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
+    fn decode(world: &World, manager: &PathManager, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
+        let version = file.take::<4>()?;
+        if Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
             return Err(-1);
         }
-        let record = PathRecord::load_words(|| file.u32().ok()).ok_or(-1)?;
+        let running = if &version == b"LR03" {
+            let state = RunningState::read_native(&mut file.0).map_err(|_| -1)?;
+            // Graph requests may just have been reissued. Never rewind
+            // past their allocated IDs when publishing the saved cursor.
+            if state.next_request_id < manager.next_request_id
+                || (state.updating_regions && Some(u64::from_le_bytes(file.take()?)) != repair_hash(world))
+            {
+                return Err(-1);
+            }
+            state
+        } else {
+            let mut state =
+                RunningState { lcc: manager.lcc, next_request_id: manager.next_request_id, ..Default::default() };
+            match &version {
+                b"LR01" => {}
+                b"LR02" => {
+                    state.updating_regions = true;
+                    state.next_region_time = file.u32()?;
+                    if Some(u64::from_le_bytes(file.take()?)) != repair_hash(world) {
+                        return Err(-1);
+                    }
+                }
+                _ => return Err(-1),
+            }
+            state.record = PathRecord::load_words(|| file.u32().ok()).ok_or(-1)?;
+            state
+        };
         let mut routes = BTreeMap::new();
         for _ in 0..file.u32()? {
             let id = file.u32()?;
             let hash = u64::from_le_bytes(file.take()?);
-            let (key, expected) = walker(world, id).ok_or(-1)?;
-            if hash != expected || routes.contains_key(&id) {
+            let walker = walker(world, id).ok_or(-1)?;
+            if hash != walker.fingerprint || routes.contains_key(&id) {
                 return Err(-1);
             }
             let count = file.i32()?;
@@ -248,7 +413,7 @@ impl Prepared {
                     start_distance: file.f32()?,
                 });
             }
-            routes.insert(id, Route { key, count, done, points });
+            routes.insert(id, Route { walker, count, done, points });
         }
         let mut searches = Vec::new();
         let mut seen = BTreeSet::new();
@@ -258,8 +423,8 @@ impl Prepared {
                 return Err(-1);
             }
             let route = routes.get(&saved.unit).ok_or(-1)?;
-            let unit = world.units().handle_of(route.key).ok_or(-1)?;
-            let machine = PathSearch::restore_land(world, &saved, unit).ok_or(-1)?;
+            let unit = world.units().handle_of(route.walker.key).ok_or(-1)?;
+            let machine = PathSearch::restore_route(world, &saved, unit, route.walker.machine).ok_or(-1)?;
             let [passes, l04, l20, l24, l28, l2c] = saved.node;
             let node = Node {
                 unit: saved.unit,
@@ -278,15 +443,16 @@ impl Prepared {
         if !file.0.is_empty() {
             return Err(-1);
         }
-        Ok(Self { routes, record, searches })
+        Ok(Self { running, routes, searches })
     }
 
     pub(crate) fn install(self, world: &mut World) {
         let (units, searches, installed) = world.land_restore_parts();
         let m = installed.queues_mut().unwrap();
-        m.record = self.record;
+        m.loaded_running = Some(self.running);
+        m.apply_running();
         for (mut node, machine) in self.searches {
-            let key = self.routes[&node.unit].key;
+            let key = self.routes[&node.unit].walker.key;
             // Both the queue node and its machine own the walker.
             units.add_holder(key);
             units.add_holder(key);
@@ -295,7 +461,7 @@ impl Prepared {
             m.nodes.push(node);
         }
         for route in self.routes.into_values() {
-            let u = world.units_mut().get_mut(route.key).unwrap();
+            let u = world.units_mut().get_mut(route.walker.key).unwrap();
             u.complex.mNumPathRequests = route.count;
             u.complex.mIsPathDone = route.done;
             u.waypoints = Some(route.points);

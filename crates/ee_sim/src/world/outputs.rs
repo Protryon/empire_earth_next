@@ -134,6 +134,7 @@ pub enum Output {
         request: EffectRequest<'static>,
         reserved: Option<EffectHandle>,
     },
+    AreaIcon(super::effects::AreaIcon),
     DestroyEffect(EffectHandle),
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
@@ -303,11 +304,10 @@ impl MediaRequest {
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
-        #[cfg(not(test))]
-        if let Output::Effect { request, reserved } = self.0 {
-            world.launch_offline(request, reserved);
+        match self.0 {
+            Output::Effect { request, reserved: None } => world.emit_effect(request),
+            output => world.outputs.push(output),
         }
-        world.outputs.push(self.0);
     }
 }
 

@@ -134,7 +134,7 @@ fn arrival_health(points: i32, share: f32) -> i32 {
 }
 
 enum Arrival {
-    Notify(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Notify(crate::world::ui_posts::IconRefresh),
     Enabled((u64, i64)),
 }
 
@@ -184,7 +184,7 @@ fn arrive(
     let effect = visual(caster, class.effects[1]);
     match settle_arrival(owner, key, destination, effect, class.teleport_damage_share) {
         Some(Arrival::Notify(ui)) => {
-            crate::units::host_fwd::post_424(&ui);
+            ui.deliver();
             enable(owner, StepUnit::Retained(key));
         }
         Some(Arrival::Enabled(change)) => crate::units::cu_misc::finish_disabled(

@@ -83,8 +83,11 @@ impl Default for Player {
 
 impl Player {
     /// The configured AI switches used by this registered player's decisions and game log.
-    pub fn ai_switches(&self) -> crate::ai::personality::Settings<'_> {
-        self.ai_session().switches()
+    pub fn ai_switches(
+        &self,
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
+    ) -> crate::ai::personality::Settings<'_> {
+        self.ai_session().switches_for(data)
     }
 
     pub(crate) fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {

@@ -51,7 +51,6 @@ pub enum CaptureSave {
 pub struct CaptureScene {
     pub manager: u64,
     pub cinematic: bool,
-    pub players: usize,
 }
 
 /// In-memory stream operations run on the borrowed world. No host callbacks
@@ -94,7 +93,7 @@ pub(super) trait CaptureWorld {
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
-    fn clock(&mut self, weather: bool) -> CaptureClock;
+    fn player_count(&mut self) -> usize;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -449,7 +448,7 @@ pub(super) fn players<W: CaptureWorld>(
     } else {
         r.u32(0xffff_ffff);
     }
-    let n = r.w.scene().players;
+    let n = r.w.player_count();
     r.u32(n as u32);
     r.u32(seed);
     let now = r.seed();
@@ -633,12 +632,9 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
     let e = r.serialize(version, |archive| archive.effect(effect));
-    // Collect only the published handles before borrowing the live records.
-    let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
-    // the manager, the world and the camera
+    // Reacquire after serialization, which may have delivered outputs.
     let (scene, _) = r.w.source();
-    let weather = scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players, scene.physics));
-    let clock = r.w.clock(weather);
+    let clock = scene.records(|records| records.capture_effect(m, &mut r.r, &e, scene));
     r.f32(clock.time);
     r.f32(clock.speed);
     r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));

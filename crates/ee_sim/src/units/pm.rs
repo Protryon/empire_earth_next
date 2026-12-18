@@ -630,9 +630,6 @@ impl StepInputs {
 /// The C++ the models call. Units are `EEComplexUnit*` (`obj`), plain units `EEUnit*`, tiles `RTSTile*`, nodes the
 /// lists' node pointers (walked live, as the C++ walked them).
 pub trait PmHost {
-    /// Read the original pose and class, then draw from the owning session
-    /// outside the unit borrow. Returns the proposed pose and gate flag.
-    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool);
     /// the capture runs (the USST notes)
     fn noting(&mut self) -> bool;
     fn note(&mut self, kind: u32, id: u32, words: &[u32]);
@@ -793,8 +790,6 @@ pub trait PmHost {
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
-    /// Publish a collapse transform and select any gate parts to step next.
-    fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]>;
 }
 
 // ---- the records, read and written via PmHost
@@ -1129,7 +1124,7 @@ fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         Kind::Land | Kind::Hovercraft => unreachable!("already stopped in the opening borrow"),
         Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
         Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
-        Kind::Building => crate::units::pm_ground::building_step2(c, u),
+        Kind::Building => unreachable!("collapse is prepared by StepStart"),
         Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step2(c, k, u),
         Kind::Helicopter => crate::units::pm_air::heli_step2(c, k, u),
         Kind::Projectile => unreachable!("projectile motion is prepared by StepStart"),
@@ -2331,6 +2326,7 @@ pub(super) enum StepStart {
     ProjectileMotion(crate::combat::flight::EeCombatFlightIn),
     Flight(super::pm_flight::FlightRecord),
     Movement(EeUnitsPmTick),
+    Collapse(super::pm_ground::Collapse),
 }
 
 impl StepStart {
@@ -2353,6 +2349,7 @@ impl StepStart {
                 }
             }
             (Kind::Projectile, 2) => Self::ProjectileMotion(step.projectile_motion()),
+            (Kind::Building, 2) => Self::Collapse(super::pm_ground::Collapse::begin(step)),
             _ => Self::Movement(EeUnitsPmTick::from_world(step.world)),
         }
     }
@@ -2365,11 +2362,15 @@ impl StepStart {
         kind: Kind,
         full_step: Option<ModelWork>,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
-    ) -> Option<super::pm_flight::FlightResume> {
+        key: Option<crate::ids::UnitId>,
+    ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording };
         match self {
             // Neither flight model has an AfterStep operation.
-            Self::Query(query) => return Some(query.resolve(&mut host, obj)),
+            Self::Query(query) => {
+                return Some(PhysicsStep::Flight { resume: query.resolve(&mut host, obj), key, kind, work: full_step })
+            }
+            Self::Collapse(part) => return Some(PhysicsStep::Collapse { key, part: part.draw() }),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
             Self::Flight(record) => record.publish(&mut host, obj),
             Self::Movement(t) => {
@@ -2406,6 +2407,10 @@ impl ModelWork {
 enum PhysicsStep {
     First(Kind),
     Class(u64),
+    Collapse {
+        key: Option<crate::ids::UnitId>,
+        part: super::pm_ground::FallenPart,
+    },
     Flight {
         resume: super::pm_flight::FlightResume,
         key: Option<crate::ids::UnitId>,
@@ -2435,6 +2440,22 @@ impl PhysicsStep {
                     Self::Class(class) => {
                         let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
                         (kind, Some(input))
+                    }
+                    Self::Collapse { key, part } => {
+                        if let Some(next) = part.commit(step.world) {
+                            return Some(ControlFlow::Continue((
+                                StepStart::Collapse(next),
+                                Kind::Building,
+                                Some(ModelWork::Fall),
+                                key,
+                                2,
+                            )));
+                        }
+                        recording.as_ref()?;
+                        if step.key != key {
+                            return None;
+                        }
+                        return step.note_physics(Kind::Building as u32, 2).map(ControlFlow::Break);
                     }
                     Self::Flight { resume, key, kind, work } => {
                         // Flight callbacks see the stored initial contact. Resume
@@ -2467,8 +2488,8 @@ impl PhysicsStep {
                     return;
                 }
                 Some(ControlFlow::Continue((start, kind, work, key, action))) => {
-                    if let Some(resume) = start.run(owner, unit, kind, work, recording.as_ref()) {
-                        self = Self::Flight { resume, key, kind, work };
+                    if let Some(resume) = start.run(owner, unit, kind, work, recording.as_ref(), key) {
+                        self = resume;
                         continue;
                     }
                     if work.is_none() || recording.is_none() {

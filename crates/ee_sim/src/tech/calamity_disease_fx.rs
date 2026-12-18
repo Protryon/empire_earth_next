@@ -90,7 +90,6 @@ pub(super) struct Scatter {
     from: Ge3DPoint,
     tiles: std::vec::IntoIter<[i32; 2]>,
     graphic_effect: u64,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 impl Scatter {
     fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
@@ -100,12 +99,7 @@ impl Scatter {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
         });
-        Self {
-            from,
-            tiles: tiles.into_iter(),
-            graphic_effect: step.class.effects[0],
-            random: world.shared.random.clone(),
-        }
+        Self { from, tiles: tiles.into_iter(), graphic_effect: step.class.effects[0] }
     }
 
     pub(super) fn exhausted(&self) -> bool {
@@ -114,7 +108,8 @@ impl Scatter {
 
     #[cfg(test)]
     pub(super) fn release(&mut self, owner: &dyn GameWorld) {
-        for beam in self {
+        let random = owner.inspect(|world| world.shared.random.clone());
+        while let Some(beam) = self.next_beam(&random) {
             owner.update(|world| beam.emit(world));
         }
     }
@@ -127,13 +122,11 @@ pub(super) struct Beam {
     graphic_effect: u64,
 }
 
-impl Iterator for Scatter {
-    type Item = Beam;
-
+impl Scatter {
     /// Draw outside the world borrow, even when the spell has no graphic.
-    fn next(&mut self) -> Option<Beam> {
+    pub(super) fn next_beam(&mut self, random: &ee_base::random::RandomStream) -> Option<Beam> {
         for tile in self.tiles.by_ref() {
-            let point = tile.map(|v| v as f32 + (self.random.generate() - 0.5) + 0.5);
+            let point = tile.map(|v| v as f32 + (random.generate() - 0.5) + 0.5);
             if self.graphic_effect != 0 {
                 return Some(Beam { tile, point, from: self.from, graphic_effect: self.graphic_effect });
             }

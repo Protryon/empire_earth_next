@@ -20,7 +20,6 @@ use crate::gx::ffi::Display;
 use crate::gx::gx::{OverlayTarget, PresentRequest, PresentedFrame};
 use crate::gx::plat::gx_log;
 use crate::renderer::present::{Present, Presenter};
-use crate::renderer::textures::TextureLibrary;
 use crate::renderer::{FrameTargets, Renderer};
 
 /// The renderer, the display and the presenter: a call borrows the ones it needs (a pass gets the first two). The
@@ -36,13 +35,6 @@ static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
 thread_local! {
     /// Whether this thread holds the system.
     static HELD: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The game's textures: the renderer's, and its loaders' on any thread without the system. Made at first use; the
-/// session is to own it with the model cache (plan "the model cache as owned state"), the frame handing it down.
-pub fn texture_library() -> &'static Arc<TextureLibrary> {
-    static TEXTURES: OnceLock<Arc<TextureLibrary>> = OnceLock::new();
-    TEXTURES.get_or_init(Arc::default)
 }
 
 /// The system, locked by this thread.
@@ -79,7 +71,7 @@ fn guard(system: &'static Mutex<System>) -> SystemGuard {
 pub(crate) fn lock() -> SystemGuard {
     guard(SYSTEM.get_or_init(|| {
         Mutex::new(System {
-            renderer: Renderer::with_textures(Arc::clone(texture_library())),
+            renderer: Renderer::with_textures(Arc::clone(&crate::media::current().textures)),
             display: Display::new(),
             presenter: Presenter::new(gx_log),
         })
