@@ -177,6 +177,16 @@ pub struct EeGfxGraphicFacts {
     pub emit_flat: bool,
 }
 
+/// Builds a volcano into the effect operation?s current draw list.
+pub type VolcanoBuild = fn(
+    token: crate::gfx::effect_reads::EffectScope<'_>,
+    ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
+    r: &mut EeGfxEffectRecord,
+    points: &mut [Ge3DPoint],
+    heights: &mut [f32],
+    x: &mut DrawList,
+) -> i32;
+
 /// The C++'s answers for an `EEE3DRust`.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
@@ -195,14 +205,7 @@ pub struct EeGfxEffect3DHost<'a> {
     /// the volcano's `BuildModel` (0xfe79d) over the record's mesh lists (`count` points and heights): the image's
     /// colours and cone heights and the mesh (`volcano.rs`), the model made and referenced, the centre's height, the
     /// placement, the radius and the texture; its result
-    pub volcano_build: fn(
-        token: crate::gfx::effect_reads::EffectScope<'_>,
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        r: &mut EeGfxEffectRecord,
-        points: &mut [Ge3DPoint],
-        heights: &mut [f32],
-        x: &mut DrawList,
-    ) -> i32,
+    pub volcano_build: crate::gfx::effect_rising::VolcanoBuild,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     /// the tile of the farm's first drop site (`EEGetFarmDropSites`; none without one)
