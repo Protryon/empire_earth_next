@@ -46,7 +46,6 @@ pub(super) struct Flight {
     pub goal: i32,
     pub unit_type: i32,
     pub health: i32,
-    pub tile_x: i32,
     pub flight_time: i32,
     pub cloak: i32,
 }
@@ -70,7 +69,6 @@ impl Flight {
             goal: record.goal_kind,
             unit_type: record.unit_type.map_or(-1, |id| id as i32),
             health: record.hit_points,
-            tile_x: record.tile_x,
             flight_time: record.flight_time,
             cloak: record.cloak_timer as i32,
         }

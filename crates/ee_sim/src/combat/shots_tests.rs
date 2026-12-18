@@ -57,6 +57,7 @@ pub(super) struct Shot<'a> {
     chance: f32,
     tick: i32,
     position_z: f32,
+    tile_x: i32,
     physics: bool,
     after_fire: Option<Flight>,
     goal_after_draw: Option<i32>,
@@ -76,7 +77,7 @@ impl Shot<'_> {
         execute(self, start);
     }
     fn tick_shot(&mut self, timer: FlightTimer) {
-        let tile_x = self.state.tile_x;
+        let tile_x = self.tile_x;
         advance(self, tile_x, timer);
     }
     pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
@@ -374,7 +375,7 @@ fn a_physics_step_can_change_the_order_and_flight_timer() {
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(A_FADING_OUT_IN_SPACE);
     m.physics = true;
-    m.state.tile_x = OFF_MAP;
+    m.tile_x = OFF_MAP;
     m.position_z = -3.;
     m.tick_shot(FlightTimer::Projectile);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
@@ -455,7 +456,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     assert_eq!(record.command, 6002);
     assert_eq!(record.location, [1., 2., -0.5]);
     assert_eq!((record.goal, record.unit_type, record.health), (-1, 0x2d5, 12));
-    assert_eq!((record.tile_x, record.flight_time, record.cloak), (-10000, 77, i32::MIN + 5));
+    assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, 0x701).command, 0);
 }
 
@@ -476,5 +477,6 @@ fn shot_entries_freeze_only_the_initial_state_before_physics() {
     assert_eq!((action.start.flight.health, action.before), (91, 0));
     assert_eq!((tick.tile_x, tick.before), (OFF_MAP, 0));
     let live = ShotAction::read(&query.resolve(&world), false);
-    assert_eq!((live.start.flight.tile_x, live.start.flight.health), (32, 0));
+    let live_tick = ShotTick::read(&world, world.units().get(id).unwrap());
+    assert_eq!((live_tick.tile_x, live.start.flight.health), (32, 0));
 }
