@@ -2249,6 +2249,47 @@ fn synchronous_replies_leave_the_installed_queues_in_place() {
 }
 
 #[test]
+fn initial_idle_cancellation_keeps_the_capture_and_reserves_the_warning_for_stale_handles() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (id, unit) = owner.update(|world| {
+        let mut new = Box::new(crate::world::Unit::new(true));
+        new.rts.mUnitID = crate::units::store::EE_UNIT_ID_UNLISTED;
+        world.units_mut().insert(new, false)
+    });
+    with_manager(owner, |m, host| {
+        let tile = m.new_node(host, 0, 0);
+        m.node_mut(tile).unit = 17;
+        m.paths.push_back(tile);
+        let graph = m.new_node(host, 0, 0);
+        m.auto_paths.push_back(graph);
+    })
+    .unwrap();
+    let cancel = PathCall::CancelPaths { unit, auto_paths: true };
+    let quiet = run_call(owner, |_| Some((cancel, ()))).unwrap();
+    assert_eq!(quiet.reply, PathReply::Done);
+    assert!(quiet.running.is_none());
+    let recording = owner.inspect(|w| w.shared.recording.clone());
+    let bytes = recorded_on("initial idle", recording, |_| {
+        assert_eq!(call(owner, cancel), PathReply::Done);
+    });
+    // PMRQ preserves the cancellation, both queues and zero removed entries.
+    let mut words = vec![7, u32::MAX, 1, 0x2d2d_2d2d, 2];
+    words.extend([0, 17, 0, 0, 0, u32::MAX, 0, 0, 0, 0, 0, 0]); // tile
+    words.extend([1, u32::MAX, 0, 0, 0, u32::MAX, 0, 0, 0, 0, 0, 0]); // graph
+    words.push(0);
+    let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+    assert_eq!(bytes, record_bytes(0x5152_4d50, &payload));
+    owner.update(|world| {
+        assert!(!world.reported_missing_path_unit);
+        world.units_mut().remove(id);
+    });
+    assert_eq!(call(owner, cancel), PathReply::Done);
+    assert!(owner.inspect(|world| world.reported_missing_path_unit));
+}
+
+#[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
