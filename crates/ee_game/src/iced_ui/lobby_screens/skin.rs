@@ -1463,9 +1463,9 @@ impl<'a, M: 'a, R: UiRenderer + 'a> From<LobbyTiledBg> for Element<'a, M, R> {
     }
 }
 
-/// Draws a bitmap at exact `1:1` native pixel dimensions anchored at `(bounds.x, bounds.y)`, clipped to `bounds`.
-///
-/// Matches `ee_won_gui`'s `ImageComponent { mStretch: false }` (e.g. `bkg_fleet.jpg` `1014x600` cropped to the tab body).
+/// Draws a bitmap anchored at `(bounds.x, bounds.y)` clipped to `bounds`: 1:1 native pixels when the picture already
+/// covers `bounds` (matching `ee_won_gui`'s `ImageComponent { mStretch: false }` at 1024x768), and uniformly scaled up
+/// (`Cover`) on wider displays so e.g. `bkg_fleet.jpg` (`1014x600`) fills the tab body without a dark gap on the right.
 pub struct LobbyClippedImage {
     handle: image::Handle,
     native_w: f32,
@@ -1475,6 +1475,18 @@ pub struct LobbyClippedImage {
 impl LobbyClippedImage {
     pub fn new(handle: image::Handle, native_w: f32, native_h: f32) -> Self {
         LobbyClippedImage { handle, native_w, native_h }
+    }
+
+    pub(crate) fn drawn_rect(&self, bounds: Rectangle) -> (Rectangle, image::FilterMethod) {
+        let scale = (bounds.width / self.native_w.max(1.0)).max(bounds.height / self.native_h.max(1.0)).max(1.0);
+        let filter = if scale > 1.0 { image::FilterMethod::Linear } else { image::FilterMethod::Nearest };
+        let rect = Rectangle {
+            x: bounds.x.round(),
+            y: bounds.y.round(),
+            width: (self.native_w * scale).round(),
+            height: (self.native_h * scale).round(),
+        };
+        (rect, filter)
     }
 }
 
@@ -1499,8 +1511,8 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyClippedImage {
     ) {
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
-        let rect = Rectangle { x: bounds.x.round(), y: bounds.y.round(), width: self.native_w, height: self.native_h };
-        let pic = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
+        let (rect, filter) = self.drawn_rect(bounds);
+        let pic = image::Image::new(self.handle.clone()).filter_method(filter).snap(true);
         renderer.draw_image(pic, rect, clip);
     }
 }
