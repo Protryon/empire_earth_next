@@ -1077,7 +1077,7 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
         DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
         DrawItem::AmbientIntensity(v) => live(system, |r| r.scene.set_ambient_intensity(v)),
-        DrawItem::GroupColor { object, color, part } => raster_direct::group_color(object, color, part),
+        DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
         DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
         DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
         DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, &lines, start_u, end_u),

@@ -19,18 +19,13 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::ro_media::RoMedia;
 use crate::gfx::tags::CacheModels;
-use crate::model_cache::cache;
+use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::AddressMode;
 use crate::renderer::scene_state::SceneState;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture, TexturesHeld};
-
-/// A loaded model's record (its facts as loaded: R4.5b step 4; a stale handle's, a model as constructed).
-fn info(m: ModelHandle) -> std::sync::Arc<ModelInfo> {
-    cache().info(m).unwrap_or_else(ModelInfo::constructed)
-}
 
 /// The renderer's tables a draw list's model, material and texture operations act on: the models built in Rust, the
 /// animated textures, the 3D scene's draw state and (live) the model store a built model's draws leave entries in.
@@ -41,6 +36,8 @@ pub(crate) struct RasterTables<'a> {
     pub(crate) scene: &'a mut SceneState,
     pub(crate) model_store: Option<&'a mut ModelStore>,
     pub(crate) media: &'a mut RoMedia,
+    /// The loaded models (the session's model cache).
+    pub(crate) models: &'a ModelCache,
 }
 
 /// `f` on the renderer's tables (the graphics thread's renderer, under the system's lock).
@@ -81,6 +78,7 @@ impl TestTables {
             scene: &mut self.scene,
             model_store: None,
             media: &mut self.media,
+            models: crate::model_cache::cache(),
         }
     }
 }
@@ -89,7 +87,8 @@ impl TestTables {
 pub(crate) fn reference(m: EeGfxModel) {
     match m {
         EeGfxModel::None => {}
-        EeGfxModel::Loaded(h) => cache().reference(h),
+        // TODO(r4-gfx threads the callers): the session's media, handed down
+        EeGfxModel::Loaded(h) => crate::media::current().models.reference(h),
         EeGfxModel::Built(_) => with_live(|t| t.reference(m)),
     }
 }
@@ -107,6 +106,11 @@ fn frame_texture(t: EeGfxTexture, frame: u32) -> Option<MaterialTexture> {
 }
 
 impl RasterTables<'_> {
+    /// A loaded model's record (its facts as loaded: R4.5b step 4; a stale handle's, a model as constructed).
+    fn info(&self, m: ModelHandle) -> std::sync::Arc<ModelInfo> {
+        self.models.info(m).unwrap_or_else(ModelInfo::constructed)
+    }
+
     fn with_built<R>(&mut self, f: impl FnOnce(&mut BuiltModels) -> R) -> R {
         f(&mut *self.built)
     }
@@ -143,7 +147,7 @@ impl RasterTables<'_> {
     fn edit_draw<R>(&mut self, m: EeGfxModel, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
         match m {
             EeGfxModel::None => None,
-            EeGfxModel::Loaded(h) => cache().with_root_draw(h, f),
+            EeGfxModel::Loaded(h) => self.models.with_root_draw(h, f),
             EeGfxModel::Built(id) => self.with_built(|b| b.with_draw(id, f)),
         }
     }
@@ -226,7 +230,7 @@ impl RasterTables<'_> {
     pub(crate) fn reference(&mut self, m: EeGfxModel) {
         match m {
             EeGfxModel::None => {}
-            EeGfxModel::Loaded(h) => cache().reference(h),
+            EeGfxModel::Loaded(h) => self.models.reference(h),
             EeGfxModel::Built(id) => self.with_built(|b| b.reference(id)),
         }
     }
@@ -234,7 +238,7 @@ impl RasterTables<'_> {
     pub(crate) fn dereference(&mut self, m: EeGfxModel) {
         match m {
             EeGfxModel::None => {}
-            EeGfxModel::Loaded(h) => cache().dereference(h),
+            EeGfxModel::Loaded(h) => self.models.dereference(h),
             EeGfxModel::Built(id) => self.dereference_built(id),
         }
     }
@@ -243,7 +247,7 @@ impl RasterTables<'_> {
     pub(crate) fn sub_model(&mut self, m: EeGfxModel, i: u32) -> EeGfxModel {
         match m {
             EeGfxModel::None => EeGfxModel::NULL,
-            EeGfxModel::Loaded(h) => EeGfxModel::loaded(cache().sub_model(h, i)),
+            EeGfxModel::Loaded(h) => EeGfxModel::loaded(self.models.sub_model(h, i)),
             EeGfxModel::Built(id) => {
                 self.with_built(|b| b.sub_model(id, i)).map_or(EeGfxModel::NULL, EeGfxModel::Built)
             }
@@ -254,7 +258,7 @@ impl RasterTables<'_> {
     pub(crate) fn bounding_radius(&mut self, m: EeGfxModel) -> f32 {
         match m {
             EeGfxModel::None => 0.0,
-            EeGfxModel::Loaded(h) => info(h).radius(0).unwrap_or_default(),
+            EeGfxModel::Loaded(h) => self.info(h).radius(0).unwrap_or_default(),
             EeGfxModel::Built(id) => self.with_built(|b| b.bounding_radius(id)),
         }
     }
@@ -281,7 +285,7 @@ impl RasterTables<'_> {
             EeGfxModel::None => return,
             EeGfxModel::Loaded(h) => {
                 let mut paths = Vec::new();
-                let mut queue = vec![(info(h), self.own_path(m))];
+                let mut queue = vec![(self.info(h), self.own_path(m))];
                 while let Some((node, path)) = queue.pop() {
                     for (j, sub) in node.sub_models.iter().enumerate() {
                         let mut sub_path = path.clone();
@@ -332,7 +336,7 @@ impl RasterTables<'_> {
     /// A loaded model's frame-0 points and texture coordinates as the draws show them now: its draw-state vertex edit's,
     /// else the loaded ones.
     fn shown_vertices(&mut self, h: ModelHandle) -> (Vec<[f32; 3]>, Vec<[f32; 2]>) {
-        let (mut points, mut uvs) = cache().mesh(h).map(|mesh| mesh.frame0_vertices()).unwrap_or_default();
+        let (mut points, mut uvs) = self.models.mesh(h).map(|mesh| mesh.frame0_vertices()).unwrap_or_default();
         let m = EeGfxModel::Loaded(h);
         self.edit_draw(m, |d, path| {
             if let Some(e) = d.vertex_edit(path) {
@@ -403,7 +407,7 @@ impl RasterTables<'_> {
     /// The draw-state paths of a loaded model's sub-models (its own path, then each sub-model's index).
     fn sub_paths(&mut self, m: ModelHandle) -> Vec<Vec<u32>> {
         let own = self.own_path(EeGfxModel::Loaded(m));
-        (0..info(m).sub_models.len() as u32)
+        (0..self.info(m).sub_models.len() as u32)
             .map(|j| {
                 let mut path = own.clone();
                 path.push(j);
@@ -430,7 +434,7 @@ impl RasterTables<'_> {
         let points = stretched.iter().map(|v| [v.point.x, v.point.y, v.point.z]).collect();
         let uvs = stretched.iter().map(|v| [v.coord.u, v.coord.v]).collect();
         self.edit_draw(m, |d, path| d.push_vertex_edit(path, Some(points), uvs));
-        let node = info(p);
+        let node = self.info(p);
         for (j, path) in self.sub_paths(p).into_iter().enumerate() {
             let mut t = node.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
             t.m[1][3] = beam::stretch_y(t.y(), length);
@@ -459,7 +463,7 @@ impl RasterTables<'_> {
             .edit_draw(m, |d, _| d.post(&path))
             .flatten()
             .map_or(GeTransformation::IDENTITY, |m| GeTransformation { m });
-        let i = info(p).sub_model(0).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
+        let i = self.info(p).sub_model(0).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
         // (the C++'s `* -1.0f`: a negation, bit for bit)
         t.m[0][3] = -(i.x() * scale);
         t.m[1][3] = -(i.y() * scale);
@@ -484,7 +488,7 @@ impl RasterTables<'_> {
     pub(crate) fn frame_textures(&mut self, m: EeGfxModel, t: EeGfxTexture) {
         let EeGfxModel::Loaded(p) = m else { return };
         // the materials' texture indices: the model's record's (R4.5b step 4)
-        let node = info(p);
+        let node = self.info(p);
         let count = node.materials.len();
         if t.is_none() || count <= 1 {
             return;
@@ -541,10 +545,12 @@ impl RasterTables<'_> {
     }
 }
 
-/// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
-pub(crate) fn group_color(object: Gobj, c: EeGfxColor, part: u32) {
-    if let Some(tags) = object.tags() {
-        tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);
+impl RasterTables<'_> {
+    /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
+    pub(crate) fn group_color(&mut self, object: Gobj, c: EeGfxColor, part: u32) {
+        if let Some(tags) = object.tags() {
+            tags.set_color(&CacheModels(self.models), part as usize, [c.red, c.green, c.blue]);
+        }
     }
 }
 
