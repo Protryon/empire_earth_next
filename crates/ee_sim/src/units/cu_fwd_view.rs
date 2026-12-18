@@ -28,7 +28,7 @@ pub(crate) fn add_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, u
 
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<crate::ids::UnitId> {
-    UnitStep::with_world(owner, unit, |mut step| step.retain())
+    owner.update(|world| UnitStep::for_tick(world, unit).retain())
 }
 
 /// Decrement the arena holder count. The final release dispatches to the unit's class.
@@ -55,7 +55,10 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
 
     /// Hold the generation found in the saved player's bucket before releasing the world.
     pub fn restore_effect_unit(&self, id: u32) -> (u64, Option<crate::ids::UnitId>) {
-        UnitStep::with_world(self, super::step::StepUnit::Saved(id), |mut step| (step.handle, step.retain()))
+        self.update(|world| {
+            let mut step = UnitStep::resolve(world, super::step::StepUnit::Saved(id));
+            (step.handle, step.retain())
+        })
     }
 }
 
@@ -300,7 +303,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let mut stage = Stage::Begin;
         let mut slots = 0..2;
         loop {
-            let pause = UnitStep::with_world(self.owner, unit, |mut step| {
+            let pause = self.owner.update(|world| {
+                let mut step = UnitStep::for_tick(world, unit);
                 let camera =
                     |step: UnitStep<'_>, complex, slots: &mut std::ops::Range<u32>| match step.release_camera(slots) {
                         Some(last) => Pause::Release(complex, last),

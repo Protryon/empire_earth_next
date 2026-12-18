@@ -237,8 +237,13 @@ impl<'w> UnitStep<'w> {
         unit: impl Into<StepUnit>,
         apply: impl FnOnce(UnitStep<'_>) -> R,
     ) -> R {
+        apply(UnitStep::resolve(world, unit))
+    }
+
+    /// Resolve a live, saved or retained identity in the caller's current edit.
+    pub(crate) fn resolve(world: &'w mut crate::World, unit: impl Into<StepUnit>) -> Self {
         let handle = match unit.into() {
-            StepUnit::Retained(key) => return apply(UnitStep::retained(world, key)),
+            StepUnit::Retained(key) => return Self::retained(world, key),
             StepUnit::Handle(handle) => handle,
             StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
             StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
@@ -248,7 +253,7 @@ impl<'w> UnitStep<'w> {
             }
             StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
         };
-        apply(UnitStep::for_tick(world, handle))
+        Self::for_tick(world, handle)
     }
 
     #[cfg(test)]
