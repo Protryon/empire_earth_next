@@ -242,12 +242,11 @@ impl EeCpPlaceScope {
         self.state(placement);
     }
 
-    pub(crate) fn record_centers_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let Some(digest) = with_player_in(world, player, |_, p| Some(centers_digest(p?.computer()?.fields.lists())))
-        else {
+    pub(crate) fn record_centers_in(&mut self, world: &crate::World, player: u64) {
+        let Some(computer) = super::Owner::Installed(player).select_in(world).and_then(Player::computer) else {
             return;
         };
-        for w in digest {
+        for w in centers_digest(computer.fields.lists()) {
             self.word(w);
         }
     }
@@ -296,10 +295,10 @@ mod tests {
         recording.attach(std::io::sink(), &[]).unwrap();
         let mut scope = scope_begin_in(&world, &recording, 0, 2, false, Some(0)).unwrap();
         assert_eq!(scope.player_id, u32::MAX);
-        scope.record_centers_in(&world, 0);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &world;
+        owner.inspect(|w| scope.record_centers_in(w, 0));
         assert_eq!(scope.words, [0xffff_fffe]);
         scope_end_in(&world, Some(scope), false);
-        let owner: &dyn crate::world::game_hooks::GameWorld = &world;
         let (unit, id) = owner.update(|world| {
             let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.mUnitID)

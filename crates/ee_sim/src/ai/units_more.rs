@@ -1447,22 +1447,40 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.pop(1);
     }
     let units = &ids[..count];
-    s.with_mut(|st| {
-        st.ids.clear();
-        st.ids.extend_from_slice(units);
-        st.used = true;
-    });
     let first = first.max(0);
     let last = last.min(30);
-    let Some(mode) = mode.filter(|_| unit_type >= 0) else {
-        l.charge(COST_CALL);
-        return 0;
+    let mode = mode.filter(|_| unit_type >= 0);
+    let cost = mode.map_or(COST_CALL, |mode| {
+        let rings = mode.charged_rings(last);
+        COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50
+    });
+    let admitted = crate::ai::lua_host::debit(l, cost);
+    let found = {
+        let command = s.command();
+        let random = command.script.as_ref().map(|script| script.resources().random.as_ref());
+        command.state().owner.update(|world| {
+            // The script keeps the submitted IDs even if its budget runs out.
+            let st = world.ai_units_states_mut().get_mut(s.ctx).expect("live UnitsState");
+            st.ids.clear();
+            st.ids.extend_from_slice(units);
+            st.used = true;
+            let mode = mode.filter(|_| admitted)?;
+            let request = crate::cp::placement::SiteRequest {
+                class: unit_type,
+                mode,
+                at: [x, y],
+                first,
+                last,
+                site: site - 1,
+                units,
+            };
+            Some(crate::cp::place_game::search_site(world, me_ptr.0, request, random))
+        })
     };
-    let rings = mode.charged_rings(last);
-    l.charge(COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50);
-    let request =
-        crate::cp::placement::SiteRequest { class: unit_type, mode, at: [x, y], first, last, site: site - 1, units };
-    let found = world_ops::place(&s.command(), me_ptr, request);
+    if !admitted {
+        crate::ai::lua_host::over_budget(l);
+    }
+    let Some(found) = found else { return 0 };
     if found.found == 0 {
         return 0;
     }
