@@ -91,6 +91,8 @@ impl Catalog {
         ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
             .unwrap()
             .install_in(world.tech_mut());
+        // Match the default effect detail of the reference EE-SIM session.
+        world.shared.graphic_effects.set_detail(2);
         world.install_native_calamity_templates(&self.calamities, &self.graphic_effects).unwrap();
         world.install_native_area_templates(&self.area_effects).unwrap();
         let price = &self.data.rules.civ_builder.powers_cost;
