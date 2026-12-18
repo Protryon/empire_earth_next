@@ -69,12 +69,12 @@ impl Default for EeGfxEffectVolcano {
 }
 
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
+fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
     let n = sizes(r.volcano.area.right - r.volcano.area.left).vertices.max(0) as usize;
     let mut m = r.volcano.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
     m.heights.resize(n, 0.0);
-    let result = h.volcano_build(r, &mut m.points, &mut m.heights);
+    let result = h.volcano_build(r, &mut m.points, &mut m.heights, x);
     r.volcano.mesh = Some(m);
     result
 }
@@ -109,13 +109,13 @@ pub fn volcano<H: Effect3DHost>(
         EeGfxEffect3DOp::SetUp => {
             let result = h.load_media();
             if result == OK {
-                build(r, h)
+                build(r, h, x)
             } else {
                 result
             }
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the model again
-        EeGfxEffect3DOp::Repair => build(r, h),
+        EeGfxEffect3DOp::Repair => build(r, h, x),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue(r);

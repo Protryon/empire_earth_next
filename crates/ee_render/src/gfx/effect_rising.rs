@@ -201,6 +201,7 @@ pub struct EeGfxEffect3DHost<'a> {
         r: &mut EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
+        x: &mut DrawList,
     ) -> i32,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
@@ -386,6 +387,7 @@ pub trait Effect3DHost {
         _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
         _points: &mut [Ge3DPoint],
         _heights: &mut [f32],
+        _x: &mut DrawList,
     ) -> i32 {
         0
     }
@@ -659,8 +661,9 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
+        x: &mut DrawList,
     ) -> i32 {
-        (self.volcano_build)(self.unit.token, self.call, r, points, heights)
+        (self.volcano_build)(self.unit.token, self.call, r, points, heights, x)
     }
     fn volcano_model(&mut self) -> EeGfxModel {
         self.ask().volcano_model()

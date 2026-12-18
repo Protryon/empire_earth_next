@@ -64,7 +64,7 @@ impl Effect2DHost for Host {
         self.calls.push(format!("terrain {x} {y}"));
         7.0
     }
-    fn command_texture(&mut self, index: u32) -> EeGfxTexture {
+    fn command_texture(&mut self, _x: &DrawList, index: u32) -> EeGfxTexture {
         self.calls.push(format!("command texture {index}"));
         EeGfxTexture::NONE
     }

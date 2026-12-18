@@ -62,6 +62,7 @@ impl Effect3DHost for Host {
         _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
+        _x: &mut crate::gfx::draw_list::DrawList,
     ) -> i32 {
         self.calls.push(format!("build {}", points.len()));
         assert_eq!(points.len(), heights.len());

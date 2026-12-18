@@ -206,8 +206,8 @@ fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
 }
 
 /// The renderer's shared quad (0x529098: null before `create_shadow_model`).
-pub fn shadow_model() -> EeGfxModel {
-    ro_media::live(|m| ro_media::model(m.shadow_model))
+pub fn shadow_model(g: &mut crate::gfx::raster::System) -> EeGfxModel {
+    ro_media::model(g.renderer().raster_tables().media.shadow_model)
 }
 
 #[cfg(test)]
