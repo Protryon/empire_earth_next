@@ -328,32 +328,9 @@ fn strength(u: &UnitView<'_>) -> i32 {
     hp(u).wrapping_mul(um::lrintf(attack(u).unwrap_or(0.0)) as i32)
 }
 
-/// `EECPNextIsSoldier` / `EECPNextArmySoldier`: a living land soldier
-fn is_soldier(u: &UnitView<'_>) -> bool {
-    let Some(c) = u.class() else { return false };
-    u.complex_unit_handle() != 0 && hp(u) > 0 && soldier_class(u, &c)
-}
-
 /// Called after resolving the complex unit and checking its hit points.
 fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
     armed(u) && !is_building(c) && matches!(c.category(), CAT_LAND | CAT_HERO)
-}
-
-/// Visit living complex units in list order. The visitor must only read the
-/// supplied world and local data. Walks that invoke the host run separately.
-fn visit_living(
-    g: &Seat<'_>,
-    player: &PlayerView<'_>,
-    mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>),
-) {
-    Scan::new(g.t, player).next_matching(g.world_owner(), |world, u| {
-        if hp(&u) > 0 {
-            if let Some(c) = u.complex_unit_in(world) {
-                visit(world, u, c);
-            }
-        }
-        None::<()>
-    });
 }
 
 /// `EECPNextResourceLeft`: some left, on the map
@@ -506,15 +483,6 @@ impl<'t> Seat<'t> {
 impl<'t> G<'t> {
     fn tree(&self) -> Option<crate::ids::TechTreeId> {
         self.me.tech_tree_id()
-    }
-    /// The active goal's (`GetLoadGoal`) kind and its target (`which`: 0 the gathered resource, 1 the attacked unit,
-    /// 2 the built one) when the kind is `kind`
-    fn goal_target(&self, c: &UnitView<'_>, kind: u8, target: next_host::GoalTargetKind) -> Option<UnitView<'t>> {
-        let (k, _) = c.active_goal()?;
-        if k != kind {
-            return None;
-        }
-        self.unit(next_host::goal_unit(self.world_owner(), c.active_goal_handle(), target))
     }
 }
 
@@ -1758,14 +1726,14 @@ const DOING: [&str; 14] = [
 ];
 
 /// `EECPNextDoing`: what a complex unit is doing
-fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
-    let Some((kind, _)) = c.active_goal() else { return 0 };
+fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
+    let Some((kind, _)) = c.active_goal_in(world) else { return 0 };
     match kind {
         GOAL_GATHER => {
-            let Some(r) = g.goal_target(c, GOAL_GATHER, next_host::GoalTargetKind::Gather) else { return 13 };
+            let Some(r) = super::next_scan::citizen_target(world, c) else { return 13 };
             match r.resource_type() as i32 {
                 2 => {
-                    let k = r.class();
+                    let k = r.class_in(world);
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
                     let f = k.as_ref().map_or(u64::MAX, |k| k.family());
                     if t == TYPE_FORAGE_BUSH {
@@ -1788,9 +1756,8 @@ fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
             }
         }
         GOAL_ATTACK_UNIT => {
-            let animal = g
-                .goal_target(c, GOAL_ATTACK_UNIT, next_host::GoalTargetKind::Attack)
-                .and_then(|t| t.class())
+            let animal = super::next_scan::citizen_target(world, c)
+                .and_then(|t| t.class_in(world))
                 .is_some_and(|k| k.family() == FAMILY_ANIMAL);
             if animal {
                 2
@@ -1804,63 +1771,112 @@ fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
     }
 }
 
-/// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
-fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i32) {
-    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
-    let (mut tower, mut drop) = (-1 as i32, -1 as i32);
-    let r2 = (range as i64) * (range as i64);
-    for p in 0..g.players().min(64) {
-        let Some(o) = g.player(p) else { continue };
-        let is_own = g.is_me(&o);
-        if !is_own && p > 0 && g.is_ally(&o) {
-            continue;
+struct LossFacts {
+    foes: i32,
+    st: i32,
+    animals: i32,
+    own: i32,
+    tower: i32,
+    drop: i32,
+    doing: i32,
+    killer: (i32, i32, i32, char),
+}
+
+fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i32, i32, char) {
+    let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
+    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
+    if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
+        kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
+        kc = kclass.unit_type() as i32;
+        let (kx, ky) = xy(k);
+        if kx != NO_TILE {
+            kd = isqrt(d2(kx, ky, x, y));
         }
-        visit_living(g, &o, |world, u, c| {
-            if u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
-                || xy(&u).0 == NO_TILE
-            {
-                return;
+        kind = if kp == 0 {
+            'a'
+        } else if is_building(&kclass) {
+            if is_tower(&kclass) {
+                't'
+            } else {
+                'b'
             }
-            let (ux, uy) = xy(&u);
-            let dd = d2(ux, uy, x, y);
-            let Some(k) = u.class_in(world) else { return };
-            if is_own {
-                if is_building(&k) && c.is_built() {
-                    let distance = isqrt(dd);
-                    if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
-                        tower = distance;
-                    }
-                    if is_drop_site(&k) && (drop < 0 || distance < drop) {
-                        drop = distance;
-                    }
-                } else if soldier_class(&u, &k) && dd <= r2 {
-                    own += 1;
-                }
-                return;
-            }
-            if p == 0 {
-                if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
-                    animals += 1;
-                }
-                return;
-            }
-            if dd > r2 {
-                return;
-            }
-            if soldier_class(&u, &k)
-                || (is_building(&k) && is_tower(&k) && armed(&u))
-                || (domains(&k) & MOVEMENT_SEA != 0
-                    && armed(&u)
-                    && !is_building(&k)
-                    && k.category() != CAT_NAVAL_CITIZEN)
-            {
-                foes += 1;
-                st = st.wrapping_add(strength(&u));
-            }
-        });
+        } else if kclass.category() == CAT_LAND_CITIZEN {
+            'c'
+        } else if k.complex_unit_handle_in(world) != 0 && hp(k) > 0 && soldier_class(k, &kclass) {
+            's'
+        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+            'n'
+        } else {
+            'o'
+        };
     }
-    (foes, st, animals, own, tower, drop)
+    (kp, kc, kd, kind)
+}
+
+/// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
+fn around(g: &G<'_>, citizen: &UnitView<'_>, x: i32, y: i32, death: bool) -> LossFacts {
+    g.me_ptr
+        .read_for(g.world_owner(), |world, (player, _)| {
+            let me = PlayerView::from_player(player);
+            let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
+            const RANGE: i64 = 10;
+            let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
+            let (mut tower, mut drop) = (-1 as i32, -1 as i32);
+            let r2 = RANGE * RANGE;
+            for p in 0..g.players().min(64) {
+                let Some(o) = g.player(p) else { continue };
+                let is_own = me.handle() == o.handle();
+                if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
+                    continue;
+                }
+                for (u, c) in living(world, o) {
+                    if u.stats().is_none()
+                        || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                        || xy(&u).0 == NO_TILE
+                    {
+                        continue;
+                    }
+                    let (ux, uy) = xy(&u);
+                    let dd = d2(ux, uy, x, y);
+                    let Some(k) = u.class_in(world) else { continue };
+                    if is_own {
+                        if is_building(&k) && c.is_built() {
+                            let distance = isqrt(dd);
+                            if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
+                                tower = distance;
+                            }
+                            if is_drop_site(&k) && (drop < 0 || distance < drop) {
+                                drop = distance;
+                            }
+                        } else if soldier_class(&u, &k) && dd <= r2 {
+                            own += 1;
+                        }
+                        continue;
+                    }
+                    if p == 0 {
+                        if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
+                            animals += 1;
+                        }
+                        continue;
+                    }
+                    if dd > r2 {
+                        continue;
+                    }
+                    if soldier_class(&u, &k)
+                        || (is_building(&k) && is_tower(&k) && armed(&u))
+                        || (domains(&k) & MOVEMENT_SEA != 0
+                            && armed(&u)
+                            && !is_building(&k)
+                            && k.category() != CAT_NAVAL_CITIZEN)
+                    {
+                        foes += 1;
+                        st = st.wrapping_add(strength(&u));
+                    }
+                }
+            }
+            LossFacts { foes, st, animals, own, tower, drop, doing: doing(world, citizen), killer }
+        })
+        .expect("published loss trace")
 }
 
 /// Only players with a live script state have citizen hit histories.
@@ -1892,8 +1908,7 @@ pub(crate) fn trace_hit_in(
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     trace::with_losses(&g.session, id as usize, now, |_| ());
-    let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
-    let what = doing(&g, &c);
+    let LossFacts { foes, st, own, tower, doing: what, .. } = around(&g, &c, x, y, false);
     let distance = g.town_distance(x, y);
     trace::with_losses(&g.session, id as usize, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
@@ -1955,35 +1970,8 @@ fn trace_death_in(
     let now = t.view().expect("published trace").game_time() as i32;
     trace::with_losses(&g.session, id as usize, now, |_| ());
     let (x, y) = xy(&u);
-    let killer = g.unit(c.last_attacker_handle());
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
-    if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
-        kp = k.player().map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE {
-            kd = isqrt(d2(kx, ky, x, y));
-        }
-        kind = if kp == 0 {
-            'a'
-        } else if is_building(&kclass) {
-            if is_tower(&kclass) {
-                't'
-            } else {
-                'b'
-            }
-        } else if kclass.category() == CAT_LAND_CITIZEN {
-            'c'
-        } else if is_soldier(k) {
-            's'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
-            'n'
-        } else {
-            'o'
-        };
-    }
-    let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
-    let now_doing = doing(&g, &c);
+    let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
+        around(&g, &c, x, y, true);
     let distance = g.town_distance(x, y);
     let unit_id = u.id() as i32;
     let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
