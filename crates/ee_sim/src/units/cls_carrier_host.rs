@@ -109,30 +109,35 @@ impl CarrierHost for ClsGame<'_> {
     fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
         super::cls_move_host::RoutePlan::Height(class, cr::RouteHeight::Holding(side)).apply(self.owner, unit);
     }
-    fn circling_side(&mut self, unit: u64) -> cr::CircleSide {
+    fn circle(&mut self, unit: u64) {
+        super::cls_move_host::RoutePlan::Circle.apply(self.owner, unit);
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    /// Apply an unambiguous turn to the plane that was queried. A tie needs
+    /// a draw after leaving the borrow, then a new lookup of the plane.
+    pub(super) fn circle_if_reachable(&mut self) -> bool {
         use super::uu::PlacementReader;
-        let installed = self.owner.gameplay_random();
-        let choice = super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let world = step.world;
-            let space = super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map());
-            if space {
-                let rates = super::unit_queries::UnitQueries { unit, class: 0 }
-                    .resolve(world)
-                    .stats()
-                    .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
-                let location = super::uu_cases::View(world).transform(unit);
-                if let Some(side) = cr::CircleSide::reachable(location, rates, |tile| {
-                    crate::astar::cm_unit::can_get_to_in(world, unit, tile)
-                }) {
-                    return Ok(side);
-                }
-            }
-            Err(installed.is_none().then(|| world.shared.random.clone()))
-        });
-        choice.unwrap_or_else(|pinned| {
-            let random = installed.or(pinned.as_deref()).expect("circling stream");
-            cr::CircleSide::from_draw(random.generate())
-        })
+        let world = &mut *self.world;
+        let unit = self.handle;
+        if !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map()) {
+            return false;
+        }
+        let rates = super::unit_queries::UnitQueries { unit, class: 0 }
+            .resolve(world)
+            .stats()
+            .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
+        let location = super::uu_cases::View(world).transform(unit);
+        let Some(side) =
+            cr::CircleSide::reachable(location, rates, |tile| crate::astar::cm_unit::can_get_to_in(world, unit, tile))
+        else {
+            return false;
+        };
+        if let Some(plane) = self.key.and_then(|key| world.units_mut().get_mut(key)) {
+            side.apply(&mut plane.complex);
+        }
+        true
     }
 }
 

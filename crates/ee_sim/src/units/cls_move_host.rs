@@ -21,6 +21,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// A deck correction and its new route belong to the same aircraft generation.
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
+    Circle,
     Height(u64, super::cls_carrier::RouteHeight),
     SpaceshipHolding(u64, Ge3DPoint),
     Dock(u64),
@@ -33,6 +34,7 @@ impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         enum FollowUp {
             Dock(super::ucbd_note::Note),
+            CircleDraw(std::sync::Arc<ee_base::random::RandomStream>),
             NewGoal(Ge3DPoint),
             Fly(u64, Ge3DPoint),
         }
@@ -41,6 +43,10 @@ impl RoutePlan {
                 Self::Edit(route) => {
                     route.install(&mut step);
                     return None;
+                }
+                Self::Circle => {
+                    return (!step.circle_if_reachable())
+                        .then(|| FollowUp::CircleDraw(step.world.shared.random.clone()));
                 }
                 Self::Height(class, mode) => {
                     step.update_route_height(class, mode);
@@ -72,6 +78,11 @@ impl RoutePlan {
             Some(FollowUp::Dock(note))
         });
         match follow_up {
+            Some(FollowUp::CircleDraw(pinned)) => {
+                let draw = owner.gameplay_random().unwrap_or(&pinned).generate();
+                let side = super::cls_carrier::CircleSide::from_draw(draw);
+                ClsGame::new(owner).edit_cx(unit, |cx| side.apply(cx));
+            }
             Some(FollowUp::Dock(note)) => note.commit(),
             Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
             Some(FollowUp::Fly(class, point)) => {
