@@ -289,6 +289,9 @@ impl RasterizerId {
     }
 }
 
+// the game's seams log a rasterizer by its id
+impl ee_base::seam::FakeArg for RasterizerId {}
+
 /// `GERasterizer::sRasterizers`: the plug-ins' rasterizers, in load order.
 static RASTERIZERS: Mutex<Vec<RasterizerId>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.

@@ -222,7 +222,6 @@ pub enum EeGameCpp {
     CommDeleteDetached,
     EntryClientStartThreads = 6,
     EntryDeleteCommunicationsKeep,
-    EntryDereferenceEvent,
     EntryNewClient,
     EntryNewServer,
     EntryOptionsWriteLock,
@@ -253,7 +252,6 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 }
 
 enum HostCmd<'a> {
-    ReleaseCounted(P),
     FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
     RastClear(Option<ee_render::ge::cppobj::SurfaceShell>, ee_base::math::types::GeRectangle),
@@ -267,10 +265,6 @@ enum HostCmd<'a> {
 
 fn exec_host(cmd: HostCmd<'_>) -> isize {
     match cmd {
-        HostCmd::ReleaseCounted(p) => {
-            crate::rts::graphics::release(crate::rts::graphics::Release::Counted(p));
-            0
-        }
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
         HostCmd::RastClear(surf, rect) => {
@@ -320,14 +314,9 @@ pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Releases a `UReferenceCounter`-backed object (`Dereference()`).
-pub(crate) fn release_counted(p: P) {
-    exec_host(HostCmd::ReleaseCounted(p));
-}
-
 /// A held surface's reference given back (`surface->Dereference()`), on the graphics thread's terms.
 pub(crate) fn release_surface(surface: ee_render::ge::cppobj::HeldSurface) {
-    release_counted(surface.shell().handle());
+    crate::rts::graphics::release(crate::rts::graphics::Release::Surface(surface));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
@@ -433,10 +422,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::EntryClientStartThreads => {
             entry_client_start_threads();
-            0
-        }
-        O::EntryDereferenceEvent => {
-            release_counted(p);
             0
         }
         O::EntryNewClient => {

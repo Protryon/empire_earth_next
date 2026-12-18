@@ -24,6 +24,8 @@ use std::sync::{Arc, Mutex};
 use crate::rts::render_objects::{RenderObject, RenderPass};
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
 use core::num::NonZeroUsize;
+use ee_render::ge::cppobj::SurfaceShell;
+use ee_render::ge::rastobj::RasterizerId;
 
 /// The graphics object (`gGraphics`): the address of its [`EeRtsGraphicsFields`] record, never null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -181,8 +183,8 @@ pub(crate) type LentGx = ee_render::dx7::gx::RawGx;
 /// A GE object's reference given back from outside the graphics system: its last one destroys it, releasing its
 /// GX surfaces.
 pub(crate) enum Release {
-    /// `Release()` of a counted object (`GETexture*`, `GESurface*`).
-    Counted(usize),
+    /// `GESurface::Dereference()`.
+    Surface(ee_render::ge::cppobj::HeldSurface),
     /// `GETexture::Dereference()`: the texture manager's count.
     Texture(ee_render::ge::cppobj::HeldTexture),
 }
@@ -190,12 +192,7 @@ pub(crate) enum Release {
 impl Release {
     fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
         match self {
-            Release::Counted(handle) => {
-                // SAFETY: the handle was a live object when the release was made, and its reference is held until now
-                unsafe { ee_render::ge::cppobj::Shared::from_handle(handle) }
-                    .expect("a reference-counted object")
-                    .release(gx)
-            }
+            Release::Surface(held) => held.release(gx),
             Release::Texture(held) => held.dereference(gx),
         }
     }
@@ -284,8 +281,8 @@ pub struct EeRtsGraphicsFields {
 ee_base::seam! {
     trait GraphicsCpp;
     fn fields(graphics: GraphicsId) -> usize = rust::fields;
-    fn rasterizer(graphics: GraphicsId) -> usize = rust::rasterizer;
-    fn set_rasterizer(graphics: GraphicsId, rasterizer: usize) = rust::set_rasterizer;
+    fn rasterizer(graphics: GraphicsId) -> Option<RasterizerId> = rust::rasterizer;
+    fn set_rasterizer(graphics: GraphicsId, rasterizer: Option<RasterizerId>) = rust::set_rasterizer;
     fn surface(graphics: GraphicsId) -> usize = rust::surface;
     fn set_surface_field(graphics: GraphicsId, surface: usize) = rust::set_surface_field;
     fn mouse(graphics: GraphicsId) -> usize = rust::mouse;
@@ -302,7 +299,7 @@ ee_base::seam! {
     fn objects_push(graphics: GraphicsId, object: usize) = rust::objects_push;
     fn objects_pop(graphics: GraphicsId) = rust::objects_pop;
     fn objects_clear(graphics: GraphicsId) = rust::objects_clear;
-    fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 = rust::raster_restore_all;
+    fn raster_restore_all(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = rust::raster_restore_all;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
@@ -311,19 +308,19 @@ ee_base::seam! {
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
-    fn raster_secondary(rasterizer: usize, screen: u32) -> usize = crate::rts::ge_direct::raster_secondary;
-    fn raster_vsync(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
-    fn raster_overdraw(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_no_texture(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_clear_view(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_clear_view;
-    fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) = crate::rts::ge_direct::raster_clear_rect;
-    fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
-    fn raster_end(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
-    fn raster_show(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
-    fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
-    fn surf_text_unlock(surface: usize) = crate::rts::ge_direct::surf_text_unlock;
-    fn surf_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_width;
-    fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
+    fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> = crate::rts::ge_direct::raster_secondary;
+    fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
+    fn raster_overdraw(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_no_texture(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_clear_view(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_clear_view;
+    fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) = crate::rts::ge_direct::raster_clear_rect;
+    fn raster_begin(rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
+    fn raster_end(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
+    fn raster_show(rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
+    fn raster_alpha_ref_zero(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
+    fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_text_unlock;
+    fn surf_width(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_width;
+    fn surf_height(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_height;
 }
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
@@ -371,7 +368,7 @@ mod rust {
         super::render(&mut Ffi, graphics, draw_mouse, show_scene)
     }
     /// The screen's surfaces restored on the graphics thread, which does not hold the system there yet.
-    pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
+    pub fn raster_restore_all(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
         crate::rts::ge_direct::raster_restore_all(&mut ee_render::dx7::gx::RawGx, rasterizer, screen)
     }
     pub fn game_restore_surfaces(graphics: GraphicsId) -> i32 {
@@ -409,11 +406,11 @@ mod rust {
     pub fn objects_clear(graphics: GraphicsId) {
         g(graphics).mRenderObjectCount = 0;
     }
-    pub fn rasterizer(graphics: GraphicsId) -> usize {
-        g(graphics).mRasterizer as usize
+    pub fn rasterizer(graphics: GraphicsId) -> Option<RasterizerId> {
+        RasterizerId::from_address(g(graphics).mRasterizer as usize)
     }
-    pub fn set_rasterizer(graphics: GraphicsId, rasterizer: usize) {
-        g(graphics).mRasterizer = core::ptr::with_exposed_provenance_mut(rasterizer);
+    pub fn set_rasterizer(graphics: GraphicsId, rasterizer: Option<RasterizerId>) {
+        g(graphics).mRasterizer = core::ptr::with_exposed_provenance_mut(rasterizer.map_or(0, RasterizerId::address));
     }
     pub fn surface(graphics: GraphicsId) -> usize {
         g(graphics).mSurface as usize
@@ -455,9 +452,10 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let done = Some(Event::new(true));
     let queue_done = Some(Event::new(true));
     let state = Arc::new(GraphicsSignals { render_now, created, done, queue_done, ..Default::default() });
+    let rasterizer = RasterizerId::from_address(rasterizer);
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
-    set_surface(c, graphics, surface);
+    set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
     c.set_mouse(graphics, mouse);
     let f = gf(c, graphics);
     f.session = Some(session);
@@ -608,10 +606,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     let f = gf(c, graphics);
     let screen = f.mScreen;
     let rasterizer = c.rasterizer(graphics);
-    let target = c.raster_secondary(rasterizer, screen);
-    if target == 0 {
-        return;
-    }
+    let Some(target) = c.raster_secondary(rasterizer, screen) else { return };
     // the mouse and the pointer read before the graphics system is held (the mouse's lock is not taken under it)
     c.mouse_input_enter();
     c.mouse_refresh_xy();
@@ -662,7 +657,7 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
         0x405 => c.objects_pop(graphics),
         0x406 => c.objects_clear(graphics),
         0x407 => {
-            c.set_rasterizer(graphics, first);
+            c.set_rasterizer(graphics, RasterizerId::from_address(first));
             f.mScreen = second as u32;
         }
         0x40a => f.mIsSlowPlayback = on,
@@ -710,8 +705,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
         c.lobby_unlock();
         c.frame_done(graphics);
     }
-    let surface = c.surface(graphics);
-    c.surf_text_unlock(surface);
+    c.raster_text_unlock(rasterizer, screen);
     if result == OK {
         // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
         #[cfg(not(test))]
@@ -922,8 +916,9 @@ pub fn destruct_direct(graphics: GraphicsId) {
 /// first).
 #[cfg(not(test))]
 pub fn restore_surfaces_direct(graphics: GraphicsId) -> i32 {
-    let f = gf(&mut Ffi, graphics);
-    Ffi.raster_restore_all(f.mRasterizer as usize, f.mScreen)
+    let screen = gf(&mut Ffi, graphics).mScreen;
+    let rasterizer = Ffi.rasterizer(graphics);
+    Ffi.raster_restore_all(rasterizer, screen)
 }
 
 /// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
@@ -998,7 +993,6 @@ mod tests {
     fn fake(f: &mut EeRtsGraphicsFields) -> Fake {
         let mut c = Fake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
-        c.answer("rasterizer", &[0x70; 64]);
         c.answer("surface", &[0x80; 64]);
         c.answer("mouse", &[0x90; 64]);
         c
@@ -1120,8 +1114,9 @@ mod tests {
         assert_eq!(f.mScreen, 5);
         assert!(f.mIsQuitting);
         let calls = c.calls();
-        assert!(calls.contains("raster_overdraw(112, true, 2)"));
-        assert!(calls.contains("set_rasterizer(GraphicsId(1), 113)"));
+        // (the fake answers no rasterizer: an id is not a number it can make)
+        assert!(calls.contains("raster_overdraw(None, true, 2)"));
+        assert!(calls.contains("set_rasterizer(GraphicsId(1), Some(RasterizerId(113)))"));
     }
 
     #[test]
@@ -1147,7 +1142,7 @@ mod tests {
                 "raster_end",
                 "lobby_unlock",
                 "frame_done",
-                "surf_text_unlock",
+                "raster_text_unlock",
                 "lobby_lock",
                 "lobby_shown",
                 "raster_show",
@@ -1184,7 +1179,7 @@ mod tests {
         let mut passes = Vec::new();
         objects_pass(&mut c, id(), RenderPass::RenderScene, |kind, pass| passes.push((kind, pass)));
         let calls = c.calls();
-        assert!(calls.starts_with("fields(GraphicsId(1))\nrasterizer(GraphicsId(1))\nraster_alpha_ref_zero(112, 2)"));
+        assert!(calls.starts_with("fields(GraphicsId(1))\nrasterizer(GraphicsId(1))\nraster_alpha_ref_zero(None, 2)"));
         assert_eq!(
             passes,
             [(RenderObject::Water, RenderPass::RenderScene), (RenderObject::UserInterface, RenderPass::RenderScene)]

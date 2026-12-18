@@ -17,11 +17,6 @@ use ee_base::math::types::GeRectangle;
 
 /// The surface a caller holds a counted GE reference to throughout the operation, its common header checked before
 /// any surface-specific field is read.
-fn surface_shell(surface: usize) -> SurfaceShell {
-    // SAFETY: 0 or a live `GESurface*` the caller holds referenced for the call
-    checked(unsafe { SurfaceShell::from_handle(surface) }.expect("missing GE surface"))
-}
-
 /// `surface`, its common header checked before any surface-specific field is read.
 fn checked(surface: SurfaceShell) -> SurfaceShell {
     assert_eq!(surface.shared().kind(), ee_render::ge::cppobj::CountedKind::Surface);
@@ -45,38 +40,38 @@ pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: boo
 
 /// Select an existing rasterizer screen without handing out a mutable reference
 /// to its whole state across subsequent graphics calls.
-pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
-    crate::gamecpp::rast::rast_of(RasterizerId::from_address(rasterizer), screen)
+pub(crate) fn rs(rasterizer: Option<RasterizerId>, screen: u32) -> crate::gamecpp::rast::Rast {
+    crate::gamecpp::rast::rast_of(rasterizer, screen)
 }
 
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
-pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: usize, screen: u32) -> i32 {
+pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
     let dd = rs(rasterizer, screen).with_display(|display| display.display()).expect("screen initialized");
     ee_render::dx7::screen::restore_all(&mut gx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.
-pub fn raster_secondary(rasterizer: usize, screen: u32) -> usize {
-    rs(rasterizer, screen).secondary_surface().map_or(0, SurfaceShell::handle)
+pub fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> {
+    rs(rasterizer, screen).secondary_surface()
 }
 /// `SetWaitForVSync(inOn, inScreen)`.
-pub fn raster_vsync(rasterizer: usize, on: bool, screen: u32) {
+pub fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) {
     rs(rasterizer, screen).set_wait_for_vsync(on);
 }
 /// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
-pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: u32) {}
+pub fn raster_debug_mode(_rasterizer: Option<RasterizerId>, _on: bool, _screen: u32) {}
 /// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
-pub fn raster_clear_view(rasterizer: usize, screen: u32) {
+pub fn raster_clear_view(rasterizer: Option<RasterizerId>, screen: u32) {
     let r = rs(rasterizer, screen).view_rectangle();
     rs(rasterizer, screen).clear_black(&r);
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
-pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
+pub fn raster_clear_rect(rasterizer: Option<RasterizerId>, right: f32, bottom: f32, screen: u32) {
     rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
-pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
+pub fn raster_begin(rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 {
     let r = rs(rasterizer, screen);
     assert_eq!(
         surface,
@@ -86,15 +81,15 @@ pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
     r.begin_scene()
 }
 /// Finish the scene on the selected screen.
-pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
+pub fn raster_end(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
     rs(rasterizer, screen).end_scene()
 }
 /// `ShowScene(inScreen)`.
-pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
+pub fn raster_show(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
     rs(rasterizer, screen).show_scene()
 }
 /// The alpha reference 0 before the render objects' scenes: the 3D scene's (the rasterizer's device draws nothing).
-pub fn raster_alpha_ref_zero(_rasterizer: usize, _screen: u32) {
+pub fn raster_alpha_ref_zero(_rasterizer: Option<RasterizerId>, _screen: u32) {
     crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
@@ -111,17 +106,18 @@ pub fn raster_create_surface(
         .expect("screen initialized");
     (result, surface.map(HeldSurface::adopt))
 }
-/// Release the text lock.
-pub fn surf_text_unlock(surface: usize) {
-    surface_shell(surface).surface().text_unlock();
+/// The text lock of the graphics' surface released: the screen's secondary surface, which the graphics draw on.
+pub fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) {
+    let surface = rs(rasterizer, screen).secondary_surface().expect("the screen's secondary surface");
+    checked(surface).surface().text_unlock();
 }
 /// `GetWidth()` (logical).
-pub fn surf_width(surface: usize) -> u32 {
-    surface_shell(surface).logical_size(false)
+pub fn surf_width(surface: SurfaceShell) -> u32 {
+    checked(surface).logical_size(false)
 }
 /// `GetHeight()` (logical).
-pub fn surf_height(surface: usize) -> u32 {
-    surface_shell(surface).logical_size(true)
+pub fn surf_height(surface: SurfaceShell) -> u32 {
+    checked(surface).logical_size(true)
 }
 /// `GetWidth()` and `GetHeight()` (logical).
 pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {

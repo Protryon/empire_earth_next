@@ -1,10 +1,11 @@
 //! The Graphics Engine's shells: the objects the game and the DX7 plug-in pass around by address (R4.3, seventeenth
 //! part), each over its Rust object.
 //!
-//! The reference-counted ones (`GETexture`, `GESurface`) live in an `Arc`: their handle is the `Arc`'s data pointer,
-//! `Reference()` and `Dereference()` its strong count, and the last reference destroys the Rust object by its kind
-//! ([`CppCounted`]). A host holds such a shell as a typed handle ([`Shared`], [`TextureShell`], [`SurfaceShell`]),
-//! made once from the address its trait hands it; each handle has one audited dereference. A screen is a plain Rust
+//! The reference-counted ones (`GETexture`, `GESurface`) are a boxed [`CppCounted`]: `Reference()` and
+//! `Dereference()` its strong count, and the last reference destroys the Rust object by its kind. A host holds such
+//! a shell as a typed handle ([`Shared`], [`TextureShell`], [`SurfaceShell`]), only ever made by its maker (no
+//! address is turned back into one); one it keeps across threads is a [`HeldTexture`] or [`HeldSurface`]. Each
+//! handle has one audited dereference. A screen is a plain Rust
 //! record ([`GameScreen`]); a window or a texture manager is its boxed Rust object.
 //!
 //! No reference made here is held across a call into C++.
@@ -98,21 +99,13 @@ pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
 pub struct Shared(NonNull<CppCounted>);
 
 impl Shared {
-    /// The object at `handle` (None for 0).
-    ///
-    /// # Safety
-    /// `handle` is 0 or a live counted object, and stays live while the value (or a copy) is used.
-    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        NonNull::new(std::ptr::with_exposed_provenance_mut::<CppCounted>(handle)).map(Self)
-    }
-
     /// The object's address.
     pub fn handle(self) -> usize {
         self.0.as_ptr().expose_provenance()
     }
 
     fn header<'a>(self) -> &'a CppCounted {
-        // SAFETY: live by `from_handle`'s contract; the borrow ends with the caller's statement
+        // SAFETY: a shell is made only by `make` and lives while a reference is held (its holder's); the borrow ends with the caller's statement
         unsafe { self.0.as_ref() }
     }
 
@@ -146,7 +139,7 @@ impl Shared {
     /// its GX surfaces through `gx`.
     pub fn release(self, gx: &mut dyn Gx) {
         if self.header().count.fetch_sub(1, Ordering::AcqRel) == 1 {
-            // SAFETY: the last reference (`from_handle`'s contract): the box `make` leaked, freed once here
+            // SAFETY: the last reference: the box `make` leaked, freed once here
             unsafe { Box::from_raw(self.0.as_ptr()) }.destroy(gx);
         }
     }
@@ -157,14 +150,6 @@ impl Shared {
 pub struct TextureShell(Shared);
 
 impl TextureShell {
-    /// The texture shell at `handle` (None for 0).
-    ///
-    /// # Safety
-    /// As [`Shared::from_handle`], over a texture.
-    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        Shared::from_handle(handle).map(Self)
-    }
-
     /// The reference-counted header.
     pub fn shared(self) -> Shared {
         self.0
@@ -180,7 +165,7 @@ impl TextureShell {
 
     /// The texture, borrowed for the caller's statement (the handle is live, not owned).
     pub fn get<'a>(self) -> &'a mut crate::ge::texobj_tex::EeGeTexture {
-        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
+        // SAFETY: a texture shell holds its live texture while a reference is held
         unsafe { self.object().as_mut() }
     }
 
@@ -215,6 +200,9 @@ impl HeldTexture {
     }
 }
 
+// the game's seams log a surface by its shell
+impl ee_base::seam::FakeArg for SurfaceShell {}
+
 /// One reference to a surface, owned, held where a shell can't go (the game's loaders, its screen captures, the
 /// graphics thread's release queue): the surface's address published in an atomic. Given back with
 /// [`HeldSurface::release`] (dropping it keeps the surface alive).
@@ -244,14 +232,6 @@ impl HeldSurface {
 pub struct SurfaceShell(Shared);
 
 impl SurfaceShell {
-    /// The surface shell at `handle` (None for 0).
-    ///
-    /// # Safety
-    /// As [`Shared::from_handle`], over a surface.
-    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        Shared::from_handle(handle).map(Self)
-    }
-
     /// The surface's address (`GESurface*`).
     pub fn handle(self) -> usize {
         self.0.handle()
@@ -267,7 +247,7 @@ impl SurfaceShell {
         let CountedObject::Surface(mut surface) = self.0.header().object.get() else {
             panic!("not a made surface");
         };
-        // SAFETY: a live surface shell over its live Rust surface (`from_handle`'s contract), a distinct allocation
+        // SAFETY: a live surface shell over its live Rust surface (while a reference is held), a distinct allocation
         unsafe { surface.as_mut() }
     }
 
@@ -409,7 +389,7 @@ impl ScreenShell {
 
     /// The screen, borrowed for the caller's statement.
     pub fn get<'a>(self) -> &'a mut GameScreen {
-        // SAFETY: live by `from_handle`'s contract
+        // SAFETY: a screen record lives until its owner destroys it, after its last user
         unsafe { &mut *self.0.as_ptr() }
     }
 }
@@ -552,10 +532,6 @@ mod tests {
     fn counted_objects_hold_their_rust_object_after_the_count() {
         let mut target = 7u32;
         let shared = new_counted(NonNull::from(&mut target).cast());
-        unsafe {
-            assert_eq!(Shared::from_handle(shared.handle()), Some(shared));
-            assert!(Shared::from_handle(0).is_none());
-        }
         assert!(
             matches!(shared.header().object.get(), CountedObject::Borrowed(p) if p == NonNull::from(&mut target).cast())
         );
