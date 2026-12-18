@@ -1290,7 +1290,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
         let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
         let model = Gobj((w.unit_graphic)(ask.owner, unit.handle) as usize);
-        let list = model.tag_points(animation, g.fields().mKind);
+        let list = model.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind));
         let terrain = (w.terrain)();
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
         if terrain.is_valid_point(x as _, y as _) {

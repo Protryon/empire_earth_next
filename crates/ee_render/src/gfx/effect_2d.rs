@@ -25,6 +25,7 @@ use crate::gfx::effect_glow::{
 use crate::gfx::effect_icons::{marching, marching_file, EeGfxIconUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
 use crate::gfx::effect_parts::{is_parts, parts, parts_file, EeGfx2DPart, EeGfx2DPlace};
+use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shockwave::{shockwave, shockwave_file};
 use crate::gfx::effect_sprite::{sprite, sprite_file, EeGfx2DPoint};
@@ -101,7 +102,7 @@ pub trait Effect2DHost {
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
     fn command_texture(&mut self, index: u32) -> EeGfxTexture;
     /// the tests' hosts that make no shockwave answer the origin, no media and no texture
-    fn spawn_point(&mut self, _kind: u32) -> Ge3DPoint {
+    fn spawn_point(&mut self, _kind: TagKind) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn object_media(&mut self) -> i32 {
@@ -111,10 +112,10 @@ pub trait Effect2DHost {
         EeGfxTexture::NONE
     }
     /// the sprites' (the tests' other hosts answer nothing)
-    fn tag_count(&mut self, _kind: u32) -> i32 {
+    fn tag_count(&mut self, _kind: TagKind) -> i32 {
         -1
     }
-    fn tag_point(&mut self, _kind: u32, _index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, _kind: TagKind, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
     }
     fn weapon_point(&mut self) -> Ge3DPoint {
@@ -262,7 +263,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn command_texture(&mut self, index: u32) -> EeGfxTexture {
         crate::gfx::ro_units::command_texture(index)
     }
-    fn spawn_point(&mut self, kind: u32) -> Ge3DPoint {
+    fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.ask().spawn_point(kind)
     }
     fn object_media(&mut self) -> i32 {
@@ -271,10 +272,10 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
     }
-    fn tag_count(&mut self, kind: u32) -> i32 {
+    fn tag_count(&mut self, kind: TagKind) -> i32 {
         self.ask().tag_count(kind)
     }
-    fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
+    fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
         self.ask().tag_point(kind, index)
     }
     fn weapon_point(&mut self) -> Ge3DPoint {

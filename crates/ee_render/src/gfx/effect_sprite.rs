@@ -6,6 +6,7 @@
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -307,7 +308,7 @@ fn impact_follow<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFac
     }
     // SAFETY: the function's contract
     let index = r.sprite.tag_index;
-    let p = h.tag_point(6, index);
+    let p = h.tag_point(TagKind::IMPACT, index);
     if p.has {
         {
             r.sprite.start = p.point;
@@ -363,7 +364,7 @@ fn impact<H: Effect2DHost>(
                 s.frame = first;
             }
             if g.has_unit {
-                let count = h.tag_count(6);
+                let count = h.tag_count(TagKind::IMPACT);
                 if count > 0 {
                     r.sprite.tag_index = g.game_time_bits % count as u32;
                     impact_follow(r, g, h);

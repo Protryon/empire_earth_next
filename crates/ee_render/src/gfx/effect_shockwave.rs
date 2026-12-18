@@ -9,6 +9,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
@@ -45,7 +46,7 @@ pub fn shockwave<H: Effect2DHost>(
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
         EeGfxEffect3DOp::SetUp => {
             if g.has_unit {
-                let p = h.spawn_point(4);
+                let p = h.spawn_point(TagKind::SHOCKWAVE);
                 r.position = p;
                 h.move_to_position(r);
             }
