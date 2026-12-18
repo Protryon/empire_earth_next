@@ -978,7 +978,7 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
     if r == PF_OK {
         crate::gamecpp::records::edit_state(st, |r| r.mLocalPlayer = local);
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
-        players = super::persist_parts::players(helper).clone();
+        players = super::persist_parts::players(helper);
         if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
             super::state::players_resize(players.len());
             crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);

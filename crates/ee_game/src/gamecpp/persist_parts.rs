@@ -43,13 +43,18 @@ const PP_STATE_LIMIT: u32 = 64 << 20;
 const PP_NOT_LOADED: i64 = 13;
 
 /// `EEPPlayerHelper` (player/tech round 12: a Rust allocation; the class and ee/EEPPlayerHelper.h went): the tag,
-/// the saved players and the plain members.
+/// the saved players and the plain members (behind the chunk's lock), the save's source.
 #[repr(C)]
 pub(super) struct PlayerChunk {
     tag: i32,
+    roster: std::sync::Mutex<Roster>,
+    source: Option<&'static crate::sim_world::WorldCell>,
+}
+
+/// A players chunk's changing part: the players and the plain members.
+struct Roster {
     players: Vec<P>,
     fields: EePPlayerHelperFields,
-    source: Option<&'static crate::sim_world::WorldCell>,
 }
 
 /// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
@@ -57,9 +62,11 @@ pub(super) struct PlayerChunk {
 pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
     let p = Box::into_raw(Box::new(PlayerChunk {
         tag: super::persist_save::PS_TAG_PLAYERS as i32,
-        players: Vec::new(),
+        roster: std::sync::Mutex::new(Roster {
+            players: Vec::new(),
+            fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
+        }),
         source,
-        fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
     })) as P;
     if source.is_some() {
         pph_from_world(p, super::records::g_world());
@@ -75,18 +82,24 @@ pub(super) fn delete_players(p: P) {
     drop(super::take_boxed::<PlayerChunk>(p));
 }
 
-fn chunk<'a>(helper: P) -> &'a mut PlayerChunk {
-    super::records::at_head_mut(helper, 0)
+/// A live players chunk, shared (made by [`new_players`]).
+fn chunk<'a>(helper: P) -> &'a PlayerChunk {
+    super::records::ref_of(core::ptr::with_exposed_provenance::<PlayerChunk>(helper))
 }
 
-/// The players chunk's plain members.
-pub(super) fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
-    &mut chunk(helper).fields
+/// The players chunk's players and plain members, for one operation.
+fn with_roster<R>(helper: P, f: impl FnOnce(&mut Roster) -> R) -> R {
+    f(&mut chunk(helper).roster.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// The players chunk's players (GetPlayers).
-pub(super) fn players<'a>(helper: P) -> &'a mut Vec<P> {
-    &mut chunk(helper).players
+/// A copy of the players chunk's plain members.
+pub(super) fn fields(helper: P) -> EePPlayerHelperFields {
+    with_roster(helper, |r| r.fields)
+}
+
+/// A copy of the players chunk's players (GetPlayers).
+pub(super) fn players(helper: P) -> Vec<P> {
+    with_roster(helper, |r| r.players.clone())
 }
 
 /// `ESVERIFY_AT` of the save and load bodies (the file was EESaveLoad.cpp's cases).
@@ -103,24 +116,22 @@ fn physics() -> *mut c_void {
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
 fn pph_from_world(helper: P, w: P) {
-    for i in 0..17 {
-        let pl = crate::gamecpp::records::world_player(w, i as usize);
-        if pl != 0 {
-            players(helper).push(pl);
-        }
-    }
+    let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::world_player(w, i)).filter(|&pl| pl != 0).collect();
     let (current, max) =
         (crate::gamecpp::records::world_fields().mCurrentPlayer, crate::gamecpp::records::world_fields().mMaxPlayers);
-    let f = fields(helper);
-    f.mIsForLoading = false;
-    f.mLocalPlayerIndex = current as u32;
-    f.mLoaded = false;
-    f.mMaxPlayers = max as u32;
+    with_roster(helper, |r| {
+        r.players.extend(found);
+        let f = &mut r.fields;
+        f.mIsForLoading = false;
+        f.mLocalPlayerIndex = current as u32;
+        f.mLoaded = false;
+        f.mMaxPlayers = max as u32;
+    });
 }
 
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 pub(super) fn pph_local_index(helper: P, out: &mut i32) -> i32 {
-    let f = *fields(helper);
+    let f = fields(helper);
     if f.mIsForLoading && f.mLoaded {
         *out = f.mLocalPlayerIndex as i32;
         return PF_OK as i32;
@@ -166,22 +177,25 @@ pub(super) fn ee_gamecpp_pph_load(
     let (helper, file) = (helper as P, Pf(file));
     let mut count = 0;
     let mut r = PF_OK;
-    if fields(helper).mIsForLoading {
-        r = file.read_ulong(&mut count);
-        if r == PF_OK {
-            r = file.read_ulong(&mut fields(helper).mMaxPlayers);
+    with_roster(helper, |roster| {
+        let f = &mut roster.fields;
+        if f.mIsForLoading {
+            r = file.read_ulong(&mut count);
+            if r == PF_OK {
+                r = file.read_ulong(&mut f.mMaxPlayers);
+            }
+            if r == PF_OK {
+                r = file.read_ulong(&mut f.mLocalPlayerIndex);
+            }
         }
-        if r == PF_OK {
-            r = file.read_ulong(&mut fields(helper).mLocalPlayerIndex);
-        }
-    }
+    });
     if r != PF_OK || count == 0 {
-        chunk(helper).publish(destination.owner, None, true);
+        with_roster(helper, |roster| roster.publish(destination.owner, None, true));
         return r as i32;
     }
     for index in 0..count {
         let loaded = load_player(destination, file, major, minor);
-        r = chunk(helper).publish(destination.owner, Some(loaded), index + 1 == count);
+        r = with_roster(helper, |roster| roster.publish(destination.owner, Some(loaded), index + 1 == count));
         if r != PF_OK {
             break;
         }
@@ -194,7 +208,7 @@ struct StagedPlayer {
     script: Option<(ee_sim::ai::CpHandle, Vec<u8>)>,
 }
 
-impl PlayerChunk {
+impl Roster {
     /// File and AI callbacks finish before borrowing the destination. Only
     /// successful seats enter the roster. Even a failed read restores sight
     /// for the prefix already present, in archive order.
@@ -336,8 +350,9 @@ fn write_block(file: Pf, bytes: &[u8]) -> i64 {
 /// players.
 pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, file: FileHandle) -> i32 {
     let (helper, file) = (helper as P, Pf(file));
-    let count = players(helper).len() as u32;
-    let f = *fields(helper);
+    let saved = players(helper);
+    let count = saved.len() as u32;
+    let f = fields(helper);
     if f.mIsForLoading || count == 0 {
         return PF_FAILED as i32;
     }
@@ -356,7 +371,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
     }
     let mut i = 0;
     while i < count && r == PF_OK {
-        let pl = players(helper)[i as usize];
+        let pl = saved[i as usize];
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
@@ -849,7 +864,7 @@ pub fn pch_load(
     minor: u32,
     file: Pf,
 ) -> i32 {
-    let list = pch(helper).staged.insert(Vec::new());
+    let mut list = Vec::new();
     let mut count: i32 = 0;
     file.read_long(&mut count);
     for _ in 0..count {
@@ -859,13 +874,16 @@ pub fn pch_load(
         list.push(db.stage_restore(calamity, (major, minor)));
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
-    pch(helper).contagion_manager().load(
-        &mut crate::gamecpp::calamity_io::contagion(owner),
-        file.0,
-        major,
-        minor,
-        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
-    )
+    with_pch(helper, |c| {
+        c.staged = Some(list);
+        c.contagion_manager().load(
+            &mut crate::gamecpp::calamity_io::contagion(owner),
+            file.0,
+            major,
+            minor,
+            ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        )
+    })
 }
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
@@ -875,21 +893,23 @@ pub fn pch_repair(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     helper: P,
 ) -> i32 {
-    let Some(staged) = pch(helper).staged.take() else {
+    let Some(staged) = with_pch(helper, |c| c.staged.take()) else {
         return 0;
     };
     let mut list = RepairedCasts::repair(owner, shared, staged);
     let ids = list.handles();
-    pch(helper).calamities = Some(list);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
-    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids);
+    with_pch(helper, |c| {
+        c.calamities = Some(list);
+        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids);
+    });
     0
 }
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
 pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
-    let source = pch(source).save_source.expect("calamity save source");
+    let source = with_pch(source, |c| c.save_source).expect("calamity save source");
     let world_helper = crate::gamecpp::records::world_fields().mCalamityHelper as P;
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
@@ -931,14 +951,19 @@ fn save_active_calamities(classes: &ee_sim::tech::calamity_record::Calamities, l
 /// GetContagionManager went, the C++ names it only as `class EEPCalamityHelper*`): the tag, the loaded calamities (null until a load; were a C++
 /// `std::vector<EECalamity*>*`) and the staged contagion manager (transferred to World on installation).
 #[repr(C)]
-pub(super) struct PchRecord {
+struct PchChunk {
     tag: i32,
+    record: std::sync::Mutex<PchRecord>,
+}
+
+/// A calamity chunk's changing part.
+pub(super) struct PchRecord {
     save_source: Option<&'static crate::sim_world::WorldCell>,
     pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
     // Owned only until repair. Failed or interrupted loads drop these records directly.
     staged: Option<Vec<Option<ee_sim::world::heads::CalamityHead>>>,
     // Repaired boxes move to the live manager at world installation.
-    calamities: Option<RepairedCasts>,
+    pub(super) calamities: Option<RepairedCasts>,
     contagion: Option<Box<ContagionManager>>,
 }
 
@@ -948,14 +973,22 @@ pub(crate) fn calamity_owner(helper: P) -> Option<std::sync::Arc<ee_sim::world::
     if helper == 0 {
         return None;
     }
-    super::records::ref_of(helper as *const PchRecord).owner.clone()
+    with_pch(helper, |c| c.owner.clone())
+}
+
+/// A live calamity chunk's members, for one operation (made by [`new_calamities`]; `f` must not reach the same
+/// chunk again).
+pub(super) fn with_pch<R>(helper: P, f: impl FnOnce(&mut PchRecord) -> R) -> R {
+    let chunk = super::records::ref_of(core::ptr::with_exposed_provenance::<PchChunk>(helper));
+    f(&mut chunk.record.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
 
 impl PchRecord {
     /// The loaded calamities (`*mCalamities`), if any.
-    pub(super) fn calamities(&mut self) -> Option<&mut RepairedCasts> {
+    #[cfg(test)]
+    fn calamities(&mut self) -> Option<&mut RepairedCasts> {
         self.calamities.as_mut()
     }
     /// The contagion manager (`mContagionManager`).
@@ -983,36 +1016,25 @@ impl PchRecord {
 /// A save chunk borrows the same live session as the map and players.
 pub(super) fn save_calamities(owner: &'static crate::sim_world::WorldCell) -> P {
     let chunk = new_calamities();
-    pch(chunk).save_source = Some(owner);
+    with_pch(chunk, |c| c.save_source = Some(owner));
     chunk
 }
 
 /// An empty calamity chunk with a fresh contagion manager.
 pub(super) fn new_calamities() -> P {
-    let mut c = Box::new(PchRecord {
-        tag: super::persist_save::PS_TAG_CALAMITIES as i32,
-        save_source: None,
-        owner: None,
-        staged: None,
-        calamities: None,
-        contagion: None,
-    });
-    c.reset(false, true);
-    Box::into_raw(c) as P
+    let mut record = PchRecord { save_source: None, owner: None, staged: None, calamities: None, contagion: None };
+    record.reset(false, true);
+    let tag = super::persist_save::PS_TAG_CALAMITIES as i32;
+    Box::into_raw(Box::new(PchChunk { tag, record: std::sync::Mutex::new(record) })) as P
 }
 
 /// `delete` of a calamity chunk [`new_calamities`] made (nothing for null).
 pub(super) fn delete_calamities(helper: P) {
     if helper != 0 {
         // SAFETY: made by `new_calamities`, freed once
-        let mut c = super::take_boxed::<PchRecord>(helper);
+        let mut c = super::take_boxed::<PchChunk>(helper).record.into_inner().unwrap_or_else(|e| e.into_inner());
         c.reset(true, false);
     }
-}
-
-/// A live calamity helper's members.
-pub(super) fn pch<'a>(helper: P) -> &'a mut PchRecord {
-    super::records::at_head_mut(helper, 0)
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
@@ -1099,12 +1121,12 @@ mod tests {
         let live_handle = activate(&mut first);
         let pending_handle = activate(&mut second);
         assert_ne!(live_handle, pending_handle);
-        pch(live).owner = Some(first.shared.environment.clone());
+        with_pch(live, |c| c.owner = Some(first.shared.environment.clone()));
         assert!(calamity_owner(pending).is_none());
         let in_flight = calamity_owner(live).unwrap();
         let retired = Arc::downgrade(&in_flight);
         delete_calamities(live);
-        pch(pending).owner = Some(second.shared.environment.clone());
+        with_pch(pending, |c| c.owner = Some(second.shared.environment.clone()));
         assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(pending).unwrap()));
         assert_eq!(first.active_casts.active_handles(), [live_handle]);
         drop(first);
@@ -1207,13 +1229,13 @@ mod tests {
         missing_with_caster.fields.mOriginatingUnitID = 123;
         let shared = owner.shared();
         let db = &shared.environment.calamities;
-        pch(helper).staged =
-            Some(vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))]);
+        let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
+        with_pch(helper, |c| c.staged = Some(staged));
         assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
-        assert!(pch(helper).staged.is_none());
-        assert_eq!(pch(helper).calamities().unwrap().handles(), [0, 0]);
+        assert!(with_pch(helper, |c| c.staged.is_none()));
+        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
         assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
-        assert_eq!(pch(helper).calamities().unwrap().handles(), [0, 0]);
+        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
         delete_calamities(helper);
     }
 
@@ -1240,11 +1262,11 @@ mod tests {
         }
         crate::gamecpp::mem_file_rewind(file.0);
         assert_eq!(pch_load(&owner, &db, helper, 0, 29, file), 0);
-        assert!(matches!(pch(helper).staged.as_deref(), Some([None])));
-        assert!(pch(helper).contagion_manager().helper_mut(5).is_some());
+        assert!(with_pch(helper, |c| matches!(c.staged.as_deref(), Some([None]))));
+        assert!(with_pch(helper, |c| c.contagion_manager().helper_mut(5).is_some()));
         assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
-        assert_eq!(pch(helper).calamities().unwrap().handles(), [0]);
-        assert!(pch(helper).contagion_manager().helpers().next().is_none());
+        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0]);
+        assert!(with_pch(helper, |c| c.contagion_manager().helpers().next().is_none()));
         delete_calamities(helper);
     }
 
@@ -1262,7 +1284,8 @@ mod tests {
             })
         });
         let helper = new_players(None);
-        let roster = chunk(helper);
+        let mut guard = chunk(helper).roster.lock().unwrap();
+        let roster = &mut *guard;
         assert_eq!(roster.publish(&owner, None, true), PF_OK);
         assert!(!roster.fields.mLoaded);
         for player in [first, second] {
@@ -1278,7 +1301,31 @@ mod tests {
                 assert_eq!(lists[PlayerList::Allies], [other as u64]);
             }
         });
+        drop(guard);
         delete_players(helper);
+    }
+
+    #[test]
+    fn helper_chunks_are_borrowed_shared_and_changed_from_two_threads() {
+        let players_chunk = new_players(None);
+        let calamities = new_calamities();
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    for i in 0..500 {
+                        with_roster(players_chunk, |r| r.players.push(i));
+                        with_pch(calamities, |c| c.contagion_manager().helpers().count());
+                        assert!(fields(players_chunk).mIsForLoading);
+                    }
+                });
+            }
+        });
+        // a shared borrow of the chunk, its members changed only under its lock
+        assert!(std::ptr::eq(chunk(players_chunk), chunk(players_chunk)));
+        assert_eq!(players(players_chunk).len(), 1000);
+        assert!(calamity_owner(calamities).is_none());
+        delete_players(players_chunk);
+        delete_calamities(calamities);
     }
 
     #[test]
