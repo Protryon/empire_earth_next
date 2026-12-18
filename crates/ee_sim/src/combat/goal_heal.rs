@@ -170,14 +170,26 @@ pub fn location<H: GoalHost>(h: &mut H, goal: u64, inout: [u32; 3]) -> [u32; 3] 
     read_goal(h.session(), goal, |record| current_location(record, inout))
 }
 
-/// Tell the group the position resolved from this generation of the target.
-pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
-    let out = UnitStep::with_world(h.session(), unit, |step| {
-        let out = current_location(GoalRecord::in_world(step.world, goal), inout);
+struct PatientReservation {
+    goal: u64,
+    unit: u64,
+    fallback: [u32; 3],
+}
+
+impl GoalMutation for PatientReservation {
+    type Pending = [u32; 3];
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let step = UnitStep::for_tick(world, self.unit);
+        let out = current_location(GoalRecord::in_world(step.world, self.goal), self.fallback);
         #[cfg(not(test))]
         step.reserve_destination(out.map(f32::from_bits));
         out
-    });
+    }
+}
+
+/// Tell the group the position resolved from this generation of the target.
+pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
+    let out = PatientReservation { goal, unit, fallback: inout }.commit_for(h.session());
     #[cfg(test)]
     h.tell_group(unit, out);
     out

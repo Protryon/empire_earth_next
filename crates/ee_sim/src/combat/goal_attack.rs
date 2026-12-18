@@ -567,24 +567,45 @@ impl GoalMutation for RestoreAttack {
     }
 }
 
-/// Live targets and simple ghosts stay in the goal borrow. Complex ghost
-/// constructors can reenter, so retain and publish only after they return.
+/// A complex ghost must be constructed between reading and publishing
+/// the order. The pending attack keeps the saved attacker across that call.
+struct RepairAttack {
+    restore: RestoreAttack,
+    created: Option<(crate::units::world_save::GhostInit, EeCombatAttackGoal, u64)>,
+}
+
+impl GoalMutation for RepairAttack {
+    type Pending = RepairResult;
+    fn prepare_in(self, world: &mut crate::World) -> RepairResult {
+        let Some((init, mut attack, unit)) = self.created else {
+            return self.restore.prepare_in(world);
+        };
+        #[cfg(test)]
+        let unit = {
+            assert_eq!(unit, 0);
+            world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1
+        };
+        attack.target = init.finish_attack(world, unit);
+        RepairResult::Done(self.restore.publish(world, attack))
+    }
+}
+
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
     let restore = RestoreAttack { goal, live };
-    let (init, mut state) = match restore.commit_for(h.session()) {
-        RepairResult::Done(status) => return status,
-        RepairResult::Create(init, state) => (init, state),
-    };
-    #[cfg(not(test))]
-    let unit = crate::units::u12a_small::game::create_unit(h.session());
-    #[cfg(test)]
-    let unit = 0u64;
-    UnitStep::with_world(h.session(), unit, |step| {
-        #[cfg(test)]
-        let unit = step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
-        state.target = init.finish_attack(step.world, unit);
-        restore.publish(step.world, state)
-    })
+    let mut created = None;
+    loop {
+        let repair = RepairAttack { restore, created };
+        match repair.commit_for(h.session()) {
+            RepairResult::Done(status) => return status,
+            RepairResult::Create(init, attack) => {
+                #[cfg(not(test))]
+                let unit = crate::units::u12a_small::game::create_unit(h.session());
+                #[cfg(test)]
+                let unit = 0;
+                created = Some((init, attack, unit));
+            }
+        }
+    }
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
