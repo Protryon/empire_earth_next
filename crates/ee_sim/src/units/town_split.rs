@@ -176,16 +176,19 @@ fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
 /// the World borrow need to outlive the snapshot when file IO starts.
 pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
     let counter = world.area_ids.town;
-    let Some(view) = crate::world::WorldView::from_world(world) else { return (counter, Vec::new()) };
-    let roster = view.rts();
-    let fields = roster.get();
-    let players = (0..fields.mNumPlayers)
+    if !world.standalone_match() && crate::world::WorldView::from_world(world).is_none() {
+        return (counter, Vec::new());
+    }
+    // Preserve holes, including the neutral slot, in the saved seat order.
+    let players = (0..crate::app::active::player_limit(world))
         .map(|index| {
-            let player = fields.mPlayers.get(index as usize).map_or(0, |p| *p as u64);
-            if player == 0 {
+            let Some(lists) = crate::app::active::player_at(world, index)
+                .and_then(|player| world.player_by_handle(player))
+                .and_then(|p| p.lists.as_deref())
+            else {
                 return Vec::new();
-            }
-            slots(world, player)
+            };
+            lists[PlayerList::Towns]
                 .iter()
                 .copied()
                 .filter(|&town| town != 0)
