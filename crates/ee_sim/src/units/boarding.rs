@@ -11,7 +11,7 @@
 
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
-    EeGoalSpec, GroupGoal, GroupStart, Host, HostRef, EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES,
+    EeGoalSpec, GroupGoal, GroupStart, Host, HostRef, LoadCarrier, EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES,
     EE_UNITS_LOAD_TRANSPORT, EE_UNIT_ID_NONE,
 };
 use crate::units::rally::selected;
@@ -95,11 +95,9 @@ pub fn load_garrison(host: &mut impl Host, player: HostRef, selection: HostRef, 
     if !host.unit_has_tile_node(target.id) || target.hit_points <= 0 {
         return;
     }
-    let garrison = host.unit_complex_id(target.id);
-    if garrison == EE_UNIT_ID_NONE {
+    let Some(LoadCarrier { id: garrison, goal: old, .. }) = host.load_carrier(target.id, GOAL_LOAD_GARRISON) else {
         return;
-    }
-    let old = host.unit_load_goal(garrison, GOAL_LOAD_GARRISON);
+    };
     let Some(ids) = selection_ids(host, selection) else { return };
     if host.unit_garrison_capacity(garrison) <= 0 {
         return;
@@ -155,13 +153,12 @@ pub fn load_transport(host: &mut impl Host, player: HostRef, selection: HostRef,
     if !host.unit_has_tile_node(target.id) || target.hit_points <= 0 {
         return;
     }
-    let transport = host.unit_complex_id(target.id);
-    if transport == EE_UNIT_ID_NONE {
+    let Some(LoadCarrier { id: transport, goal: old, traits }) = host.load_carrier(target.id, GOAL_LOAD_TRANSPORT)
+    else {
         return;
-    }
-    let old = host.unit_load_goal(transport, GOAL_LOAD_TRANSPORT);
+    };
     let Some(ids) = selection_ids(host, selection) else { return };
-    if host.unit_load_traits(transport) & EE_UNITS_LOAD_TRANSPORT == 0 {
+    if traits & EE_UNITS_LOAD_TRANSPORT == 0 {
         return;
     }
     let mut units = Vec::new();

@@ -12,7 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupStart, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupStart, Host, HostRef, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -259,18 +259,16 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
 /// the group's goal is cleared; the route read once, before the loop), with the action Move To Next Patrol Point; it
 /// plans, shows the target marker (0xba) and one unit, drawn after the plan, acknowledges; an empty group is released.
 pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_id: i32) {
-    let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let first = ids.first().copied();
-    let mut target = world_complex_unit(host, target_id as u32);
-    if let Some(first) = first {
-        if target_id == -1 {
-            if let Some(point) = host.town_patrol_point(first) {
-                target = (point != EE_UNIT_ID_NONE).then_some(point);
-            }
-        }
-    }
-    let (Some(target), Some(first)) = (target, first) else { return };
+    let target = world_complex_unit(host, target_id as u32);
+    let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), target_id == -1) else {
+        return;
+    };
+    let Some(target) = (match point {
+        Some(point) => (point != EE_UNIT_ID_NONE).then_some(point),
+        None => target,
+    }) else {
+        return;
+    };
     if unit_type(host, first) == EE_UNIT_TYPE_PATH_POINT {
         host.patrol_add_unit_tile(first, target, player);
         return;
@@ -403,20 +401,12 @@ pub(crate) fn patrol_slots(world: &crate::World, selection: &[i32]) -> u32 {
 /// with the player) with the action Move To Next Patrol Point, plans, and one unit, drawn, acknowledges; an empty
 /// group is released. With nothing selected, a lone patrol group with the point is registered with the player.
 pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRef, x: f32, y: f32) {
-    let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let Some(&first) = ids.first() else {
-        host.patrol_new_lone(player, x, y);
-        return;
-    };
-    if unit_type(host, first) == EE_UNIT_TYPE_PATH_POINT {
-        host.patrol_insert_point_at(first, x, y, player);
-        return;
-    }
-    let route = host.unit_goal_patrol_route(first);
-    if !route.0.is_null() {
-        host.patrol_add_point(route, x, y, player);
-        return;
+    use super::host::PatrolTarget;
+    match host.patrol_target(OrderMember::Slot(selection, 0), player) {
+        None => return host.patrol_new_lone(player, x, y),
+        Some(PatrolTarget::Insert(at)) => return host.patrol_insert_point_at(at, x, y, player),
+        Some(PatrolTarget::Goal(route)) if !route.0.is_null() => return host.patrol_add_point(route, x, y, player),
+        Some(PatrolTarget::Goal(_)) => {}
     }
     for slot in 1..6 {
         let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
@@ -535,10 +525,7 @@ pub fn path_to(
     y: f32,
     o: PathToOptions,
 ) -> Option<(f32, f32)> {
-    let mut ids = Vec::new();
-    host.group_ids(selection, &mut ids);
-    let &first = ids.first()?;
-    let (x, y, z) = host.path_to_point(first, x, y);
+    let (x, y, z) = host.path_to_point(OrderMember::Slot(selection, 0), x, y)?;
     for slot in 1..6 {
         let Some(group) = host.form_group(player, selection, Formation::Slot { slot, by_speed: false }) else {
             continue;

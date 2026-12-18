@@ -45,6 +45,28 @@ pub enum EeGoalSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostRef(pub *mut c_void);
 
+/// Inserting after a path point uses its own route. Other units extend
+/// the current patrol goal, if any.
+pub enum PatrolTarget {
+    Insert(PatrolInsert),
+    Goal(HostRef),
+}
+
+pub struct PatrolInsert {
+    pub unit: u32,
+    pub object: u64,
+    pub route: u64,
+    pub sender: u32,
+}
+
+/// A part may resolve to a different live carrier. Only the admission
+/// check uses these traits. Taking a goal can change the movement class.
+pub struct LoadCarrier {
+    pub id: u32,
+    pub goal: HostRef,
+    pub traits: u8,
+}
+
 /// A goal the host created; it owns the goal until a host call consumes it or `Host::goal_release` deletes it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GoalHandle(NonNull<c_void>);
@@ -262,9 +284,9 @@ pub trait Host {
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32);
     /// `player->PlayAcknowledgement(unit)`
     fn acknowledge_unit(&mut self, player: HostRef, unit: u32);
-    /// `unit->FindNearestTown()`: None when there is none or it has no patrol group, else its patrol group's point
-    /// nearest to the unit's tile (`GetNearest`; EE_UNIT_ID_NONE: the route has no point)
-    fn town_patrol_point(&mut self, unit: u32) -> Option<u32>;
+    /// The first selected unit and, for an implicit target, the closest
+    /// patrol point on its nearest town's route.
+    fn patrol_leader(&mut self, member: OrderMember, nearest: bool) -> Option<(u32, Option<u32>)>;
     /// `unit->mPatrolGroup->AddPoint(GE2DPoint(target's tile), player->mPlayerID)`
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef);
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
@@ -286,10 +308,9 @@ pub trait Host {
     /// `new EEPPatrolGroup`, `AddPoint(GE2DPoint(x, y), player->mPlayerID)`, `player->AddPatrolGroup(it)`, the
     /// body's reference released
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32);
-    /// `unit->mPatrolGroup->InsertPatrolPointAt(GE2DPoint(x, y), player->mPlayerID, unit)`
-    fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef);
-    /// the route of the unit's current goal when it is a patrol (`EEGoalCast<EEUGPatrol>(unit->GetGoal())`), else null
-    fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef;
+    /// Resolve the selected unit, its type and the route before adding a point.
+    fn patrol_target(&mut self, member: OrderMember, player: HostRef) -> Option<PatrolTarget>;
+    fn patrol_insert_point_at(&mut self, at: PatrolInsert, x: f32, y: f32, player: HostRef);
     /// `route->AddPoint(GE2DPoint(x, y), player->mPlayerID)`
     fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef);
     /// a new patrol goal's route: `goal->mPatrolGroup->AddPoint(GE2DPoint(x, y), player->mPlayerID)`, then
@@ -301,7 +322,7 @@ pub trait Host {
     fn unit_complex_id(&mut self, unit: u32) -> u32;
     /// EEMPathTo's point before its loop (the map's closest tile, a building the unit cannot pass): (x, y) in, the
     /// point the body uses and its height out
-    fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32);
+    fn path_to_point(&mut self, member: OrderMember, x: f32, y: f32) -> Option<(f32, f32, f32)>;
     /// `EEActiveGroup::KeepCitizens` (its test is `group::keeps_citizen` over the store)
     fn group_keep_citizens(&mut self, group: HostRef);
     /// Plan the foundations in build order. The resulting list belongs to the calling order.
@@ -431,9 +452,8 @@ pub trait Host {
     /// The class flags the load orders read on the object: `EE_UNITS_LOAD_CAN_GARRISON` (`mUnitClass->mCanGarrison`),
     /// `EE_UNITS_LOAD_TRANSPORT` (`mUnitClass->IsTransport()`), `EE_UNITS_LOAD_MOVES` (`mStats->mMaxVelocity > 0.0f`)
     fn unit_load_traits(&mut self, unit: u32) -> u8;
-    /// The carrier's load goal of the kind, a goal the carrier owns (null: none): a garrison's `mGoalState`, a
-    /// transport's `GetLoadGoal()`, when its `mKind` is `kind`
-    fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef;
+    /// Resolve the complex carrier and its current load goal in one read.
+    fn load_carrier(&mut self, part: u32, kind: u8) -> Option<LoadCarrier>;
     /// `goal->AddLoadUnits(units)` on a load goal
     fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]);
     /// `EEUGRust::NewLoad(kind, carrier, units, flag)` (the units sorted by id, no id twice): a goal the host keeps
@@ -543,6 +563,19 @@ pub mod game {
     }
 
     impl GameHost<&dyn GameWorld> {
+        /// Route decisions use the selection's current leader. Resolve both
+        /// the slot and the live object before any goal or point creation.
+        fn route_leader<R>(
+            &self,
+            member: OrderMember,
+            plan: impl FnOnce(u32, crate::units::unit_queries::Target<'_>) -> R,
+        ) -> Option<R> {
+            self.owner.inspect(|world| {
+                let id = member.resolve(|group, index| member_in(world, group, index))?;
+                Some(plan(id, UnitQueries::order(id).resolve(world)))
+            })
+        }
+
         fn collect_farms(&self, search: crate::units::grp_fwd_view::FarmSearch, out: &mut Vec<u32>) {
             let notes = self.owner.update(|world| search.collect(world, out));
             notes.publish();
@@ -713,9 +746,11 @@ pub mod game {
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
             crate::units::selection::Speaker::Live(unit).play(&mut GameGroups::for_owner(self.owner), player.0 as u64)
         }
-        fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            UnitQueries::order(unit)
-                .inspect_target_for(self.owner, |target| target.town_patrol_point(self.town_capture))
+        fn patrol_leader(&mut self, member: OrderMember, nearest: bool) -> Option<(u32, Option<u32>)> {
+            self.route_leader(member, |unit, order| {
+                let point = if nearest { order.town_patrol_point(self.town_capture) } else { None };
+                (unit, point)
+            })
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
@@ -747,15 +782,23 @@ pub mod game {
         fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
             uh::patrol_new_lone(&mut UhGame(self.owner), player.0 as usize as u64, x, y)
         }
-        fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-            let (object, route, sender) = UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
-                let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
-                (order.handle, route, order.sender_id(player.0 as u64))
-            });
-            pg::game_insert_at(self.owner, route, x, y, sender, object)
+        fn patrol_target(&mut self, member: OrderMember, player: HostRef) -> Option<PatrolTarget> {
+            self.route_leader(member, |unit, order| {
+                if order.world.command_unit(unit, None).unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                    let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
+                    PatrolTarget::Insert(PatrolInsert {
+                        unit,
+                        object: order.handle,
+                        route,
+                        sender: order.sender_id(player.0 as u64),
+                    })
+                } else {
+                    PatrolTarget::Goal(href(order.patrol_route()))
+                }
+            })
         }
-        fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            href(UhGame(self.owner).unit_goal_patrol_route(unit))
+        fn patrol_insert_point_at(&mut self, at: PatrolInsert, x: f32, y: f32, _: HostRef) {
+            pg::game_insert_at(self.owner, at.route, x, y, at.sender, at.object)
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
             pg::PatrolAppend::Tile { group: route.0 as u64, at: [x as i32, y as i32] }
@@ -786,8 +829,8 @@ pub mod game {
             self.view_of(unit, |world, u| u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id()))
                 .unwrap_or(EE_UNIT_ID_NONE)
         }
-        fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-            UnitQueries::order(first).inspect_target_for(self.owner, |order| order.path_to_point(x, y))
+        fn path_to_point(&mut self, member: OrderMember, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+            self.route_leader(member, |_, order| order.path_to_point(x, y))
         }
         fn group_keep_citizens(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 2)
@@ -1102,8 +1145,15 @@ pub mod game {
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits())
         }
-        fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-            href(UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_goal(kind)))
+        fn load_carrier(&mut self, part: u32, kind: u8) -> Option<LoadCarrier> {
+            self.view_of(part, |world, unit| {
+                let id = unit.complex_unit_in(world)?.id();
+                if id == EE_UNIT_ID_NONE {
+                    return None;
+                }
+                let carrier = UnitQueries::order(id).resolve(world);
+                Some(LoadCarrier { id, goal: href(carrier.load_goal(kind)), traits: carrier.load_traits() })
+            })?
         }
         fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
             if units.is_empty() {
@@ -1607,9 +1657,15 @@ pub(crate) mod tests {
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
             self.calls.push(Call::AcknowledgeUnit(player, unit));
         }
-        fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            self.calls.push(Call::TownPoint(unit));
-            self.town_point
+        fn patrol_leader(&mut self, member: OrderMember, nearest: bool) -> Option<(u32, Option<u32>)> {
+            let unit = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let point = if nearest {
+                self.calls.push(Call::TownPoint(unit));
+                self.town_point
+            } else {
+                None
+            };
+            Some((unit, point))
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             self.calls.push(Call::AddUnitTile(unit, target, player));
@@ -1648,12 +1704,16 @@ pub(crate) mod tests {
         fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
             self.calls.push(Call::LonePatrol(player, x.to_bits(), y.to_bits()));
         }
-        fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-            self.calls.push(Call::InsertPoint(unit, x.to_bits(), y.to_bits(), player));
-        }
-        fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
+        fn patrol_target(&mut self, member: OrderMember, _: HostRef) -> Option<PatrolTarget> {
+            let unit = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            if self.command_unit_type(unit) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                return Some(PatrolTarget::Insert(PatrolInsert { unit, object: 0, route: 0, sender: 0 }));
+            }
             self.calls.push(Call::GoalRoute(unit));
-            HostRef(self.goal_routes.get(&unit).copied().unwrap_or(0) as *mut c_void)
+            Some(PatrolTarget::Goal(HostRef(self.goal_routes.get(&unit).copied().unwrap_or(0) as *mut c_void)))
+        }
+        fn patrol_insert_point_at(&mut self, at: PatrolInsert, x: f32, y: f32, player: HostRef) {
+            self.calls.push(Call::InsertPoint(at.unit, x.to_bits(), y.to_bits(), player));
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
             self.calls.push(Call::AddPoint(route, x.to_bits(), y.to_bits(), player));
@@ -1676,9 +1736,10 @@ pub(crate) mod tests {
             self.calls.push(Call::ComplexOf(unit));
             self.complex_of.get(&unit).copied().unwrap_or(unit)
         }
-        fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
+        fn path_to_point(&mut self, member: OrderMember, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+            let first = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
             self.calls.push(Call::PathPoint(first, x.to_bits(), y.to_bits()));
-            self.path_point.unwrap_or((x, y, 0.0))
+            Some(self.path_point.unwrap_or((x, y, 0.0)))
         }
         fn group_keep_citizens(&mut self, group: HostRef) {
             let keep = self.citizens.clone();
@@ -1995,9 +2056,14 @@ pub(crate) mod tests {
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             self.load_traits.get(&unit).copied().unwrap_or(0)
         }
-        fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-            self.calls.push(Call::LoadGoal(unit, kind));
-            HostRef(self.load_goals.get(&unit).copied().unwrap_or(0) as *mut c_void)
+        fn load_carrier(&mut self, part: u32, kind: u8) -> Option<LoadCarrier> {
+            let id = self.unit_complex_id(part);
+            if id == EE_UNIT_ID_NONE {
+                return None;
+            }
+            self.calls.push(Call::LoadGoal(id, kind));
+            let goal = HostRef(self.load_goals.get(&id).copied().unwrap_or(0) as *mut c_void);
+            Some(LoadCarrier { id, goal, traits: self.unit_load_traits(id) })
         }
         fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
             self.calls.push(Call::AddLoadUnits(goal.0 as usize, units.to_vec()));

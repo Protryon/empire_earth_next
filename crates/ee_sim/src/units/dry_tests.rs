@@ -64,6 +64,40 @@ fn the_selection_is_group_zero() {
 }
 
 #[test]
+fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
+    let mut h = dry(&[7, 8]);
+    let selection = h.selection();
+    let absent = OrderMember::Slot(selection, 2);
+    assert_eq!(h.path_to_point(absent, 2., 3.), None);
+    assert_eq!(h.patrol_leader(absent, true), None);
+    assert!(h.patrol_target(absent, player()).is_none());
+    assert!(h.game.calls.is_empty());
+    h.game.path_point = Some((5., 6., 7.));
+    let first = OrderMember::Slot(selection, 0);
+    assert_eq!(h.path_to_point(first, 2., 3.), Some((5., 6., 7.)));
+    assert_eq!(h.patrol_leader(first, false), Some((7, None)));
+    assert_eq!(h.finish().0, vec![PATH_POINT, 7, bits(2.), bits(3.), bits(5.), bits(6.), bits(7.)]);
+}
+
+#[test]
+fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
+    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::EE_UNITS_LOAD_TRANSPORT};
+    let mut h = dry(&[]);
+    h.game.complex_of.insert(5, 9);
+    h.game.load_traits.insert(9, EE_UNITS_LOAD_TRANSPORT);
+    h.game.load_goals.insert(9, 0x7000);
+    let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT).unwrap();
+    assert_eq!((carrier.id, carrier.traits), (9, EE_UNITS_LOAD_TRANSPORT));
+    assert_eq!(h.goal_of(carrier.goal.0).real as usize, 0x7000);
+    h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
+    assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT).is_none());
+    assert_eq!(
+        h.finish().0,
+        vec![COMPLEX_OF, 5, 9, LOAD_GOAL, 9, u32::from(GOAL_LOAD_TRANSPORT), 1, COMPLEX_OF, 5, EE_UNIT_ID_NONE,]
+    );
+}
+
+#[test]
 fn groups_get_tags_and_their_calls_log_them() {
     let mut h = dry(&[]);
     let selection = h.selection();
@@ -144,7 +178,7 @@ fn reads_go_to_the_game_and_are_logged() {
     h.game.height = 2.5;
     h.game.town_point = Some(42);
     assert_eq!(h.map_height(1.0, 2.0), Some(2.5));
-    assert_eq!(h.town_patrol_point(9), Some(42));
+    assert_eq!(h.patrol_leader(OrderMember::Unit(9), true), Some((9, Some(42))));
     assert_eq!(h.game.calls, vec![Call::MapHeight(1.0f32.to_bits(), 2.0f32.to_bits()), Call::TownPoint(9)]);
     let (log, _) = h.finish();
     assert_eq!(log, vec![MAP_HEIGHT, 1.0f32.to_bits(), 2.0f32.to_bits(), 2.5f32.to_bits(), TOWN_POINT, 9, 1, 42]);
