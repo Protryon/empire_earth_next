@@ -264,7 +264,10 @@ pub fn unit_order(
         Patrol { target } => group::patrol(h, p, g, target),
         Repair { target, queued } => group::repair(h, p, g, target, queued),
         Research { building, technology, five } => {
-            research::research_technology(h, p, g, building, technology, five != 0)
+            let mut order = research::Research::new(p, research::Selection::Group(g), building, technology, five != 0);
+            while let Some(queue) = owner.inspect(|mut world| order.next(&mut world, |_, _| {})) {
+                queue.issue(h, technology);
+            }
         }
         SetAirportCommand { x, y, command, target, queued } => {
             rally::set_airport_command(h, p, g, x, y, command, target, queued != 0)

@@ -411,6 +411,23 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
         Self { game, inputs, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
     }
 
+    /// A research sweep has no gameplay callbacks. Run every decision in
+    /// the capture driver's borrow and log the same actions as a live order.
+    pub(super) fn research(
+        &mut self,
+        view: &mut impl super::research::ResearchRead,
+        player: HostRef,
+        building: u32,
+        technology: i32,
+        five: bool,
+    ) {
+        let selection = super::research::Selection::Ids(std::mem::take(&mut self.groups[0]));
+        let mut order = super::research::Research::new(player, selection, building, technology, five);
+        while let Some(queue) = order.next(view, |unit, complex| self.log(&[COMPLEX_OF, unit, complex])) {
+            queue.issue(self, technology);
+        }
+    }
+
     /// Group zero always holds the sweep's selection.
     pub(super) fn selection(&self) -> HostRef {
         group_ref(0)
@@ -1033,17 +1050,6 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[FILTER, transport]);
         Self::log_ids(&mut self.log, units);
         Self::log_ids(&mut self.log, &rejected[first..]);
-    }
-    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-        self.game.research_node(player, technology)
-    }
-    fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate {
-        let candidate = self.game.research_candidate(unit, building_type);
-        self.log(&[COMPLEX_OF, unit, candidate.complex]);
-        candidate
-    }
-    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-        self.game.unit_research_state(unit)
     }
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
         self.log(&[QUEUE_RESEARCH, unit, technology as u32, u32::from(front)]);

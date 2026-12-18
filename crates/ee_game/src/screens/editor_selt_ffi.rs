@@ -378,7 +378,7 @@ pub(crate) fn run_worker(
         &|| {
             // The loader releases locked_player's guard before reporting progress.
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            ee_sim::tech::tech_ids::epoch_titles_in(owner)
+            owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_titles())
         },
     );
 }

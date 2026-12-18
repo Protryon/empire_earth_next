@@ -489,12 +489,6 @@ pub trait Host {
     /// `EEUCTransport::FilterLoadable(&units, transport, &rejected)`: the units the transport cannot take leave
     /// `units` (in order) for `rejected`
     fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>);
-    /// The player's node of the technology (`player->GetTechTree()->Get(technology)`), None when it has none
-    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode>;
-    /// The selected building, its class and its built complex unit in one read.
-    fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate;
-    /// `unit->GetBuildQueueSize()`, `mCurrentResearch`, `mIsDisabled`
-    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
     /// `unit->QueueResearch(technology, front)`
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool);
     /// Resolve the cheat's effective class, player and optional valid footprint.
@@ -1221,46 +1215,6 @@ pub mod game {
             units.copy_from_slice(&kept[..n]);
             rejected.extend_from_slice(&buffer[..gone]);
         }
-        fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            self.owner.inspect(|world| {
-                let player = player.0 as u64;
-                let node = uh::ResearchOptions(technology).read(world, player)?;
-                Some(crate::units::research::ResearchNode {
-                    kind: node.kind,
-                    hero: node.hero,
-                    scenario: node.hero && crate::units::player::Scenario.read(world, player),
-                    bundeswehr: node.bundeswehr,
-                    makes_unit: node.makes_unit,
-                    epoch: node.epoch,
-                })
-            })
-        }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
-            self.view_of(unit, |world, u| {
-                let complex = u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id());
-                let selected = world.unit_record(unit).unwrap_or_else(|| selected_object(world, unit, u));
-                crate::units::research::Candidate::check(
-                    complex,
-                    Some(selected),
-                    building_type,
-                    || {
-                        u.class_in(world).is_some_and(|c| {
-                            crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
-                        })
-                    },
-                    // The fallback object record deliberately has built=0.
-                    || world.unit_record(complex).is_some_and(|record| record.built != 0),
-                )
-            })
-            .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
-        }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
-            self.view_of(unit, |_, u| {
-                (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled)
-            })
-            .unwrap_or((0, 0, false))
-        }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             crate::units::cu_cargo::queue_order(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
@@ -1274,6 +1228,61 @@ pub mod game {
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id)
+        }
+    }
+
+    impl crate::units::research::ResearchRead for &crate::World {
+        fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
+            let world = *self;
+            let player = player.0 as u64;
+            let node = uh::ResearchOptions(technology).read(world, player)?;
+            Some(crate::units::research::ResearchNode {
+                kind: node.kind,
+                hero: node.hero,
+                scenario: node.hero && crate::units::player::Scenario.read(world, player),
+                bundeswehr: node.bundeswehr,
+                makes_unit: node.makes_unit,
+                epoch: node.epoch,
+            })
+        }
+        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+            let world = *self;
+            world
+                .command_member(unit)
+                .map(|u| {
+                    let complex = u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id());
+                    let selected = world.unit_record(unit).unwrap_or_else(|| selected_object(world, unit, &u));
+                    crate::units::research::Candidate::check(
+                        complex,
+                        Some(selected),
+                        building_type,
+                        || {
+                            u.class_in(world).is_some_and(|c| {
+                                crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
+                            })
+                        },
+                        // The fallback object record deliberately has built=0.
+                        || world.unit_record(complex).is_some_and(|record| record.built != 0),
+                    )
+                })
+                .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
+        }
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
+            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
+            self.command_member(unit)
+                .map(|u| (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled))
+                .unwrap_or((0, 0, false))
+        }
+
+        fn building(&mut self, id: u32) -> Option<i64> {
+            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).map(|u| u.unit_type)
+        }
+        fn members(&mut self, selection: HostRef, ids: &mut Vec<u32>) {
+            member_ids(self, selection, ids);
+        }
+        fn alive(&mut self, id: u32) -> bool {
+            self.unit_record(id)
+                .map_or_else(|| self.command_member(id).is_some_and(|u| u.hit_points() > 0), |u| u.hit_points > 0)
         }
     }
 
@@ -2123,26 +2132,6 @@ pub(crate) mod tests {
             units.retain(|u| !gone.contains(u));
             rejected.extend(gone);
         }
-        fn research_node(&mut self, _player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            self.research_nodes
-                .get(&technology)
-                .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
-        }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
-            let complex = self.unit_complex_id(unit);
-            let selected = crate::units::rally::selected(self, unit);
-            let shares = self.shares_research.contains(&unit);
-            crate::units::research::Candidate::check(
-                complex,
-                selected,
-                building_type,
-                || shares,
-                || crate::units::rally::selected(self, complex).is_some_and(|record| record.built != 0),
-            )
-        }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
-        }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             self.calls.push(Call::QueueResearch(unit, technology, front));
         }
@@ -2164,6 +2153,39 @@ pub(crate) mod tests {
             self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
         }
     }
+    impl crate::units::research::ResearchRead for MockHost {
+        fn research_node(&mut self, _player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
+            self.research_nodes
+                .get(&technology)
+                .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
+        }
+        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+            let complex = self.unit_complex_id(unit);
+            let selected = crate::units::rally::selected(self, unit);
+            let shares = self.shares_research.contains(&unit);
+            crate::units::research::Candidate::check(
+                complex,
+                selected,
+                building_type,
+                || shares,
+                || crate::units::rally::selected(self, complex).is_some_and(|record| record.built != 0),
+            )
+        }
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
+            self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
+        }
+
+        fn building(&mut self, id: u32) -> Option<i64> {
+            crate::units::group::world_unit(self, id).filter(|u| u.hit_points > 0).map(|u| u.unit_type)
+        }
+        fn members(&mut self, selection: HostRef, ids: &mut Vec<u32>) {
+            self.group_ids(selection, ids);
+        }
+        fn alive(&mut self, id: u32) -> bool {
+            crate::units::rally::selected(self, id).is_some_and(|u| u.hit_points > 0)
+        }
+    }
+
     impl ConstructionHost for MockHost {
         fn make_building(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             self.calls.push(Call::MakeBuilding(unit_type, x, y));

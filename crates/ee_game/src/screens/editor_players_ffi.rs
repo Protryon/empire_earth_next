@@ -46,7 +46,8 @@ impl SeplHost for Host {
         &mut self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
     ) -> crate::screens::editor_players::civs::Catalog {
-        crate::screens::editor_seplx::civ_catalog(self, &ee_sim::tech::civ::premade_civilizations_in(owner))
+        let tables = owner.inspect(|world| world.tech().civ_tables().clone());
+        crate::screens::editor_seplx::civ_catalog(self, tables.premade_civilizations())
     }
 
     fn civilization(&mut self, player: u32) -> Vec<u8> {
