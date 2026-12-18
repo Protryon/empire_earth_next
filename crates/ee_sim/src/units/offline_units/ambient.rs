@@ -80,11 +80,13 @@ impl Ambient {
 
 impl super::Row {
     pub(super) fn command(&self, world: &World) -> Result<Option<ActionHandle>, &'static str> {
-        if let Some(worker) = self.idle.as_ref().and_then(|idle| idle.worker.as_ref()) {
+        let Some(idle) = &self.idle else { return Ok(None) };
+        idle.check_behavior(world)?;
+        if let Some(worker) = &idle.worker {
             let class = self.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing worker class")?;
             return worker.resolve(world, class);
         }
-        let Some(command) = self.idle.as_ref().and_then(|idle| idle.ambient.as_ref()) else {
+        let Some(command) = &idle.ambient else {
             return Ok(None);
         };
         let class = self.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing ambient class")?;

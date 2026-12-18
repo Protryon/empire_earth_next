@@ -2,7 +2,7 @@
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
 use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
-use crate::ids::{ActionHandle, SavedUnitId};
+use crate::ids::{ActionHandle, BehaviorId, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
@@ -50,6 +50,30 @@ impl Concealment {
     }
 }
 
+/// A unit can override its class behavior. Keep the table slot and all
+/// seven gameplay flags so a different world may supply its own handles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Behavior {
+    id: BehaviorId,
+    flags: u8,
+}
+
+impl Behavior {
+    fn capture(world: &crate::World, id: BehaviorId) -> std::result::Result<Self, &'static str> {
+        use crate::world::unit_fields::{behavior_fields, behavior_id_from_index};
+        let fields =
+            behavior_fields(world, behavior_id_from_index(world, id.index())).ok_or("missing unit behavior")?;
+        let flags = u8::from(fields.mCanMoveFreely)
+            | u8::from(fields.mMeleeCanMoveFreely) << 1
+            | u8::from(fields.mRangedCanMoveFreely) << 2
+            | u8::from(fields.mCanPursuePastInitialContactLOS) << 3
+            | u8::from(fields.mCanTargetEnemies) << 4
+            | u8::from(fields.mReturnsToInitialContactLocation) << 5
+            | u8::from(fields.mCanFlee) << 6;
+        Ok(Self { id, flags })
+    }
+}
+
 /// Gate animation and disable state can outlast the action that set them.
 /// Keep the signed zero of the opening fraction for bitwise comparisons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +89,7 @@ pub(super) struct Status {
     morale: [i32; 2],
     calamity: u32,
     concealment: Concealment,
+    behavior: Option<Behavior>,
     // Native target repair can create a dead complex unit outside every
     // player list. It survives only while an attack or victim retains it.
     pub(super) ghost: bool,
@@ -84,7 +109,8 @@ impl Status {
                 | u8::from(has_morale) << 2
                 | u8::from(self.calamity != 0) << 3
                 | u8::from(has_concealment) << 4
-                | u8::from(self.ghost) << 5,
+                | u8::from(self.ghost) << 5
+                | u8::from(self.behavior.is_some()) << 6,
         )?;
         if has_morale {
             file.write_i32(self.morale[0])?;
@@ -96,6 +122,10 @@ impl Status {
         if has_concealment {
             self.concealment.write(file)?;
         }
+        if let Some(behavior) = self.behavior {
+            file.write_u8(behavior.id.raw())?;
+            file.write_u8(behavior.flags)?;
+        }
         Ok(())
     }
 
@@ -105,7 +135,7 @@ impl Status {
         let reason = file.read_u32()?;
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
-        if !f32::from_bits(opening).is_finite() || flags > 63 {
+        if !f32::from_bits(opening).is_finite() || flags > 127 {
             return Err(Error::Failed);
         }
         let morale = if flags & 4 != 0 {
@@ -137,6 +167,16 @@ impl Status {
             calamity,
             ghost: flags & 32 != 0,
             concealment: if flags & 16 != 0 { Concealment::read(file)? } else { Concealment::default() },
+            behavior: if flags & 64 != 0 {
+                let id = BehaviorId::new(file.read_u8()?);
+                let flags = file.read_u8()?;
+                if flags > 127 {
+                    return Err(Error::Failed);
+                }
+                Some(Behavior { id, flags })
+            } else {
+                None
+            },
         })
     }
 }
@@ -184,6 +224,15 @@ pub(super) struct Idle {
 }
 
 impl Idle {
+    pub(super) fn check_behavior(&self, world: &crate::World) -> std::result::Result<(), &'static str> {
+        if let Some(saved) = self.status.behavior {
+            if Behavior::capture(world, saved.id)? != saved {
+                return Err("unit behavior mismatch");
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn capture(
         world: &crate::World,
         unit: &crate::world::Unit,
@@ -199,6 +248,7 @@ impl Idle {
         let idle = Self {
             status: Status {
                 ghost: false,
+                behavior: cx.mBehavior.map(|id| Behavior::capture(world, id)).transpose()?,
                 opening: cx.mOpenFraction.to_bits(),
                 direction: cx.mGateDirection,
                 disabled: cx.mIsDisabled,
@@ -302,6 +352,7 @@ impl Idle {
             mCanBeHidden: self.status.concealment.can_hide,
             mIsCloakable: self.status.concealment.cloakable,
             mIsCloaked: self.status.concealment.cloaked,
+            mBehavior: self.status.behavior.map(|behavior| behavior.id),
             mCommand: command,
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
