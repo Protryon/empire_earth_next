@@ -178,7 +178,7 @@ impl UnitArchive {
                 }
                 self.selections.restore(world, &ids, &prior);
                 self.cargo.restore(world, &ids, None);
-                self.restore_attackers(world, &ids, None);
+                self.restore_unit_links(world, &ids, None);
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
                 self.pool.restore(world.units_mut());

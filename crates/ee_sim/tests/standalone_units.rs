@@ -675,3 +675,48 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     replay.units_mut().add_holder(key);
     assert!(UnitArchive::capture(&replay).is_err());
 }
+
+#[test]
+fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edge() {
+    fn fixture(reverse: bool) -> (World, UnitId, [UnitId; 2]) {
+        let (mut world, [_, actor]) = roster(reverse, true);
+        let peers = [7, 9].map(|n| {
+            let mut unit = Box::new(Unit::new(true));
+            let id = SavedUnitId::from_parts(seat(), n);
+            unit.rts.mUnitID = id.raw();
+            unit.rts.mPlayer = Some(seat());
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mUnitClass = Some(ClassId::new(5));
+            let (key, _) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().register_saved_id(id, key);
+            key
+        });
+        (world, actor, peers)
+    }
+    let (mut source, actor, peers) = fixture(false);
+    for key in peers {
+        let handle = source.units().handle_of(key).unwrap();
+        source.units_mut().get_mut(actor).unwrap().add_contact_head(handle);
+        source.units_mut().add_holder(key);
+    }
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUF");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, other, [first, second]) = fixture(true);
+    let expected = [second, first].map(|key| target.units().handle_of(key).unwrap());
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        assert_eq!(target.units().get(other).unwrap().contacts(), expected);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    }
+    let end = bytes.len();
+    for bad in [2, 9, 99] {
+        let mut corrupt = bytes.clone();
+        corrupt[end - 4..].copy_from_slice(&SavedUnitId::from_parts(seat(), bad).raw().to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    assert!(UnitArchive::decode(&bytes[..end - 1]).is_err());
+    source.units_mut().get_mut(actor).unwrap().clear_contacts();
+    assert!(UnitArchive::capture(&source).is_err());
+}

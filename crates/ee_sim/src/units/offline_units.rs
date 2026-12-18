@@ -50,7 +50,10 @@ use resources::Resources;
 
 #[path = "offline_units/active.rs"]
 mod active;
+#[path = "offline_units/contacts.rs"]
+mod contacts;
 use active::Activity;
+use contacts::Contacts;
 
 #[path = "offline_units/install.rs"]
 mod install;
@@ -93,6 +96,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
+const CONTACTS: u32 = u32::from_le_bytes(*b"EEUF");
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
 const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
 const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
@@ -167,6 +171,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    contacts: Contacts,
     patrols: Patrols,
     pool: PoolCheckpoint,
     activity: Activity,
@@ -271,6 +276,7 @@ impl UnitArchive {
         let retained = activity.holders();
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
+        let mut contacts = Contacts::default();
         let mut placed = std::collections::BTreeSet::new();
         let mut tile_only = Vec::new();
         for (key, entry) in world.units().entries() {
@@ -332,10 +338,10 @@ impl UnitArchive {
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
                 || u.pending_load_refs.is_some()
-                || !u.contacts().is_empty()
             {
                 return Err("unsupported unit state");
             }
+            contacts.capture(world, ids, id, u.contacts())?;
             if entry.holders > holders || u.complex.mNumAttackers != 0 {
                 extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
             }
@@ -433,6 +439,10 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
             *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
         }
+        for target in contacts.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing contact reference")?;
+            *count = count.checked_sub(1).ok_or("missing contact reference")?;
+        }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, complete_turn)?;
@@ -453,7 +463,8 @@ impl UnitArchive {
         }
         queued.check_counts(world, ids, &selections, extra)?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
-        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive =
+            Self { contacts, patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -480,6 +491,7 @@ impl UnitArchive {
             order.validate(&self.rows)?;
         }
         self.validate_ghosts()?;
+        self.contacts.validate(self)?;
         let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
             if let Some(other) = row.last_attacker() {
@@ -610,7 +622,8 @@ impl UnitArchive {
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
-        if !self.cargo.accepts(&current.cargo)
+        if !self.contacts.accepts(&current.contacts)
+            || !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
             || !self.selections.accepts(&current.selections)
             || current.rows.len() != self.rows.len()
@@ -657,7 +670,7 @@ impl UnitArchive {
             }
             self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
-            self.restore_attackers(world, &ids, Some(&current));
+            self.restore_unit_links(world, &ids, Some(&current));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
             self.pool.restore(world.units_mut());
@@ -672,7 +685,8 @@ impl UnitArchive {
         Ok(())
     }
 
-    fn restore_attackers(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+    fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        self.contacts.restore(world, ids, prior.map(|a| &a.contacts));
         for (&id, row) in &self.rows {
             let Some(saved) = row.last_attacker() else { continue };
             let victim = ids.resolve(id).expect("installed defender");
@@ -814,6 +828,9 @@ impl UnitArchive {
             (status != idle::Status::default()).then_some((id, status))
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
+        if self.contacts.present() {
+            file.write_u32(CONTACTS).map_err(|_| "cannot write contacts header")?;
+        }
         if status_count != 0 {
             file.write_u32(STATUS).map_err(|_| "cannot write unit status header")?;
         }
@@ -904,12 +921,17 @@ impl UnitArchive {
                     .map_err(|_| "cannot write unit status")?;
             }
         }
+        if self.contacts.present() {
+            self.contacts.write(&mut file)?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_contacts = first == CONTACTS;
+        let first = if has_contacts { file.read_u32().map_err(|_| "missing contact payload")? } else { first };
         let has_status = first == STATUS;
         let first = if has_status { file.read_u32().map_err(|_| "missing status payload")? } else { first };
         let has_patrols = first == PATROLS;
@@ -1019,10 +1041,12 @@ impl UnitArchive {
                 previous = Some(id);
             }
         }
+        let contacts = if has_contacts { Contacts::read(&mut file, rows.len())? } else { Contacts::default() };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive =
+            Self { contacts, patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         archive.validate()?;
         Ok(archive)
     }
