@@ -11,7 +11,7 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
-use super::place_host::{AreaSite, Building, LandAccess, Layout};
+use super::place_host::{AreaSite, Building, CandidateAreas, LandAccess, Layout};
 use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
@@ -230,10 +230,24 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or_default()
     }
-    fn town_continents(&mut self, from: Tile) -> Vec<(u64, Tile)> {
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)> {
+        if towns.exhausted() {
+            return None;
+        }
         self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| pw::town_continents_in(w, search_terrain(w), p, from))
-            .unwrap_or_default()
+            .select(pw::Grid, |world, terrain| {
+                towns.next_open(
+                    |town| {
+                        let Some(player) = world.player_by_handle(self.cp.me()) else { return Vec::new() };
+                        pw::town_continents_in(world, search_terrain(world), player, town)
+                    },
+                    |(continent, center)| {
+                        let tiles = terrain.shore_tiles(continent);
+                        (!tiles.is_empty()).then_some((center, tiles))
+                    },
+                )
+            })
+            .flatten()
     }
     fn centers(&mut self) -> Vec<u64> {
         self.cp.read_fields(|f| f.lists().handles().collect())
@@ -363,9 +377,6 @@ impl PlaceHost for Game<'_> {
             })
             .expect("live continent manager")
     }
-    fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
-        self.cp.select(pw::Grid, |_, terrain| terrain.shore_tiles(continent)).unwrap_or_default()
-    }
     fn citizen_connected(&mut self, from: Tile, target: super::place_host::CitizenTarget) -> bool {
         self.cp
             .select(Regions, |w, r| pw::citizen_connected(w, r, self.cp.me(), from, target))
@@ -412,20 +423,29 @@ impl PlaceHost for Game<'_> {
             })
             .expect("live continent manager and player")
     }
-    fn tower_chokes(&mut self, town: Tile) -> Vec<u64> {
-        self.cp
-            .select(Regions, |world, cm| {
-                let Some(player) = world.player_by_handle(self.cp.me()) else { return Vec::new() };
-                pw::tower_chokes_in(world, cm, player, town)
-            })
-            .expect("live continent manager")
-    }
-    fn open_choke_tiles(&mut self, choke: u64, class: i32, units: &mut Vec<u64>) -> Vec<Tile> {
+    fn next_open_choke(
+        &mut self,
+        chokes: &mut CandidateAreas<u64>,
+        class: i32,
+        units: &mut Vec<u64>,
+    ) -> Option<Vec<Tile>> {
+        if chokes.exhausted() {
+            return None;
+        }
         self.cp
             .select(Owner::Player(self.cp.me()), |world, player| {
-                pw::open_choke_tiles_in(world, player, choke, class, units)
+                chokes.next_open(
+                    |town| {
+                        let cm = search_terrain(world).expect("live continent manager");
+                        pw::tower_chokes_in(world, cm, player, town)
+                    },
+                    |choke| {
+                        let tiles = pw::open_choke_tiles_in(world, player, choke, class, units);
+                        (!tiles.is_empty()).then_some(tiles)
+                    },
+                )
             })
-            .unwrap_or_default()
+            .flatten()
     }
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         crate::units::uu_ffi::block_takes_in(self.cp.owner, self.cp.me(), unit_type, [x, y], [w, h])
