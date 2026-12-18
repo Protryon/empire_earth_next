@@ -1029,6 +1029,22 @@ class IcedReferenceTests(unittest.TestCase):
             self.assertTrue(any('drift from frozen B: text' in i for i in issues), issues)
             self.assertFalse(any('non-text' in i for i in issues), issues)
 
+    def test_failed_review_pair_preserves_both_iced_frames(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            root = self.freeze(base, {'m': (GREY, TEXT, GREY, GREY)})
+            original = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            rep = self.gate(base, root, {'m': (GREY, GREY)})
+            self.assertFalse(rep['passed'])
+            out = base / 'out-live'
+            report = (out / 'report.md').read_text()
+            for label, frame in [('frozen', TEXT), ('live', GREY)]:
+                path = f'review/m.{label}.png'
+                self.assertIn(path, report)
+                rows = icref.read_png((out / path).read_bytes())[3]
+                self.assertEqual(rows, [b''.join(bytes(frame(x, y)) for x in range(20)) for y in range(10)])
+            self.assertEqual(original, {p: p.read_bytes() for p in root.rglob('*') if p.is_file()})
+
     def test_non_text_change_fails_parity_and_drift(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)

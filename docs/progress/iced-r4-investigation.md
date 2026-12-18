@@ -35,5 +35,41 @@ The integrated LAN drives at `20261218-005958-s1` and `20261218-010243-s1` compl
 All eleven previous lobby failures remain. Ten correspond to the retired controls and per-seat difficulty
 above. For multiplayer pause, the overlapping menu panel within the checked region (x 230 to 663, y 65 to 397)
 matches frozen B at tolerance 8. The surrounding world is visible in the margins. The HUD now reports
-500 stone and a 200 population cap, while the toolkit image shows 210 and 250. Compare the match settings
-and map state before deciding whether the multiplayer reference needs revision.
+500 stone and a 200 population cap, while the toolkit image shows 210 and 250. Batch 20 traces this difference to the staged match.
+
+## Batch 20 match and review evidence
+
+The frozen `host-staging-host` frame shows a Small map, Tournament Low resources, a 500-unit limit,
+Space Age, Standard variant and three wonders. The lobby service started a Medium map, Tournament
+Defensive, 400 units, Nano Age, Tournament variant and no wonders. Both runs already used seed 2 and
+stopped at tick 60. The different map size put the host at (92.5, 106.5) on a size 150 map.
+
+For `--launch-holds`, the host now cycles the six real staging controls. The fixture checks the lobby's
+acknowledged launch settings and waits for the redraw after each click. Both players must report the
+recorded settings before capture. Normal LAN play keeps its existing defaults.
+
+The normal-glyph trial `20261218-033248-s1` in the parity20 worktree used the baseline binary and
+cycled the controls by count. The three staging frames each lost 823 differing pixels. The match
+reached (70.5, 81.5) on a size 116 map with 210 stone, matching the December 10 controls. In the
+existing checked regions of `host-pause-menu-mp`, 5,140 differing pixels fell to 446, all on the HUD
+crown at x 98-125, y 1-20. This trial predates the acknowledgment checks. Use the rebuilt normal and
+blank-glyph gate for the verdict.
+
+### Reviewing the remaining differences
+
+Every failed comparison with both captures now links frozen B, live B and the toolkit comparison from
+`report.md`. The two full-size iced frames are in `review/<milestone>.frozen.png` and
+`review/<milestone>.live.png`. Replaying the integrated LAN drives above generated all eleven pairs
+and left `report.json` identical. The links document the differences without changing the decision.
+
+| Milestones | What to check in the paired frames |
+| --- | --- |
+| `editor-terrain-tab` | All 5,424 differing pixels fall in x 252-647, y 638-717. Compare the restored texture previews in `e177705ef9` with toolkit A. |
+| `diplomacy` | The Computer (Medium) selector in `520b8dc671` accounts for 2,526 pixels at x 110-313, y 148-172. Check the selected building's labels and unit animation separately in the exposed area below. |
+| `host-lobby-open`, `joiner-lobby-open` | The two rows of retired recovery and help buttons account for 11,232 pixels at x 185-471, y 496-563. |
+| `host-internet-login`, `host-internet-create-account` | Also check removal of the saved-name arrow, birthdate and marketing fields, plus the eight-character password hint. The lobby service replaced the old account flow. |
+| `host-lobby-options`, `host-dialog-lan-name`, `host-dialog-lan-port` | The Default Tab selector (`3323f994cb`) and adapter button (`6cd4c82c1b`) were removed. Check the LAN name, address and slot-dependent port separately. |
+| `host-staging-host`, `host-staging-ready`, `joiner-staging-joiner` | The old shared difficulty combo at x 39-207, y 591-624 is gone. Check Lock Difficulty and per-seat difficulty (`520b8dc671`), Observe, the player list and the host's Kick button state. |
+
+Keep both parity against toolkit A and drift from frozen B visible in review. Updating B alone cannot
+clear a toolkit parity failure. No reference changes or approvals are part of this investigation.

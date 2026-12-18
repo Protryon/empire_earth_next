@@ -199,6 +199,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
   page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
+  While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
+  `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and `wonders`.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
   screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).
@@ -208,6 +210,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   under it). The comparison includes `--login-captures`. A loopback fixture first leaves the Internet page offline
   and then answers `GET /v1/info` on Retry so the host can open Login and Create Account. No account is submitted.
   The joiner still starts offline. The regular LAN exercise runs without this fixture.
+  For `--launch-holds` the host chooses the original Small map, Tournament Low resources, 500 total units,
+  Space Age, Standard variant and three wonders through the staging controls. Each click waits for the lobby
+  service to acknowledge the change. Both ends must observe the requested settings before capture.
 
 ## The Internet game gate (`internet_game.py`)
 

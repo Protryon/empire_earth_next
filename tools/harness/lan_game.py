@@ -552,7 +552,33 @@ def net_add_direct(g, name, address):
     g.note(f'LOBBY Direct Connect entries: {st.get("direct")}')
 
 
-def net_host_game(g, name, password=None):
+# Launch settings from the original two-player exercise. The staging screen cycles each
+# combo with one click. The service reports the game's variant (Standard is 2).
+MP_SETTINGS = dict(map_size=1, resources=0, unit_limit=500, epoch_end=14, variant=2, wonders=3)
+
+
+def wait_mp_settings(g):
+    g.wait_net(lambda s: MP_SETTINGS.items() <= s.items(), f'the multiplayer settings {MP_SETTINGS}', 30)
+    fixture_game.wait_iced_synced(g, 'the multiplayer settings drawn')
+
+
+def configure_mp_capture(g):
+    """Choose the same match on any initial defaults, using the host's actual staging controls."""
+    state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
+    for key, target in MP_SETTINGS.items():
+        seen = set()
+        while state[key] != target:
+            previous = state[key]
+            if previous in seen:
+                raise RuntimeError(f'{key} cycled without reaching {target}')
+            seen.add(previous)
+            g.iclick(f'ws_{key}', f'cycle {key} towards {target}')
+            state = g.wait_net(lambda s: key in s and s[key] != previous, f'{key} changed from {previous}', 30)
+            fixture_game.wait_iced_synced(g, f'{key} drawn')
+    wait_mp_settings(g)
+
+
+def net_host_game(g, name, password=None, launch_holds=False):
     g.iclick('lan_host', 'Host Game')
     g.iced_widget('lan_create_name', 'the Create Game dialog')
     wait_iced_drawn(g, 'LanLobby', 'the Create Game dialog drawn')
@@ -564,7 +590,10 @@ def net_host_game(g, name, password=None):
     st = g.wait_net(lambda s: s['ingame'] == 1 and s['hosting'] == 1 and s['staging'] >= 1, 'the hosted game', 60)
     g.note(f'LOBBY hosting {name!r} (the pocket lobby): {st}')
     g.iced_widget('ws_launch', 'the iced game room')
-    time.sleep(1)
+    if launch_holds:
+        configure_mp_capture(g)
+    else:
+        time.sleep(1)
     g.capture('staging-host')
 
 
@@ -602,7 +631,7 @@ def net_join_password(g, direct=False):
     g.iclick(ok, 'OK (the password)')
 
 
-def net_join_game(g, timeout, password=False, direct=None):
+def net_join_game(g, timeout, password=False, direct=None, launch_holds=False):
     """Joins the host's game: the first game the LAN list shows (Refresh every 20 s), or with `direct` (a name and
     an address) the Direct Connect entry added for it."""
     if direct is not None:
@@ -628,7 +657,10 @@ def net_join_game(g, timeout, password=False, direct=None):
     st = g.wait_net(lambda s: s['ingame'] == 1 and s['hosting'] == 0 and s['staging'] >= 2, 'the joined game', 90)
     g.note(f'LOBBY joined the game: {st}')
     g.iced_widget('ws_ready', 'the iced game room')
-    time.sleep(1)
+    if launch_holds:
+        wait_mp_settings(g)
+    else:
+        time.sleep(1)
     g.capture('staging-joiner')
 
 
@@ -760,10 +792,10 @@ def play(a, ends, out, summary):
 def exercise_lobby(a, host, joiner, ends, out, summary, password):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
-    net_host_game(host, a.game_name, password=password)
+    net_host_game(host, a.game_name, password=password, launch_holds=a.launch_holds)
     direct = ('lanhost', '127.0.0.1') if a.direct_join else None
     summary['direct_join'] = bool(direct)
-    net_join_game(joiner, a.discovery_timeout, password=bool(password), direct=direct)
+    net_join_game(joiner, a.discovery_timeout, password=bool(password), direct=direct, launch_holds=a.launch_holds)
     st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner in the host\'s game', 60)
     summary['staging'] = dict(host=st, joiner=parse_lannet(joiner.raw()))
     # (the observer seats are WON's: the lobby protocol's staging room has observer slots instead)
@@ -773,6 +805,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password):
     before = st['ready']
     joiner.iclick('ws_ready', 'Ready')
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
+    if a.launch_holds:
+        wait_mp_settings(host)
     host.capture('staging-ready')
     capture_staging_team_chat(host, joiner)
     if a.lobby_only:
