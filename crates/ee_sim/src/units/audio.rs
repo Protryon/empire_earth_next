@@ -87,7 +87,7 @@ impl UnitStep<'_> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn stop_sound(self, unless_looping: bool) {
+    pub(super) fn stop_sound(&mut self, unless_looping: bool) {
         if let Some(id) = self.sound() {
             self.world.request_audio(Audio::Voice { id, action: VoiceAction::Stop { unless_looping } });
         }
@@ -111,7 +111,7 @@ fn release_in(world: &mut crate::World, id: SoundInstanceHandle) -> bool {
 /// instead retains the source voice after the previous one has been freed.
 pub(super) enum VoiceChange<'a> {
     Frame(u64),
-    StopAnimation,
+    StopAndClear { unless_looping: bool },
     Repeat { id: SoundInstanceHandle, handle: usize, params: [f32; 3] },
     Animation { catalog: &'a Sounds, handle: usize, params: [f32; 3] },
     Copy(u64),
@@ -138,9 +138,9 @@ impl VoicePhase<'_> {
     /// the source before releasing the destination, even for self copies.
     fn advance(self, step: UnitStep<'_>) -> Option<Self> {
         let (next, retain) = match self {
-            Self::Start(VoiceChange::StopAnimation) => {
+            Self::Start(VoiceChange::StopAndClear { unless_looping }) => {
                 let id = step.sound()?;
-                step.world.request_audio(Audio::Voice { id, action: VoiceAction::Stop { unless_looping: true } });
+                step.world.request_audio(Audio::Voice { id, action: VoiceAction::Stop { unless_looping } });
                 // A stop may change the attached voice. Clear the current link after delivery.
                 return Some(Self::Start(VoiceChange::Clear));
             }
@@ -493,7 +493,13 @@ mod tests {
     }
 
     #[test]
-    fn animation_stop_clears_the_voice_attached_after_delivery() {
+    fn animation_and_invalidation_clear_the_voice_attached_after_stop_delivery() {
+        for unless_looping in [true, false] {
+            stop_then_replace(unless_looping);
+        }
+    }
+
+    fn stop_then_replace(unless_looping: bool) {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
         let old = world.voices.start(1, true);
@@ -501,11 +507,12 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mSound = Some(old);
         let (key, unit) = world.units_mut().insert(unit, false);
-        let clear =
-            VoicePhase::Start(VoiceChange::StopAnimation).advance(UnitStep::for_tick(&mut world, unit)).unwrap();
+        let clear = VoicePhase::Start(VoiceChange::StopAndClear { unless_looping })
+            .advance(UnitStep::for_tick(&mut world, unit))
+            .unwrap();
         assert_eq!(
             world.take_outputs().unwrap(),
-            [Output::Audio(Audio::Voice { id: old, action: VoiceAction::Stop { unless_looping: true } })]
+            [Output::Audio(Audio::Voice { id: old, action: VoiceAction::Stop { unless_looping } })]
         );
         world.units_mut().get_mut(key).unwrap().complex.mSound = Some(next);
         let detach = clear.advance(UnitStep::for_tick(&mut world, unit)).unwrap();

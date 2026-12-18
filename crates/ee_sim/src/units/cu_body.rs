@@ -386,6 +386,7 @@ pub trait UnitActions {
     fn dereference_sound(&mut self, unit: u64);
     #[cfg(test)]
     fn reference_sound(&mut self, unit: u64);
+    #[cfg(test)]
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     #[cfg(test)]
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
@@ -1304,11 +1305,11 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.play_effect(unit, 100000);
     }
     h.drop_path(unit);
-    h.stop_sound(unit, false);
     #[cfg(not(test))]
-    h.release_sound(unit);
+    super::audio::VoiceChange::StopAndClear { unless_looping: false }.apply(h.world_owner(), unit);
     #[cfg(test)]
     {
+        h.stop_sound(unit, false);
         if h.read_record(unit, Query::Sound) != 0 {
             h.dereference_sound(unit);
         }
@@ -1369,8 +1370,13 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.read_record(unit, Query::Sound) != 0
     };
     if sound {
-        h.stop_sound(unit, false);
-        h.release_sound(unit);
+        #[cfg(not(test))]
+        super::audio::VoiceChange::StopAndClear { unless_looping: false }.apply(h.world_owner(), unit);
+        #[cfg(test)]
+        {
+            h.stop_sound(unit, false);
+            h.release_sound(unit);
+        }
     }
     h.unit_remove(unit);
     if h.read_record(unit, UnloadButtons) {

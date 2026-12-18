@@ -286,7 +286,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     }
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
         #[cfg(test)]
         assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
     }
@@ -308,7 +308,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     let Some((sound, audio)) = h.finish_animation(unit, &i, &o) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit);

@@ -492,17 +492,21 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    let playing = copy_records(s.h, pair, |records| {
+    copy_records(s.h, pair, |records| {
         if records.read(Query::SameType(other)) != 0 {
             let source = records.parts(other);
             let turrets = if source > 0 { source.min(records.parts(unit)) } else { 0 };
             records.copy(CopyStep::Angles { turrets });
         }
-        records.read(Query::Sound) != 0
+        // Stop before taking the source voice snapshot. The stop callback
+        // may change either unit, including the source in a self-copy.
+        #[cfg(not(test))]
+        records.destination.stop_sound(false);
+        #[cfg(test)]
+        if records.read(Query::Sound) != 0 {
+            records.host.stop_sound(unit, false);
+        }
     });
-    if playing {
-        s.h.stop_sound(s.unit, false);
-    }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
     let movement = copy_records(s.h, pair, |records| {
