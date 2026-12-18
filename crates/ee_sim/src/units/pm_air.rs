@@ -102,23 +102,6 @@ pub(crate) fn airplane_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io
 
 // ---- EEPMHelicopter
 
-/// `EEPMHelicopter::ApplyBob`: the hover phase advanced (kept in -pi..pi), the helicopter lowered by the new bob.
-pub(crate) fn heli_apply_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
-    let mut p = position(&t);
-    let mut angle = c.t.tick_time * 0.001_570_796_5 + rd!(c, u, mF220);
-    while angle > PI {
-        angle -= TWO_PI;
-    }
-    if rd!(c, u, mF220) != angle {
-        wr!(c, u, mF220, angle);
-    }
-    let bob = (um_sin(angle) + 1.0) * 0.5;
-    p.z = p.z - c.h.class(u.obj).bob_height * bob;
-    set_position(&mut t, p);
-    c.h.set_transformation(u.obj, &t);
-}
-
 /// `EEPMHelicopter::RemoveBob`: raised by its class's bob height times (sin(phase) + 1) / 2.
 pub(crate) fn heli_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
@@ -223,7 +206,6 @@ pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit, p: crate::units::motion::
             c.h.push_to(u.obj, PushMove { xy: [p.x, p.y], elapsed: c.t.tick_time, kind: PushKind::Helicopter });
         }
     }
-    clear_push(c, u);
 }
 
 /// `EEPMHelicopter::Step2`: the shot-down helicopter spun and pitched down, a splash on reaching water, stopped

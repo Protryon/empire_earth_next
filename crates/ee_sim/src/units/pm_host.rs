@@ -172,6 +172,7 @@ fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
 
 /// The game's host: the C++ functions.
 pub struct Game<'a> {
+    pub(super) ending: Option<super::pm::MovementEnd>,
     pub(super) aircraft: Option<super::pm::AircraftStart>,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) recording: Option<&'a std::sync::Arc<crate::app::capture::Recording>>,
@@ -364,12 +365,9 @@ impl PmHost for Game<'_> {
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         SurfaceImpact::Ground(p).apply(self.owner, obj);
     }
-    fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
-        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link_for(self.owner, |world, unit| {
-            let class =
-                unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-            super::ucn_noted::height_at_in(world, class, obj, [p.x, p.y, p.z])
-        })
+    fn movement_end(&mut self, _: u64, end: super::pm::MovementEnd) {
+        debug_assert!(self.ending.is_none());
+        self.ending = Some(end);
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
