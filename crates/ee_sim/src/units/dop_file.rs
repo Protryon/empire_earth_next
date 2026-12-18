@@ -11,10 +11,10 @@ use ee_base::fs::field_io::FieldIo;
 /// Decoded with the terrain, before the target units and viewers exist.
 /// The saved model slot belongs to the input archive, never to a live media pool.
 pub(super) struct NativeImage {
-    tile: u32,
-    unit: crate::ids::SavedUnitId,
-    viewer: crate::ids::PlayerId,
-    appearance: Option<(u32, EeUnitsComplexDopFields)>,
+    pub(super) tile: u32,
+    pub(super) unit: crate::ids::SavedUnitId,
+    pub(super) viewer: crate::ids::PlayerId,
+    pub(super) appearance: Option<(u32, EeUnitsComplexDopFields)>,
     pub(super) installed: Option<crate::ids::DoppelgangerId>,
 }
 
@@ -104,7 +104,11 @@ fn read_tail(
     Ok(())
 }
 
-fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i32) -> ee_base::fs::Result<()> {
+pub(super) fn write_tail(
+    file: &mut impl FieldIo,
+    r: &EeUnitsComplexDopFields,
+    media_id: i32,
+) -> ee_base::fs::Result<()> {
     file.write_i32(media_id)?;
     file.write_i32(r.mPackedHitPoints)?;
     file.write_u32(r.mFrame)?;

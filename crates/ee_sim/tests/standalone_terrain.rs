@@ -404,3 +404,82 @@ fn diamond_rejects_holes_corner_aliases_and_noncanonical_array_order() {
     bytes[10 + 28..10 + 32].copy_from_slice(&6i32.to_le_bytes());
     assert!(TerrainArchive::decode(&bytes).is_err());
 }
+
+#[test]
+fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
+    use ee_sim::units::{
+        obj_fields::{DoppelgangerObj, EeUnitsDopFields},
+        player_objects::{HumanPlayerHandle, UnitPtrHandle},
+        tick_driver::offline::UnitArchive,
+    };
+    let source = generated();
+    let (old, bytes, unit_bytes) = source.update(|world| {
+        let key = place_unit(world, 4);
+        let unit = world.units().get(key).unwrap().as_handle();
+        let viewer = world.player(PlayerId::new(2).unwrap()).unwrap().as_handle();
+        let base = EeUnitsDopFields {
+            mUnit: UnitPtrHandle::from_raw(unit as usize),
+            mPlayer: HumanPlayerHandle::from_raw(viewer as usize),
+            mTile: Some(9),
+            mIsComplex: true,
+        };
+        let mut complex = DoppelgangerObj { base, ..Default::default() };
+        complex.complex.mFrame = 42;
+        complex.complex.mIsFoundation = true;
+        complex.complex.mTileX = 9;
+        complex.complex.mPackedHitPoints = i32::MIN | 37;
+        complex.complex.mScale = 1.25;
+        complex.complex.mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+        let first = world.register_doppelganger(complex);
+        let second = world.register_doppelganger(DoppelgangerObj {
+            base: EeUnitsDopFields { mTile: None, mIsComplex: false, ..base },
+            ..Default::default()
+        });
+        for (index, images) in [(2, vec![first, second]), (9, vec![second, first]), (143, vec![first])] {
+            let tile = world.map_mut().unwrap().tile_by_array_index_mut(index).unwrap();
+            for image in images {
+                tile.add_doppelganger(image);
+            }
+        }
+        world.units_mut().add_holder(key);
+        assert!(TerrainArchive::capture_with_units(world).is_err());
+        world.units_mut().add_holder(key);
+        let (bytes, units) = TerrainArchive::capture_with_units(world).unwrap();
+        assert_eq!(&bytes[..5], b"EETM\x05");
+        assert!(TerrainArchive::decode(&bytes).is_err());
+        (first, bytes, units.encode().unwrap())
+    });
+    let units = UnitArchive::decode(&unit_bytes).unwrap();
+    let mut target = World::new();
+    let slot = add_seat(&mut target);
+    let dummy = target.register_doppelganger(Default::default());
+    target.remove_doppelganger(dummy).unwrap();
+    let decode = || TerrainArchive::decode_with_units(&bytes, &units).unwrap();
+    assert!(decode().install(&mut target).is_err());
+    assert!(target.map().is_none());
+    decode().install_with_units(&mut target, &units).unwrap();
+    let map = target.map().unwrap();
+    let list = |index| map.tile_by_array_index(index).unwrap().doppelgangers();
+    let [first, second] = list(2) else { panic!("expected two images") };
+    assert_ne!(old, *first);
+    assert_ne!(first, second);
+    assert_eq!(list(9), &[*second, *first]);
+    assert!(list(10).is_empty());
+    assert_eq!(list(143), &[*first]);
+    let restored = target.doppelganger(*first).unwrap();
+    let unit = target.units().first_placed().unwrap();
+    assert_eq!(restored.base.mUnit.raw() as u64, unit.as_handle());
+    assert_eq!(restored.base.mPlayer.raw() as u64, target.player(slot).unwrap().as_handle());
+    assert_eq!(restored.base.mTile, Some(9));
+    assert_eq!(restored.complex.mFrame, 42);
+    assert!(restored.complex.mIsFoundation);
+    assert_eq!(restored.hit_points(), 37);
+    assert_eq!(target.doppelganger(*second).unwrap().base.mTile, None);
+    assert_eq!(unit.reference_count, 4);
+    assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
+    let mut invalid = bytes.clone();
+    let last = invalid.len() - 4;
+    invalid[last..].copy_from_slice(&99u32.to_le_bytes());
+    assert!(TerrainArchive::decode_with_units(&invalid, &units).is_err());
+    assert!(TerrainArchive::decode_with_units(&bytes[..last], &units).is_err());
+}

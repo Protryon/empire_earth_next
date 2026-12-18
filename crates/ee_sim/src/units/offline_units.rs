@@ -223,6 +223,10 @@ impl UnitArchive {
         Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new(), false)
     }
 
+    pub(super) fn includes_image_source(&self, id: SavedUnitId) -> bool {
+        self.player.is_none() && self.rows.contains_key(&id)
+    }
+
     pub fn player(&self) -> Option<PlayerId> {
         self.player
     }

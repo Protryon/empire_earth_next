@@ -9,8 +9,10 @@ impl UnitArchive {
         Self::capture_scope(world, None, &UnitsById::read(world), true, &BTreeMap::new(), false)
     }
 
-    pub(in super::super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
-        self.recapture_with_holders(world, [])
+    pub(in super::super) fn capture_for_terrain(world: &World, images: Vec<SavedUnitId>) -> Result<Self, &'static str> {
+        let ids = UnitsById::read(world);
+        let holds = Self::external_holders(&ids, images)?;
+        Self::capture_scope(world, None, &ids, false, &holds, false)
     }
 
     pub(in super::super) fn recapture_with_holders(
