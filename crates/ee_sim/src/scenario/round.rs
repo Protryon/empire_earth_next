@@ -161,8 +161,36 @@ impl OfflineRound {
     pub fn run_with_inputs(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        mut inputs: OfflineInputs<'_>,
+        inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
+        match OfflineRun::Round(self).drive(owner, inputs)? {
+            Completed::Round(result) => Ok(result),
+            Completed::Trigger(_) => unreachable!("a round continues after its triggers"),
+        }
+    }
+}
+
+/// A single trigger uses the same condition, draw and commit loop as a
+/// scheduled trigger. It stops before consuming any manager time or effects.
+#[cfg(not(test))]
+pub(super) enum OfflineRun<'a> {
+    Round(&'a mut OfflineRound),
+    Trigger(super::trigger_members::OfflineTrigger, usize),
+}
+
+#[cfg(not(test))]
+pub(super) enum Completed {
+    Round(i64),
+    Trigger(bool),
+}
+
+#[cfg(not(test))]
+impl OfflineRun<'_> {
+    pub(super) fn drive(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        mut inputs: OfflineInputs<'_>,
+    ) -> Result<Completed, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger};
         use std::ops::ControlFlow::{Break, Continue};
         // The session belongs to the admitting store. Only arena objects
@@ -173,7 +201,6 @@ impl OfflineRound {
             Effect(super::effect::EffectCall),
             Publish,
         }
-        let id = self.victory.manager;
         let mut check: Option<OfflineCheck> = None;
         let mut state = None;
         let mut effect: Option<super::effect::TimedEffect> = None;
@@ -182,23 +209,46 @@ impl OfflineRound {
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
                 inputs.population = inputs.population.or(world.population_rules);
-                if check.is_none() {
-                    world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
-                }
-                let (_, schedule) = state.get_or_insert_with(|| {
-                    world.bind_offline_round(Some(self.victory));
-                    self.speed = self.current_speed(world);
-                    (self.victory.before(world), Schedule::offline(self.speed, world.saved_physics().mTickSeconds))
-                });
+                let mut scheduled = match &mut self {
+                    Self::Trigger(trigger, index) => {
+                        if check.is_none() {
+                            check = Some(trigger.start(world, *index).map_err(RoundError::Trigger)?);
+                        }
+                        None
+                    }
+                    Self::Round(round) => {
+                        if check.is_none() {
+                            world.scenario().manager(round.victory.manager).ok_or(RoundError::MissingManager)?;
+                        }
+                        let (_, schedule) = state.get_or_insert_with(|| {
+                            world.bind_offline_round(Some(round.victory));
+                            round.speed = round.current_speed(world);
+                            (
+                                round.victory.before(world),
+                                Schedule::offline(round.speed, world.saved_physics().mTickSeconds),
+                            )
+                        });
+                        Some((round, schedule))
+                    }
+                };
                 loop {
+                    if let Some(active) = &mut check {
+                        match active.advance(world, inputs).map_err(RoundError::Trigger)? {
+                            Continue(call) => return Ok(Continue(Boundary::Trigger(call))),
+                            Break(fired) if scheduled.is_none() => return Ok(Break(Completed::Trigger(fired))),
+                            Break(_) => check = None,
+                        }
+                    }
+                    let (round, schedule) = scheduled.as_mut().expect("scheduled scenario work");
+                    let id = round.victory.manager;
                     if let Some(active) = effect.take() {
                         let selected = active.id;
                         match active.advance(
                             world,
-                            &mut self.victory,
-                            &mut self.time_of_day,
+                            &mut round.victory,
+                            &mut round.time_of_day,
                             inputs,
-                            Some((self.difficulty, &mut self.speed)),
+                            Some((round.difficulty, &mut round.speed)),
                         ) {
                             Err(error) => {
                                 let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
@@ -210,20 +260,14 @@ impl OfflineRound {
                             Ok(None) => {}
                         }
                     }
-                    if let Some(active) = &mut check {
-                        if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
-                            return Ok(Continue(Boundary::Trigger(call)));
-                        }
-                        check = None;
-                    }
-                    let source = Roster::Installed { cinematic: self.victory.cinematic };
+                    let source = Roster::Installed { cinematic: round.victory.cinematic };
                     match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
                         Selection::Due(Due::Trigger(index)) => {
                             let trigger = OfflineTrigger {
                                 manager: id,
-                                difficulty: self.difficulty,
-                                time_of_day: self.time_of_day,
-                                cinematic: self.victory.cinematic,
+                                difficulty: round.difficulty,
+                                time_of_day: round.time_of_day,
+                                cinematic: round.victory.cinematic,
                             };
                             check = Some(trigger.start(world, index).map_err(RoundError::Trigger)?);
                         }
@@ -237,11 +281,11 @@ impl OfflineRound {
                         }
                         Selection::Finished(exit) => {
                             if exit {
-                                self.victory.cinematic = false;
-                                super::cinematic::exit_offline(world, id, &mut self.speed);
+                                round.victory.cinematic = false;
+                                super::cinematic::exit_offline(world, id, &mut round.speed);
                             }
                             let (before, _) = state.take().expect("one result phase");
-                            return Ok(Break(self.victory.resolve(world, before)));
+                            return Ok(Break(Completed::Round(round.victory.resolve(world, before))));
                         }
                         Selection::Dialog => unreachable!("standalone dialogs commit locally"),
                         // No presentation callback or capture boundary to wait for.
