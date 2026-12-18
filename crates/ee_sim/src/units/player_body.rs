@@ -1105,7 +1105,7 @@ impl PulseTargets {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn run(self, groups: &(impl GroupHost + super::group_host::GroupWorld)) {
+    pub(crate) fn run(self, groups: &impl GroupHost) {
         let owner = groups.world_owner();
         let mut pulses = None;
         loop {
