@@ -213,7 +213,7 @@ pub mod game {
     impl objeval::ObjectHost for EeScenarioHost<'_> {
         fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
             let id = elem_id(self.ctx.host().object);
-            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume))
+            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume, self.scene.capturing()))
         }
 
         fn shuffle(&mut self, items: &mut [u32]) {
@@ -260,15 +260,27 @@ pub mod game {
     /// `EESMObject::Evaluate` (with the SMOB record).
     pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
         let seed = scene.capturing().then(|| scene.seed());
-        let start = scene.records(|records| objeval::Start::at(&records.current_lists(), index, seed))?;
-        Some(evaluate_object(scene, start, include_dead))
+        let (start, scan, boundary) = scene.edit(|edit| edit.start_indexed(index, include_dead, seed))?;
+        Some(finish_object(scene, start, include_dead, Some((scan, boundary))))
     }
 
     pub(crate) fn evaluate_object(scene: v::ScenarioContext<'_>, start: objeval::Start, include_dead: bool) -> bool {
+        finish_object(scene, start, include_dead, None)
+    }
+
+    fn finish_object(
+        scene: v::ScenarioContext<'_>,
+        start: objeval::Start,
+        include_dead: bool,
+        first: Option<(objeval::Scan, objeval::Boundary)>,
+    ) -> bool {
         let objeval::Start { id, fields, before } = start;
         let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
         let mut h = host(&mut ctx, scene.for_object());
-        let result = objeval::evaluate_from(&mut h, include_dead, fields);
+        let result = match first {
+            Some((scan, boundary)) => objeval::finish(&mut h, scan, boundary),
+            None => objeval::evaluate_from(&mut h, include_dead, fields),
+        };
         if let Some(before) = before {
             cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
         }
@@ -938,19 +950,17 @@ pub mod game {
         contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
     }
 
-    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
-        let (point, record) = scene.edit(|edit| {
-            let mut area = edit.area(index).expect("live area");
-            let point = area.center();
-            let record = if scene.capturing() {
-                area.capture(scene.capture_scope, AreaResult::Center(point.0, point.1))
-            } else {
-                None
-            };
-            (point, record)
-        });
+    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
+        let (center, record) = scene.edit(|edit| {
+            let mut area = edit.area(index)?;
+            let center = area.effect_center()?;
+            let (x, y) = center.tile;
+            let record =
+                if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
+            Some((center, record))
+        })?;
         deliver_area(scene, record);
-        point
+        Some(center)
     }
 
     pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {

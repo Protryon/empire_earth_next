@@ -4,6 +4,14 @@
 use crate::scenario::ftol;
 type Point = (i32, i32);
 
+/// A camera uses installed terrain height. A flare checks the published
+/// map separately, so a missing installed tile must retain its coordinates.
+#[derive(Debug, PartialEq)]
+pub struct AreaCenter {
+    pub tile: Point,
+    pub height: Option<f32>,
+}
+
 /// Queries for a single area evaluation. No query invokes gameplay or reopens the arena.
 pub(super) trait AreaMap {
     fn players(&self) -> i32;
@@ -219,6 +227,16 @@ impl<'a, 'view> AreaCache<'a, 'view> {
             None => crate::world::WorldView::from_world(self.world),
         };
         Geography { continents: self.continents, ..Geography::new(self.world, view) }
+    }
+
+    pub(super) fn effect_center(&mut self) -> Option<AreaCenter> {
+        let fields = &self.world.scenario().element(self.id)?.as_area()?.mFields;
+        if fields.is_unset() || fields.is_off_map() {
+            return None;
+        }
+        let tile = self.center();
+        let height = self.geography().tile(tile.0, tile.1).map(crate::world::Tile::height);
+        Some(AreaCenter { tile, height })
     }
 
     pub fn contains_tile(&self, tile: Point) -> bool {
@@ -521,6 +539,30 @@ mod tests {
         let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (9, 4));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
+    }
+
+    #[test]
+    fn camera_and_flare_share_the_center_even_when_installed_terrain_is_missing() {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 2;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (slot, _) = map.take_next_tile(3.25).unwrap();
+        map.set_grid_slot(1, 0, Some(slot));
+        world.install_map(map);
+        let id = world.scenario_mut().new_element(super::super::lists::ScenarioElementKind::Areas);
+        for (x, expected) in [
+            (-1, None),
+            (1, Some(AreaCenter { tile: (1, 0), height: Some(3.25) })),
+            (0, Some(AreaCenter { tile: (0, 0), height: None })),
+        ] {
+            let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+            fields.mSelectMode = 2;
+            fields.set_anchor(x, 0);
+            let mut cache = AreaCache::new(&mut world, None, id, None);
+            assert_eq!(cache.effect_center(), expected);
+        }
     }
 
     #[test]

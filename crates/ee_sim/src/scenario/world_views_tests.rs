@@ -701,3 +701,30 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
     assert_eq!(owner.inspect(|world| recipient.resolve(world)), Some(handle));
     assert_eq!(scene.edit(|phase| phase.roster_slot(3)), None);
 }
+
+#[test]
+fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture() {
+    use crate::scenario::{lists::ScenarioElementKind::Objects, objeval::Boundary, trigger_members::OfflineTrigger};
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let id = store.new_element(Objects);
+    store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
+    let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().mFields;
+    fields.mOwner = 7;
+    fields.mIsDynamic = true;
+    fields.mIsSelectOnMap = false;
+    fields.mParent = 0;
+    fields.mMinCount = 0;
+    let start = |world: &mut crate::World, seed| {
+        let mut phase = ScenarioEdit::new(world, None);
+        phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+        phase.start_indexed(0, false, seed).unwrap()
+    };
+    let (snapshot, _, boundary) = start(&mut world, Some(51));
+    assert!(snapshot.before.is_some());
+    assert!(matches!(boundary, Boundary::Owners { from_parent: false, choice: 7 }));
+    assert!(matches!(start(&mut world, None).2, Boundary::Complete(false)));
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
+    assert!(matches!(start(&mut world, None).2, Boundary::Owners { from_parent: false, choice: 5 }));
+}
