@@ -322,6 +322,11 @@ impl NativePlayers {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
+        // EE-SIM resumes the saved local player as the server. Even a
+        // directed order for another player's granary passes through the
+        // sender's fast-selection state before resolving its target ID.
+        let local = world.player_mut(self.seats.local).ok_or("missing native local player")?;
+        local.rts.mSlot = crate::netmsg::session::SLOT_SERVER;
         // Each new seat opens an alert channel for the connected UI. There is
         // no display during private setup. Preserve the channel IDs for events.
         use crate::world::outputs::{Output, PlayerAlert};
