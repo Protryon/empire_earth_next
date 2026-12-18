@@ -257,6 +257,7 @@ impl Worker {
             CITIZEN => self.command.is_none_or(|(kind, _)| {
                 ![
                     kActionUnloadTransport,
+                    kActionDead,
                     kActionFly,
                     kActionContinueToFly,
                     kActionCircle,
@@ -273,9 +274,9 @@ impl Worker {
             // UnitRotting countdown. Its motion record still belongs to the projectile.
             PROJECTILE => {
                 !self.citizen
-                    && self
-                        .command
-                        .is_none_or(|(kind, _)| kind == kActionAdvance as u32 || kind == kActionUnitRotting as u32)
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionAdvance, kActionUnitRotting, kActionDead].map(|id| id as u32).contains(&kind)
+                    })
             }
             FISHER => self.command.is_none_or(|(kind, _)| {
                 [
@@ -429,6 +430,7 @@ impl Worker {
             kActionWaitForReload,
             kActionTurnToUnitFacing,
             kActionUnitRotting,
+            kActionDead,
             kActionClosed,
             kActionOpen,
             kActionOpening,
