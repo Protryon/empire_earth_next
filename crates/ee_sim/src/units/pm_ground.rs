@@ -241,10 +241,7 @@ fn tile_clip_step(
                     .map(|leg| leg.target)
                     .is_some_and(|target| floor(target.x) == x && floor(target.y) == y)
                 {
-                    c.h.set_blocking_unit(u.obj, blocker);
-                    if rd!(c, u, mCollisionState) != 2 {
-                        wr!(c, u, mCollisionState, 2);
-                    }
+                    c.h.blocked(u.obj, Blocked::Waypoint(blocker));
                     io.x = io.x - mv.x;
                     io.y = io.y - mv.y;
                     io.z = io.z - mv.z;
@@ -573,7 +570,7 @@ pub(crate) fn push_moving_naval(
             give_up(c, u);
             result = true;
         } else if own.state == 0 && other.velocity == 0.0 {
-            c.h.set_blocking_unit(u.obj, o.obj);
+            c.h.blocked(u.obj, Blocked::Contact(o.obj));
         } else {
             let v = own.velocity;
             slow = (if v < t { t } else { v }) - 0.5;

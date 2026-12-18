@@ -298,16 +298,16 @@ impl PmHost for World {
         u.cx.mAnimation = a as _;
         u.cx.mIsAnimationPaused = paused;
     }
-    fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
-        self.u(obj).blocking = blocker;
+    fn blocked(&mut self, obj: u64, reason: Blocked) {
+        let row = self.u(obj);
+        row.blocking = reason.target();
+        reason.stop(&mut row.cx);
+        if matches!(reason, Blocked::GiveUp) {
+            row.goal_kind = 0;
+            row.cx.mCollisionState = 0;
+            row.command = ACTION_IDLE;
+        }
     }
-    fn clear_goal_queue(&mut self, obj: u64) {
-        self.u(obj).goal_kind = 0;
-    }
-    fn start_action(&mut self, obj: u64, action: i32) {
-        self.u(obj).command = action as u32;
-    }
-    fn action_changed(&mut self, _obj: u64) {}
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
@@ -1618,4 +1618,34 @@ fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
     assert_eq!(tick.tick_seconds, 0.5);
     assert_eq!(tick.ticks_per_second, 2.);
     assert_eq!(tick.tick_time, 500.);
+}
+
+#[test]
+fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear() {
+    use super::cu_transition::Pause;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let mut walker = Box::new(crate::world::Unit::new(true));
+    walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.complex.mBlockingUnit = Some(blocker);
+    walker.complex.mCollisionResolutionCount = 5.;
+    walker.complex.mVelocity = 3.;
+    walker.complex.mCollisionState = 2;
+    let (key, unit) = world.units_mut().insert(walker, true);
+    let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
+    let Continue(Pause::Release(last)) = blocked.advance(&mut world) else { panic!("missing last release") };
+    assert_eq!(last.unit, other);
+    let row = &world.units().get(key).unwrap().complex;
+    assert_eq!(row.mBlockingUnit, Some(blocker));
+    assert_eq!((row.mCollisionResolutionCount, row.mVelocity), (5., 3.));
+    assert!(matches!(blocked.advance(&mut world), Continue(Pause::Call(BlockerCall::ClearGoals))));
+    let row = &world.units().get(key).unwrap().complex;
+    assert_eq!(row.mBlockingUnit, None);
+    assert_eq!(
+        (row.mCollisionResolutionCount, row.mVelocity, row.mCollisionState, row.mCurrentPhysicsAction),
+        (0., 0., 2, 6)
+    );
+    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == ACTION_IDLE as i32));
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionState, 0);
 }

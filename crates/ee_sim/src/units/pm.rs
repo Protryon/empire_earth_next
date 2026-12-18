@@ -777,12 +777,7 @@ pub trait PmHost {
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn movement_end(&mut self, obj: u64, end: MovementEnd);
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
-    /// `SetBlockingUnit(unit)` (0: none)
-    fn set_blocking_unit(&mut self, obj: u64, blocker: u64);
-    fn clear_goal_queue(&mut self, obj: u64);
-    fn start_action(&mut self, obj: u64, action: i32);
-    /// `mUnitClass->ActionChanged(unit)`
-    fn action_changed(&mut self, obj: u64);
+    fn blocked(&mut self, obj: u64, reason: Blocked);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool;
     fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs>;
@@ -2173,7 +2168,7 @@ fn push_moving_base(
                     give_up(c, u);
                     result = true;
                 } else if own.state == 0 && other.velocity == 0.0 {
-                    c.h.set_blocking_unit(u.obj, o.obj);
+                    c.h.blocked(u.obj, Blocked::Contact(o.obj));
                 } else {
                     let v = own.velocity;
                     slow = (if v < t { t } else { v }) - 0.5;
@@ -2199,22 +2194,120 @@ fn push_moving_base(
     result
 }
 
-/// A stuck unit gives up (`PushMoving`'s collision state 2): no blocker, stopped, physics action 6, its goals
-/// cleared, then idle (or, a wood gatherer, looking for new wood) and `ActionChanged`.
+/// Blocker ownership changes before the collision response. A contact
+/// only records the blocker. A blocked waypoint also ends the current step.
+#[derive(Clone, Copy)]
+pub enum Blocked {
+    Contact(u64),
+    Waypoint(u64),
+    GiveUp,
+}
+
+impl Blocked {
+    pub(super) fn target(self) -> u64 {
+        match self {
+            Self::Waypoint(target) | Self::Contact(target) => target,
+            Self::GiveUp => 0,
+        }
+    }
+
+    pub(super) fn stop(self, cx: &mut EeUnitsComplexUnitFields) {
+        match self {
+            Self::Contact(_) => {}
+            Self::Waypoint(_) => cx.mCollisionState = 2,
+            Self::GiveUp => {
+                cx.mCollisionResolutionCount = 0.;
+                apply_velocity(cx, 0.);
+                cx.mCurrentPhysicsAction = 6;
+            }
+        }
+    }
+}
+
+pub(super) enum BlockerPhase {
+    Begin,
+    Publish(super::cu_world::PendingLink),
+    Stop,
+    Cleared,
+    Choose,
+}
+
+pub(super) enum BlockerCall {
+    Outputs,
+    ClearGoals,
+}
+
+pub(super) struct BlockerChange {
+    pub unit: u64,
+    pub reason: Blocked,
+    pub phase: BlockerPhase,
+}
+
+impl BlockerChange {
+    /// The previous blocker's destructor observes the old link and state.
+    /// Clearing the queue can change the active gather target, so inspect
+    /// it only after that callback and the collision reset have completed.
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+    ) -> std::ops::ControlFlow<Option<i32>, super::cu_transition::Pause<Option<i32>, BlockerCall>> {
+        use super::cu_records::{Link, Query};
+        use super::cu_transition::Pause;
+        use super::cu_world::{LinkChange, PendingLink};
+        use super::step::UnitStep;
+        use std::ops::ControlFlow::{Break, Continue};
+        let unit = self.unit;
+        let phase = std::mem::replace(&mut self.phase, BlockerPhase::Stop);
+        let transfer = matches!(phase, BlockerPhase::Begin | BlockerPhase::Publish(_));
+        match phase {
+            BlockerPhase::Begin => {
+                let previous = Query::Blocking.get(world, unit) as u64;
+                let change = LinkChange { previous, next: self.reason.target(), link: Link::BlockingUnit };
+                if let Some((pending, last)) = PendingLink::begin(UnitStep::for_tick(world, unit), change) {
+                    self.phase = BlockerPhase::Publish(pending);
+                    return Continue(Pause::Release(last));
+                }
+            }
+            BlockerPhase::Publish(link) => {
+                link.finish(UnitStep::for_tick(world, unit));
+            }
+            BlockerPhase::Stop => {}
+            BlockerPhase::Cleared | BlockerPhase::Choose => {
+                if matches!(phase, BlockerPhase::Cleared) {
+                    if let Some(row) = super::rec::unit_mut_in(world, unit).filter(|r| r.complex.mCollisionState != 0) {
+                        row.complex.mCollisionState = 0;
+                        if world.has_outputs() {
+                            self.phase = BlockerPhase::Choose;
+                            return Continue(Pause::Call(BlockerCall::Outputs));
+                        }
+                    }
+                }
+                let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                let wood = MotionGoal::read(target, MotionAim::AfterClear).0.wood;
+                return Break(Some(if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 }));
+            }
+        }
+        if matches!(self.reason, Blocked::Contact(_)) {
+            return Break(None);
+        }
+        if transfer && world.has_outputs() {
+            return Continue(Pause::Call(BlockerCall::Outputs));
+        }
+        if let Some(row) = super::rec::unit_mut_in(world, unit) {
+            self.reason.stop(&mut row.complex);
+        }
+        if matches!(self.reason, Blocked::GiveUp) {
+            self.phase = BlockerPhase::Cleared;
+            Continue(Pause::Call(BlockerCall::ClearGoals))
+        } else {
+            Break(None)
+        }
+    }
+}
+
+/// A stuck unit gives up its blocker before stopping and clearing its goals.
 pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
-    c.h.set_blocking_unit(u.obj, 0);
-    wr!(c, u, mCollisionResolutionCount, 0.0);
-    set_velocity(c, u, 0.0);
-    if rd!(c, u, mCurrentPhysicsAction) != 6 {
-        wr!(c, u, mCurrentPhysicsAction, 6);
-    }
-    c.h.clear_goal_queue(u.obj);
-    if rd!(c, u, mCollisionState) != 0 {
-        wr!(c, u, mCollisionState, 0);
-    }
-    let wood = c.h.sample_goal(u.obj, MotionAim::AfterClear).wood;
-    c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
-    c.h.action_changed(u.obj);
+    c.h.blocked(u.obj, Blocked::GiveUp);
 }
 
 /// `EEPhysicsModel::Push`: the other unit pushed off an overlapping one; the unit stopped at its last waypoint under

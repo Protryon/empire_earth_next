@@ -4,6 +4,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::cu_transition::{Pause, UnitTransition};
+use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -176,6 +178,23 @@ pub struct Game<'a> {
     pub(super) aircraft: Option<super::pm::AircraftStart>,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) recording: Option<&'a std::sync::Arc<crate::app::capture::Recording>>,
+}
+
+impl UnitTransition for BlockerChange {
+    type Output = Option<i32>;
+    type Call = BlockerCall;
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+    ) -> std::ops::ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        self.advance(world)
+    }
+    fn deliver(&mut self, owner: &dyn GameWorld, call: BlockerCall) -> Option<Self::Output> {
+        if matches!(call, BlockerCall::ClearGoals) {
+            super::cu_misc::clear_goal_queue(&mut super::cu_body::game::Game::for_owner(owner), self.unit, 0);
+        }
+        None
+    }
 }
 
 impl PmHost for Game<'_> {
@@ -378,27 +397,17 @@ impl PmHost for Game<'_> {
             paused,
         );
     }
-    fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
-        crate::units::cu_world::set_blocking_unit(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            blocker as u64,
-        );
-    }
-    fn clear_goal_queue(&mut self, obj: u64) {
-        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(self.owner), obj, 0);
-    }
-    fn start_action(&mut self, obj: u64, action: i32) {
-        crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            action as i64,
-        );
-    }
-    fn action_changed(&mut self, obj: u64) {
-        let class = class_of(self.owner, obj);
-        // SAFETY: the live unit and its class
-        crate::units::uck_kinds::game::action_changed_in(self.owner, class, obj);
+    fn blocked(&mut self, obj: u64, reason: Blocked) {
+        let change = BlockerChange { unit: obj, reason, phase: BlockerPhase::Begin };
+        if let Some(action) = change.run(self.owner) {
+            super::cu_body::start_action(
+                &mut super::cu_body::game::Game::for_owner(self.owner),
+                obj,
+                i64::from(action),
+            );
+            let class = class_of(self.owner, obj);
+            super::uck_kinds::game::action_changed_in(self.owner, class, obj);
+        }
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj)
