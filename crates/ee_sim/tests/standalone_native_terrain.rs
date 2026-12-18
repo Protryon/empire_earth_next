@@ -784,6 +784,24 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
         world.extend(value.to_le_bytes());
     }
     world.extend([0; 6]);
+    let mut suffix = world[3..world.len() - 6].to_vec();
+    let chat_start = suffix.len();
+    suffix.extend(1u32.to_le_bytes());
+    suffix.extend(2u32.to_le_bytes());
+    suffix.extend(1u32.to_le_bytes());
+    suffix.push(0);
+    suffix.extend([0; 12]);
+    suffix.extend(5u32.to_le_bytes());
+    suffix.extend(b"move\0");
+    suffix.extend(100u32.to_le_bytes());
+    suffix.extend([1, 0]);
+    let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix).unwrap();
+    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), 5);
+    for cut in chat_start..suffix.len() {
+        assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut]).is_err());
+    }
+    suffix.push(0);
+    assert_eq!(NativeTerrain::from_suffix(&grid.bytes, &suffix).err(), Some("trailing native world bytes"));
     let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
     let map = terrain.map();
     assert_eq!(map.fields.mNextTile, 12);
