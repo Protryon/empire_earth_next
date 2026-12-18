@@ -248,50 +248,119 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u6
     value <= 0.05
 }
 
-/// `SeaAnimalAdjustPath(unit, path)`: each point's depth, last first: a random depth under the surface over the
-/// sea floor, stepped from the last one (a dolphin dives now and then and steps further).
-pub(super) fn sea_animal_path(world: &crate::World, depth: f32, unit_type: u32, path: &mut [[f32; 3]]) {
-    if path.is_empty() {
-        return;
+use crate::world::game_hooks::PendingDraw;
+
+trait DepthSource {
+    fn ground(&mut self, x: f32, y: f32) -> f32;
+    fn sample(&mut self, low: f32, high: f32) -> Result<f32, PendingDraw>;
+
+    fn next_sample(&mut self, resumed: &mut Option<f32>, low: f32, high: f32) -> Result<f32, PendingDraw> {
+        match resumed.take() {
+            Some(value) => Ok(value * (high - low) + low),
+            None => self.sample(low, high),
+        }
     }
-    let map = super::rec::MapSource::Order.select(world).expect("terrain map");
-    adjust_depth(
-        path,
-        depth,
-        i64::from(unit_type) == UNIT_TYPE_RES_DOLPHIN,
-        |x, y| map.terrain.mesh_z(x, y),
-        |low, high| world.shared.random.generate() * (high - low) + low,
-    );
 }
 
-fn adjust_depth(
-    path: &mut [[f32; 3]],
-    mut depth: f32,
+impl DepthSource for crate::World {
+    fn ground(&mut self, x: f32, y: f32) -> f32 {
+        super::rec::MapSource::Order.select(self).expect("terrain map").terrain.mesh_z(x, y)
+    }
+    fn sample(&mut self, low: f32, high: f32) -> Result<f32, PendingDraw> {
+        self.try_gameplay_draw().map(|draw| draw * (high - low) + low)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DepthPhase {
+    Ground,
+    Dive(f32),
+    Target { ground: f32, dive: bool },
+    Step { ground: f32, target: f32 },
+}
+
+/// Sea animals swim the route in reverse. A draw observer may reenter,
+/// so keep the seabed for the current point and sample the next one later.
+pub(super) struct SeaDepth {
+    depth: f32,
     dolphin: bool,
-    mut mesh_z: impl FnMut(f32, f32) -> f32,
-    mut draw: impl FnMut(f32, f32) -> f32,
-) {
-    for i in (0..path.len()).rev() {
-        let ground = mesh_z(path[i][0], path[i][1]);
-        // Only interior dolphin points consume the extra dive draw.
-        let dive = dolphin && i != 0 && i + 1 < path.len() && draw(0., 1.) < 0.35;
-        let target = if !dive {
-            win_min(SEA_ANIMAL_MINIMUM_DEPTH, draw(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
-        } else {
-            draw(0.45, 0.85) * ground
-        };
-        let step = draw(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
-        if depth < target {
-            depth += step;
-        } else {
-            depth -= step;
+    remaining: usize,
+    phase: DepthPhase,
+}
+
+impl SeaDepth {
+    pub(super) fn new(depth: f32, unit_type: u32, count: usize) -> Self {
+        Self {
+            depth,
+            dolphin: i64::from(unit_type) == UNIT_TYPE_RES_DOLPHIN,
+            remaining: count,
+            phase: DepthPhase::Ground,
         }
-        let limit = if dolphin { -0.1 } else { SEA_ANIMAL_MINIMUM_DEPTH };
-        depth = win_min(limit, depth);
-        if depth <= ground + SEA_ANIMAL_BOTTOM_CLEARANCE {
-            depth = ground + SEA_ANIMAL_BOTTOM_CLEARANCE;
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        path: &mut [[f32; 3]],
+        resumed: Option<f32>,
+    ) -> Result<(), PendingDraw> {
+        self.adjust(world, path, resumed)
+    }
+
+    fn adjust(
+        &mut self,
+        world: &mut impl DepthSource,
+        path: &mut [[f32; 3]],
+        mut resumed: Option<f32>,
+    ) -> Result<(), PendingDraw> {
+        while self.remaining > 0 {
+            let i = self.remaining - 1;
+            self.phase = match self.phase {
+                DepthPhase::Ground => {
+                    let ground = world.ground(path[i][0], path[i][1]);
+                    if self.dolphin && i != 0 && i + 1 < path.len() {
+                        DepthPhase::Dive(ground)
+                    } else {
+                        DepthPhase::Target { ground, dive: false }
+                    }
+                }
+                DepthPhase::Dive(ground) => {
+                    DepthPhase::Target { ground, dive: world.next_sample(&mut resumed, 0., 1.)? < 0.35 }
+                }
+                DepthPhase::Target { ground, dive } => {
+                    let target = if dive {
+                        world.next_sample(&mut resumed, 0.45, 0.85)? * ground
+                    } else {
+                        win_min(
+                            SEA_ANIMAL_MINIMUM_DEPTH,
+                            world.next_sample(&mut resumed, 0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR)? * ground,
+                        )
+                    };
+                    DepthPhase::Step { ground, target }
+                }
+                DepthPhase::Step { ground, target } => {
+                    let step = world.next_sample(
+                        &mut resumed,
+                        0.2,
+                        if self.dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP },
+                    )?;
+                    if self.depth < target {
+                        self.depth += step;
+                    } else {
+                        self.depth -= step;
+                    }
+                    let limit = if self.dolphin { -0.1 } else { SEA_ANIMAL_MINIMUM_DEPTH };
+                    self.depth = win_min(limit, self.depth);
+                    if self.depth <= ground + SEA_ANIMAL_BOTTOM_CLEARANCE {
+                        self.depth = ground + SEA_ANIMAL_BOTTOM_CLEARANCE;
+                    }
+                    path[i][2] = self.depth;
+                    self.remaining -= 1;
+                    DepthPhase::Ground
+                }
+            };
         }
-        path[i][2] = depth;
+        Ok(())
     }
 }
 

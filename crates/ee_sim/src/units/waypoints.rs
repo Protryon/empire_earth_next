@@ -271,7 +271,35 @@ impl PathEdit<'_> {
     }
 }
 
+struct Swimming {
+    unit: crate::ids::UnitId,
+    depth: super::ucg_sea::SeaDepth,
+    skip: usize,
+    path: Vec<[f32; 3]>,
+}
+
+impl Swimming {
+    fn resume(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        delivery: PathDelivery<'_>,
+        draw: f32,
+    ) -> Snap {
+        UnitStep::for_owner(owner, super::step::StepUnit::Retained(self.unit), |mut step| {
+            if step.key.is_none() {
+                return Snap::Ready(None);
+            }
+            if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
+                return Snap::Depth(self, wait);
+            }
+            step.append_route(&self.path, self.skip);
+            step.finish_delivery(delivery)
+        })
+    }
+}
+
 enum Snap {
+    Depth(Swimming, crate::world::game_hooks::PendingDraw),
     Location(GoalCall),
     Ready(Option<GoalCall>),
 }
@@ -590,7 +618,14 @@ impl UnitStep<'_> {
         };
         let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
         let found = matches!(delivery, PathDelivery::Found(_));
-        self.take_route(&mut path, !found);
+        if let Some((route, wait)) = self.take_route(&mut path, !found) {
+            return Snap::Depth(route, wait);
+        }
+        self.finish_delivery(delivery)
+    }
+
+    fn finish_delivery(self, delivery: PathDelivery<'_>) -> Snap {
+        let found = matches!(delivery, PathDelivery::Found(_));
         if found {
             if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
                 crate::astar::pm_apply::complete_path(u);
@@ -604,7 +639,11 @@ impl UnitStep<'_> {
 
     /// Compute the skip before class adjustment, then install the route
     /// using the same terrain, random stream and unit generation.
-    fn take_route(&mut self, path: &mut Vec<[f32; 3]>, smooth: bool) {
+    fn take_route(
+        &mut self,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) -> Option<(Swimming, crate::world::game_hooks::PendingDraw)> {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
@@ -613,7 +652,11 @@ impl UnitStep<'_> {
             if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
                 let depth =
                     self.world.units().get_by_handle(self.handle).map_or(0., |u| u.physical_model.location.m[2][3]);
-                super::ucg_sea::sea_animal_path(self.world, depth, class.unit_class().fields.mUnitType, path);
+                let mut depth = super::ucg_sea::SeaDepth::new(depth, class.unit_class().fields.mUnitType, path.len());
+                if let Err(wait) = depth.advance(self.world, path, None) {
+                    let route = Swimming { unit: self.key?, depth, skip, path: std::mem::take(path) };
+                    return Some((route, wait));
+                }
             } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
                 super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
             } else if smooth
@@ -627,6 +670,11 @@ impl UnitStep<'_> {
                 *path = thin_path(path, step);
             }
         }
+        self.append_route(path, skip);
+        None
+    }
+
+    fn append_route(&mut self, path: &[[f32; 3]], skip: usize) {
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
             self.edit_path(PathEdit::AppendReversed(&path[..end]));
@@ -856,15 +904,19 @@ mod game {
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
         let taken = !matches!(delivery, PathDelivery::Found(_));
-        let mut resolved = None;
+        let mut snap = UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery));
         let after = loop {
-            match UnitStep::for_owner(owner, unit, |step| match resolved {
-                None => step.publish_path(delivery),
-                Some(at) => Snap::Ready(step.finish_snap(at, taken)),
-            }) {
+            snap = match snap {
                 Snap::Ready(call) => break call,
-                Snap::Location(call) => resolved = Some(call.location_for_owner(owner)),
-            }
+                Snap::Location(call) => {
+                    let at = call.location_for_owner(owner);
+                    UnitStep::for_owner(owner, unit, |step| Snap::Ready(step.finish_snap(at, taken)))
+                }
+                Snap::Depth(route, wait) => {
+                    let Some(draw) = wait.finish(owner) else { return };
+                    route.resume(owner, delivery, draw)
+                }
+            };
         };
         if let Some(call) = after {
             call.invoke_in(owner, (unit, 0));
