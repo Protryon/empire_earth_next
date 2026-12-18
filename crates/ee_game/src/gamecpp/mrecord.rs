@@ -103,6 +103,11 @@ pub(crate) fn fixed_fields(m: P) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECO
     RECORDS.with(m, |r| r.record)
 }
 
+/// Snapshot execution-only fields before the command writes results back.
+pub(crate) fn tape_fields(m: P) -> (u8, [u8; MR_RECORD_BYTES], Arc<[u8]>) {
+    RECORDS.with(m, |r| (r.fast_selection_id, r.record, r.list.clone()))
+}
+
 pub(crate) fn set_fast_id(m: P, value: u8) {
     RECORDS.with(m, |r| r.fast_selection_id = value);
 }

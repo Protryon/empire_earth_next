@@ -420,6 +420,7 @@ pub struct Process {
     pub data: String,
     pub config: String,
     pub games: String,
+    pub input_tape: String,
     pub ai_trace: bool,
     /// `--dump-at MS=FILE`
     pub dumps: Vec<(i32, String)>,
@@ -483,6 +484,7 @@ pub fn parse_command_line(
             "--config",
             "--games",
             "--checksum-trace",
+            "--input-tape",
             "--port-offset",
             "--autosave-ms",
             "--save-at",
@@ -521,6 +523,8 @@ pub fn parse_command_line(
             "--ai-trace" => p.ai_trace = true,
             "--assert-finite" => p.assert_finite = true,
             "--checksum-trace" => o.checksum_trace = absolute(&v),
+            "--input-tape" if v.is_empty() || v == "-" => return Command::Bad("--input-tape needs a file".into(), 64),
+            "--input-tape" => p.input_tape = absolute(&v),
             "--quiet" => o.quiet = true,
             "--calamities" => o.calamities = true,
             "--missile-sweep" => o.missile_sweep = true,
@@ -564,6 +568,9 @@ pub fn parse_command_line(
         }
         i += 1;
     }
+    if !p.input_tape.is_empty() && !p.games.is_empty() {
+        return Command::Bad("--input-tape records one game at a time".into(), 64);
+    }
     if !in_range(o) || o.pt_rate < 1 || o.pt_rate > 250 {
         return Command::Bad("an option is out of range (--help)".into(), 64);
     }
@@ -606,6 +613,7 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --trace FILE           the EE-AI trace lines (with EE_AI_TRACE=1 or --ai-trace; default stdout)
   --ai-trace             EE_AI_TRACE=1
   --log FILE             every debug string of the game
+  --input-tape FILE      record ordered input batches and successful save boundaries (one game)
   --checksum-trace FILE  one line of state hashes per communications tick (tick, random seed, out-of-synch
                          checksum, units, AI); reading them changes nothing (tools/sim_oracle.py ticks)
   --autosave-ms N        the game's autosave period in PT time (default 0: none; the game and the harness: 600000)

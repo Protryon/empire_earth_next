@@ -96,6 +96,8 @@ fn the_command_line() {
         "3",
         "--pt-rate",
         "50",
+        "--input-tape",
+        "inputs.eeib",
         "--set",
         "a.b=1",
         "--save-at",
@@ -122,6 +124,7 @@ fn the_command_line() {
     );
     assert_eq!(c, Command::Run);
     assert_eq!((o.seed, o.pt_rate), (3, 50));
+    assert_eq!(p.input_tape, absolute("inputs.eeib"));
     assert_eq!(o.sets, vec!["a.b=1".to_string()]);
     assert_eq!(sets, vec!["a.b=1".to_string()]);
     assert_eq!(o.saves.iter().map(|s| s.0).collect::<Vec<_>>(), vec![100, 900]);

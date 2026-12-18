@@ -583,6 +583,11 @@ pub fn ee_gamecpp_msg_load_or_save(owner: &crate::sim_world::WorldCell, m: P) ->
     let result = with_save_names(m, |name, directory| {
         super::persist_save::ee_gamecpp_ps_save_game(owner, name, get_i32(m, 4) as u32, get_bool(m, 2), directory)
     }) as i64;
+    if result == 0 {
+        if let Some(tape) = crate::sim_driver::input_tape::current() {
+            tape.saved(owner.shared().clock.saved().mNumTicksDone);
+        }
+    }
     if get_byte(m, 5) == 1 {
         super::persist_save::trim_auto_saves_now();
     }

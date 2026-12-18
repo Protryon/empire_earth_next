@@ -178,6 +178,7 @@ struct Times {
 
 /// The driver's state.
 pub struct Driver {
+    pub(super) input_tape: Option<super::input_tape::Tape>,
     game: Box<dyn Game>,
     events: EeSimDriverEvents,
     options: Mutex<Options>,
@@ -251,7 +252,16 @@ pub fn install(
     if batch {
         out.process_stderr = game.dup_stderr();
     }
+    let input_tape = if process.input_tape.is_empty() {
+        None
+    } else {
+        Some(
+            super::input_tape::Tape::create(&process.input_tape)
+                .map_err(|e| format!("cannot write {}: {e}", process.input_tape))?,
+        )
+    };
     let d = Driver {
+        input_tape,
         game,
         events,
         base: options.clone(),
@@ -367,6 +377,9 @@ impl Driver {
     /// Flush the driver files before the recording and host streams. The
     /// recording has its own stream lock, so release the output lock first.
     fn flush_outputs(&self, mut exit_status: i32) -> i32 {
+        if let Some(tape) = &self.input_tape {
+            exit_status = trace_status(exit_status, "input tape", tape.flush());
+        }
         let recording = {
             let mut guard = lock(&self.out);
             let out = &mut *guard;
