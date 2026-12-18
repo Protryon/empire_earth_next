@@ -18,13 +18,24 @@ fn print_sample(label: &str, sample: &ee_sim::units::world_save::NativeSample, i
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let (paths, check, install) = match paths.as_slice() {
-        [args @ .., flag] if flag == "--check-portable" => (args, true, false),
-        [args @ .., flag] if flag == "--check-install" => (args, true, true),
-        args => (args, false, false),
+    #[derive(PartialEq)]
+    enum Mode {
+        Replay,
+        Check,
+        Install,
+        Resume,
+    }
+    let (paths, mode) = match paths.as_slice() {
+        [args @ .., flag] if flag == "--check-portable" => (args, Mode::Check),
+        [args @ .., flag] if flag == "--check-install" => (args, Mode::Install),
+        [args @ .., flag] if flag == "--resume-portable" => (args, Mode::Resume),
+        args => (args, Mode::Replay),
     };
     let [root, archive, recording] = paths else {
-        return Err("usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable|--check-install]".into());
+        return Err(
+            "usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable|--check-install|--resume-portable]"
+                .into(),
+        );
     };
     let chunks = NativeChunks::read(&std::fs::read(archive)?)?;
     let bytes = std::fs::read(recording)?;
@@ -57,8 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if sample.completed != pt {
                 return Err(format!("expected PT {pt}, got {}", sample.completed).into());
             }
-            if check {
-                if install {
+            if ct == 0 && mode != Mode::Replay {
+                if mode != Mode::Check {
                     let bytes = session.portable_checkpoint()?;
                     let mut candidate = db.world();
                     db.ai.install(&mut candidate, chunks.seed);
@@ -73,20 +84,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         print_sample("RESTORED", &actual, restored.processed_inputs());
                         return Err("fresh session differs at the checkpoint".into());
                     }
-                    println!("INSTALLED pt={pt} bytes={}", bytes.len());
+                    if mode == Mode::Install {
+                        println!("INSTALLED pt={pt} bytes={}", bytes.len());
+                        return Ok(());
+                    }
+                    session = restored;
+                    if session.portable_checkpoint()? != bytes {
+                        return Err(format!("portable resave differs at PT {pt}").into());
+                    }
                 } else {
                     let size = session
                         .check_portable_checkpoint()
                         .map_err(|e| format!("checkpoint at PT {pt} failed: {e}"))?;
                     println!("CHECKPOINT pt={pt} bytes={size}");
+                    return Ok(());
                 }
-                return Ok(());
             }
             ct += 1;
             print_sample(&format!("CT {ct}"), &sample, session.processed_inputs());
         }
     }
-    if check {
+    if mode != Mode::Replay && ct == 0 {
         return Err("no advancing batch for portable checkpoint".into());
     }
     Ok(())
