@@ -2636,14 +2636,15 @@ impl crate::astar::path_search::Bounded for Fake {
     ) {
         self.calls += 1;
     }
-    fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
+    fn bounded_window(&mut self, _: u64, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> (i32, i32) {
         use crate::astar::path_search::BoundedBudget;
         self.calls += 1;
-        match budget {
+        let limit = match budget {
             BoundedBudget::Short(revs) => revs,
             BoundedBudget::Find { requested, .. } if requested > 0 => requested.min(200) as i32,
             BoundedBudget::Find { .. } => 0,
-        }
+        };
+        (limit, 0)
     }
     fn run_bounded(&mut self, _: Option<EePathBounds>) -> bool {
         self.calls += 1;

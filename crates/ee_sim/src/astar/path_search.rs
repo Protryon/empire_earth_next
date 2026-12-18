@@ -1478,7 +1478,7 @@ pub trait Bounded {
         modifier: Option<modifier_obj::TilePlan>,
         window: Option<MarginWindow>,
     );
-    fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32;
+    fn bounded_window(&mut self, map: u64, tiles: [Tile; 2], budget: BoundedBudget) -> (i32, i32);
     /// False when a callback replaced the arena and this search was discarded.
     fn run_bounded(&mut self, bounds: Option<EePathBounds>) -> bool;
     fn short_result(&mut self, machine: u64, unit: u64) -> (bool, Tile);
@@ -1503,8 +1503,14 @@ impl<T: TileWorld> Bounded for T {
         modifier: Option<modifier_obj::TilePlan>,
         window: Option<MarginWindow>,
     ) {
-        // Resolve the modifier before detaching for the unit's release callback.
-        let (handle, mut search, origin) = PathSearch::phase(
+        // Only a changed walker needs its release callback outside the borrow.
+        let bind = |world: &mut crate::World, search: &mut PathSearch, host: &dyn TileWorld| {
+            search.bind_walker(host, world, unit);
+            if window.is_some() {
+                search.goal_mut().is_bounded = true;
+            }
+        };
+        let pending = PathSearch::phase(
             self.session(),
             |world| world.tile_searches.take(None),
             |world, handle, mut search| {
@@ -1516,28 +1522,31 @@ impl<T: TileWorld> Bounded for T {
                 } else {
                     search.type_modifier(world, kind);
                 }
-                (None, (handle, search, ArenaOrigin::of(world)))
+                if let Some(window) = &window {
+                    search.cancel();
+                    let mut goal = search.goal_mut();
+                    goal.max_revs = window.limit;
+                    goal.start = point(window.tiles[0]);
+                    goal.goal = point(window.tiles[1]);
+                    goal.destination = goal.goal;
+                    goal.rev_limit = -1;
+                }
+                let old = search.goal().unit;
+                if old == 0 || old == unit {
+                    bind(world, &mut search, self);
+                    (Some(search), None)
+                } else {
+                    (None, Some((handle, search, ArenaOrigin::of(world))))
+                }
             },
         )
         .expect("live bounded search handle");
-        if let Some(window) = &window {
-            search.cancel();
-            let mut goal = search.goal_mut();
-            goal.max_revs = window.limit;
-            goal.start = point(window.tiles[0]);
-            goal.goal = point(window.tiles[1]);
-            goal.destination = goal.goal;
-            goal.rev_limit = -1;
+        if let Some((handle, mut search, origin)) = pending {
+            search.release_walker(self, unit);
+            search.publish(self.session(), origin, Some(handle), |world, s| bind(world, s, self));
         }
-        search.release_walker(self, unit);
-        search.publish(self.session(), origin, Some(handle), |world, s| {
-            s.bind_walker(self, world, unit);
-            if window.is_some() {
-                s.goal_mut().is_bounded = true;
-            }
-        });
     }
-    fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32 {
+    fn bounded_window(&mut self, map: u64, tiles: [Tile; 2], budget: BoundedBudget) -> (i32, i32) {
         configure(self.session(), None, |world, s| {
             let limit = match budget {
                 BoundedBudget::Short(revs) => revs,
@@ -1546,7 +1555,7 @@ impl<T: TileWorld> Bounded for T {
                 BoundedBudget::Find { unit, .. } => super::pm_host::path_budget(world, unit, tiles).min(200),
             };
             s.set_window(tiles, limit);
-            limit
+            (limit, self.search_size(world, map))
         })
     }
     fn run_bounded(&mut self, bounds: Option<EePathBounds>) -> bool {
@@ -1819,6 +1828,20 @@ mod tests {
     }
 
     #[test]
+    fn bounded_window_reads_the_extent_after_releasing_a_different_walker() {
+        let mut fake = Fake { map_size: 8, ..Default::default() };
+        let machine = fake.prepare_bounded(17);
+        fake.bind_bounded(4, 1, None, None);
+        fake.bind_bounded(4, 1, None, None);
+        fake.resize_on_release = Some((machine, 16));
+        fake.bind_bounded(5, 1, None, None);
+        assert_eq!(&*fake.refs.borrow(), &[(true, 4), (false, 4), (true, 5)]);
+        let budget = BoundedBudget::Short(7);
+        assert_eq!(fake.bounded_window(17, [(0, 0), (1, 1)], budget), (7, 16));
+        fake.free_bounded();
+    }
+
+    #[test]
     fn bounded_machine_reuses_one_map_and_releases_the_previous_map() {
         let mut fake = Fake::default();
         let first = fake.prepare_bounded(17);
@@ -1868,7 +1891,7 @@ mod tests {
             outer.goal_mut().flags[TOOK_NEAREST] = true;
             let second = host.prepare_bounded(18);
             host.bind_bounded(0, 0, Some(modifier_obj::TilePlan::walls()), None);
-            host.bounded_window([(1, 2), (7, 9)], BoundedBudget::Short(20));
+            host.bounded_window(18, [(1, 2), (7, 9)], BoundedBudget::Short(20));
             second
         });
         assert_ne!(first, second);
@@ -1995,9 +2018,9 @@ mod tests {
 
         let h = fake.prepare_bounded(0x5000);
         for (requested, expected) in [(-1, 200), (600, 200), (41, 41)] {
-            assert_eq!(fake.bounded_window(tiles, BoundedBudget::Find { unit: 0, requested }), expected);
+            assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Find { unit: 0, requested }), (expected, 32));
         }
-        assert_eq!(fake.bounded_window(tiles, BoundedBudget::Short(240)), 240);
+        assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Short(240)), (240, 32));
         assert_eq!(fake.short_result(h, 0).1, tiles[1]);
         let goal = configure(fake.session(), Some(h), |_, s| s.goal());
         assert_eq!((goal.start, goal.goal, goal.max_revs), (point(tiles[0]), point(tiles[1]), 240));

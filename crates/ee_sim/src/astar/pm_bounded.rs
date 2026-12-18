@@ -305,8 +305,7 @@ pub(super) fn try_short_path(
                 host.unit_reference(unit, true);
             }
             let revs = request.revs();
-            host.bounded_window([from, to], BoundedBudget::Short(revs));
-            let size = host.map_extent(spec.map);
+            let (_, size) = host.bounded_window(spec.map, [from, to], BoundedBudget::Short(revs));
             let bounds = bounds_around(from, revs.wrapping_add(1), size);
             let mut rec = Record::new(host, true);
             if rec.on {
@@ -378,7 +377,7 @@ pub(super) fn find_path(
     let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map);
     host.bind_bounded(unit, kind, modifier, None);
-    let revs = host.bounded_window([from, to], BoundedBudget::Find { unit, requested: revs });
+    let (revs, size) = host.bounded_window(map, [from, to], BoundedBudget::Find { unit, requested: revs });
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
         b[3] = raw_from.1.wrapping_sub(revs).wrapping_sub(1);
@@ -389,7 +388,7 @@ pub(super) fn find_path(
         if b[1] <= 0 {
             b[1] = 0;
         }
-        let last = host.map_extent(map).wrapping_sub(1);
+        let last = size.wrapping_sub(1);
         b[2] = raw_from.0.wrapping_add(1).wrapping_add(revs);
         if b[2] >= last {
             b[2] = last;
