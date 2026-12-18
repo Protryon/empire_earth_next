@@ -206,6 +206,7 @@ pub(crate) mod game {
         goal: u64,
         turn: Option<i32>,
         frames: (i32, i32),
+        path: Option<goals::PathEnd>,
     }
 
     impl Actions for ActionContext<'_> {
@@ -222,11 +223,7 @@ pub(crate) mod game {
             );
         }
         fn drop_path(&mut self, end: goals::PathEnd) {
-            // Ground facing has no callback, so its path was already
-            // released with the initial command sample.
-            if !matches!(end, goals::PathEnd::FaceGround) {
-                UnitStep::with_world(self.owner, self.unit, |step| end.apply(step, self.goal));
-            }
+            self.path = Some(end);
         }
         fn retarget_gate(&mut self) {
             crate::units::goal_obj::invoke_in(
@@ -271,27 +268,43 @@ pub(crate) mod game {
         }
     }
 
+    struct Impact {
+        out: goals::EeCombatConditionOut,
+        order: Option<crate::units::goals::PendingCombatOrder>,
+        recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    }
+
+    impl GoalConditionCall {
+        fn impact(
+            self,
+            w: &mut crate::World,
+            test: goals::ImpactTest,
+            record: &mut goals::EeCombatConditionIn,
+        ) -> Impact {
+            let unit = self.unit;
+
+            self.sample(GoalRecord::in_world(w, self.goal), record);
+            let recording = w.shared.recording.active().then(|| w.shared.recording.clone());
+            let found = crate::combat::reads::impact_in(w, unit);
+            if recording.is_some() {
+                crate::combat::capture_units::game::capture_impact(w, w.units().id_of_handle(unit), found);
+            }
+            let out = test.resolve(record, found != 0, || {
+                w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
+            });
+            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
+                .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
+            Impact { out, order, recording }
+        }
+    }
+
     pub(crate) fn condition_for_owner(owner: &dyn GameWorld, call: GoalConditionCall) -> i32 {
         let GoalConditionCall { kind, unit, event, goal, class } = call;
         let mut record = goals::EeCombatConditionIn::default();
         let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
             // Capture the pre-impact order before the collision walk. Only
             // destruction or binding callbacks can interrupt replacement.
-            let (out, order, recording) = UnitStep::with_world(owner, unit, |step| {
-                let w = step.world;
-                call.sample(GoalRecord::in_world(w, goal), &mut record);
-                let recording = step.capture.then(|| w.shared.recording.clone());
-                let found = crate::combat::reads::impact_in(w, unit);
-                if step.capture {
-                    crate::combat::capture_units::game::capture_impact(w, step.key, found);
-                }
-                let out = test.resolve(&mut record, found != 0, || {
-                    w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
-                });
-                let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
-                    .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
-                (out, order, recording)
-            });
+            let Impact { out, order, recording } = owner.update(|world| call.impact(world, test, &mut record));
             if let Some(order) = order {
                 order.finish(owner);
             }
@@ -322,18 +335,35 @@ pub(crate) mod game {
         out.result
     }
 
-    pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall) {
-        let GoalStepCall { kind, unit, goal } = call;
-        let mut record = goals::EeCombatStepIn::default();
-        let (recording, action, turn, frames) = UnitStep::with_world(owner, unit, |mut step| {
+    struct ActionSample {
+        recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
+        action: goals::StepAction,
+        turn: Option<(Option<Aim>, i32)>,
+        frames: Option<(i32, crate::units::host_fwd::UnitModel)>,
+        released: bool,
+    }
+
+    impl GoalStepCall {
+        fn advance(
+            self,
+            world: &mut crate::World,
+            record: &mut goals::EeCombatStepIn,
+            path: Option<goals::PathEnd>,
+        ) -> Option<ActionSample> {
+            let Self { kind, unit, goal } = self;
+            let mut step = UnitStep::for_tick(world, unit);
+            if let Some(end) = path {
+                end.apply(step, goal);
+                return None;
+            }
             use goals::StepAction;
             let target = GoalRecord::in_world(step.world, goal).target(kind, unit);
-            store::fill_step(step.world, &mut record, kind as i32, unit, target);
+            store::fill_step(step.world, record, kind as i32, unit, target);
             let recording = step.capture.then(|| step.world.shared.recording.clone());
-            let action = StepAction::select(kind, &record);
+            let action = StepAction::select(kind, record);
             if matches!(action, StepAction::FaceGround) {
                 goals::PathEnd::FaceGround.apply(step, goal);
-                return (recording, action, None, None);
+                return Some(ActionSample { recording, action, turn: None, frames: None, released: true });
             }
             let animation = action.stop(&mut step);
             let w = step.world;
@@ -355,17 +385,40 @@ pub(crate) mod game {
             } else {
                 None
             };
-            (recording, action, turn, frames)
-        });
-        // Turret geometry, sound frames and capture observers run after
-        // releasing the unit. Animations may replace it before path release.
-        let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
-        let frames = frames.map_or((0, 0), |(set, model)| {
-            let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
-            (set, sound)
-        });
-        goals::step(action, &mut record, &mut ActionContext { owner, unit, goal, turn, frames });
-        if let Some(recording) = recording {
+            // With no aim or animation there is no callback before the
+            // turn releases its path. Pending outputs still run first.
+            let released = matches!(turn, Some((None, goals::TURNING_ANIMATION))) && !w.has_outputs();
+            if released {
+                goals::PathEnd::Turn.apply(UnitStep::for_tick(w, unit), goal);
+            }
+            Some(ActionSample { recording, action, turn, frames, released })
+        }
+    }
+
+    pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall) {
+        let GoalStepCall { unit, goal, .. } = call;
+        let mut record = goals::EeCombatStepIn::default();
+        let mut path = None;
+        let mut capture = None;
+        while let Some(ActionSample { recording, action, turn, frames, released }) =
+            owner.update(|world| call.advance(world, &mut record, path.take()))
+        {
+            capture = recording;
+            // Turret geometry, sound frames and capture observers run after
+            // releasing the unit. Animations may replace it before path release.
+            let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
+            let frames = frames.map_or((0, 0), |(set, model)| {
+                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+                (set, sound)
+            });
+            let mut context = ActionContext { owner, unit, goal, turn, frames, path: None };
+            goals::step(action, &mut record, &mut context);
+            if released || context.path.is_none() {
+                break;
+            }
+            path = context.path;
+        }
+        if let Some(recording) = capture {
             recording.commit(TAG_CBGS, &crate::combat::captured::bytes_of(&record));
         }
     }

@@ -152,7 +152,6 @@ impl Retaliation {
 #[cfg(not(test))]
 pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
-    use crate::units::step::UnitStep;
     use std::ops::ControlFlow::{Break, Continue};
 
     enum Next {
@@ -173,8 +172,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     loop {
         let mut order = None;
         let mut sample = None;
-        let next = UnitStep::with_world(owner, unit, |step| {
-            let w = step.world;
+        let next = owner.update(|w| {
             let response = *response.get_or_insert_with(|| {
                 let (response, pending) = Retaliation::order(w, unit);
                 order = Some(pending);
@@ -207,7 +205,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
                 };
                 let [x, y] = &mut tile;
                 let mut request = cg_query::ReachRequest::Candidate(x, y);
-                match request.advance(UnitStep::for_tick(w, near), target, route) {
+                match request.advance(w, [near, target], route) {
                     Continue(search) => return Next::Search(near, search),
                     Break(true) => return Next::Assist(near),
                     Break(false) => super::world::ignore_target(w, near, target),

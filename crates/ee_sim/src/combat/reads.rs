@@ -8,8 +8,6 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
-#[cfg(not(test))]
-use crate::units::step::UnitStep;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -491,9 +489,11 @@ fn in_reach(
             use crate::units::{uu_body, uu_fill::AttachPose, uu_line};
             let owner = h.action_session();
             let mut line = uu_line::game::Game::for_owner(owner);
-            let (attempt, pose) = UnitStep::with_world(owner, unit, |mut step| {
-                let attempt = WeaponCycle::select_in(cycle, &mut step);
-                (attempt, AttachPose::read(&line, step.world, unit))
+            // The previous trajectory may have changed tags. Read its
+            // successor's pose before resolving geometry outside the edit.
+            let (attempt, pose) = owner.update(|world| {
+                let attempt = WeaponCycle::select_in(world, unit, cycle);
+                (attempt, AttachPose::read(&line, world, unit))
             });
             let (_, tag) = pose.resolve(&mut line);
             (attempt, uu_body::game::ballistic_from(&mut line, unit, target, tag))
@@ -525,16 +525,15 @@ impl WeaponCycle {
         Self { count, first, index: first }
     }
     #[cfg(not(test))]
-    fn select_in(next: Option<Self>, step: &mut UnitStep<'_>) -> Self {
+    fn select_in(world: &mut crate::World, unit: u64, next: Option<Self>) -> Self {
         let Some(attempt) = next else {
-            let (count, first) = super::world::weapon_tags(step.world, step.handle);
+            let (count, first) = super::world::weapon_tags(world, unit);
             return Self::new(count, first);
         };
-        let current =
-            super::query_views::class_value(step.world, step.handle, true, |u, _| u.complex_fields().mWeaponTagPoint)
-                .unwrap_or_default();
+        let current = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
+            .unwrap_or_default();
         if current != attempt.index {
-            if let Some(u) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+            if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
                 u.complex.mWeaponTagPoint = attempt.index;
             }
         }
