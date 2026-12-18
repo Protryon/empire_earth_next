@@ -513,14 +513,43 @@ pub(super) enum GoalLinks {
     SavedBuild { major: u32, minor: u32 },
     SavedCast,
     SavedLoad(u8),
+    SavedPatrol,
+    SavedUnload { snapshot: Option<super::unload::Unload>, major: u32, minor: u32 },
 }
 impl GoalLinks {
+    /// Resume the queue walk in the same borrow for orders that only
+    /// resolve IDs and retain links. Leave all callback-capable bodies to
+    /// normal goal dispatch, including gather's missing-resource creation.
+    pub(super) fn repair_queued(world: &mut World, goal: u64, major: u32, minor: u32) -> Option<i32> {
+        use super::{
+            build::GOAL_BUILD_REPAIR,
+            load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
+            rust_goal::{GOAL_CAST_CALAMITY, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
+        };
+        #[cfg(test)]
+        if !world.goals().executes_orders() {
+            return None;
+        }
+        let links = match world.goals().get_raw(goal)?.kind {
+            GOAL_BUILD_REPAIR => Self::SavedBuild { major, minor },
+            GOAL_CAST_CALAMITY => Self::SavedCast,
+            GOAL_PATROL => Self::SavedPatrol,
+            GOAL_UNLOAD_TRANSPORT => Self::SavedUnload { snapshot: None, major, minor },
+            kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) => Self::SavedLoad(kind),
+            _ => return None,
+        };
+        Some(links.install(world, goal))
+    }
     fn install(self, world: &mut World, goal: u64) -> i32 {
         match self {
             Self::Build(site) => super::build::install(world, goal, site),
             Self::Cast(cast) => cast.install(world, goal),
             Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
             Self::SavedCast => return super::calamity::restore(world, goal),
+            Self::SavedPatrol => return super::patrol::restore(world, goal),
+            Self::SavedUnload { snapshot, major, minor } => {
+                return super::unload::restore(world, goal, snapshot, major, minor)
+            }
             Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
         }
         0

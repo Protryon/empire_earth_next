@@ -184,7 +184,7 @@ pub trait PatrolHost: GoalHost {
         GoalSeed::CopyPatrol(patrol).allocate_for(self.world_owner(), arg).expect("a patrol clone")
     }
     fn repair_route(&mut self, goal: u64) -> i32 {
-        RepairRoute(goal).commit_for(self.world_owner())
+        super::goal_obj::GoalLinks::SavedPatrol.run(self.world_owner(), goal)
     }
 }
 
@@ -557,31 +557,26 @@ impl Patrol {
     }
 }
 
-struct RepairRoute(u64);
-impl GoalMutation for RepairRoute {
-    type Pending = i32;
-    fn prepare_in(self, world: &mut crate::World) -> i32 {
-        use super::player::PlayerQuery;
-        let mut patrol = match world.goals().kind_state(self.0) {
-            Some(GoalKind::Patrol(p)) => *p,
-            _ => Patrol { group: Held::None, target: Held::None, forward: true },
-        };
-        let status = patrol.restore(|point, route| {
-            let unit = super::ffi::UnitLookup::Live.resolve_in(world, point) as u64;
-            super::step::UnitStep::for_tick(world, unit).retain();
-            if unit == 0 || route == u32::MAX {
-                return (unit, 0);
-            }
-            let group =
-                super::player_body::PatrolById(route).query_in(world, super::player_units::Roster::OwnerOf(unit));
-            if group != 0 {
-                world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
-            }
-            (unit, group)
-        });
-        world.goals_mut().set_kind_state(self.0, GoalKind::Patrol(patrol));
-        status
-    }
+pub(super) fn restore(world: &mut crate::World, goal: u64) -> i32 {
+    use super::player::PlayerQuery;
+    let mut patrol = match world.goals().kind_state(goal) {
+        Some(GoalKind::Patrol(p)) => *p,
+        _ => Patrol { group: Held::None, target: Held::None, forward: true },
+    };
+    let status = patrol.restore(|point, route| {
+        let unit = super::ffi::UnitLookup::Live.resolve_in(world, point) as u64;
+        super::step::UnitStep::for_tick(world, unit).retain();
+        if unit == 0 || route == u32::MAX {
+            return (unit, 0);
+        }
+        let group = super::player_body::PatrolById(route).query_in(world, super::player_units::Roster::OwnerOf(unit));
+        if group != 0 {
+            world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
+        }
+        (unit, group)
+    });
+    world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
+    status
 }
 
 /// The out-of-synch dump (the group's id, the point's id, the direction; the base goal's dump is empty).
@@ -1213,7 +1208,7 @@ mod tests {
             let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0).to_raw();
             let p = Patrol { group: Held::Saved(saved), target: Held::Saved(12), forward: false };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
-            assert_eq!(RepairRoute(goal).prepare_in(&mut world), result);
+            assert_eq!(restore(&mut world, goal), result);
             assert_eq!(group_in(&world, goal), expected);
             assert_eq!(order_point(&world, goal), handle);
             assert_eq!(world.units().holders(key), Some(before + index as u32 + 1));
