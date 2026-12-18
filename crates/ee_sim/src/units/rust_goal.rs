@@ -830,9 +830,38 @@ const ACTION_FIND_STORAGE: u32 = 4021;
 const ACTION_FIND_NEW_STORAGE: u32 = 4007;
 
 #[derive(Debug, PartialEq, Eq)]
-enum StorageAction {
+pub(super) enum StorageAction {
     Clear(u64),
     Search(u64, bool),
+}
+
+/// Which class and order to use at entry to FindStorage. A dispatched
+/// class is authoritative. The two goal paths instead resolve the worker
+/// under the same borrow as the search.
+#[derive(Clone, Copy)]
+pub(super) enum StorageRequest {
+    Dispatched { class: u64, any: bool },
+    Worker { any: bool },
+    Released { command: u32 },
+    Cleared,
+}
+
+impl StorageRequest {
+    pub(super) fn resolve(self, world: &crate::World, unit: u64) -> StorageAction {
+        match self {
+            Self::Dispatched { class, any } => StorageAction::Search(class, any),
+            Self::Worker { any } => StorageAction::Search(super::rec::unit_class_handle_in(world, unit), any),
+            Self::Released { command } => {
+                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+                StorageAction::after_release(world, &u, command)
+            }
+            Self::Cleared => {
+                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+                let (class, renew) = StorageAction::search(world, &u);
+                StorageAction::Search(class, renew)
+            }
+        }
+    }
 }
 
 impl StorageAction {
@@ -1867,8 +1896,7 @@ impl GatherHost for OpHost<'_> {
     fn find_storage(&mut self, unit: u64, new: bool) -> u64 {
         #[cfg(not(test))]
         {
-            let class = super::cu_fwd_view::class_for(self.owner, unit);
-            super::ucn_noted::ee_units_ucn_find_storage(self.owner, class, unit, new)
+            StorageRequest::Worker { any: new }.find(self.owner, unit)
         }
         #[cfg(test)]
         {
@@ -1893,26 +1921,11 @@ impl GatherHost for OpHost<'_> {
         // value determines whether the AI selection is cleared.
         #[cfg(not(test))]
         super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
-        let next = read_unit_for(self.owner, unit, |w, u| StorageAction::after_release(w, u, command));
-        let (class, renew) = match next {
-            StorageAction::Clear(group) => {
-                #[cfg(not(test))]
-                super::group_obj::clear(
-                    &mut super::group_host::GameGroups::for_owner(self.owner),
-                    group as usize as *mut _,
-                );
-                #[cfg(test)]
-                let _ = group;
-                // Clearing the group can issue new orders or replace the class.
-                read_unit_for(self.owner, unit, StorageAction::search)
-            }
-            StorageAction::Search(class, renew) => (class, renew),
-        };
         #[cfg(not(test))]
-        let found = super::ucn_noted::ee_units_ucn_find_storage(self.owner, class, unit, renew);
+        let found = StorageRequest::Released { command }.find(self.owner, unit);
         #[cfg(test)]
         let found = {
-            let _ = (class, renew);
+            let _ = (unit, command);
             0
         };
         (found != u64::MAX).then_some(found)
@@ -2657,13 +2670,17 @@ mod work_site_tests {
         worker.rts.mPlayer = Some(owner);
         worker.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
         let (_, unit) = world.units_mut().insert(worker, true);
-        let next = |world: &crate::World, command| {
-            let u = crate::world::UnitView::from_world_handle(world, unit).unwrap();
-            StorageAction::after_release(world, &u, command)
-        };
+        let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, unit);
+        assert_eq!(StorageRequest::Worker { any: false }.resolve(&world, unit), StorageAction::Search(0, false));
+        assert_eq!(
+            StorageRequest::Dispatched { class: 73, any: true }.resolve(&world, unit),
+            StorageAction::Search(73, true)
+        );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(0, true));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group.to_raw()));
+        // A group callback may reselect units. Never clear the group twice.
+        assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(0, true));
         assert_eq!(next(&world, 0), StorageAction::Search(0, true));
         world.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
         assert_eq!(next(&world, ACTION_FIND_NEW_STORAGE), StorageAction::Search(0, true));
