@@ -1104,9 +1104,13 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
         let (session, handle) = land_session();
         let key = session.store.update(|world| {
             let key = world.units().id_of_handle(handle).unwrap();
-            // land_session removes the activation list to isolate path
-            // updates. Its activation hold must go with it for a full save.
-            assert_eq!(world.units_mut().release_holder(key), Some(1));
+            // land_session keeps a fixture reference and clears the activation
+            // list directly. Leave just the player list before requesting a path.
+            assert!(world.units_mut().set_holders(key, 1));
+            for seat in [1, 2] {
+                world.player_mut(PlayerId::new(seat).unwrap()).unwrap().kind.mKind =
+                    ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
+            }
             let class = world.class_mut(ClassId::new(17)).unwrap();
             class.fields.mIsComplex = 1;
             class.links.mPhysicsModel =
