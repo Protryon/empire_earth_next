@@ -448,13 +448,6 @@ pub mod game {
             })
         }
     }
-
-    pub(crate) fn set_land_planet(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u16> {
-        if unit == 0 {
-            return None;
-        }
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| assign_planet(step.world, step.key?))
-    }
 }
 
 #[cfg(test)]
@@ -469,7 +462,7 @@ mod tests {
             pm,
         };
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.mSize = 8;
         map.terrain.create_flat_mesh(4, 4);

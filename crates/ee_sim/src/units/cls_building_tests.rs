@@ -118,6 +118,28 @@ fn a_tile_faces_away_from_the_map_middle() {
 }
 
 #[test]
+fn installed_buildings_face_their_planet_center_in_space() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+    let mut w = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.terrain.set_is_space(4, 3, true);
+    w.install_map(map);
+    let (_, planet) = w.areas_mut().alloc(Table::Continents);
+    w.areas_mut().continent_mut(planet).unwrap().base.area.hull_center = crate::astar::hull::EeHullPoint::new(4, 2);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 8;
+    cm.height = 8;
+    cm.continent_ids = Some(vec![1; 64].into());
+    cm.tables_mut().tables[Table::Continents as usize] = vec![0, planet];
+    crate::astar::pm::install_standalone(&mut w, cm);
+    assert_eq!(facing_quarter(&w, 4, 4), 2);
+    w.set_standalone_rate(2, 1.);
+    assert_eq!(facing_quarter(&w, 4, 4), 1);
+}
+
+#[test]
 fn terrain_runs_count_until_the_terrain_changes() {
     let (_header, mut m) = grid(10);
     for x in 5..10 {

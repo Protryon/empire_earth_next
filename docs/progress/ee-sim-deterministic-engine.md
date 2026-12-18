@@ -6,12 +6,12 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 230
+## Current implementation through round 244
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
-| Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
+| Tick and input | Game and standalone use the same sequencing. World owns the authoritative clock. Retained readers sample a published copy. | Complete the live command, AI and scenario paths without game services. |
 | Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, town patrols and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
@@ -116,13 +116,46 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 230
+### Standalone restoration through round 244
 
-The native terrain probe reads a diamond map from an oracle save and
-replays a path against the restored sectors. Diagonal links retain their
-corner IDs. This probe does not import a complete running match.
+The native terrain probe restores the multiplayer clock and current RNG,
+the storm schedule and the path manager's running history. It replays a
+path on the saved diamond map. The eight oracle fixtures include a repair
+at 1,924,875 ms that crosses a small forest patch. Preserve a patch only
+if the entire patch belongs to the repaired subsector. Diagonal links
+retain their corner IDs. The native player probe
+decodes every seat in the eight saves, including class upgrades, groups,
+herds, events and computer controllers. It accepts installed object and
+technology catalogs and an explicit AI manifest. Test malformed counts,
+unknown engine IDs, truncation and trailing bytes. The probe builds the class
+database in a fresh World from explicit object, family, unit set, script,
+upgrade, behavior and technology data. Validate expansion limits and cycles
+before publishing the class graph. The [native save check](ee-sim-native-replay.md) also stages
+players, upgrades, technology, civilizations, controller records, unit IDs,
+resource centers and ordered goals in a private World. Saved improvement
+levels start at one. One legal purchase with cap one produces level two.
+Native terrain and multiplayer timing now belong to the staged match.
+Restore the saved clock before player construction queues repair work.
+Bind saved attacks, goals, patrols, contact and cargo lists, groups and
+controller records after installing every unit identity. A resource can
+already be exhausted at load. Discard a stale reference only when the
+owner allocated that ID. A private candidate still needs the remaining
+chunk installers, first-tick repairs and a checksum comparison.
 
-Point patrols now resume the registered GetNextPatrolPoint (8020) action
+See [clock ownership](ee-sim-clock.md) for the timing handoff. The
+observation mutex still synchronizes retained readers with publication,
+retirement and commits. No reader can replace World timing with its copy.
+Count the five driver timer call sites separately from the direct edit in
+their shared helper.
+
+Short path searches may invoke a recorder before requesting a longer
+route. Save the original pool number before publishing the manager. A
+published manager leaves a default value in its old location. Reading
+the pool there silently cancels valid continuations after the first reset.
+Check the reset case with both capture and ordinary gameplay.
+
+All four patrol legs now advance under physics, with checkpoint restores
+after departure in both directions. Point patrols resume the registered GetNextPatrolPoint (8020) action
 on the current patrol goal and advance to PrepareToMove (8000). Validate
 the script hash and land physics before resuming. Keep town references,
 empty routes and unsupported script frames out of accepted archives until

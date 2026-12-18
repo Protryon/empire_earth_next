@@ -443,6 +443,7 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
+    let installed = owner.gameplay_random();
     let mut roll: Option<DamageRoll> = None;
     loop {
         let recoil = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
@@ -452,9 +453,10 @@ pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, vic
             }
             let victim = step.world.units().get(step.key?)?;
             let recoil = Recoil::prepare(step.world, victim)?;
-            Some((recoil, step.world.shared.random.clone()))
+            Some((recoil, installed.is_none().then(|| step.world.shared.random.clone())))
         });
-        let Some((recoil, random)) = recoil else { return };
+        let Some((recoil, pinned)) = recoil else { return };
+        let random = installed.or(pinned.as_deref()).expect("recoil stream");
         roll = Some(recoil.sample(random.generate(), random.generate()));
     }
 }
@@ -959,14 +961,18 @@ mod tests {
 
     #[test]
     fn recoil_observer_can_replace_the_seed_between_direction_and_magnitude() {
-        use crate::world::game_hooks::{GameWorld, TestOwner};
-        use std::sync::{Arc, Mutex};
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
         let (world, complex, victim) = moving_space_unit();
-        world.shared.random.set_trace(Some(Arc::new(move |stream, _| {
+        let owner = &WorldStore::new(world);
+        let session = owner.shared();
+        let random = Arc::downgrade(&session.random);
+        let before = random.strong_count();
+        session.random.set_trace(Some(Arc::new(move |stream, _| {
+            assert_eq!(random.strong_count(), before);
             stream.set_trace(None);
             stream.set_seed(37);
         })));
-        let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
         owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = 0.);
         notify_damage(owner, victim);
         let mut expected = ee_base::random::LcgRandom { seed: 37, ..Default::default() };

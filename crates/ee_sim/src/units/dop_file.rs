@@ -8,6 +8,61 @@ use crate::world::unit_class_fields::GraphicObjectHandle;
 
 use ee_base::fs::field_io::FieldIo;
 
+/// Decoded with the terrain, before the target units and viewers exist.
+/// The saved model slot belongs to the input archive, never to a live media pool.
+pub(super) struct NativeImage {
+    tile: u32,
+    unit: crate::ids::SavedUnitId,
+    viewer: crate::ids::PlayerId,
+    appearance: Option<(u32, EeUnitsComplexDopFields)>,
+    pub(super) installed: Option<crate::ids::DoppelgangerId>,
+}
+
+pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'static str> {
+    use super::save_prim::NativeFields;
+    let mut file = NativeFields(input);
+    let complex = file.flag()?;
+    let unit = crate::ids::SavedUnitId::new(file.number()?);
+    let viewer = crate::ids::PlayerId::from_index(file.number()? as usize).ok_or("invalid native image viewer")?;
+    let appearance = if complex {
+        // Sixteen transformation floats, seven model words and one foundation flag.
+        let bytes = file.take::<{ 16 * 4 + 7 * 4 + 1 }>().ok_or("truncated native image")?;
+        if bytes.last().is_none_or(|&flag| flag > 1) {
+            return Err("invalid native image foundation");
+        }
+        let mut fields = ee_base::fs::field_io::BufferIo::reader(bytes.to_vec());
+        let mut state = EeUnitsComplexDopFields {
+            mTransformation: ee_data::value_codecs::transform_read(&mut fields)
+                .map_err(|_| "invalid native image transform")?,
+            ..Default::default()
+        };
+        let (major, minor) = crate::save_versions::CURRENT;
+        read_tail(&mut fields, &mut state, major, minor).map_err(|_| "invalid native image tail")?;
+        let model = std::mem::replace(&mut state.mModel, GraphicObjectHandle::NONE).raw() as u32;
+        Some((model, state))
+    } else {
+        None
+    };
+    *input = file.0;
+    Ok(NativeImage { tile, unit, viewer, appearance, installed: None })
+}
+
+impl NativeImage {
+    pub(super) fn install(&mut self, world: &mut crate::World) -> Result<(), &'static str> {
+        if self.installed.is_some() {
+            return Err("duplicate native image installation");
+        }
+        self.installed = super::dop_more::install_native(
+            world,
+            self.tile,
+            self.unit,
+            self.viewer,
+            self.appearance.map(|(_, fields)| fields),
+        )?;
+        Ok(())
+    }
+}
+
 /// Read the base and optional complex fields under the tile loader's borrow.
 /// The manager still registers the image for repair after a short read.
 pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo, (major, minor): (u32, u32)) {

@@ -485,7 +485,7 @@ type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
 #[cfg(not(test))]
 pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
     let texture = texture?;
-    let a = ee_render::renderer::system::texture_library().animated();
+    let a = ee_render::media::current().textures.animated();
     match a.packed_as(texture) {
         Some((file, load)) => Some((file.to_owned(), load, true)),
         None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),

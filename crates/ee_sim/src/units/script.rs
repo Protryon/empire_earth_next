@@ -203,7 +203,19 @@ fn ensure_action(script: &mut Script, id: i32) {
 /// `EELoadScript`: the file's actions and triggers into the script (the includes first where they stand).
 pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + ?Sized)) {
     let Some(bytes) = source.read(name) else { return };
-    let text = strip(&bytes);
+    let result: Result<(), std::convert::Infallible> = parse(&bytes, script, |include, script| {
+        load(include, script, source);
+        Ok(())
+    });
+    let Ok(()) = result;
+}
+
+fn parse<E>(
+    bytes: &[u8],
+    script: &mut Script,
+    mut read_include: impl FnMut(&[u8], &mut Script) -> Result<(), E>,
+) -> Result<(), E> {
+    let text = strip(bytes);
     let mut cursor = 0usize;
     let mut delimiters: &[u8] = b" ";
     let mut state = 0;
@@ -227,7 +239,7 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + 
                     if 10 <= t.len() + 1 {
                         include = cut(&t, 10, t.len() as isize - 16);
                     }
-                    load(&include, script, source);
+                    read_include(&include, script)?;
                 } else {
                     current_action = action_id(&t);
                     ensure_action(script, current_action);
@@ -288,6 +300,7 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + 
         }
     }
     let _ = action_name;
+    Ok(())
 }
 
 /// `EEUnitAction::Link` over the script: every trigger's actions resolved, an empty action made for one missing.
@@ -323,9 +336,60 @@ pub fn link(script: &mut Script) {
 pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
+    finish(script)
+}
+
+fn finish(mut script: Box<Script>) -> Box<Script> {
     link(&mut script);
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
     script
+}
+
+/// Script inputs supplied with a standalone object database. Names omit
+/// the .tai suffix and match the case-insensitive native file lookup.
+/// Check includes during parsing so repeated, non-recursive includes still
+/// replace triggers at their original locations.
+#[derive(Default)]
+pub struct UnitScripts {
+    files: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+impl UnitScripts {
+    pub fn insert(&mut self, name: &[u8], source: Vec<u8>) -> Result<(), &'static str> {
+        use std::collections::btree_map::Entry;
+        let Entry::Vacant(slot) = self.files.entry(name.to_ascii_lowercase()) else {
+            return Err("duplicate unit script");
+        };
+        slot.insert(source);
+        Ok(())
+    }
+
+    pub fn prepare(&self, name: &[u8]) -> Result<Box<Script>, &'static str> {
+        let mut script = Box::new(Script::default());
+        // A cycle-free include graph may still expand exponentially.
+        let mut remaining = 8 * 1024 * 1024;
+        self.expand(name, &mut script, &mut Vec::new(), &mut remaining)?;
+        Ok(finish(script))
+    }
+
+    fn expand(
+        &self,
+        name: &[u8],
+        script: &mut Script,
+        stack: &mut Vec<Vec<u8>>,
+        remaining: &mut usize,
+    ) -> Result<(), &'static str> {
+        let key = name.to_ascii_lowercase();
+        let bytes = self.files.get(&key).ok_or("missing unit script")?;
+        if stack.contains(&key) || stack.len() >= 64 {
+            return Err("recursive or excessively nested unit script");
+        }
+        *remaining = remaining.checked_sub(bytes.len()).ok_or("unit script expansion exceeds limit")?;
+        stack.push(key);
+        parse(bytes, script, |include, script| self.expand(include, script, stack, remaining))?;
+        stack.pop();
+        Ok(())
+    }
 }
 
 impl Script {
@@ -512,6 +576,22 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_includes_link_and_reject_missing_or_ambiguous_files() {
+        let mut scripts = UnitScripts::default();
+        scripts.insert(b"Worker", br#"#include("base.tai")"#.to_vec()).unwrap();
+        assert!(scripts.prepare(b"worker").is_err());
+        assert!(scripts.insert(b"WORKER", vec![]).is_err());
+        scripts.insert(b"BASE", b"Idle { AlwaysTrue true(MoveToRepairSite) }".to_vec()).unwrap();
+        let script = scripts.prepare(b"worker").unwrap();
+        let branch = &script.actions[&ACTION_IDLE].triggers[0];
+        assert_eq!(branch.true_id, action_id(b"MoveToRepairSite"));
+        assert_ne!(branch.true_action, 0);
+        assert_eq!(branch.true_action, action_addr(&script.actions[&branch.true_id]));
+        scripts.insert(b"loop", br#"#include("Loop.tai")"#.to_vec()).unwrap();
+        assert!(scripts.prepare(b"loop").is_err());
+    }
 
     struct Files(Vec<(&'static str, &'static str)>);
 

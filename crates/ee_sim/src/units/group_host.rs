@@ -100,7 +100,11 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> u64 {
-            crate::units::uu_cases::world_unit_in(self, id)
+            if crate::units::rec::standalone_orders(self) {
+                crate::units::uu_cases::scenario_unit_in(self, id)
+            } else {
+                crate::units::uu_cases::world_unit_in(self, id)
+            }
         }
 
         fn player_unit(&self, player: u64, id: u32) -> u64 {
@@ -114,15 +118,7 @@ mod live {
         }
 
         fn path_member(&self, id: u32) -> Option<u64> {
-            // A standalone path callback has no published RTS roster. Resolve
-            // against this world's player bucket, still checking membership
-            // and liveness at delivery time.
-            let handle = if crate::units::rec::standalone_orders(self) {
-                let slot = crate::ids::SavedUnitId::new(id).player()?;
-                self.player_unit(self.player(slot)?.as_handle(), id)
-            } else {
-                self.member_by_id(id)
-            };
+            let handle = self.member_by_id(id);
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0
@@ -155,6 +151,14 @@ mod live {
                 .unwrap_or_default()
         }
         fn world_players(&self) -> Vec<u64> {
+            if crate::units::rec::standalone_orders(self) {
+                let mut slots = Vec::new();
+                for (seat, player) in self.players() {
+                    slots.resize(seat.index() + 1, 0);
+                    slots[seat.index()] = player.as_handle();
+                }
+                return slots;
+            }
             let Some(view) = WorldView::from_world(self) else { return Vec::new() };
             let header = view.rts().get();
             // During reload the published slots can differ from the installed
@@ -180,15 +184,12 @@ mod live {
         }
         fn continent_of(&self, unit: u64) -> u16 {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
-            crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
+            crate::units::rec::order_terrain(self)
                 .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
-                .map_or(0, |r| r.region_id_in(self, point, 4))
+            crate::units::rec::order_terrain(self).map_or(0, |r| r.region_id_in(self, point, 4))
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
@@ -717,6 +718,31 @@ mod tests {
             assert!(world.goals().get_raw(goal).is_none());
             assert_eq!(group_obj::goal_of(world, group as u64), 0);
             assert_eq!(command_id(world, first_unit(world, group)), 117);
+        });
+    }
+
+    #[test]
+    fn smart_farmers_queue_and_finish_a_fresh_group_in_one_edit() {
+        use group_obj::{GroupHost, OrderEnd};
+        use std::sync::atomic::Ordering;
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (player, group) = owner.update(|world| {
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.group_lists = Some(Default::default());
+            let player = pl.as_handle();
+            world.set_player(PlayerId::new(1).unwrap(), pl);
+            (player, group_obj::new_in(world, GroupKind::Active, player, 0))
+        });
+        let before = cell.1.load(Ordering::Relaxed);
+        GameGroups::for_owner(owner).end_order(group as u64, OrderEnd::FinishPending(player));
+        assert_eq!(cell.1.load(Ordering::Relaxed), before + 1);
+        owner.inspect(|world| {
+            let lists = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!(lists.pending, [group as u64]);
+            assert_eq!(lists.finished, [group as u64]);
+            assert_eq!(group_obj::references(world, group), 2);
         });
     }
 

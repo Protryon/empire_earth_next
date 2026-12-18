@@ -4,6 +4,7 @@ use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
 #[path = "../examples/support/climate.rs"]
@@ -23,13 +24,20 @@ impl Session {
     fn new() -> Self {
         let mut world = World::new();
         climate::install_map(&mut world);
-        world.shared.clock.set_standalone_rate(3, 1.5);
+        world.set_standalone_rate(3, 1.5);
         Self { store: WorldStore::new(world) }
     }
 
     fn advance(&self, manager: usize, time: u32, schedule: &mut StormSchedule) -> Vec<StormProjection> {
         let shared = self.store.shared();
-        ee_sim::world::environment::Storms::advance_storms(&self.store, manager, time, &shared.recording, schedule)
+        ee_sim::world::environment::Storms::advance_storms(
+            &self.store,
+            manager,
+            time,
+            &shared.recording,
+            &shared.random,
+            schedule,
+        )
     }
 }
 
@@ -230,9 +238,12 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     });
 
     assert_eq!(shared.clock.saved().mTickTime, 500.);
-    shared.clock.update(|clock| {
-        clock.mGameClock = 0.;
-        clock.mTicksToProcess = 5;
+    session.store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameClock: 0.,
+            mTicksToProcess: 5,
+            ..world.shared.clock.saved()
+        })
     });
     shared.random.set_seed(17);
     let mut draws = URandom::new(17);
@@ -345,7 +356,7 @@ fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
     for scene in [&first, &other] {
         scene.store.update(|world| world.storms.install_manager(1));
     }
-    first.store.shared().clock.set_rate(4, 2.);
+    first.store.update(|world| world.set_physics_rate(4, 2.));
     for (scene, expected) in [(&first, 200), (&other, 150)] {
         let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
         scene.advance(1, 0, &mut schedule);
@@ -515,7 +526,7 @@ mod offline_weather {
     impl Replay {
         fn start() -> Self {
             let replay = Self::start_at(0., 100);
-            replay.store.shared().clock.set_standalone_rate(3, 1.5);
+            replay.store.update(|world| world.set_standalone_rate(3, 1.5));
             replay
         }
 
@@ -523,10 +534,13 @@ mod offline_weather {
             let store = Arc::new(WorldStore::new(World::new()));
             let shared = store.shared();
             shared.random.set_seed(27);
-            shared.clock.update(|clock| {
-                clock.mGameClock = time;
-                clock.mTicksToProcess = ticks;
-                clock.mTimeOfDayRuns = true;
+            store.update(|world| {
+                world.install_legacy_physics(EeUnitsPhysicsSaved {
+                    mGameClock: time,
+                    mTicksToProcess: ticks,
+                    mTimeOfDayRuns: true,
+                    ..world.shared.clock.saved()
+                })
             });
             let climate = Climate::install(&store, None).unwrap();
             Self { store, climate, time_of_day: 0.25, yaw: 0.125 }
@@ -556,11 +570,11 @@ mod offline_weather {
             let store = Arc::new(WorldStore::new(World::new()));
             let target = store.shared();
             let saved = self.store.shared().clock.saved();
-            target.clock.update(|clock| *clock = saved);
+            store.update(|world| world.install_legacy_physics(saved));
             target.random.set_seed(self.store.shared().random.seed());
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
-                target.clock.set_standalone_rate(3, 1.5);
+                store.update(|world| world.set_standalone_rate(3, 1.5));
             }
             assert_eq!(target.clock.saved(), saved);
             assert_eq!(target.random.seed(), self.store.shared().random.seed());
@@ -744,7 +758,9 @@ fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
     live.store.update(World::start_offline_projectiles);
     let _ = live.store.update(World::take_outputs);
     live.store.shared().random.set_seed(438);
-    live.store.shared().clock.update(|s| s.mTicksToProcess = 12);
+    live.store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 12, ..world.shared.clock.saved() })
+    });
     live.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule { max_storms: 0, ..Default::default() };
     let server = Server { weather: Some(WeatherManager::Installed { manager: 1, schedule }), ..Default::default() };
@@ -815,6 +831,57 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     let started = target.advance(17, 182, &mut loaded);
     assert_eq!(started.len(), 3);
     assert!(started.iter().all(|entry| entry.state.request != 0 && entry.state.fields.mState == 2));
+}
+
+#[test]
+fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
+    use ee_sim::app::storm::archive::NativeFootprint;
+    let session = Session::new();
+    install_terrain(&session.store);
+    let mut native = MemoryBuffer::new(256, true, 1);
+    let storms = [13, 52].map(|effect| {
+        let mut state = StormState {
+            fields: new_fields(STORM_SNOW),
+            route: StormRoute { start: [2, 6], goal: [10, 6] },
+            ..Default::default()
+        };
+        state.fields.mState = 2;
+        state.area.set(StormRect::at([6, 6]));
+        StormRecord { state, effect }
+    });
+    save_storms(&mut native, storms.into_iter()).unwrap();
+    let fields = EeEnvironmentFields {
+        environment: session.store.shared().environment.clone(),
+        mNextStep: 7001,
+        mInterval: 550,
+        mWind: 0.25,
+        mWindTarget: 0.125,
+        mWindRate: 0.01,
+        ..Default::default()
+    };
+    fields.save_weather_fields(&mut native).unwrap();
+    let data = native.contents();
+    let footprints = [
+        NativeFootprint { effect: 52, center: [6, 6], tiles: &[[6, 6], [6, 7]] },
+        NativeFootprint { effect: 13, center: [4, 6], tiles: &[[4, 6]] },
+    ];
+    let load = |bytes: &[u8], geometry: &[NativeFootprint<'_>]| {
+        StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry)
+    };
+    assert!(load(data, &footprints[..1]).is_err());
+    assert!(load(&data[..data.len() - 1], &footprints).is_err());
+    assert!(session.store.inspect(|w| w.storms.enabled_manager()).is_none());
+    let mut restored = load(data, &footprints).unwrap();
+    assert_eq!((restored.max_storms, restored.next_step, restored.interval), (4, 7001, 550));
+    for shape in &footprints {
+        let state = session.store.inspect(|w| w.storms.storm_state(7, shape.effect as usize)).unwrap();
+        assert_eq!(state.center, shape.center);
+        assert_eq!(state.tiles, shape.tiles);
+        assert_eq!((state.fields.mState, state.request), (8, 0));
+    }
+    let updates = session.advance(7, 7001, &mut restored);
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|u| u.state.fields.mState == 2 && u.state.request != 0));
 }
 
 #[test]
@@ -1034,8 +1101,10 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     let roster = Roster { seats: vec![seat], teams: vec![] };
     live.update(|world| roster.install(world)).unwrap();
     let session = live.shared();
-    session.clock.set_standalone_rate(1, 1.);
-    session.clock.update(|s| s.mTicksToProcess = 96);
+    live.update(|world| {
+        world.set_standalone_rate(1, 1.);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.shared.clock.saved() })
+    });
     session.random.set_seed(27);
     live.update(|world| world.storms.install_manager(1));
     // Keep both storms above the 45-tile dissipation threshold so each

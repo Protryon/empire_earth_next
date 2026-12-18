@@ -273,6 +273,69 @@ fn callbacks_marshal_their_outputs() {
 }
 
 #[test]
+fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 16;
+    map.init_unit_regions(4, 4);
+    let regions = map.unit_regions_mut().unwrap();
+    regions.add(1, 0, 42);
+    regions.add(2, 1, 13);
+    regions.add(2, 1, 14);
+    regions.add(2, 1, 13);
+    regions.add(2, 2, 20);
+    regions.add(3, 1, 33);
+    world.install_map(map);
+
+    let area = target_bounds((8, 6), 2);
+    assert!(SearchGrid::read(&world, area).regions().is_none());
+    world.set_standalone_rate(2, 1.);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mTickRandom: 9,
+        ..world.shared.clock.saved()
+    });
+    let source = SearchGrid::read(&world, area);
+    world.map_mut().unwrap().unit_regions_mut().unwrap().add(2, 1, 15);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mTickRandom: 2,
+        ..world.shared.clock.saved()
+    });
+
+    let grid = source.regions().unwrap();
+    assert_eq!(source.tick_random(), 9);
+    assert_eq!(grid.count(), 4);
+    assert_eq!(grid.region(1, 0), None);
+    assert_eq!(grid.region(3, 1), None);
+    assert!(grid.region(1, 1).unwrap().is_empty());
+    assert_eq!(grid.walk(6, 4, 10, 8), [13, 14, 13, 20]);
+    let next = SearchGrid::read(&world, area);
+    assert_eq!(next.tick_random(), 2);
+    assert_eq!(next.regions().unwrap().walk(6, 4, 10, 8), [15, 13, 14, 13, 20]);
+
+    let header = Box::new(FakeWorld::default());
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert!(SearchGrid::read(&world, area).regions().is_none());
+}
+
+#[test]
+fn detached_search_preserves_live_walk_order_for_asymmetric_and_clipped_rectangles() {
+    let mut map = crate::combat::regions::EeCombatUnitRegions::new(5, 3);
+    for x in 0..5 {
+        for y in 0..5 {
+            map.add(x, y, u64::from(10 * x + y));
+        }
+    }
+    for area @ [left, top, right, bottom] in
+        [[-6, 7, 19, 10], [9, -1, 12, 22], [-2, -2, 0, 0], [-9, 0, -5, 4], [15, 15, 19, 21], [12, 3, 7, 9]]
+    {
+        let copy = map.search_window(area);
+        assert_eq!(copy.walk(left, top, right, bottom), map.walk(left, top, right, bottom));
+        assert_eq!(copy.values(left, top, right, bottom), map.values(left, top, right, bottom));
+    }
+}
+
+#[test]
 fn search_target_records_cbst() {
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.range = 4.0;

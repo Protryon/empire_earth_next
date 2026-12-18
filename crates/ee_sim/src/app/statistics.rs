@@ -8,6 +8,7 @@
 //! (`gPhysics->GetRandom`) are made in the C++'s order and count.
 
 use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsRecordTail, RecordContext};
+use ee_base::random::RandomStream;
 
 /// Match inputs sampled before taking the statistics snapshot. The localized
 /// name affects only the numbering of the displayed computer names.
@@ -21,9 +22,9 @@ pub struct ScoreSettings<'a> {
 
 /// One snapshot of the published roster, including staged players during reload.
 /// No player reference or world borrow survives into the random draws.
-pub struct ScoreSheet {
+pub struct ScoreSheet<'session> {
     match_state: StatsWorld,
-    scoring: Scoring,
+    scoring: Scoring<'session>,
 }
 
 pub struct ArchiveSettings {
@@ -31,8 +32,8 @@ pub struct ArchiveSettings {
     pub recording: RecordContext,
 }
 
-pub struct FinalScores {
-    session: std::sync::Arc<ee_base::random::RandomStream>,
+pub struct FinalScores<'session> {
+    session: &'session RandomStream,
     slots: Vec<ScoreData>,
     scores: StatsResult,
     end_time: u32,
@@ -52,11 +53,17 @@ pub struct PlayerScore {
     pub tail: EeUnitsStatsRecordTail,
 }
 
-impl ScoreSheet {
+impl<'session> ScoreSheet<'session> {
     /// Slots follow the published RTS order, which can differ from the
     /// installed arena slots as an old world is being torn down.
-    pub fn capture(world: &crate::World, roster: &[u64], settings: ScoreSettings<'_>) -> Self {
-        let time = world.shared.clock.saved().mGameTime as u32;
+    pub fn capture(
+        world: &crate::World,
+        roster: &[u64],
+        settings: ScoreSettings<'_>,
+        random: &'session RandomStream,
+    ) -> Self {
+        assert!(std::ptr::eq(random, world.shared.random.as_ref()), "score session changed");
+        let time = world.saved_physics().mGameTime as u32;
         let (players, slots) = roster
             .iter()
             .map(|&handle| {
@@ -85,7 +92,7 @@ impl ScoreSheet {
                 base: settings.starting_resources,
                 level: settings.starting_resources,
             },
-            scoring: Scoring { slots, time, flags: settings.recording.flags(), random: world.shared.random.clone() },
+            scoring: Scoring { slots, time, flags: settings.recording.flags(), random },
         }
     }
 
@@ -95,24 +102,24 @@ impl ScoreSheet {
 
     /// Draw from the initiating session only. A trace observer may inspect
     /// the world here and must still see the unmodified player statistics.
-    pub fn calculate(mut self) -> FinalScores {
+    pub fn calculate(mut self) -> FinalScores<'session> {
         let scores = record_statistics(&mut self.scoring, &self.match_state);
         FinalScores { session: self.scoring.random, slots: self.scoring.slots, scores, end_time: self.scoring.time }
     }
 }
 
-impl FinalScores {
+impl FinalScores<'_> {
     /// Resolve the roster again after the draws. Publish all slots before
     /// taking the archive copies. Generated play times belong only to those copies.
     pub fn publish(self, world: &mut crate::World, roster: &[u64], archive: ArchiveSettings) -> ScoreHistory {
-        assert!(std::sync::Arc::ptr_eq(&self.session, &world.shared.random), "score session changed");
+        assert!(std::ptr::eq(self.session, world.shared.random.as_ref()), "score session changed");
         assert_eq!(self.slots.len(), roster.len(), "score roster size changed");
         for (&handle, data) in roster.iter().zip(self.slots) {
             let pl = world.player_by_handle_mut(handle).expect("scored player");
             *pl.stats_store = data.stats;
             pl.saved.mResourceCaps = data.caps;
         }
-        let time = world.shared.clock.saved().mGameTime as u32;
+        let time = world.saved_physics().mGameTime as u32;
         let records = self
             .scores
             .records
@@ -202,13 +209,13 @@ pub(super) struct ScoreData {
 
 /// All series and resource operations use the same owned working data.
 /// Random draws occur in simulation order without a live player borrow.
-pub(super) struct Scoring {
+pub(super) struct Scoring<'a> {
     pub slots: Vec<ScoreData>,
     pub time: u32,
     pub flags: u32,
-    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+    pub random: &'a RandomStream,
 }
-impl StatsHost for Scoring {
+impl StatsHost for Scoring<'_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
         self.random.generate() * (hi - lo) + lo
     }

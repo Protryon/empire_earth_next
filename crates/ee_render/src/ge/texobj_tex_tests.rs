@@ -7,6 +7,7 @@
 //! surface creation, lock, copy or promotion) and a frame that does not fit its surface are read from the golden.
 
 use super::*;
+use crate::ge::cppobj::{testing, TextureShell};
 use crate::gestate::{PixelFormatId, SurfaceType};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,7 +37,7 @@ struct Surf {
 
 struct Obj {
     surf: Option<Surf>,
-    tex: *mut EeGeTexture,
+    tex: Option<TextureShell>,
     refs: u32,
     alive: bool,
 }
@@ -53,6 +54,9 @@ struct World {
     errors: Vec<String>,
     /// The surface the last successful lock locked.
     locked: Option<usize>,
+    /// The shells the textures hold for the fake's surfaces and screens, by number.
+    surface_shells: BTreeMap<usize, SurfaceShell>,
+    screen_shells: BTreeMap<usize, ScreenShell>,
 }
 
 thread_local! {
@@ -142,15 +146,8 @@ fn new_surface(desc: EeGeSurfaceDescription, screen: usize, levels: i32) -> usiz
     let s = with(|w| {
         w.serial += 1;
         let s = w.serial;
-        w.objects.insert(
-            s,
-            Obj {
-                surf: Some(Surf { desc, screen, next: 0, shift: 0 }),
-                tex: std::ptr::null_mut(),
-                refs: 1,
-                alive: true,
-            },
-        );
+        w.objects
+            .insert(s, Obj { surf: Some(Surf { desc, screen, next: 0, shift: 0 }), tex: None, refs: 1, alive: true });
         s
     });
     if levels > 1 {
@@ -168,22 +165,24 @@ fn surf(s: usize) -> Surf {
     with(|w| w.objects[&s].surf.unwrap())
 }
 
-/// The fake's surface `n` as the shell a texture holds: the fake answers by its number (`handle()`) and never reads
-/// through it.
+/// The shell a texture holds for the fake's surface `n`: a real counted surface the fake answers for by its number.
 fn sh(n: usize) -> SurfaceShell {
-    // SAFETY: never dereferenced: the fake host reads it back as its number
-    unsafe { SurfaceShell::from_handle(n) }.expect("a surface")
+    with(|w| *w.surface_shells.entry(n).or_insert_with(crate::ge::cppobj::testing::surface))
 }
 
-/// The fake's screen `n` (None for 0), as [`sh`].
+/// The shell for the fake's screen `n` (None for 0), as [`sh`].
 fn scr(n: usize) -> Option<ScreenShell> {
-    // SAFETY: as `sh`'s
-    unsafe { ScreenShell::from_handle(n) }
+    (n != 0).then(|| with(|w| *w.screen_shells.entry(n).or_insert_with(crate::ge::cppobj::testing::screen)))
 }
 
 /// A held surface's fake number (0 for none).
 fn num(s: Option<SurfaceShell>) -> usize {
-    s.map_or(0, SurfaceShell::handle)
+    s.map_or(0, |s| with(|w| w.surface_shells.iter().find(|&(_, &x)| x == s).map(|(&n, _)| n).expect("a fake surface")))
+}
+
+/// A held screen's fake number (0 for none).
+fn screen_num(s: Option<ScreenShell>) -> usize {
+    s.map_or(0, |s| with(|w| w.screen_shells.iter().find(|&(_, &x)| x == s).map(|(&n, _)| n).expect("a fake screen")))
 }
 
 fn bytes_per_row(d: &EeGeSurfaceDescription) -> u32 {
@@ -212,16 +211,17 @@ fn new_texture(manager: usize) -> usize {
     let t = with(|w| {
         w.serial += 1;
         let t = w.serial;
-        w.objects.insert(t, Obj { surf: None, tex: std::ptr::null_mut(), refs: 1, alive: true });
+        w.objects.insert(t, Obj { surf: None, tex: None, refs: 1, alive: true });
         t
     });
-    let p = Box::into_raw(EeGeTexture::new(&FAKE, t, manager));
-    with(|w| w.objects.get_mut(&t).unwrap().tex = p);
+    let shell = testing::texture(EeGeTexture::new(&FAKE, t, manager));
+    with(|w| w.objects.get_mut(&t).unwrap().tex = Some(shell));
     t
 }
 
-fn tex(t: usize) -> *mut EeGeTexture {
-    with(|w| w.objects[&t].tex)
+/// The live texture `t`'s object, borrowed for the caller's statement.
+fn tex<'a>(t: usize) -> &'a mut EeGeTexture {
+    with(|w| w.objects[&t].tex).expect("a live texture").get()
 }
 
 fn base_dereference(t: usize) {
@@ -233,12 +233,13 @@ fn base_dereference(t: usize) {
     if gone {
         emit(format!("destroy {}", name(t)));
         with(|w| w.side += 1);
-        // SAFETY: a live texture of the world, from `EeGeTexture::new`, at its last reference
-        unsafe { Box::from_raw(tex(t)) }.destroy(&mut crate::ge::cppobj::outer_gx());
+        // a live texture of the world at its last reference
+        let shell = with(|w| w.objects[&t].tex).expect("a live texture");
+        shell.shared().release(&mut crate::ge::cppobj::outer_gx());
         with(|w| {
             let o = w.objects.get_mut(&t).unwrap();
             o.alive = false;
-            o.tex = std::ptr::null_mut();
+            o.tex = None;
         });
         with(|w| w.side -= 1);
     }
@@ -246,14 +247,12 @@ fn base_dereference(t: usize) {
 
 /// The live texture `t`'s object, read.
 fn view<R>(t: usize, f: impl FnOnce(&EeGeTexture) -> R) -> R {
-    // SAFETY: a live texture of the world, not borrowed mutably
-    f(unsafe { &*tex(t) })
+    f(tex(t))
 }
 
 /// The live texture `t`'s object, changed.
 fn change<R>(t: usize, f: impl FnOnce(&mut EeGeTexture) -> R) -> R {
-    // SAFETY: a live texture of the world, not borrowed
-    f(unsafe { &mut *tex(t) })
+    f(tex(t))
 }
 
 /// A status as the driver writes it (0 for success).
@@ -306,73 +305,73 @@ static FAKE: Fake = Fake;
 
 impl TextureHost for Fake {
     fn surface_reference(&self, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         with(|w| w.objects.get_mut(&surface).unwrap().refs += 1);
     }
     fn surface_release(&self, _gx: &mut dyn Gx, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf_dereference(surface);
     }
     fn surface_screen(&self, surface: SurfaceShell) -> ScreenShell {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         scr(surf(surface).screen).expect("a screen")
     }
     fn surface_allocated_size(&self, surface: SurfaceShell) -> u32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let s = surf(surface);
         let bytes = if s.desc.pixel_depth == 32 { 4 } else { 2 };
         (s.desc.width + 1) * bytes * s.desc.height + 16 + if s.next != 0 { 7 } else { 0 }
     }
     fn surface_logical_shift(&self, surface: SurfaceShell) -> u32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf(surface).shift
     }
     fn set_surface_logical_shift(&self, surface: SurfaceShell, shift: u32) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         emit(format!("SetLogicalShift {} {shift}", name(surface)));
         with(|w| w.objects.get_mut(&surface).unwrap().surf.as_mut().unwrap().shift = shift);
     }
     fn surface_lock(&self, _gx: &mut dyn Gx, surface: SurfaceShell) -> i32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let r = answer() as i32;
         emit(format!("Lock {} = {r}", name(surface)));
         with(|w| w.locked = (r == OK).then_some(surface));
         r
     }
     fn surface_unlock(&self, _gx: &mut dyn Gx, surface: SurfaceShell) -> i32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let r = answer() as i32;
         emit(format!("Unlock {} = {r}", name(surface)));
         r
     }
     fn with_locked_bytes(&self, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         // a scratch image of the locked surface's size: the stored frames are empty
         let desc = surf(surface).desc;
         let bytes_per_row = bytes_per_row(&desc);
         f(&mut vec![0; bytes_per_row as usize * desc.height as usize], bytes_per_row);
     }
     fn surface_description(&self, surface: SurfaceShell) -> EeGeSurfaceDescription {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf(surface).desc
     }
     fn surface_attached(&self, surface: SurfaceShell) -> Option<SurfaceShell> {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         Some(surf(surface).next).filter(|&n| n != 0).map(sh)
     }
     fn surface_size(&self, surface: SurfaceShell) -> (u32, u32) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let s = surf(surface);
         (s.desc.width >> s.shift, s.desc.height >> s.shift)
     }
     fn copy_with_filter(&self, _gx: &mut dyn Gx, from: SurfaceShell, to: SurfaceShell, copy: &EeGeTexCopy) {
-        let from = from.handle();
-        let to = to.handle();
+        let from = num(Some(from));
+        let to = num(Some(to));
         emit(format!("CopyWithFilter {} {} {} {}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
     }
     fn copy_to(&self, _gx: &mut dyn Gx, from: SurfaceShell, to: SurfaceShell, copy: &EeGeTexCopy) -> i32 {
-        let from = from.handle();
-        let to = to.handle();
+        let from = num(Some(from));
+        let to = num(Some(to));
         let r = answer() as i32;
         emit(format!("CopyTo {} {} {} {} 0 = {r}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
         r
@@ -383,7 +382,7 @@ impl TextureHost for Fake {
         screen: ScreenShell,
         d: &mut EeGeSurfaceDescription,
     ) -> Result<SurfaceShell, i32> {
-        let screen = screen.handle();
+        let screen = screen_num(Some(screen));
         if peek().ends_with("= 8") {
             emit(format!("CreateSurface W{screen} {} = 8", desc_text(d)));
             return Err(8);
@@ -397,8 +396,8 @@ impl TextureHost for Fake {
         new_texture(manager)
     }
     fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
-        // SAFETY: a live texture of the fake world, distinct from the caller's
-        unsafe { &mut *tex(texture) }
+        // a live texture of the fake world, distinct from the caller's
+        tex(texture)
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
         with(|w| w.objects[&texture].refs)
@@ -418,7 +417,7 @@ impl TextureHost for Fake {
         r
     }
     fn handle_created(&self, texture: usize, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         emit(format!("CreateHandle {} {}", name(texture), name(surface)));
     }
     fn handle_destroyed(&self, texture: usize, surface: Option<SurfaceShell>) {
@@ -436,8 +435,8 @@ fn state_line(t: usize) -> String {
             x.frame_uv_size(),
             x.frames.clone(),
             num(x.surface()),
-            x.screen().map_or(0, ScreenShell::handle),
-            x.frame_texture(),
+            screen_num(x.screen()),
+            x.frame_texture().unwrap_or(0),
             x.frame_format(),
         )
     });
@@ -483,7 +482,7 @@ fn state_line(t: usize) -> String {
     if format == 0 {
         if let Some(f) = &frames {
             for &x in f.iter().take(count as usize) {
-                l += &format!(" {}", name(x));
+                l += &format!(" {}", name(x.unwrap_or(0)));
             }
         }
     }
@@ -501,7 +500,7 @@ fn state_line(t: usize) -> String {
         l += &format!(" w{} h{}", s.desc.width >> s.shift, s.desc.height >> s.shift);
     }
     if frames.is_some() {
-        let first = view(t, |x| x.frame_texture_at(0));
+        let first = view(t, |x| x.frame_texture_at(0)).unwrap_or(0);
         l += &format!(" gft{} st{}", name(first), name(stage.texture));
     }
     l
@@ -550,8 +549,7 @@ fn act(line: &str) {
         }
         "Dereference" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed; the borrow ends with the read
-            unsafe { (*tex(t)).handles() }.dereference(&mut crate::ge::cppobj::outer_gx());
+            tex(t).handles().dereference(&mut crate::ge::cppobj::outer_gx());
         }
         "Reference" => {
             emit(line.to_string());
@@ -643,8 +641,7 @@ fn act(line: &str) {
         }
         "Promote" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed; the borrow ends with the read
-            let r = code(unsafe { (*tex(t)).handles() }.promote());
+            let r = code(tex(t).handles().promote());
             emit(format!("= {r}"));
         }
         "Demote" => emit(line.to_string()),
@@ -752,12 +749,12 @@ fn a_new_texture_is_one_frame_with_point_filtering_and_clamped_addressing() {
         assert_eq!(stage.texture, t);
         assert_eq!((stage.color_mode, stage.alpha_mode), (STAGE_OP_TEXTURE, STAGE_OP_TEXTURE));
         assert_eq!((stage.min_filter_mode, stage.mag_filter_mode, stage.mip_filter_mode), (0, 0, 1));
-        assert_eq!(x.frame_texture(), t);
+        assert_eq!(x.frame_texture(), Some(t));
         assert_eq!((x.frame_format(), x.frame_count()), (1, 1));
         assert!(x.has_changed());
         assert_eq!(x.manager(), MANAGER_BASE + 1);
         assert!(x.frames.is_none());
-        assert_eq!(x.frame_texture_at(3), 0);
+        assert_eq!(x.frame_texture_at(3), None);
         assert_eq!(x.frame_uv_size(), 1.0);
     });
 }
@@ -788,12 +785,9 @@ fn quiet_world() {
 fn two_frames() -> (usize, usize) {
     let t = new_texture(MANAGER_BASE + 1);
     let f = new_texture(MANAGER_BASE + 1);
-    // SAFETY: live textures
-    unsafe {
-        (*tex(t)).frame_format = 0;
-        (*tex(t)).frame_count = 2;
-        (*tex(t)).frames = Some(vec![t, f]);
-    }
+    tex(t).frame_format = 0;
+    tex(t).frame_count = 2;
+    tex(t).frames = Some(vec![Some(t), Some(f)]);
     (t, f)
 }
 
@@ -810,12 +804,9 @@ fn the_destructor_releases_the_frames_through_the_base_reference_count() {
 fn a_stage_setter_marks_only_the_frames_it_changes() {
     quiet_world();
     let (t, f) = two_frames();
-    // SAFETY: live textures
-    unsafe {
-        (*tex(f)).stage.alpha_mode = 4;
-        (*tex(t)).has_changed = false;
-        (*tex(f)).has_changed = false;
-    }
+    tex(f).stage.alpha_mode = 4;
+    tex(t).has_changed = false;
+    tex(f).has_changed = false;
     change(t, |x| x.set_stage(StageSetting::AlphaMode(4)));
     assert_eq!((view(t, |x| x.has_changed()), view(f, |x| x.has_changed())), (true, false));
 }
@@ -869,7 +860,7 @@ fn the_renderers_frame_loads_are_the_loaded_textures_facts() {
         let count = view(t, |x| x.frame_count());
         let facts = (0..count)
             .map(|i| {
-                let f = view(t, |x| x.frame_texture_at(i));
+                let f = view(t, |x| x.frame_texture_at(i)).unwrap_or(0);
                 let file = if i == 0 { "textures\\x".to_owned() } else { format!("textures\\x@{i}") };
                 (file, view(if f != 0 { f } else { t }, load))
             })

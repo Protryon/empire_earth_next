@@ -12,12 +12,15 @@ const SNAP: u8 = 0x63;
 fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
     let store = Arc::new(WorldStore::new(World::new()));
     let shared = store.shared();
-    shared.clock.set_standalone_rate(2, 1.);
-    shared.random.set_seed(7);
-    shared.clock.update(|s| {
-        s.mTicksToProcess = 2;
-        s.mTimeOfDayRuns = true;
-        s.mTimeOfDayStep = 0.003;
+    store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.shared.random.set_seed(7);
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 2,
+            mTimeOfDayRuns: true,
+            mTimeOfDayStep: 0.003,
+            ..world.shared.clock.saved()
+        })
     });
     let mut server = Server { time_of_day: 0.75, ..Default::default() };
     for kind in [TOGGLE, SNAP] {

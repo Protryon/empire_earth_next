@@ -1055,6 +1055,44 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
 }
 
 #[test]
+fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_takes_over() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 12;
+    map.terrain.create_flat_mesh(6, 6);
+    map.reserve_tiles(1);
+    map.reset_grid(144);
+    let (slot, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(6, 6, Some(slot));
+    map.tile_mut(6, 6).unwrap().set_terrain_type(12);
+    world.install_map(map);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.physical_model.location.m[0][3] = 6.5;
+    unit.physical_model.location.m[1][3] = 6.5;
+    unit.physical_model.location.m[2][3] = -1.;
+    let (id, _) = world.units_mut().insert(unit, false);
+    let check = |w: &crate::World, kind| TriggerState::read(w, w.units().get(id), Focus::Map(kind)).map_match;
+    assert!(check(&world, MapCheck::OffMap));
+    assert!(!check(&world, MapCheck::Space));
+    world.set_standalone_rate(2, 1.);
+    assert!(!check(&world, MapCheck::OffMap));
+    assert!(check(&world, MapCheck::Space));
+    assert!(check(&world, MapCheck::BelowGround));
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 0.;
+    assert!(!check(&world, MapCheck::BelowGround));
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = -2.;
+    assert!(check(&world, MapCheck::OffMap));
+    assert!(!check(&world, MapCheck::Space));
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 6.5;
+    let header = FakeWorld::default();
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert!(check(&world, MapCheck::OffMap));
+    assert!(!check(&world, MapCheck::Space));
+}
+
+#[test]
 fn paused_death_animation_needs_no_graphic() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);

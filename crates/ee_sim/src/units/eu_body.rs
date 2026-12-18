@@ -266,11 +266,11 @@ fn update_move(
     }
 }
 
-pub(super) fn selected_owner_in(
+pub(super) fn selected_refresh_in(
     world: &crate::World,
     unit: u64,
     require_tile: bool,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+) -> Option<crate::world::ui_posts::IconRefresh> {
     use crate::units::rec;
     let record = rec::unit_in(world, unit)?;
     if require_tile && record.rts.mTileNode.is_none() {
@@ -280,7 +280,7 @@ pub(super) fn selected_owner_in(
     if rec::player_handle_in(world, record.rts.mPlayer) != local {
         return None;
     }
-    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.ui.icon_refresh())
 }
 
 /// Activation is a local list edit. Only a selected unit needs a UI post
@@ -289,7 +289,7 @@ pub(crate) fn set_points_in(
     world: &mut crate::World,
     unit: u64,
     points: i64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+) -> Option<crate::world::ui_posts::IconRefresh> {
     let key = world.units().id_of_handle(unit)?;
     set_points_key(world, key, points)
 }
@@ -298,7 +298,7 @@ fn set_points_key(
     world: &mut crate::World,
     key: crate::ids::UnitId,
     points: i64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+) -> Option<crate::world::ui_posts::IconRefresh> {
     let u = world.units_mut().get_mut(key)?;
     if i64::from(u.unit.mHitPoints) != points {
         u.unit.mHitPoints = points as i32;
@@ -312,7 +312,7 @@ fn set_points_key(
             crate::app::active_ffi::queue_unit_in(world, handle, true);
         }
     }
-    selected_owner_in(world, unit, true)
+    selected_refresh_in(world, unit, true)
 }
 
 pub(super) enum DepartureStart {
@@ -488,7 +488,7 @@ fn can_gather(
     use crate::units::rec::player_handle_in;
     let player = unit.rts.mPlayer.and_then(|id| world.player(id));
     if !visible {
-        if crate::world::WorldView::from_world(world).is_none_or(|w| w.rts().get().mMap.is_null()) {
+        if !movement_map_ready(world) {
             return false;
         }
         let tile = world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)));
@@ -664,7 +664,7 @@ pub mod game {
         let ui =
             crate::units::step::UnitStep::for_owner(owner, unit, |step| set_points_key(step.world, step.key?, points));
         if let Some(ui) = ui {
-            crate::units::host_fwd::post_424(&ui);
+            ui.deliver();
         }
     }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {

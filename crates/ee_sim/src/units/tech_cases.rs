@@ -567,8 +567,7 @@ pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize
 }
 
 /// A missing technology drops the order. A missing class only disallows the node.
-pub(crate) fn repair_technology(world: &mut crate::World, unit: u64, tech: i32, check_class: bool) -> bool {
-    let player = Roster::OwnerOf(unit).resolve(world);
+pub(super) fn repair_technology(world: &mut crate::World, player: u64, tech: i32, check_class: bool) -> bool {
     let Product { node: Some(node), class, .. } = TechnologyClass(tech).read(world, player) else {
         return false;
     };

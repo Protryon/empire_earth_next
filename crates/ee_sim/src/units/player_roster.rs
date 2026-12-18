@@ -85,6 +85,11 @@ pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     let Some(order) = order else {
         return true;
     };
+    publish_order(w, player, order);
+    true
+}
+
+pub(super) fn publish_order(w: &mut World, player: u64, order: PlayerOrder) {
     // Publish links, endpoints and bucket heads in one mutation. No
     // file or debug calls can see the partially reconstructed roster.
     let ids: Vec<_> = order.units.iter().map(|&unit| w.units().id_of_handle(unit).expect("live player unit")).collect();
@@ -99,7 +104,6 @@ pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     for (index, head) in order.heads {
         owner.buckets[index].first = head as usize;
     }
-    true
 }
 
 fn detach(units: &mut Units, unit: u64) {

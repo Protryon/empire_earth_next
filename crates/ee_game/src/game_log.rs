@@ -122,7 +122,12 @@ fn open(l: &mut Writer<'_>) {
     l.open(file);
 }
 
-fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView) {
+fn write_header(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    l: &mut Writer<'_>,
+    world: &WorldView,
+    data: &std::sync::Arc<ee_data::tables::SimulationData>,
+) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     let o = crate::gamecpp::records::lobby_options();
     l.write(&format!(
@@ -157,7 +162,7 @@ fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer
         // the computer player's personality and cheats (ee_sim ai personality.rs)
         let (personality, cheats) = if ai != 0 {
             let id = u64::from(p.id());
-            let settings = p.player().ai_switches();
+            let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);
             let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
             (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
@@ -316,10 +321,10 @@ fn sample(
 pub fn ee_game_log_tick(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     log: &GameLog,
-    time: u32,
+    tick: &ee_sim::units::tick_driver::TickLog<'_>,
     world: &WorldView<'_>,
 ) {
-    let time = u64::from(time);
+    let time = u64::from(tick.time());
     let mut l = log.writer();
     let starting = !l.state.started || time + 1000 < l.state.last_time;
     if starting {
@@ -332,7 +337,7 @@ pub fn ee_game_log_tick(
         return;
     }
     if starting {
-        write_header(owner, &mut l, world);
+        write_header(owner, &mut l, world, tick.data());
     }
     let epochs = player_epochs(owner, world, (world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS));
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {

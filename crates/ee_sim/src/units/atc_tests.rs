@@ -805,3 +805,37 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let mut invalid = Controller::Airport { unit, traffic: Some(0) };
     assert!(invalid.resolve(&world).is_none());
 }
+
+#[test]
+fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(id, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(id);
+    initialize_player(&mut world, player);
+    let controls = world.player(id).unwrap().objects.mAirTraffic;
+    let first = AtcRef(controls[0].unwrap());
+    let second = AtcRef(controls[1].unwrap());
+    add_cargo_weight(&mut world, first, 8);
+    add_cargo_weight(&mut world, second, 7);
+    let slot = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAirTrafficType = 2;
+    class.fields.mWeight = 3;
+    class.fields.mCategory = 7;
+    world.unit_classes_mut().insert(slot, class);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.mPlayer = Some(id);
+    plane.unit.mUnitClass = Some(slot);
+    plane.complex.mCollisionResolutionCount = 5.;
+    let (key, unit) = world.units_mut().insert(plane, true);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    lose_unit(&owner, unit);
+    let world = owner.0.into_inner().unwrap();
+    assert_eq!(first.control(&world).used_cargo, 8);
+    assert_eq!(second.control(&world).used_cargo, 4);
+    let plane = &world.units().get(key).unwrap().complex;
+    assert_eq!(plane.mCollisionResolutionCount, 0.);
+    assert_eq!(plane.mCollisionTile.mX, -10000);
+}

@@ -272,7 +272,10 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let header_records = crate::world::WorldView::fixture(&header).fixture_records().records;
     let published = crate::world::view::PublishedWorld::new(header_records, &records.shared);
-    records.shared.clock.update(|state| state.mTickTimeMs = 400);
+    records.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mTickTimeMs: 400,
+        ..records.shared.clock.saved()
+    });
     records.shared.clock.publish();
     crate::world::game_hooks::GameSession::publish(&mut records, published);
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);

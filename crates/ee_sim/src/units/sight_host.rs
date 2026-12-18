@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::sight_capture::Sight;
-use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, SightHost};
+use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, Footprint, Recipients, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
@@ -129,6 +129,13 @@ impl SightHost for OwnedGame<'_> {
         let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
         ts::circle(self, scope, player, [x, y, 0., 0., radius]);
     }
+    fn footprint(&mut self, area: Footprint, recipients: Recipients) {
+        if self.token.view().is_some() {
+            area.published(self, recipients);
+        } else {
+            self.installed_footprint(area, recipients);
+        }
+    }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
         self.token
@@ -156,14 +163,45 @@ impl SightHost for OwnedGame<'_> {
     }
 }
 
-/// A complex unit can change kind or disappear during off-map removal.
-/// Resolve its identity, coordinates and entire sight input in one read.
+use super::cu_world::{SightChange, SightPlan};
+
+enum SightDelivery {
+    Circle { player: u64, path: [f32; 5], publication: crate::world::view::WorldPublication },
+    Tiles { prepared: PreparedSight, point: [u32; 2], on: bool, remove: Option<(u32, u32)> },
+}
+
+impl SightChange {
+    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) {
+        use super::player::PlayerQuery;
+        let source = super::unit_queries::UnitQueries { unit, class: 0 };
+        let change = source.inspect_target_for(owner, |target| {
+            let world = target.world;
+            match self.plan(world, unit)? {
+                SightPlan::Circle { player, path } => {
+                    Some(SightDelivery::Circle { player, path, publication: ts::SightPublication.read(world, player) })
+                }
+                SightPlan::Footprint { at, on, remove } => {
+                    let (prepared, point) = PreparedSight::complex(world, unit, at)?;
+                    Some(SightDelivery::Tiles { prepared, point, on, remove })
+                }
+            }
+        });
+        match change {
+            Some(SightDelivery::Circle { player, path, publication }) => {
+                let token = publication.read_for(owner);
+                ts::circle(&mut OwnedGame { owner, token: &token }, Sight::CircleMove, player, path);
+            }
+            Some(SightDelivery::Tiles { prepared, point, on, remove }) => {
+                prepared.run(owner, point, on);
+                if let Some(old) = remove {
+                    complex_sight(owner, unit, Some(old), false);
+                }
+            }
+            None => {}
+        }
+    }
+}
+
 pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
-    let source = super::unit_queries::UnitQueries { unit, class: 0 };
-    let Some((prepared, point)) =
-        source.inspect_target_for(owner, |target| PreparedSight::complex(target.world, unit, at))
-    else {
-        return;
-    };
-    prepared.run(owner, point, on);
+    SightChange::Toggle { at, on }.run(owner, unit);
 }

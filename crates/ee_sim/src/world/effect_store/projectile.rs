@@ -48,7 +48,7 @@ impl ProjectileLaunch {
         // The live caller has retained both endpoints. Read the clock now,
         // before recording the weapon sample. Point beams need no target tag.
         let time = match request.place {
-            EffectPlace::BetweenUnits { .. } => world.shared.clock.saved().mGameTime,
+            EffectPlace::BetweenUnits { .. } => world.saved_physics().mGameTime,
             _ => 0,
         };
         let table = &world.shared.graphic_effects;

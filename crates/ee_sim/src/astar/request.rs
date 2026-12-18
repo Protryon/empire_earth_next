@@ -131,14 +131,10 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
-    spares: Option<super::pm::SpareSearches<'_>>,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
 ) -> R {
     owner.update(|world| {
-        if let Some(spares) = spares {
-            spares.retire(world);
-        }
         for h in previous {
             release_in(world, h);
         }
@@ -155,6 +151,24 @@ pub struct NodeRequests {
 }
 
 impl NodeRequests {
+    /// A restored node and its machine own independent walker references.
+    /// Keep missing-ID diagnostics on the existing release-and-bind path.
+    pub(super) fn bind_saved(self, world: &mut crate::World, walker: u64) -> Option<u32> {
+        use super::pm::EE_PATH_NO_UNIT;
+        if walker == 0 {
+            self.apply(world);
+            return Some(EE_PATH_NO_UNIT);
+        }
+        let key = world.units().id_of_handle(walker)?;
+        let id = world.units().get(key)?.rts.mUnitID;
+        if id == EE_PATH_NO_UNIT {
+            return None;
+        }
+        self.apply(world);
+        world.units_mut().add_holder(key);
+        Some(id)
+    }
+
     pub(super) fn apply(self, world: &mut crate::World) {
         release_in(world, self.previous);
         reference_in(world, self.next);
@@ -169,7 +183,7 @@ pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64)
 pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
     let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
     if pending.peek().is_some() {
-        release_then(owner, None, pending, |_| ());
+        release_then(owner, pending, |_| ());
     }
 }
 
@@ -206,18 +220,27 @@ pub(crate) enum Attach {
 }
 
 #[cfg(test)]
-type Observer = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
+pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
 
-pub(crate) fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
-    match waiting {
-        Attach::Group { group, key } => crate::units::group_obj::path_resolved(
-            &mut crate::units::group_host::GameGroups::for_owner(owner),
-            group as crate::units::group_obj::G,
-            key,
-            request,
-        ),
-        #[cfg(test)]
-        Attach::Observe(observer) => observer(owner, request),
+impl Attach {
+    pub(crate) fn resolve_in(
+        self,
+        world: &mut crate::World,
+        request: u64,
+    ) -> Option<crate::units::group_obj::RestorePause> {
+        use crate::units::group_obj;
+        match self {
+            Self::Group { group, key } => group_obj::path_resolved(world, group as group_obj::G, key, request),
+            #[cfg(test)]
+            Self::Observe(observer) => Some(group_obj::RestorePause::Observe(observer, request)),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) fn resolve(owner: &dyn GameWorld, attach: Attach, request: u64) {
+    if let Some(pause) = owner.update(|world| attach.resolve_in(world, request)) {
+        pause.run(owner);
     }
 }
 
@@ -245,9 +268,9 @@ pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
 
 #[cfg(test)]
 pub(super) fn await_request(owner: &dyn GameWorld, id: i64, attach: Observer) {
-    let previous = owner.update(|world| displace(world, id));
-    if let Some(previous) = previous {
-        resolve(owner, previous, 0);
+    let pause = owner.update(|world| displace(world, id).and_then(|previous| previous.resolve_in(world, 0)));
+    if let Some(pause) = pause {
+        pause.run(owner);
     }
     owner.update(|world| register(world, id, Attach::Observe(attach)));
 }
@@ -365,6 +388,24 @@ pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restoring_a_walker_only_exchanges_requests_for_a_live_handle() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 17;
+        let (key, walker) = world.units_mut().insert(unit, false);
+        let previous = from_record_in(&mut world, RequestRecord::default());
+        let next = from_record_in(&mut world, RequestRecord::default());
+        let binding = NodeRequests { previous, next };
+        assert_eq!(binding.bind_saved(&mut world, u64::MAX), None);
+        assert_eq!(get_in(&world, previous).unwrap().refs, 1);
+        assert_eq!(get_in(&world, next).unwrap().refs, 1);
+        assert_eq!(binding.bind_saved(&mut world, walker), Some(17));
+        assert_eq!(world.units().holders(key), Some(2));
+        assert!(get_in(&world, previous).is_none());
+        assert_eq!(get_in(&world, next).unwrap().refs, 2);
+    }
 
     #[test]
     fn taking_a_route_waits_for_completion_and_only_releases_the_callers_reference() {

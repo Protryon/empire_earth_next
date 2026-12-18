@@ -303,7 +303,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::shutdown_in_progress() && map() != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(owner, w);
+        super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -596,11 +596,7 @@ pub fn ee_gamecpp_world_remove_player(owner: &crate::sim_world::WorldCell, w: *m
             won,
             local: id as i32 == current(),
             scenario: crate::gamecpp::records::world_options(w).mIsScenarioGame,
-            time: if super::globals::get!(gPhysics).is_null() {
-                0
-            } else {
-                arena.shared.clock.saved().mGameTime as u32
-            },
+            time: if super::globals::get!(gPhysics).is_null() { 0 } else { arena.saved_physics().mGameTime as u32 },
         };
         departure.record(arena, pl as u64, id).then_some(pl)
     });
@@ -966,10 +962,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64);
         }
     }
-    session.clock.update(|physics| {
-        physics.mGameStarted = true;
-        physics.mAutoSaveClock = 0;
-    });
+    owner.update(std::panic::Location::caller(), |world| world.mark_game_started(&session));
     if crate::gamecpp::records::state_record(st).mMajorVersion == 0
         && crate::gamecpp::records::state_record(st).mMinorVersion <= 0x98
     {

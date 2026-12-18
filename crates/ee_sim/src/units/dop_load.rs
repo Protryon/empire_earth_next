@@ -113,6 +113,18 @@ pub struct EeUnitsLiveState {
     turret_angles: Vec<f32>,
 }
 
+impl EeUnitsLiveState {
+    /// Exact running-state values supersede the load pose and fractional
+    /// previous HP on the first tick of a resumed game.
+    pub fn running_frame(&self) -> Option<u32> {
+        self.running.then_some(self.frame as u32)
+    }
+
+    pub fn running_last_hit_points(&self) -> Option<i32> {
+        self.running.then_some(self.last_hit_points as i32)
+    }
+}
+
 /// The port's live state (0.254; 0.256's running state when `running`): the floats and counters, the ignored
 /// targets, the bounded path tiles, then the running counters and the contacts' ids.
 /// The caller stages only complete records for the first tick.

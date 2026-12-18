@@ -207,7 +207,7 @@ pub(super) fn installed_technology(world: &crate::World, effect: &super::fields:
         let Some(epoch) = tree.epoch(i64::from(index)) else { return false };
         let Some(node) = store.tree_get(id, technology) else { return false };
         let Some(data) = store.node_data(node) else { return false };
-        if tree.mPlayer.raw() as u64 != player.as_handle()
+        if crate::tech::tree_objects::attached_player_in(world, id) != player.as_handle()
             || store.node_data(epoch).is_none_or(|d| d.fields.mID != index)
             || store.fields(epoch).mTree != Some(id)
             || store.fields(node).mTree != Some(id)

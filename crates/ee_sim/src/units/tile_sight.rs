@@ -246,6 +246,16 @@ impl Change {
     /// Advance to the next doppelganger callback, skipping nonsharing allies.
     /// Sample the original alliance count only after the owner's callback.
     pub fn advance(&mut self, w: &mut World, view: Option<WorldView<'_>>) -> Option<(u64, u64)> {
+        self.advance_count(w, view, true)
+    }
+
+    /// Loading already restored the exploration statistics. Rebuild the
+    /// visibility counts and reveal images without awarding a first sighting.
+    pub(super) fn restore_next(&mut self, world: &mut World) -> Option<(u64, u64)> {
+        self.advance_count(world, None, false)
+    }
+
+    fn advance_count(&mut self, w: &mut World, view: Option<WorldView<'_>>, track_first: bool) -> Option<(u64, u64)> {
         let tile = *self.tile.get_or_insert_with(|| tile_at(w, view, self.at));
         if tile == 0 {
             return None;
@@ -275,7 +285,7 @@ impl Change {
             }
             Recipient::Done => return None,
         };
-        change_count(w, tile, recipient, self.on, first);
+        change_count(w, tile, recipient, self.on, first && track_first);
         Some((tile, recipient))
     }
     /// A sweep resolves its tile exactly once, even if callbacks later

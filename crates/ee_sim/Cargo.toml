@@ -17,10 +17,11 @@ ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 libc = "0.2"
 parking_lot = "0.12"
-# the AI manifest's tree (ai/json.rs; its reader, serde_json, is the caller's: ee_sim may not depend on serde_json, see
-# there)
+# The AI manifest reader is provided by callers. Keep serde_json out of the production library.
 serde = "1.0.229"
 mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }
 
 [dev-dependencies]
+# Real manifest fixture in tests/standalone_native_terrain.rs only.
+serde_json = "1.0.143"
 ee_base = { path = "../ee_base", features = ["test-rng"] }

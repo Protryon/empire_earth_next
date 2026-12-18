@@ -1,6 +1,7 @@
 //! External route ownership in the standalone checkpoint. A caller key
 //! survives a reload. Path request IDs and arena handles are session-local.
 use crate::astar::{
+    area_goals::KIND_GATE,
     cm::{EeAStarCmFree, EeAStarCmTable},
     graph_search::GraphSearch,
     pm, request,
@@ -62,9 +63,9 @@ impl External {
                     continue;
                 }
                 let sub = world.areas().sub(handle).ok_or(Error::Failed)?;
-                // A gate can change owners between passes. Diagonal links
-                // depend only on checkpointed endpoint kinds and request flags.
-                if !(0..17).contains(&sub.kind) || sub.kind == 14 {
+                // AcceptNeighbor only looks up changing gate owners when
+                // the path mask itself does not already permit gates.
+                if !(0..17).contains(&sub.kind) || (sub.kind == KIND_GATE && !r.flags[KIND_GATE as usize]) {
                     return Err(Error::Failed);
                 }
             }

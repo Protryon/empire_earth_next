@@ -991,7 +991,10 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
 fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     let header = FakeWorld::default();
     let mut world = crate::World::new();
-    world.shared.clock.update(|clock| clock.mGameTime = 37_500);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 37_500,
+        ..world.shared.clock.saved()
+    });
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
     assert!(!world.standalone_match());
@@ -999,9 +1002,9 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     assert!(!world.standalone_match());
-    world.shared.clock.retire();
+    world.retire_clock();
     assert_eq!(world.simulation_time_ms(), 0);
-    world.shared.clock.set_standalone_rate(4, 1.);
+    world.set_standalone_rate(4, 1.);
     assert_eq!(world.game_time_ms(), 37_500);
     assert!(world.standalone_match());
     world.published_rts = Some(WorldView::fixture(&header).fixture_records());
@@ -1009,6 +1012,59 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     world.published_rts = None;
-    world.shared.clock.update(|clock| clock.mGameTime = 37_750);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 37_750,
+        ..world.shared.clock.saved()
+    });
     assert_eq!(world.game_time_ms(), 37_750);
+}
+
+#[test]
+#[should_panic(expected = "Lua writes require an active script command")]
+fn weak_lua_access_can_inspect_but_cannot_edit_its_store() {
+    use crate::world::game_hooks::{GameWorld, WorldStore};
+    use std::sync::Arc;
+
+    let store = Arc::new(WorldStore::default());
+    store.update(|world| world.set_ai_seed(91));
+    let weak = Arc::downgrade(&store);
+    let vm: &dyn GameWorld = &weak;
+    assert_eq!(vm.inspect(|world| world.ai_game_seed), 91);
+    vm.update(|world| world.set_ai_seed(11));
+}
+
+#[test]
+fn a_script_command_lends_the_original_stream_without_tick_authority() {
+    use crate::world::game_hooks::{GameWorld, WorldStore};
+    use std::sync::Arc;
+
+    let store = Arc::new(WorldStore::default());
+    let weak = Arc::downgrade(&store);
+    let token = WorldRead::unpublished().publication().read_for_vm(&weak);
+    let vm: &dyn GameWorld = &weak;
+    assert!(vm.gameplay_random().is_none());
+    let command = token.script_command(vm).unwrap();
+    let owner: &dyn GameWorld = &command;
+    assert!(owner.tick_session().is_none());
+    let shared = store.shared();
+    let stream = owner.gameplay_random().unwrap();
+    assert!(std::ptr::eq(stream, shared.random.as_ref()));
+    owner.update(|w| w.set_ai_seed(73));
+    assert_eq!(owner.inspect(|w| w.ai_game_seed), 73);
+    drop(store);
+    assert!(weak.upgrade().is_some());
+    drop(command);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+#[should_panic(expected = "foreign Lua command owner")]
+fn script_commands_reject_another_arenas_player_binding() {
+    use crate::world::game_hooks::WorldStore;
+    use std::sync::Arc;
+
+    let original = Arc::new(WorldStore::default());
+    let replacement = Arc::new(WorldStore::default());
+    let token = WorldRead::unpublished().publication().read_for_vm(&Arc::downgrade(&original));
+    let _command = token.script_command(&Arc::downgrade(&replacement));
 }

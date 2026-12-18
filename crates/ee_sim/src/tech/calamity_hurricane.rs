@@ -151,8 +151,7 @@ mod tests {
         let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let class = ClassSnapshot { damage: 4, storm_tick_time: 30, ..Default::default() };
         let owner = TestOwner::default();
-        let stream = ee_base::random::RandomStream::default();
-        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links, &stream);
+        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
         step.links.mTargetUnit = target as usize;
         assert_eq!(sample(&mut world, &mut step, 25.), None);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);

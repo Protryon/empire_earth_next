@@ -109,18 +109,7 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     super::cu_view::LocalOwnership.live_in(owner, unit).owner
 }
 
-fn owner_and_type(world: &crate::World, unit: u64) -> (u64, i32) {
-    let Some((u, class)) = rec::unit_and_class_in(world, unit) else { return (0, 0) };
-    (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
-}
-
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
-    fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let (player, kind) = owner_and_type(step.world, unit);
-            super::player_econ::game::refund_in(step.world, player, super::tech_cases::nd(node), kind, fraction);
-        });
-    }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -135,14 +124,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             player as u64,
             0,
         );
-    }
-    fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);
-    }
-    fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        sight(self.world_owner(), unit, Some((x as u32, y as u32)), false);
     }
     fn kill_part(&mut self, part: u64, killed: bool) {
         if mark_dying_for(self.world_owner(), part) {
@@ -192,12 +173,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
         super::player_units::update_free_unit_power(self.world_owner(), player);
     }
-    fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let (player, kind) = owner_and_type(step.world, unit);
-            super::player_kind::can_produce_in(step.world, player, (technology as i32, kind, 1), false, 2, None)
-        })
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -241,15 +216,8 @@ impl Relocation for OwnedLiveUnit<'_> {
         if draw {
             move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]));
         }
-        if let Some((tx, ty)) = sight_origin {
-            crate::units::cu_world::sight_moved(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                i64::from(tx),
-                i64::from(ty),
-                x,
-                y,
-            );
+        if let Some(from) = sight_origin {
+            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit);
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {

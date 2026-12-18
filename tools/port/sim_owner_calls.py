@@ -24,6 +24,9 @@ import zipfile
 HOOKS = "world/game_hooks.rs"
 DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update"))
 BOUNDARIES = (
+    ("units/tick_driver.rs", "impl<'a> TickDriver<'a> {", "tick", ("timer",)),
+    ("units/physics_save.rs", "impl SessionClock {", "clock",
+     ("saved", "snapshot", "standalone_daylight")),
     (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_at")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ("for_owner",)),
@@ -66,6 +69,9 @@ def instrument(root, probes):
             # Trait methods inherit visibility from their trait. Annotate
             # only the declaration, since impl annotations do not mark calls.
             visibility = "" if header and header.startswith("trait ") else r"pub(?:\([^)]*\))? "
+            # A scoped impl can contain private phase boundaries too.
+            if header and header.startswith("impl"):
+                visibility = rf"(?:{visibility})?"
             pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
             marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
             body, count = re.subn(pattern, marker, body)

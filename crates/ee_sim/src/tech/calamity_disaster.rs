@@ -50,7 +50,7 @@ fn sound_delay(random: f32) -> f32 {
 }
 
 #[cfg(not(test))]
-fn meteor_storm(step: &mut DisasterStep<'_>) -> i32 {
+fn meteor_storm(step: &mut DisasterStep<'_>, random: &ee_base::random::RandomStream) -> i32 {
     match meteor_tick(&step.fields, step.class.lifetime) {
         MeteorTick::Finished => return 7,
         MeteorTick::Waiting => return 0,
@@ -60,8 +60,8 @@ fn meteor_storm(step: &mut DisasterStep<'_>) -> i32 {
     if step.capture {
         OrderObservation::LaunchMeteor.emit(owner);
     }
-    calamity_meteor::launch(owner, step.class, &step.links, step.random);
-    let draw = step.random.generate();
+    calamity_meteor::launch(owner, step.class, &step.links, random);
+    let draw = random.generate();
     if step.capture {
         OrderObservation::RandomGenerate(draw).emit(owner);
     }
@@ -70,7 +70,7 @@ fn meteor_storm(step: &mut DisasterStep<'_>) -> i32 {
     if step.fields.mFloatPlaceHolder2 < time {
         step.commit();
         OrderMedia::PlayAtTarget { handle: step.handle }.emit(owner);
-        let delay = sound_delay(step.random.generate());
+        let delay = sound_delay(random.generate());
         if step.capture {
             OrderObservation::RandomRange(delay).emit(owner);
         }
@@ -97,7 +97,7 @@ fn target_exists(step: &DisasterStep<'_>) -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
+pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, random: &ee_base::random::RandomStream) -> i32 {
     let time = step.fields.mTimeAlive + elapsed;
     if step.class.kind == kind::VOLCANO {
         OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner);
@@ -105,7 +105,7 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
     step.fields.mTimeAlive = time;
     step.commit();
     match step.class.kind {
-        kind::METEOR_STORM => meteor_storm(step),
+        kind::METEOR_STORM => meteor_storm(step, random),
         kind::VOLCANO => {
             let effect = if eruption_due(step.class, time) && !target_exists(step) { volcano::create(step) } else { 0 };
             volcano_result(step.class, time, effect)
