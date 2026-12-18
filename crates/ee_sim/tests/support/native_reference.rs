@@ -121,10 +121,12 @@ impl Row {
 
 fn row(line: &str) -> Option<Row> {
     let mut words = line.split_whitespace();
-    if words.next()? != "CT" {
-        return None;
-    }
-    let ct = words.next()?.parse().ok()?;
+    let ct = match words.next()? {
+        "CT" => words.next()?.parse().ok()?,
+        // A trace produced by reloading a save starts at this boundary.
+        "LOADED" => 0,
+        _ => return None,
+    };
     let mut field = |name: &str| words.next()?.strip_prefix(name);
     let hex = |value: &str| u32::from_str_radix(value, 16).ok();
     let pt = field("pt=")?.parse().ok()?;
@@ -149,7 +151,13 @@ fn expected(
     if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
         return Err("save has outstanding physics ticks");
     }
-    let mut rows = text.lines().filter(|line| !line.trim().is_empty()).map(row);
+    let mut rows = text.lines().filter(|line| !line.trim().is_empty()).enumerate().map(|(i, line)| {
+        if i != 0 && line.trim_start().starts_with("LOADED") {
+            None
+        } else {
+            row(line)
+        }
+    });
     let mut at = rows
         .find(|row| row.as_ref().is_none_or(|r| r.pt >= saved.mNumTicksDone))
         .flatten()
@@ -238,6 +246,14 @@ mod tests {
         assert!(!matches_end(&report, "2", last));
         assert!(expected(&format!("{LOG}CT 1145"), &clock(), 2.5, None, true).is_err());
         assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, None, true).is_err());
+    }
+
+    #[test]
+    fn reloaded_trace_starts_with_the_saved_boundary() {
+        let text = LOG.replace("CT 1143", "LOADED").replace("CT 1144", "CT 1");
+        let batches = expected(&text, &clock(), 2.5, None, true).unwrap();
+        assert_eq!(batches[0].ct, 1);
+        assert!(expected(&format!("{LOG}{text}"), &clock(), 2.5, None, true).is_err());
     }
 
     #[test]
