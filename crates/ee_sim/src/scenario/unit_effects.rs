@@ -432,12 +432,9 @@ mod live {
             effect.walk(self.scene, object, |action| match action {
                 MemberAction::Clear(id) => self.clear_goals(id, 0),
                 MemberAction::Start(id, action) => self.unit_action(id, action),
-                MemberAction::Disable(id, value) => cu_misc::set_actor_disabled(
-                    &mut Game::for_owner(self.scene.owner()),
-                    crate::units::step::StepUnit::SavedComplex(id),
-                    value,
-                    0,
-                ),
+                MemberAction::Airport(_, change) => {
+                    cu_misc::finish_disabled(&mut Game::for_owner(self.scene.owner()), change, 0)
+                }
                 MemberAction::Kill(handle, kill) => {
                     crate::units::unit_calls::game::kill_for(self.scene.owner(), handle, kill, false, false);
                 }
@@ -631,7 +628,7 @@ pub enum MemberEffect {
 pub(super) enum MemberAction {
     Clear(u32),
     Start(u32, i32),
-    Disable(u32, bool),
+    Airport(u32, (u64, i64)),
     Kill(u64, bool),
 }
 
@@ -667,11 +664,19 @@ impl MemberEffect {
                 }
                 let handle = part.handle;
                 ComplexEdit::Deletable(false).apply(world, handle);
-                return Some(MemberAction::Disable(id, true));
+                if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.mComplexUnit) {
+                    if let Some(change) = crate::units::step::UnitStep::retained(world, key)
+                        .disable(0)
+                        .filter(|&(_, traffic)| traffic != 0)
+                    {
+                        return Some(MemberAction::Airport(id, change));
+                    }
+                }
+                ComplexEdit::Commandable(false).apply(world, handle);
             }
-            Some(MemberAction::Disable(id, disabled)) => {
+            Some(MemberAction::Airport(id, _)) => {
                 let part = SavedUnit::resolve(world, id).handle;
-                ComplexEdit::Commandable(!disabled).apply(world, part);
+                ComplexEdit::Commandable(false).apply(world, part);
             }
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
@@ -681,29 +686,32 @@ impl MemberEffect {
             }
             None => {}
         }
-        if scan.finished() {
-            return None;
-        }
-        let (id, handle, deletable) = {
-            let lists = super::store::ScenarioLists::new(world.scenario(), manager);
-            let members = lists.object(object as usize).expect("live object");
-            let mut remaining = scan.remaining(&members.mUnits.items);
-            if let Self::Kill(kill) = self {
-                return remaining.find_map(|id| {
-                    SavedUnit::resolve(world, id).living_handle().map(|handle| MemberAction::Kill(handle, kill))
-                });
+        while !scan.finished() {
+            let (id, handle, deletable) = {
+                let lists = super::store::ScenarioLists::new(world.scenario(), manager);
+                let members = lists.object(object as usize).expect("live object");
+                let mut remaining = scan.remaining(&members.mUnits.items);
+                if let Self::Kill(kill) = self {
+                    return remaining.find_map(|id| {
+                        SavedUnit::resolve(world, id).living_handle().map(|handle| MemberAction::Kill(handle, kill))
+                    });
+                }
+                remaining.find_map(|id| {
+                    let unit = SavedUnit::resolve(world, id);
+                    let target = unit.effect()?;
+                    target.alive_complex().then_some((id, unit.handle, target.deletable))
+                })?
+            };
+            if matches!(self, Self::Freeze) {
+                return Some(MemberAction::Clear(id));
             }
-            remaining.find_map(|id| {
-                let unit = SavedUnit::resolve(world, id);
-                let target = unit.effect()?;
-                target.alive_complex().then_some((id, unit.handle, target.deletable))
-            })?
-        };
-        if matches!(self, Self::Freeze) {
-            return Some(MemberAction::Clear(id));
+            ComplexEdit::Deletable(deletable).apply(world, handle);
+            if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.mComplexUnit) {
+                crate::units::step::UnitStep::retained(world, key).enable(0);
+            }
+            ComplexEdit::Commandable(true).apply(world, handle);
         }
-        ComplexEdit::Deletable(deletable).apply(world, handle);
-        Some(MemberAction::Disable(id, false))
+        None
     }
 }
 
@@ -770,6 +778,11 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         unit.rts.mUnitID = saved;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+        let class = crate::ids::ClassId::new(1);
+        let mut airport = crate::world::UnitClass::new();
+        airport.fields.mAirTrafficType = 1;
+        world.unit_classes_mut().insert(class, airport);
+        unit.unit.mUnitClass = Some(class);
         unit.unit.mHitPoints = 1;
         let (id, held) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
@@ -793,7 +806,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let mut actions = Vec::new();
     MemberEffect::Freeze.walk(scene, 0, |action| {
         actions.push(action);
-        if let MemberAction::Disable(_, _) = action {
+        if let MemberAction::Airport(_, _) = action {
             arena.update(|world| {
                 let complex = &mut world.units_mut().get_mut(id).unwrap().complex;
                 assert!(!complex.mIsDeletable);
@@ -807,10 +820,12 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Disable(saved, true)]
+        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (held, 1))]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
-    MemberEffect::Unfreeze.walk(scene, 0, |action| assert_eq!(action, MemberAction::Disable(saved, false)));
+    assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
+    MemberEffect::Unfreeze.walk(scene, 0, |_| panic!("enabling an airport is a local edit"));
+    assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
 
     arena.update(|world| {

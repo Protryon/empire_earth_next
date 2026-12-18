@@ -480,13 +480,6 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation:
     }
 }
 
-/// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
-/// tint, or the tint cleared when not cloaked.
-#[cfg(not(test))]
-pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
-    set_actor_disabled(h, unit.into(), away, reason as i32);
-}
-
 impl super::step::UnitStep<'_> {
     pub(crate) fn disable(mut self, reason: i32) -> Option<(u64, i64)> {
         if Query::Disabled.get(self.world, self.handle) != 0 {
@@ -522,26 +515,6 @@ impl super::step::UnitStep<'_> {
         if Query::HasCloakTime.get(self.world, unit) == 0 {
             self.change(Change::Field(Field::Tinted(false)));
         }
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
-    h: &mut H,
-    source: super::step::StepUnit,
-    away: bool,
-    reason: i32,
-) {
-    let change = super::step::UnitStep::with_world(h.world_owner(), source, |step| {
-        if away {
-            step.disable(reason)
-        } else {
-            step.enable(reason);
-            None
-        }
-    });
-    if let Some(recipient) = change {
-        finish_disabled(h, recipient, reason);
     }
 }
 
