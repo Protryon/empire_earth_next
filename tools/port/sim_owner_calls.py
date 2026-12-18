@@ -1,9 +1,9 @@
-"""List compiler-resolved uses of dyn GameWorld.inspect/update in a committed ee_sim library.
+"""List compiler-resolved uses of dyn GameWorld.inspect/update/prepare_update in a committed ee_sim library.
 
 Run python -I tools/port/sim_owner_calls.py [REV] from the repository root.
-Builds an isolated copy with temporary deprecation markers on those two methods.
+Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
-Excludes tests. By default only reports dyn GameWorld.inspect/update.
+Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update.
 --boundaries measures selected generic helpers and concrete stores separately.
 These counts overlap across layers and must not be added to the direct total.
 """
@@ -22,12 +22,12 @@ import zipfile
 # File, optional impl header, label, methods. Mark the definition to avoid
 # counting unrelated methods of the same name or missing imported aliases.
 HOOKS = "world/game_hooks.rs"
-DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update"))
+DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update", "prepare_update"))
 BOUNDARIES = (
     ("units/tick_driver.rs", "impl<'a> TickDriver<'a> {", "tick", ("timer",)),
     ("units/physics_save.rs", "impl SessionClock {", "clock",
      ("saved", "snapshot", "standalone_daylight")),
-    (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_at")),
+    (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_phase")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ("for_owner",)),
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
@@ -141,7 +141,14 @@ def main():
                         "Cargo.lock", ".cargo", "rust-toolchain.toml", "src", "data"], check=True)
         with zipfile.ZipFile(archive) as files:
             files.extractall(root)
-        labels = instrument(root / "crates/ee_sim/src", BOUNDARIES if args.boundaries else (DIRECT,))
+        src = root / "crates/ee_sim/src"
+        # Older snapshots predate the read-only exit from a prepared edit.
+        probes = BOUNDARIES if args.boundaries else (DIRECT,)
+        if "fn prepare_update" not in (src / HOOKS).read_text(encoding="utf-8"):
+            probes = [(*scope, tuple("commit_at" if m == "commit_phase" else m
+                                     for m in methods if m != "prepare_update"))
+                      for *scope, methods in probes]
+        labels = instrument(src, probes)
         marked = add_control(root / "crates/ee_sim/src", labels)
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))
         check = subprocess.run(["cargo", "check", "--locked", "--lib", "-p", "ee_sim", "--message-format=json"],
@@ -156,7 +163,7 @@ def main():
     if args.boundaries:
         print(rev[:10], *(f"{key}={counts[key]}" for key in labels), file=sys.stderr)
         return
-    print(f"{rev[:10]} inspect={counts['inspect']} update={counts['update']} total={len(sites)}", file=sys.stderr)
+    print(rev[:10], *(f"{key}={counts[key]}" for key in labels), f"total={len(sites)}", file=sys.stderr)
 
 
 if __name__ == "__main__":

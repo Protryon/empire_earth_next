@@ -771,14 +771,11 @@ fn empty_world_flush_needs_only_the_initial_borrow() {
     assert!(session.entered.load(Ordering::Relaxed));
 }
 
-#[test]
-fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position() {
+fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::SavedUnitId, u64) {
     use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle};
-    use ee_sim::netmsg::bodies::AcceptedReplant;
     use ee_sim::units::group_obj::EeUnitsPlayerGroups;
-    use ee_sim::world::{outputs::Output, Group, GroupKind, Player, Unit, UnitClass};
+    use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
 
-    let store = WorldStore::default();
     let slot = PlayerId::new(1).unwrap();
     let farm = SavedUnitId::from_parts(slot, 7);
     let group = store.update(|world| {
@@ -813,6 +810,61 @@ fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position(
         world.request_replant(farm.raw());
         group
     });
+    (slot, farm, group)
+}
+
+#[test]
+fn connected_replant_commits_only_after_the_read_only_admission() {
+    use ee_sim::ids::ClassId;
+    use ee_sim::netmsg::bodies::AcceptedReplant;
+    use ee_sim::world::{outputs::Output, UnitClass};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Session {
+        store: WorldStore,
+        acquisitions: AtomicUsize,
+        delivered_at: AtomicUsize,
+    }
+
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> game_hooks::Access<'_> {
+            self.acquisitions.fetch_add(1, Ordering::Relaxed);
+            game_hooks::Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl game_hooks::OutputSink for Session {
+        fn deliver(&self, batch: game_hooks::OutputBatch<'_>) {
+            assert!(matches!(batch.records(), [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
+            self.delivered_at.store(self.acquisitions.load(Ordering::Relaxed), Ordering::Relaxed);
+            // The callback may reenter the store only after the decision releases its borrow.
+            assert!(self.store.update(World::take_outputs).is_none());
+        }
+    }
+
+    for installed in [false, true] {
+        let session = Session::default();
+        let (_, farm, _) = pending_granary(&session.store);
+        if installed {
+            // No tree selects class zero. Production is refused, but its
+            // decision still commits before the final active-list flush.
+            session.store.update(|w| w.unit_classes_mut().insert(ClassId::new(0), UnitClass::new()));
+        }
+        AcceptedReplant::new(3, farm.raw() + 1).apply(&session);
+        assert_eq!(session.delivered_at.load(Ordering::Relaxed), 0);
+        session.acquisitions.store(0, Ordering::Relaxed);
+        AcceptedReplant::new(3, farm.raw()).apply(&session);
+        assert_eq!(session.delivered_at.load(Ordering::Relaxed), if installed { 1 } else { 2 });
+    }
+}
+
+#[test]
+fn standalone_replant_waits_for_the_accepted_record_and_flushes_in_its_position() {
+    use ee_sim::netmsg::bodies::AcceptedReplant;
+    use ee_sim::world::outputs::Output;
+
+    let store = WorldStore::default();
+    let (slot, farm, group) = pending_granary(&store);
     let proposals = store.update(World::take_outputs).unwrap();
     assert_eq!(proposals, [Output::ProposeReplant { unit_id: farm }, Output::ProposeReplant { unit_id: farm }]);
     // An unrelated stale order does not flush pending work. The accepted

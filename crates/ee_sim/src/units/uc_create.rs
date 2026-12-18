@@ -587,6 +587,11 @@ pub(crate) struct FarmPlot {
 }
 
 impl FarmPlot {
+    #[cfg(not(test))]
+    pub(crate) fn approved(&self, world: &mut crate::World, player: u64) -> bool {
+        super::player_kind::can_produce_in(world, player, (self.technology, 0x20, 1), false, 3, None)
+    }
+
     /// Keep the original 3x3 indices for robotic farm orientations, even
     /// when an edge or a previous building prevents some placements.
     fn positions(&self) -> impl Iterator<Item = (i64, [i32; 2])> {
@@ -1433,9 +1438,7 @@ pub mod game {
         }
     }
     pub(crate) fn replant(owner: &dyn crate::world::game_hooks::GameWorld, plot: FarmPlot, player: u64) {
-        if crate::units::player_kind::can_produce(owner, player, (plot.technology, 0x20, 1), false, 3, None) {
-            plant_grid(&mut Game::for_owner(owner), player, plot);
-        }
+        plant_grid(&mut Game::for_owner(owner), player, plot);
     }
 }
 

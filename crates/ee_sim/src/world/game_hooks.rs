@@ -6,6 +6,7 @@ use super::outputs::Output;
 use crate::app::capture::Recording;
 use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
+use std::ops::ControlFlow;
 use std::panic::Location;
 use std::sync::Arc;
 
@@ -306,13 +307,31 @@ impl dyn GameWorld + '_ {
 
     #[track_caller]
     pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.edit_phase(|world| (f(world), true))
+    }
+
+    /// Prepare from live records and apply the resulting edit without releasing
+    /// the world between them. A read-only exit cannot drain pending outputs.
+    #[track_caller]
+    pub(crate) fn prepare_update<R, F: FnOnce(&mut crate::World) -> R>(
+        &self,
+        prepare: impl FnOnce(&crate::World) -> ControlFlow<R, F>,
+    ) -> R {
+        self.edit_phase(|world| match prepare(world) {
+            ControlFlow::Break(result) => (result, false),
+            ControlFlow::Continue(edit) => (edit(world), true),
+        })
+    }
+
+    #[track_caller]
+    fn edit_phase<R>(&self, f: impl FnOnce(&mut crate::World) -> (R, bool)) -> R {
         let caller = Location::caller();
         match self.access(caller) {
-            Access::Standalone(store) => store.write_at(caller, f),
-            Access::ScriptCommand(command) => command.0.write_at(caller, f),
+            Access::Standalone(store) => store.write_at(caller, f).0,
+            Access::ScriptCommand(command) => command.0.write_at(caller, f).0,
             Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
             Access::Connected { store, sink } => {
-                let (result, batch) = store.commit_at(caller, f);
+                let (result, batch) = store.commit_phase(caller, f);
                 if let Some(batch) = batch {
                     sink.deliver(batch);
                 }
@@ -322,7 +341,7 @@ impl dyn GameWorld + '_ {
             Access::Fixture => {
                 let mut f = Some(f);
                 let mut out = None;
-                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w)));
+                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w).0));
                 out.expect("missing fixture write")
             }
         }
@@ -446,8 +465,19 @@ impl WorldStore {
         caller: &'static Location<'static>,
         f: impl FnOnce(&mut crate::World) -> R,
     ) -> (R, Option<OutputBatch<'_>>) {
+        self.commit_phase(caller, |world| (f(world), true))
+    }
+
+    fn commit_phase<R>(
+        &self,
+        caller: &'static Location<'static>,
+        f: impl FnOnce(&mut crate::World) -> (R, bool),
+    ) -> (R, Option<OutputBatch<'_>>) {
         let guard = self.arena.lock();
-        let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
+        let (result, outputs) = self.edit(&guard, caller, |world| {
+            let (result, edited) = f(world);
+            (result, if edited { world.take_outputs() } else { None })
+        });
         let ready = outputs.and_then(|records| guard.ready_outputs(records));
         (result, ready.map(|records| OutputBatch { _guard: guard, records }))
     }

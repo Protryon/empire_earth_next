@@ -125,12 +125,17 @@ impl ReplantPass {
 
 #[cfg(not(test))]
 impl ReplantOrders {
+    pub(super) fn approve(&self, world: &mut World, plot: FarmPlot) -> Option<FarmPlot> {
+        plot.approved(world, self.player).then_some(plot)
+    }
+
     pub(super) fn plant(self, owner: &dyn GameWorld, plot: Option<FarmPlot>) -> Option<ReplantPass> {
         if let Some(plot) = plot {
             crate::units::uc_create::game::replant(owner, plot, self.player);
-            if !self.remaining.is_empty() {
-                return Some(ReplantPass::Selected(self));
-            }
+        }
+        // A refusal on one plot does not cancel later group members.
+        if !self.remaining.is_empty() {
+            return Some(ReplantPass::Selected(self));
         }
         crate::app::active::flush_world(owner);
         None
