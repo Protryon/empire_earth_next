@@ -927,10 +927,15 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::weather::set_weather(owner, crate::gamecpp::records::world_fields().mEnvironmentManager as P, enabled);
     }
     set_calamity_helper(owner, crate::gamecpp::records::state_record(st).mCalamityHelper as P);
-    let helper = super::persist_parts::pch(crate::gamecpp::records::world_fields().mCalamityHelper as P);
-    helper.owner = Some(environment.clone());
-    if let Some(list) = helper.calamities() {
+    // The loaded casts are installed outside the chunk's lock: installing reaches the world.
+    let helper = crate::gamecpp::records::world_fields().mCalamityHelper as P;
+    let loaded = super::persist_parts::with_pch(helper, |c| {
+        c.owner = Some(environment.clone());
+        c.calamities.take()
+    });
+    if let Some(mut list) = loaded {
         list.install(owner, &environment.calamities);
+        super::persist_parts::with_pch(helper, |c| c.calamities = Some(list));
     }
     progress(26);
     super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_unlock();
@@ -1236,7 +1241,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
         }
     }
     let helper = super::persist_parts::new_calamities();
-    super::persist_parts::pch(helper).owner = owner;
+    super::persist_parts::with_pch(helper, |c| c.owner = owner);
     set_calamity_helper(world, helper);
     world_remove_all_units(w, world);
     super::app_direct_ops::w_delete_scenario(world);
@@ -1510,8 +1515,11 @@ pub(crate) mod direct {
 fn set_calamity_helper(owner: &crate::sim_world::WorldCell, helper: P) {
     if helper != crate::gamecpp::records::world_fields().mCalamityHelper as P {
         super::persist_parts::delete_calamities(crate::gamecpp::records::world_fields().mCalamityHelper as P);
-        let contagions =
-            if helper == 0 { Default::default() } else { super::persist_parts::pch(helper).take_contagions() };
+        let contagions = if helper == 0 {
+            Default::default()
+        } else {
+            super::persist_parts::with_pch(helper, |c| c.take_contagions())
+        };
         owner.update(std::panic::Location::caller(), |world| world.contagions = contagions);
         crate::gamecpp::records::with_world_fields_mut(|r| r.mCalamityHelper = helper as *mut _);
     }
