@@ -3556,7 +3556,11 @@ pub(crate) fn issue_order(
     order: impl FnOnce(&mut crate::World) -> Option<PathCall>,
     finish: impl FnOnce(&mut crate::World),
 ) {
-    consume_call(owner, |world| (order(world).map(|c| (c, ())), ()), |world, _, ()| finish(world));
+    consume_call(
+        owner,
+        |world| ControlFlow::Continue((order(world).map(|c| (c, ())), ())),
+        |world, _, ()| finish(world),
+    );
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
@@ -3606,20 +3610,6 @@ fn opening<T>(world: &mut crate::World, input: Option<(PathCall, T)>) -> Opening
     Opening::Start(call, data, operation)
 }
 
-/// Schedule the rebuild alongside the wall's tile edits when there is
-/// nothing to deliver between them. Otherwise resample the clock and
-/// installation only after returning to the caller.
-pub(super) fn queue_wall_update(world: &mut crate::World, now: bool, tracing_wall: bool) -> Option<PathCall> {
-    let call = PathCall::SetRegionUpdates { on: true, now };
-    if tracing_wall || world.has_outputs() {
-        return Some(call);
-    }
-    match opening(world, Some((call, ()))) {
-        Opening::Answer(_, _) => None,
-        Opening::Start(..) => Some(call),
-    }
-}
-
 /// Read the caller's inputs alongside the queues. Keep the queues unavailable
 /// to reentrant calls through the final PMRQ write and reference releases.
 fn run_call<'a, T>(
@@ -3635,16 +3625,23 @@ fn run_call<'a, T>(
 /// A quiet answer can be consumed in the same edit, with the queues still
 /// installed. Pending outputs, diagnostics or a PMRQ writer must run first.
 /// Keep the caller's continuation state even when a busy or replaced
-/// manager cannot supply the reply and its associated data.
+/// manager cannot supply the reply and its associated data. A caller
+/// that needs no queue work can return directly from the opening edit.
 pub(crate) fn consume_call<T, S, R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    begin: impl FnOnce(&mut crate::World) -> (Option<(PathCall, T)>, S),
+    begin: impl FnOnce(&mut crate::World) -> ControlFlow<R, (Option<(PathCall, T)>, S)>,
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>, S) -> R,
 ) -> R {
     let mut deferred = None;
     let mut ready = None;
     let result = run_prepared(owner, |world| {
-        let (input, state) = begin(world);
+        let (input, state) = match begin(world) {
+            ControlFlow::Break(result) => {
+                ready = Some(result);
+                return Opening::Answer(None, None);
+            }
+            ControlFlow::Continue(input) => input,
+        };
         match opening(world, input) {
             Opening::Answer(answer, None) if !world.has_outputs() => {
                 ready = Some(consume(world, answer, state));
@@ -3743,7 +3740,7 @@ pub(crate) fn call_then<T, R>(
         |world| {
             // Lazy inputs can require a live unit. Skip the lookup when a
             // nested call holds the queues, but still run the consumer.
-            (world.path_manager.as_ref().and_then(|m| m.queues()).map(|_| inputs(world)), ())
+            ControlFlow::Continue((world.path_manager.as_ref().and_then(|m| m.queues()).map(|_| inputs(world)), ()))
         },
         |world, answer, ()| consume(world, answer),
     )

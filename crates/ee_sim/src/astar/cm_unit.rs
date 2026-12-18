@@ -283,6 +283,45 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
     })
 }
 
+/// Begin the manager call in the wall edit unless pending outputs must run
+/// first. In either case CNTQ observes the queues after PMRQ delivery, and
+/// the query itself drops only after the last world borrow has ended.
+pub(super) fn schedule_wall(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    prepare: impl FnOnce(&mut crate::World) -> Option<(super::cm_capture::Query, Option<bool>)>,
+) {
+    use super::cm_capture::Query;
+    use super::pm::{call_then, consume_call, PathCall};
+    use std::ops::ControlFlow::{Break, Continue};
+
+    fn finish(world: &crate::World, mut query: Query) -> Query {
+        if query.on() {
+            if let Some(r) = order_terrain(world) {
+                query.state_in(world, r);
+            }
+        }
+        query
+    }
+    let mut pending = None;
+    let query = consume_call(
+        owner,
+        |world| {
+            let Some((query, now)) = prepare(world) else { return Break(None) };
+            let Some(now) = now else { return Break(Some(query)) };
+            let call = PathCall::SetRegionUpdates { on: true, now };
+            if world.has_outputs() {
+                pending = Some(call);
+                return Break(Some(query));
+            }
+            Continue((Some((call, ())), query))
+        },
+        |world, _, query| Some(finish(world, query)),
+    );
+    if let (Some(call), Some(query)) = (pending, query) {
+        drop(call_then(owner, |_| (call, ()), |world, _| finish(world, query)));
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -327,8 +366,7 @@ mod game {
     }
 
     pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
-        let Some((mut q, update)) = UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
+        schedule_wall(owner, |world| {
             let now = request.timing(world, unit)?;
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
@@ -355,25 +393,8 @@ mod game {
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
             drop(note);
             crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            let update = crate::astar::pm::queue_wall_update(world, now, q.on());
-            Some((q, update))
-        }) else {
-            return;
-        };
-        let Some(update) = update else { return };
-        if q.on() {
-            crate::astar::pm::call_then(
-                owner,
-                |_| (update, ()),
-                |world, _| {
-                    if let Some(r) = order_terrain(world) {
-                        q.state_in(world, r);
-                    }
-                },
-            );
-        } else {
-            crate::astar::pm::call(owner, update);
-        }
+            Some((q, Some(now)))
+        });
     }
 }
 

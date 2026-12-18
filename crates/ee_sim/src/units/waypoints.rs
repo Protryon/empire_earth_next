@@ -884,21 +884,18 @@ pub fn waypoint_step(
                     None => {
                         let result = UnitStep::for_tick(world, unit).check_waypoints(check);
                         if world.has_outputs() {
-                            return (None, Break(result));
+                            return Break(result);
                         }
                         result
                     }
                 };
                 match result {
-                    WaypointResult::Wait(call, after) => (Some((call, ())), Continue(after)),
-                    other => (None, Break(other)),
+                    WaypointResult::Wait(call, after) => Continue((Some((call, ())), after)),
+                    other => Break(other),
                 }
             },
-            |world, answer, state| match state {
-                Break(result) => result,
-                Continue(after) => {
-                    after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
-                }
+            |world, answer, after| {
+                after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
             },
         );
         match result {

@@ -2459,22 +2459,29 @@ fn initial_idle_cancellation_keeps_the_capture_and_reserves_the_warning_for_stal
 
 #[test]
 fn wall_rebuild_scheduling_only_waits_for_observable_boundaries() {
-    let mut world = crate::World::new();
-    install(&mut world);
-    let update = PathCall::SetRegionUpdates { on: true, now: true };
+    use crate::app::capture::tests::recorded_on;
+    use crate::astar::{
+        cm_capture::{Kind, Query},
+        cm_unit::schedule_wall,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let clock = |world: &crate::World| {
         let manager = world.path_manager.as_ref().unwrap().queues().unwrap();
         manager.updating_regions.then_some(manager.next_region_time)
     };
-    assert_eq!(queue_wall_update(&mut world, true, true), Some(update));
-    world.request_replant(7);
-    assert_eq!(queue_wall_update(&mut world, true, false), Some(update));
-    assert!(world.take_outputs().is_some());
-    assert_eq!(clock(&world), None);
-    assert_eq!(queue_wall_update(&mut world, true, false), None);
-    assert_eq!(clock(&world), Some(1));
-    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-    assert_eq!(queue_wall_update(&mut world, false, false), Some(PathCall::SetRegionUpdates { on: true, now: false }));
+    let prepare = |world: &mut crate::World| Some((Query::in_world(world, Kind::UpdateWallUnit), Some(true)));
+    let cell = install_for_test();
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    schedule_wall(&probe, prepare);
+    assert_eq!(clock(&cell.0.lock().unwrap()), Some(1));
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+
+    let recording = cell.0.lock().unwrap().shared.recording.clone();
+    let bytes = recorded_on("wall update", recording, |_| schedule_wall(&probe, prepare));
+    assert_eq!(&bytes[..4], b"PMRQ");
+    let next = 8 + u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[next..next + 4], b"CNTQ");
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 2);
 }
 
 #[test]
@@ -2493,7 +2500,11 @@ fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer
     }
     impl OutputSink for Probe {
         fn deliver(&self, _: OutputBatch<'_>) {
-            self.store.update(|world| world.path_manager.as_mut().unwrap().queues_mut().unwrap().lcc = 17);
+            self.store.update(|world| {
+                let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+                assert!(!manager.updating_regions, "wall clock scheduled before output");
+                manager.lcc = 17;
+            });
         }
     }
     let probe = Probe { store: WorldStore::default(), edits: AtomicUsize::new(0) };
@@ -2514,6 +2525,14 @@ fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer
     probe.store.update(|world| world.request_replant(7));
     assert_eq!(query(), (original, 17));
     assert_eq!(probe.edits.load(Ordering::Relaxed), 2);
+
+    use crate::astar::{
+        cm_capture::{Kind, Query},
+        cm_unit::schedule_wall,
+    };
+    probe.store.update(|world| world.request_replant(7));
+    schedule_wall(&probe, |world| Some((Query::in_world(world, Kind::UpdateWallUnit), Some(true))));
+    assert!(probe.store.inspect(|world| world.path_manager.as_ref().unwrap().queues().unwrap().updating_regions));
 }
 
 struct QueueProbe {
