@@ -135,6 +135,11 @@ impl crate::World {
                 (Some(flight), None, _) => flight.write_flight(&mut file, &definition.fields, definition.linked)?,
                 (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
                 (None, Some(Attachment::Glow), 0xd) | (None, Some(Attachment::Farm), 0x29) => (),
+                (None, Some(Attachment::Emitter { time }), 0x3a) => {
+                    file.write_f32(time)?;
+                    file.write_bool(definition.fields.mFlag2)?;
+                    file.write_bool(definition.fields.mEndsWithUnitOrDuration)?;
+                }
                 (None, Some(Attachment::Particle { age, last_time, duration }), 0x2e)
                     if definition.fields.mDuration == duration =>
                 {
@@ -202,6 +207,16 @@ impl crate::World {
             let visual = match definition.fields.mKind {
                 0xd if extended => Some(Attachment::Glow),
                 0x29 if extended => Some(Attachment::Farm),
+                0x3a if extended => {
+                    let time = file.read_f32()?;
+                    if !time.is_finite()
+                        || file.read_bool()? != definition.fields.mFlag2
+                        || file.read_bool()? != definition.fields.mEndsWithUnitOrDuration
+                    {
+                        return Err(Error::Failed);
+                    }
+                    Some(Attachment::Emitter { time })
+                }
                 0x2e if extended => {
                     let age = file.read_f32()?;
                     let last_time = file.read_f32()?;
