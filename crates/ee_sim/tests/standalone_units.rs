@@ -1102,3 +1102,82 @@ fn growth_links_rebind_stale_parent_lists_and_charge_each_slot() {
     source.units_mut().get_mut(old).unwrap().complex.mHeldUnits[0] = None;
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holders() {
+    use ee_sim::{
+        unit_ids::EEUnitCategory,
+        units::{
+            atc::{Item, Slot},
+            group::EE_MOVEMENT_AIR,
+        },
+    };
+    const BASE: ClassId = ClassId::new(5);
+    const PLANE: ClassId = ClassId::new(6);
+    fn setup(w: &mut World, used: i32) -> ee_sim::ids::AtcId {
+        let base = &mut w.class_mut(BASE).unwrap().fields;
+        base.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+        base.mAirTrafficType = 1;
+        base.mTransportCapacity = 5;
+        let mut plane = UnitClass::new();
+        plane.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane as u32;
+        plane.fields.mIsComplex = 1;
+        plane.fields.mUnitType = 92;
+        plane.fields.mDomains = EE_MOVEMENT_AIR;
+        plane.fields.mAirTrafficType = 1;
+        plane.fields.mWeight = 2;
+        w.unit_classes_mut().insert(PLANE, plane);
+        let id = w.atcs_mut().insert(Default::default());
+        w.player_mut(seat()).unwrap().objects.mAirTraffic[0] = Some(id);
+        w.atcs_mut().get_mut(id).unwrap().used_cargo = used;
+        id
+    }
+    let (mut source, [base, arrival, departure]) = complex_roster(false);
+    let key = setup(&mut source, 4);
+    for id in [arrival, departure] {
+        source.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(PLANE);
+    }
+    let handle = |id| UnitPtrHandle::from_raw(source.units().handle_of(id).unwrap() as usize);
+    let slot = Slot {
+        airport: handle(base),
+        landing: [Item { unit: handle(arrival), kind: 1 }].into(),
+        takeoff: [Item { unit: handle(departure), kind: 7 }].into(),
+    };
+    let control = source.atcs_mut().get_mut(key).unwrap();
+    control.slots.push(slot);
+    control.max_cargo = 5;
+    for id in [base, arrival, departure] {
+        source.units_mut().add_holder(id).unwrap();
+    }
+    assert!(UnitArchive::capture_player(&source, seat()).is_err());
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUV");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut dest, player, _, _) = content(true);
+    dest.set_player(seat(), player);
+    dest.atcs_mut().insert(Default::default());
+    let control = setup(&mut dest, 0);
+    assert_ne!(control, key);
+    dest.class_mut(BASE).unwrap().fields.mTransportCapacity = 6;
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().is_empty());
+    dest.class_mut(BASE).unwrap().fields.mTransportCapacity = 5;
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let traffic = dest.atcs().get(control).unwrap();
+    assert_eq!((traffic.max_cargo, traffic.used_cargo), (5, 4));
+    let slot = &traffic.slots[0];
+    for (n, h) in [(1, slot.airport), (2, slot.landing[0].unit), (3, slot.takeoff[0].unit)] {
+        let id = dest.units().id_by_saved(SavedUnitId::from_parts(seat(), n)).unwrap();
+        assert_eq!(dest.units().handle_of(id), Some(h.raw() as u64));
+        assert_eq!(dest.units().holders(id), Some(2));
+    }
+    assert_eq!(slot.takeoff[0].kind, 7);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let mut bad = bytes.clone();
+    let n = bad.len();
+    bad[n - 4..].copy_from_slice(&1u32.to_le_bytes());
+    assert!(UnitArchive::decode(&bad).is_err());
+    source.units_mut().release_holder(base);
+    assert!(UnitArchive::capture(&source).is_err());
+}
