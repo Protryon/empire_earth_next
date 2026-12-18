@@ -864,6 +864,48 @@ impl PlayerMutation for CirclePlacement<'_> {
     }
 }
 
+use crate::astar::cm_inline::{AreaSample, PointDraw};
+use crate::world::game_hooks::{GameWorld, SharedWorld};
+
+/// Herd timers and choices use the snapshot's session. The infallible
+/// legacy interface gets the lower endpoint if that session went away.
+fn herd_draw(owner: &dyn GameWorld, session: &SharedWorld) -> f32 {
+    owner.draw_for_reselection(session).unwrap_or_default()
+}
+
+struct HerdSample {
+    draw: PointDraw,
+    alternate: Option<std::sync::Arc<SharedWorld>>,
+}
+
+impl HerdSample {
+    /// A region choice belongs to the requesting herd. A new point binds
+    /// the session that supplied the area's first tiles, even after a
+    /// region draw or capture installed a different map.
+    fn read(world: &crate::World, initial: &SharedWorld, sample: AreaSample) -> Self {
+        let draw = sample.read(world);
+        let alternate =
+            (draw.starts_point() && !std::ptr::eq(initial, world.shared.as_ref())).then(|| world.shared.clone());
+        Self { draw, alternate }
+    }
+
+    fn finish(self, owner: &dyn GameWorld, initial: &SharedWorld) -> Option<super::herd::EeHerdPoint> {
+        let Self { mut draw, mut alternate } = self;
+        loop {
+            let session = alternate.as_deref().unwrap_or(initial);
+            let next = match draw.try_draw(|| owner.draw_for_reselection(session))? {
+                std::ops::ControlFlow::Break(point) => return point,
+                std::ops::ControlFlow::Continue(next) => next,
+            };
+            let step = owner.inspect(|world| Self::read(world, initial, next));
+            if step.draw.starts_point() {
+                alternate = step.alternate;
+            }
+            draw = step.draw;
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) use game::*;
 
@@ -877,9 +919,7 @@ pub mod game {
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
 
-    use crate::astar::cm_inline::{AreaSample, TerrainRegion};
-    use crate::cp::place_world::Grid;
-    use crate::world::game_hooks::GameWorld;
+    use crate::astar::cm_inline::TerrainRegion;
 
     struct HerdArea(u64);
     impl Selection for HerdArea {
@@ -1035,33 +1075,6 @@ pub mod game {
             UnitKey::Handle(handle).read_for(self.owner, |w, id| Some(read(w, w.units().get(id)?))).flatten()
         }
 
-        /// Sampled from the same terrain as the exit or grazing decision.
-        /// Draw callbacks can replace that terrain before the next phase.
-        fn finish_sample(
-            &self,
-            mut phase: std::ops::ControlFlow<Option<EeHerdPoint>, AreaSample>,
-            initial: &ee_base::random::RandomStream,
-        ) -> Option<EeHerdPoint> {
-            let mut point_random = None;
-            loop {
-                let next = match phase {
-                    std::ops::ControlFlow::Break(result) => return result,
-                    std::ops::ControlFlow::Continue(read) => read,
-                };
-                let draw = Grid
-                    .read_for(self.owner, |world, _| {
-                        let draw = next.read(world);
-                        if draw.starts_point() {
-                            point_random = (!std::ptr::eq(initial, world.shared.random.as_ref()))
-                                .then(|| world.shared.random.clone());
-                        }
-                        draw
-                    })
-                    .expect("terrain");
-                phase = draw.draw(point_random.as_deref().unwrap_or(initial));
-            }
-        }
-
         fn detach_unit(
             &self,
             handle: u64,
@@ -1115,7 +1128,7 @@ pub mod game {
 
     impl HerdHost for Game<'_> {
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
-            self.ctx.assets.random.generate_int(min, max)
+            ee_base::random::RandomStream::integer_from_draw(self.draw(), min, max)
         }
         fn cancel_request(&mut self, request: u64) {
             crate::astar::request::cancel_and_release(self.owner, request);
@@ -1147,7 +1160,7 @@ pub mod game {
             self.notify(timers)
         }
         fn draw(&mut self) -> f32 {
-            self.ctx.assets.random.generate()
+            herd_draw(self.owner, &self.ctx.assets)
         }
         fn game_time(&mut self) -> i32 {
             self.ctx.runtime.time.unwrap_or(-1)
@@ -1232,24 +1245,22 @@ pub mod game {
             use std::ops::ControlFlow::{Break, Continue};
             let mut edge = None;
             loop {
-                let next = Grid
-                    .read_for(self.owner, |world, _| {
-                        if let Some((unit, point)) = edge {
-                            return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
-                        }
-                        let Some(unit) = walk.next_unit(world) else { return Break(None) };
-                        let Some(cm) = order_terrain(world) else {
-                            return Break(Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP))));
-                        };
-                        let draw = AreaSample::terrain(TerrainRegion::MapEdge).read_with_terrain(world, Some(cm));
-                        Continue((unit, draw))
-                    })
-                    .expect("terrain");
+                let next = self.owner.inspect(|world| {
+                    if let Some((unit, point)) = edge {
+                        return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
+                    }
+                    let Some(unit) = walk.next_unit(world) else { return Break(None) };
+                    let Some(cm) = order_terrain(world) else {
+                        return Break(Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP))));
+                    };
+                    let draw = AreaSample::terrain(TerrainRegion::MapEdge).read_with_terrain(world, Some(cm));
+                    Continue((unit, draw))
+                });
                 match next {
                     Break(result) => return result,
                     Continue((unit, draw)) => {
-                        let random = &self.ctx.assets.random;
-                        let Some(point) = self.finish_sample(draw.draw(random), random) else {
+                        let sample = HerdSample { draw, alternate: None };
+                        let Some(point) = sample.finish(self.owner, &self.ctx.assets) else {
                             return Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP)));
                         };
                         edge = Some((unit, point));
@@ -1281,18 +1292,8 @@ pub mod game {
     }
 
     enum GrazingWork {
-        Sample {
-            unit: u64,
-            area: u64,
-            origin: EeHerdPoint,
-            continent: u16,
-            first: Option<crate::astar::cm_inline::PointDraw>,
-        },
-        Move {
-            unit: u64,
-            tile: EeHerdPoint,
-            side: i32,
-        },
+        Sample { unit: u64, area: u64, origin: EeHerdPoint, continent: u16, first: Option<HerdSample> },
+        Move { unit: u64, tile: EeHerdPoint, side: i32 },
         ChooseMother,
         Birth(Option<(u64, BirthPlan)>),
     }
@@ -1305,7 +1306,12 @@ pub mod game {
     }
 
     impl GrazingWalk {
-        fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
+        fn advance(
+            &mut self,
+            world: &crate::World,
+            fields: &EeHerdFields,
+            session: &SharedWorld,
+        ) -> Option<GrazingWork> {
             if let Some((unit, tile, continent)) = self.check.take() {
                 if let Some(side) = destination(world, [tile.mX, tile.mY], continent) {
                     return Some(GrazingWork::Move { unit, tile, side });
@@ -1320,7 +1326,7 @@ pub mod game {
                 let area = manager.map_or(0, |r| r.tables().area(fields.mGrazeAreaID));
                 let (x, y) = (u.tile_x, u.tile_y);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                let first = (area != 0).then(|| crate::astar::cm_inline::AreaSample::at(area).read(world));
+                let first = (area != 0).then(|| HerdSample::read(world, session, AreaSample::at(area)));
                 return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent, first });
             }
             if !self.birth_due(fields) {
@@ -1336,8 +1342,11 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area)), &self.ctx.assets.random)
-                .expect("supplied grazing area")
+            let session = &self.ctx.assets;
+            self.owner
+                .inspect(|world| HerdSample::read(world, session, AreaSample::at(area)))
+                .finish(self.owner, session)
+                .unwrap_or_default()
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
@@ -1345,28 +1354,21 @@ pub mod game {
                 match self.notify(next) {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
-                        let radius = self.ctx.assets.random.generate() * (2.75 - 1.25) + 1.25;
+                        let radius = self.draw() * (2.75 - 1.25) + 1.25;
                         next = CirclePlacement::Resume(circle, radius);
                     }
                 }
             }
         }
         fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
-            let (work, random) = Grid
-                .read_for(self.owner, |world, _| {
-                    let work = walk.advance(world, fields)?;
-                    let random = (matches!(&work, GrazingWork::Sample { first: Some(_), .. })
-                        && !std::sync::Arc::ptr_eq(&self.ctx.assets.random, &world.shared.random))
-                    .then(|| world.shared.random.clone());
-                    Some((work, random))
-                })
-                .flatten()?;
+            let session = &self.ctx.assets;
+            let work = self.owner.inspect(|world| walk.advance(world, fields, session))?;
             Some(match work {
                 GrazingWork::Sample { unit, area, origin, continent, first } => {
-                    let tile = first.map_or(origin, |draw| {
-                        let random = random.as_deref().unwrap_or(&self.ctx.assets.random);
-                        self.finish_sample(draw.draw(random), random).expect("supplied grazing area")
-                    });
+                    let tile = match first {
+                        Some(sample) => sample.finish(self.owner, session)?,
+                        None => origin,
+                    };
                     Grazing::Sample { unit, area, tile, continent }
                 }
                 GrazingWork::Move { unit, tile, side } => Grazing::Move { unit, tile, side },
@@ -1401,6 +1403,64 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
+        use crate::world::game_hooks::TestOwner;
+        use std::sync::Arc;
+        let owner = Arc::new(TestOwner::default());
+        let game: &dyn GameWorld = owner.as_ref();
+        let session = game.inspect(|world| world.shared.clone());
+        let probe = owner.clone();
+        session.random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            probe.0.try_lock().unwrap().restore_gameplay_seed(73);
+        })));
+        let expected = ee_base::random::RandomStream::default();
+        assert_eq!(herd_draw(game, &session), expected.generate());
+        expected.set_seed(73);
+        assert_eq!(herd_draw(game, &session), expected.generate());
+        game.update(|world| *world = crate::World::new());
+        let seed = game.inspect(crate::World::gameplay_seed);
+        assert_eq!(herd_draw(game, &session), 0.);
+        assert_eq!(game.inspect(crate::World::gameplay_seed), seed);
+        assert_eq!(session.random.seed(), expected.seed());
+    }
+
+    #[test]
+    fn a_new_grazing_point_binds_live_tiles_but_a_sparse_retry_cannot_switch_sessions() {
+        use crate::astar::continent_grid::TilePoint;
+        use crate::world::game_hooks::TestOwner;
+        use std::sync::Arc;
+        let owner = Arc::new(TestOwner::default());
+        let game: &dyn GameWorld = owner.as_ref();
+        let initial = crate::World::new().shared.clone();
+        let (area, live) = game.update(|world| {
+            let (_, town) = world.towns_mut().alloc_town(0);
+            world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
+            (town, world.shared.clone())
+        });
+        let sample = || game.inspect(|world| HerdSample::read(world, &initial, AreaSample::at(area)));
+        let point = sample().finish(game, &initial).unwrap();
+        assert_eq!([point.mX, point.mY], [4, 6]);
+        let expected = ee_base::random::RandomStream::default();
+        assert_eq!(initial.random.seed(), expected.seed());
+        for _ in 0..3 {
+            expected.generate();
+        }
+        assert_eq!(live.random.seed(), expected.seed());
+        let probe = owner.clone();
+        let replacement = initial.clone();
+        live.random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            probe.0.try_lock().unwrap().shared = replacement.clone();
+        })));
+        let seed = initial.random.seed();
+        assert!(sample().finish(game, &initial).is_none());
+        assert_eq!(game.inspect(crate::World::gameplay_seed), seed);
+        expected.generate();
+        assert_eq!(live.random.seed(), expected.seed());
+    }
 
     #[test]
     fn installed_herds_choose_only_living_boats_in_their_own_sea() {
