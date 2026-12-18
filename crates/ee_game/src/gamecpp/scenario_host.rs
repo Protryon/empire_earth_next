@@ -345,11 +345,14 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
     }
 }
 
-pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic) {
+pub(crate) fn present_graphic(
+    environment: &ee_sim::world::environment::Environment,
+    action: ee_sim::world::outputs::ScenarioGraphic,
+) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
-        Load(id) => return crate::preload_media::effect_load(id, false),
-        Unload(id) => return crate::preload_media::effect_unload(id),
+        Load(id) => return crate::preload_media::effect_media(environment, id, true),
+        Unload(id) => return crate::preload_media::effect_media(environment, id, false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),

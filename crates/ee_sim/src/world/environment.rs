@@ -67,6 +67,10 @@ pub struct WeatherProjection {
 }
 
 impl Environment {
+    pub fn graphics(&self) -> &crate::geom::graphic_store::GraphicLibrary {
+        &self.areas.graphics
+    }
+
     pub fn graphic_effects(&self) -> &Arc<super::graphic_effects::GraphicEffects> {
         &self.areas.graphic_effects
     }

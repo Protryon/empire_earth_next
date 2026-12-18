@@ -739,7 +739,9 @@ impl WorldCell {
                     self.route_dialog(key, id);
                 }
                 #[cfg(not(test))]
-                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
+                Output::ScenarioGraphic(action) => {
+                    crate::gamecpp::scenario_host::present_graphic(&self.shared.environment, action)
+                }
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
                 #[cfg(not(test))]
