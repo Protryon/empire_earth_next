@@ -219,9 +219,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert!(state.manager().is_none());
     assert_eq!(state.time_of_day(), w.fields().get().mTimeOfDay);
     assert_eq!(state.players(), 2);
-    assert_eq!(state.player(0), None);
-    assert_eq!(state.player(1), Some(f.player_addr as u64));
-    assert_eq!(state.player(usize::MAX), None);
+    read_world(|world| {
+        let player = |index| state.roster_slot(index).and_then(|slot| slot.resolve(world));
+        assert_eq!(player(0), None);
+        assert_eq!(player(1), Some(f.player_addr as u64));
+        assert_eq!(player(usize::MAX), None);
+    });
     assert!(w.player(1).is_some() && w.player(0).is_none());
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),

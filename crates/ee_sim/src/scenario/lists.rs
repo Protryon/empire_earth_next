@@ -7,13 +7,14 @@
 
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
-use crate::scenario::host::ScenarioRead;
 
+#[cfg(not(test))]
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::{
     self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
     EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
 };
+#[cfg(not(test))]
 use crate::scenario::host::Host;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue, EeScenarioUnitClassMedia};
 
@@ -959,14 +960,40 @@ pub struct CreateMedia {
 }
 
 impl CreateMedia {
-    /// Player choice can draw randomness or emit a capture. Resolve it after
-    /// releasing the store even when the object's class is zero.
-    pub(super) fn resolve(self, host: &mut impl Host) -> Option<EeScenarioUnitClassMedia> {
-        let (_, players) = choose_player_recorded(host, self.owner, false, true);
-        if players.len() != 1 || self.class == 0 || host.read(ScenarioRead::ClassExists(self.class)) == 0 {
-            return None;
+    fn selected(self, players: &[i32]) -> Option<EeScenarioUnitClassMedia> {
+        let &[player] = players else { return None };
+        (self.class != 0).then_some(EeScenarioUnitClassMedia { mPlayer: player, mUnitClass: self.class })
+    }
+
+    /// Draws and SMCP observe the session outside the startup edit, even
+    /// for classes that will subsequently be rejected by the catalog.
+    pub(super) fn prepare(
+        self,
+        world: &crate::World,
+        scene: super::world_views::ScenarioContext<'_>,
+    ) -> Result<Option<EeScenarioUnitClassMedia>, Self> {
+        if scene.capturing() || world.has_outputs() {
+            return Err(self);
         }
-        Some(EeScenarioUnitClassMedia { mPlayer: players[0], mUnitClass: self.class })
+        match scene.player_choice_in(world, self.owner.into()).fixed() {
+            Ok(players) => Ok(self.selected(&players)),
+            Err(_) => Err(self),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn choose(self, host: &mut impl Host) -> Option<EeScenarioUnitClassMedia> {
+        let (_, players) = choose_player_recorded(host, self.owner, false, true);
+        self.selected(&players)
+    }
+}
+
+impl EeScenarioUnitClassMedia {
+    /// Resolve both records after the player choice, which can reenter
+    /// gameplay. A missing seat keeps the original zero-handle load.
+    pub(super) fn bind(self, world: &crate::World, scene: super::world_views::ScenarioContext<'_>) -> Option<u64> {
+        world.unit_classes().at(usize::try_from(self.mUnitClass).ok()?)?;
+        Some(scene.roster_slot(self.mPlayer as u32 as usize).and_then(|slot| slot.resolve(world)).unwrap_or_default())
     }
 }
 
@@ -1234,19 +1261,34 @@ mod tests {
         m
     }
 
-    /// A host whose choices name the owner itself (kind 7 + n: player n) and whose classes exist below 50.
-    struct Players;
+    #[test]
+    fn media_choice_suspends_for_draws_and_rechecks_the_roster_and_catalog_afterwards() {
+        use crate::scenario::{trigger_members::OfflineTrigger, world_views::ScenarioContext};
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
+        let manager = world.scenario_mut().new_manager();
+        let scene = ScenarioContext {
+            offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
+            ..Default::default()
+        };
+        let fixed = || CreateMedia { owner: 7, class: 3 };
+        let selected = fixed().prepare(&world, scene).ok().flatten().unwrap();
+        assert_eq!(selected.bind(&world, scene), Some(world.player_handle(slot)));
+        assert!(CreateMedia { owner: 5, class: 0 }.prepare(&world, scene).is_err());
+        crate::app::capture::tests::recorded_as("scenario-media-choice", |recording| {
+            let captured = ScenarioContext { recording: Some(recording), ..scene };
+            assert!(fixed().prepare(&world, captured).is_err());
+        });
 
-    impl Host for Players {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
-            match op {
-                ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::NumPlayers => 4,
-                ScenarioRead::PlayerExists(a) => (0..4).contains(&a) as i64,
-                ScenarioRead::ClassExists(a) => (a < 50) as i64,
-                _ => 0,
-            }
-        }
+        let retired = world.take_player(slot).unwrap();
+        assert_eq!(selected.bind(&world, scene), Some(0));
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        assert_ne!(world.player_handle(slot), retired.as_handle());
+        assert_eq!(selected.bind(&world, scene), Some(world.player_handle(slot)));
+        world.unit_classes_mut().clear();
+        assert!(selected.bind(&world, scene).is_none());
     }
 
     #[test]
@@ -1274,12 +1316,28 @@ mod tests {
         m.entries[t][1] = vec![0, 1, 2, 3, 1];
         let mut store = ScenarioStore::default();
         let manager = m.populate(&mut store);
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(3).unwrap();
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        for id in [30, 32] {
+            world.unit_classes_mut().insert(crate::ids::ClassId::new(id), crate::world::UnitClass::new());
+        }
+        let scene = super::super::world_views::ScenarioContext {
+            offline: Some(super::super::trigger_members::OfflineTrigger {
+                manager,
+                difficulty: 0,
+                time_of_day: 0.,
+                cinematic: false,
+            }),
+            ..Default::default()
+        };
         let mut cursor = MediaCursor::default();
         let mut loaded = None;
         let mut choices = 0;
         while let Some(candidate) = cursor.resume(&mut store, manager, loaded.take()) {
             choices += 1;
-            loaded = candidate.resolve(&mut Players);
+            loaded =
+                candidate.prepare(&world, scene).ok().expect("fixed owner").filter(|m| m.bind(&world, scene).is_some());
             if choices == 1 {
                 // The first load changes the last effect's source before it is visited.
                 let object = store.manager(manager).unwrap().lists.list(O)[1];
