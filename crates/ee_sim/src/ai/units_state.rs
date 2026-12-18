@@ -757,6 +757,14 @@ impl UnitsState {
         }
     }
 
+    /// Copy a contiguous wall prefix without retaining any scratch across Lua calls.
+    pub(super) fn copy_tiles(&self, start: usize, out: &mut [(i32, i32)]) -> (usize, bool) {
+        let rest = &self.tiles[start..];
+        let n = out.len().min(rest.len());
+        out[..n].copy_from_slice(&rest[..n]);
+        (n, n < rest.len())
+    }
+
     /// `EECPUnitsForward`: a swapped unit's id followed (8 steps at most).
     pub fn forward_id(&self, mut id: i32) -> i32 {
         for _ in 0..8 {
@@ -1586,6 +1594,20 @@ mod tests {
         assert!(me.units_key(&world).is_none());
         assert!(world.ai_units_states().get(key).is_none());
         assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.mLists.is_none());
+    }
+
+    #[test]
+    fn wall_batches_keep_order_at_exact_and_partial_boundaries() {
+        let mut st = UnitsState::default();
+        let mut batch = [(0, 0); 64];
+        assert_eq!(st.copy_tiles(0, &mut batch), (0, false));
+        st.tiles.extend((0..64).map(|i| (i, -i)));
+        assert_eq!(st.copy_tiles(0, &mut batch), (64, false));
+        st.tiles.push((64, -64));
+        assert_eq!(st.copy_tiles(0, &mut batch), (64, true));
+        assert_eq!(batch, st.tiles[..64]);
+        assert_eq!(st.copy_tiles(64, &mut batch), (1, false));
+        assert_eq!(batch[0], (64, -64));
     }
 
     #[test]
