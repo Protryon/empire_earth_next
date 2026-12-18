@@ -656,10 +656,14 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
     }
 }
 
-#[test]
-fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
+mod match_effects {
+    use super::*;
     use ee_sim::{
         ids::{ClassId, StatsHandle},
+        tech::{
+            calamity_class::{ClassSnapshot, EeCalamityClassFields},
+            calamity_record::{CastOrder, CastTarget},
+        },
         units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Server, UnitArchive},
         world::{UnitClass, UnitClassUpgrade},
     };
@@ -671,6 +675,21 @@ fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
             // The global effect needs no synthetic region entry. Both units
             // are off-map and use the same installed class in each session.
             world.map_mut().unwrap().init_unit_regions(1, 1);
+            let morale = |handle, positive, delay, lifetime| {
+                let fields = EeCalamityClassFields {
+                    mClassEnum: 13,
+                    mPositive: positive,
+                    mEffectDuration: delay,
+                    mLifeTime: lifetime,
+                    ..Default::default()
+                };
+                Some(ClassSnapshot::read(handle, &fields))
+            };
+            world
+                .shared
+                .environment
+                .calamities
+                .replace_classes(vec![morale(1, true, 1500, 5000.), morale(2, false, 2500, 7000.)]);
             let id = ClassId::new(5);
             let mut class = UnitClass::new();
             class.fields.mIsComplex = 1;
@@ -706,32 +725,83 @@ fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
         (game, server)
     }
 
-    let mut live = fixture();
-    let server = Server::default();
-    live.interval(16);
-    assert!(live.store.inspect(UnitArchive::capture).is_err());
-    assert!(save(&live, &server, MatchUnits::Player(PlayerId::new(2).unwrap())).is_err());
-    let bytes = save(&live, &server, MatchUnits::All).unwrap();
-    let (mut replay, replay_server) = resume(&bytes);
-    replay.store.inspect(|world| {
-        let own = world.units().get(replay.generator).unwrap().complex.mAreaEffects.items();
-        assert_eq!(own.len(), 3);
-        assert_eq!(own[1], own[2]);
-        assert_eq!(world.units().get(replay.target).unwrap().complex.mAffectingAreaEffects.items(), &[own[1]]);
-        assert_eq!(world.units().holders(replay.generator), Some(3));
-    });
-    assert_eq!(live.interval(22), replay.interval(22));
-    live.retire();
-    replay.retire();
-    let retiring = save(&live, &server, MatchUnits::All).unwrap();
-    assert_eq!(save(&replay, &replay_server, MatchUnits::All).unwrap(), retiring);
-    let (mut late, _) = resume(&retiring);
-    for game in [&mut live, &mut replay, &mut late] {
-        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(3));
-        assert!(game.store.inspect(UnitArchive::capture).is_err());
-        assert_eq!(game.interval(22), EeAreaEffectRunning::default());
-        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
-        game.store.inspect(UnitArchive::capture).unwrap();
+    #[test]
+    fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
+        let mut live = fixture();
+        let server = Server::default();
+        live.interval(16);
+        assert!(live.store.inspect(UnitArchive::capture).is_err());
+        assert!(save(&live, &server, MatchUnits::Player(PlayerId::new(2).unwrap())).is_err());
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (mut replay, replay_server) = resume(&bytes);
+        replay.store.inspect(|world| {
+            let own = world.units().get(replay.generator).unwrap().complex.mAreaEffects.items();
+            assert_eq!(own.len(), 3);
+            assert_eq!(own[1], own[2]);
+            assert_eq!(world.units().get(replay.target).unwrap().complex.mAffectingAreaEffects.items(), &[own[1]]);
+            assert_eq!(world.units().holders(replay.generator), Some(3));
+        });
+        assert_eq!(live.interval(22), replay.interval(22));
+        live.retire();
+        replay.retire();
+        let retiring = save(&live, &server, MatchUnits::All).unwrap();
+        assert_eq!(save(&replay, &replay_server, MatchUnits::All).unwrap(), retiring);
+        let (mut late, _) = resume(&retiring);
+        for game in [&mut live, &mut replay, &mut late] {
+            assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(3));
+            assert!(game.store.inspect(UnitArchive::capture).is_err());
+            assert_eq!(game.interval(22), EeAreaEffectRunning::default());
+            assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
+            game.store.inspect(UnitArchive::capture).unwrap();
+        }
+    }
+
+    #[test]
+    fn healing_and_overlapping_morale_resume_without_reapplying_or_losing_bonuses() {
+        fn check(game: &Match, counts: [i32; 2], generator: u32, target: u32) {
+            game.store.inspect(|world| {
+                let state = &world.units().get(game.target).unwrap().complex;
+                assert_eq!([state.mPositiveMorale, state.mNegativeMorale], counts);
+                assert_eq!(state.mCalamityFlags, 0x80);
+                assert_eq!(world.units().holders(game.generator), Some(generator));
+                assert_eq!(world.units().holders(game.target), Some(target));
+            });
+        }
+        let mut live = fixture();
+        let server = Server::default();
+        live.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(live.target).unwrap().complex;
+            target.mPositiveMorale = 2;
+            target.mNegativeMorale = 1;
+            target.mCalamityFlags = 0x80;
+        });
+        // The source also generates healing. The negative cast retains its
+        // own target twice, once as caster and once as recipient.
+        for (class, caster) in [(0, ID), (1, ID + 1)] {
+            let order = CastOrder { class, caster, player: 2, target: CastTarget::Unit(ID + 1) };
+            let admission = live.store.update(|world| order.issue(world));
+            assert!(admission.finish(live.store.as_ref()));
+        }
+        live.interval(16);
+        check(&live, [3, 1], 4, 4);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (mut early, early_server) = resume(&bytes);
+        check(&early, [3, 1], 4, 4);
+        assert_eq!(live.interval(22), early.interval(22));
+        check(&early, [3, 2], 4, 4);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        assert_eq!(save(&early, &early_server, MatchUnits::All).unwrap(), bytes);
+        let (mut late, _) = resume(&bytes);
+        for game in [&mut live, &mut early, &mut late] {
+            check(game, [3, 2], 4, 4);
+            game.retire();
+            assert_eq!(game.interval(22), EeAreaEffectRunning::default());
+            check(game, [2, 2], 1, 3);
+            assert!(game.store.inspect(UnitArchive::capture).is_err());
+            game.interval(22);
+            check(game, [2, 1], 1, 1);
+            game.store.inspect(UnitArchive::capture).unwrap();
+        }
     }
 }
 

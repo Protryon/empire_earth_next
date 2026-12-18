@@ -114,8 +114,9 @@ const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 // EEUB carries the complex-unit allocation mode and contact-location pool.
 const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 // EEUC stores the shared routes once, after the nested unit payload.
-const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
 const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
+// EEUD adds sparse status rows including optional morale and calamity fields.
+const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -220,12 +221,12 @@ impl UnitArchive {
         Ok(())
     }
 
-    /// Only the server turn restores projectile and area holds. Count them
+    /// Only the server turn restores projectile, area and cast holds. Count them
     /// against the live roster without duplicating them in its unit payload.
     pub(super) fn capture_for_match(
         world: &World,
         scope: super::MatchUnits,
-        areas: &crate::tech::area_records::AreaCheckpoint,
+        effects: &super::checkpoint::TurnEffects,
     ) -> Result<Option<Self>, &'static str> {
         use super::MatchUnits;
         let (player, roster_only) = match scope {
@@ -241,10 +242,10 @@ impl UnitArchive {
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
         if player.is_none() {
-            for source in areas.held_sources() {
-                let key = ids.resolve(source).map_err(|_| "invalid area source")?;
+            for source in effects.holders() {
+                let key = ids.resolve(source).map_err(|_| "invalid effect owner")?;
                 let count = turn_holds.entry(key).or_default();
-                *count = count.checked_add(1).ok_or("too many area holders")?;
+                *count = count.checked_add(1).ok_or("too many effect holders")?;
             }
         }
         Self::capture_scope(world, player, &ids, roster_only, &turn_holds, player.is_none()).map(Some)
