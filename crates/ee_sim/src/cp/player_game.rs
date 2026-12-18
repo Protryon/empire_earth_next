@@ -696,17 +696,21 @@ enum Departure {
     AfterTrace,
 }
 
-struct UnitDeparture {
-    player: crate::ai::CpHandle,
+struct UnitDeparture<'a> {
+    ctx: &'a EeCpPlaceCtx,
     unit: u64,
     phase: Departure,
+    releases: Option<pg::CenterReleases>,
 }
 
-impl PlayerMutation for UnitDeparture {
-    type Output = std::ops::ControlFlow<Vec<u64>, crate::ai::next_game::trace::DeathTrace>;
+impl PlayerMutation for &mut UnitDeparture<'_> {
+    type Output = std::ops::ControlFlow<Option<crate::units::FinalRelease>, crate::ai::next_game::trace::DeathTrace>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         use std::ops::ControlFlow::{Break, Continue};
-        let Self { player, unit, phase } = self;
+        let (player, unit, phase) = (crate::ai::CpHandle(self.ctx.player), self.unit, self.phase);
+        if let Some(releases) = &mut self.releases {
+            return Break(releases.advance(world, self.ctx, unit));
+        }
         if matches!(phase, Departure::Taken | Departure::Trace) && unit != 0 {
             crate::ai::units_bind::on_taken_in(world, player, unit);
         }
@@ -718,7 +722,7 @@ impl PlayerMutation for UnitDeparture {
             }
         }
         let Some(class) = LiveUnit(unit.into()).select_in(world).and_then(|u| u.class_in(world)) else {
-            return Break(Vec::new());
+            return Break(None);
         };
         if !matches!(phase, Departure::Swap) {
             crate::ai::next_game::next_event_add_in(
@@ -730,7 +734,12 @@ impl PlayerMutation for UnitDeparture {
                 },
             );
         }
-        Break(if class.land_building() { ops::building_centers(world, player.0) } else { Vec::new() })
+        if !class.land_building() {
+            return Break(None);
+        }
+        let centers = ops::building_centers(world, player.0);
+        let releases = self.releases.insert(pg::CenterReleases::new(centers));
+        Break(releases.advance(world, self.ctx, unit))
     }
 }
 
@@ -739,23 +748,21 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit));
     s.i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
-    let me = cp.cp_handle();
-    let mut phase = if swapped {
+    let phase = if swapped {
         Departure::Swap
     } else if cp.trace_on() {
         Departure::Trace
     } else {
         Departure::Taken
     };
+    let mut departure = UnitDeparture { ctx: &cp.ctx, unit, phase, releases: None };
     loop {
-        match cp.notify(UnitDeparture { player: me, unit, phase }) {
-            std::ops::ControlFlow::Break(centers) => {
-                pg::centers_release_in(&cp, &centers, unit);
-                break;
-            }
+        match cp.notify(&mut departure) {
+            std::ops::ControlFlow::Break(None) => break,
+            std::ops::ControlFlow::Break(Some(last)) => last.finish(owner),
             std::ops::ControlFlow::Continue(trace) => {
                 trace.write();
-                phase = Departure::AfterTrace;
+                departure.phase = Departure::AfterTrace;
             }
         }
     }
@@ -1558,8 +1565,7 @@ impl<'t> Update<'t> {
 pub(crate) fn clear_in(cp: Cp<'_>) {
     let (owner, player) = (cp.owner, cp.me());
     pk::own_clear(owner, player);
-    pg::centers_delete_in(&cp);
-    cp.notify(ops::ClearAfterCenters { player, recording: &cp.session().recording });
+    pg::clear_centers_and_placement(&cp);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
