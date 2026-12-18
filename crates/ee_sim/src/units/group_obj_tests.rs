@@ -29,6 +29,7 @@ struct World {
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     move_on_delivery: Option<(u64, i64)>,
+    move_on_goal: Option<(G, u64)>,
     next_path: i32,
     immediate: bool,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
@@ -385,6 +386,10 @@ impl GroupHost for World {
         })
     }
     fn goal_location(&mut self, _target: PathTarget) -> [f32; 3] {
+        if let Some((group, unit)) = self.move_on_goal.take() {
+            self.u(unit).tile_x = 31;
+            self.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear());
+        }
         [9.5, 3.25, 0.0]
     }
     fn delete_goal(&mut self, goal: u64) {
@@ -825,6 +830,31 @@ fn clusters_split_by_continent_air_and_distance() {
     w.flags.insert(near1, [0; 17]);
     let clusters = clusters_in(&w, &[near1, near2], 10, true);
     assert_eq!(clusters.len(), 2);
+}
+
+#[test]
+fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    let mut w = World { immediate: true, ..Default::default() };
+    let unit = w.unit(0x10, 1, 7, 0);
+    let group = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, group, unit);
+    w.move_on_goal = Some((group, unit));
+    let goal = w.update_world(|world| {
+        let goals = world.goals_mut();
+        let id = goals.alloc(GOAL_LOCATION, false, 0);
+        goals.get_mut(id).unwrap().state =
+            crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [12.75, 16.5, 1.], ..Default::default() });
+        id.to_raw()
+    });
+    set_goal_raw(&w, raw_of(group), goal);
+    request_all_paths(&mut w, group);
+    assert!(w.move_on_goal.is_some());
+    assert_eq!(w.log, ["request 80 (1, 1) (12, 16)"]);
+    set_goal_raw(&w, raw_of(group), 0);
+    request_all_paths(&mut w, group);
+    assert_eq!(w.log[1], "request 80 (31, 1) (9, 3)");
+    assert!(w.move_on_goal.is_none());
 }
 
 #[test]
