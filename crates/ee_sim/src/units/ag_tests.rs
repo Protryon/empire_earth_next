@@ -201,7 +201,9 @@ impl AgHost for Mock {
     }
     fn advance_plan(&mut self, plan: &mut Plan) {
         self.plan_reads.set(self.plan_reads.get() + 1);
-        if let Some((goal, unload)) = plan.advance(self) {
+        let location = plan.advance(self);
+        plan.check_target(|_, _| self.can_get_to);
+        if let Some((goal, unload)) = location {
             if unload {
                 self.groups.get_mut(&plan.group).unwrap().moves_together = true;
             }
@@ -329,13 +331,17 @@ impl AgHost for Mock {
     fn set_special_attack(&mut self, u: u64, v: bool) {
         self.say(format!("special {u} {v}"));
     }
-    fn place_member(&mut self, u: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> FormationPlace {
+    fn place_member(
+        &mut self,
+        slot: Slot,
+        group: &EeUnitsAgGroup,
+        (index, rank): (u32, i32),
+    ) -> (FormationPlace, Option<u64>) {
+        let u = slot.unit;
         let place = FormationPlace::read(self, u, group, index);
         self.say(format!("place {u} {:?} {rank}", place.slot));
-        place
-    }
-    fn can_get_to(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
-        self.can_get_to
+        let goal = place.location(slot).map(|l| self.new_location(l));
+        (place, goal)
     }
     fn can_convert(&mut self, _u: u64, _t: u64, flag: &mut bool) -> bool {
         *flag = true;
