@@ -111,7 +111,7 @@ pub(crate) fn recipient<'a, R>(
         (handle, selected)
     })?;
     let computer = selected.map(|(mut ctx, values)| {
-        ctx.capture = ctx.session.shared.recording.active();
+        ctx.capture = ctx.session.recording.active();
         (Cp { owner, ctx }, values)
     });
     Some(Recipient { player, computer })
@@ -142,7 +142,7 @@ fn try_context_in<R>(
 ) -> Option<(EeCpPlaceCtx, R)> {
     let (mut ctx, facts) =
         super::Owner::Player(player).read_for(owner, |world, p| Some((controller(world, p)?, inputs(world, p))))??;
-    ctx.capture = ctx.session.shared.recording.active();
+    ctx.capture = ctx.session.recording.active();
     Some((ctx, facts))
 }
 
@@ -150,6 +150,7 @@ fn controller(world: &crate::World, player: &crate::world::Player) -> Option<EeC
     player.computer()?;
     Some(EeCpPlaceCtx {
         data: world.data().clone(),
+        random: world.shared.random.clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -177,7 +178,7 @@ impl<'a> Scope<'a> {
             owner,
             s: std::cell::RefCell::new(pc::scope_begin_in(
                 owner,
-                &ctx.session.shared.recording,
+                &ctx.session.recording,
                 ctx.player,
                 method,
                 events,
@@ -187,7 +188,7 @@ impl<'a> Scope<'a> {
         }
     }
     fn event(world: &crate::World, cp: &Cp<'a>, method: u32) -> Self {
-        let event = pc::event_in(world, &cp.session().shared.recording, cp.me(), method);
+        let event = pc::event_in(world, &cp.session().recording, cp.me(), method);
         Self { owner: cp.owner, s: std::cell::RefCell::new(event), events: true }
     }
     fn finish_event(mut self, world: &crate::World) {
@@ -344,7 +345,7 @@ impl PlayerMutation for RecountPopulation<'_> {
             Some(inputs)
         });
         use super::events as ev;
-        let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
+        let scope = pc::event_in(world, &ctx.session.recording, ctx.player, cpev::WORK_OUT_POPULATION);
         let weights = population_weights(world.data());
         let player = world.player_by_handle(ctx.player).expect("registered player");
         let fields = &player.computer().expect("computer player").fields;
@@ -427,7 +428,7 @@ impl<'a> GroupPass<'a> {
 
     fn scheduled(world: &crate::World, cp: &Cp<'a>, rebuild: bool) -> Self {
         let player = world.player_by_handle(cp.me()).expect("registered player");
-        Self::scan(world, cp.owner, player, &cp.session().shared.recording, cp.ctx.capture, rebuild)
+        Self::scan(world, cp.owner, player, &cp.session().recording, cp.ctx.capture, rebuild)
     }
 
     fn apply(&mut self, cp: &Cp<'_>) {
@@ -440,7 +441,7 @@ impl<'a> GroupPass<'a> {
 pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     let (cp, mut pass) = Cp::with_inputs(owner, player, |world, p| {
         let empty = p.computer().expect("computer player").fields.lists().centers.is_empty();
-        let recording = &p.ai_session().shared.recording;
+        let recording = &p.ai_session().recording;
         GroupPass::scan(world, owner, p, recording, recording.active(), empty)
     });
     pass.apply(&cp);
@@ -455,7 +456,7 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
                 .lists()
                 .centers
                 .is_empty()
-                .then(|| GroupPass::scan(world, owner, p, &cp.session().shared.recording, cp.ctx.capture, true))
+                .then(|| GroupPass::scan(world, owner, p, &cp.session().recording, cp.ctx.capture, true))
         })
         .expect("registered player");
     if let Some(mut retry) = retry {
@@ -546,7 +547,7 @@ pub(crate) fn record_pending_epoch(
     me: crate::ai::CpHandle,
     pending: i32,
 ) {
-    if let Some(mut scope) = pc::event_in(world, &session.shared.recording, me.0, cpev::PENDING_EPOCH) {
+    if let Some(mut scope) = pc::event_in(world, &session.recording, me.0, cpev::PENDING_EPOCH) {
         scope.word(pending as u32);
         scope.finish_event(world);
     }
@@ -556,7 +557,7 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
     player.computer().expect("computer player");
     let result = super::events::avoids_enemies(world, unit);
     if let Some(mut scope) =
-        pc::event_in(world, &player.ai_session().shared.recording, player.as_handle(), cpev::AVOIDS_ENEMIES)
+        pc::event_in(world, &player.ai_session().recording, player.as_handle(), cpev::AVOIDS_ENEMIES)
     {
         scope.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
         scope.word(u32::from(result));
@@ -595,7 +596,7 @@ pub(crate) fn can_produce_in(
     reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     let buyer = world.player_by_handle(player).expect("computer player");
-    let mut scope = pc::event_in(world, &buyer.ai_session().shared.recording, player, cpev::CAN_PRODUCE);
+    let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);
     if let Some(s) = &mut scope {
         for argument in [tech, class, count, i32::from(check_cost), wonder_mode] {
             s.word(argument as u32);
@@ -722,7 +723,7 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
     let (owner, player) = (cp.owner, cp.me());
     let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit));
     pk::own_unit_placed(owner, player, unit);
-    let kind = UnitArrival::Placed(&cp.session().shared.recording);
+    let kind = UnitArrival::Placed(&cp.session().recording);
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
 }
 
@@ -734,7 +735,7 @@ pub(crate) fn computer_context(world: &crate::World, player: u64) -> Option<EeCp
 }
 
 pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
-    ctx.capture = ctx.session.shared.recording.active();
+    ctx.capture = ctx.session.recording.active();
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
     let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
@@ -851,7 +852,7 @@ impl SwapNotifications {
             };
             let computer = computer.map(|p| controller(world, p).expect("registered computer player"));
             if let Some(ctx) = &computer {
-                self.scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::UNITS_SWAPPED);
+                self.scope = pc::event_in(world, &ctx.session.recording, ctx.player, cpev::UNITS_SWAPPED);
                 if let Some(note) = self.scope.as_mut() {
                     note.word(self.pairs.len() as u32);
                 }
@@ -870,7 +871,7 @@ impl SwapNotifications {
         let recipient = self.current.as_mut().expect("pending swap notification");
         if let Some((new, centers)) = recipient.adopt.take() {
             let mut ctx = recipient.computer.clone().expect("computer adoption");
-            ctx.capture = ctx.session.shared.recording.active();
+            ctx.capture = ctx.session.recording.active();
             pg::centers_adopt_in(&Cp { owner, ctx }, &centers, new);
         } else {
             pk::own_units_swapped(owner, recipient.player, &self.pairs);
@@ -908,7 +909,7 @@ impl DamageTaken {
         let ctx = controller(world, computer).expect("registered computer player");
         let view = LiveUnit(unit.into()).select_in(world);
         let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
-        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::DAMAGE_TAKEN);
+        let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::DAMAGE_TAKEN);
         if let Some(record) = &mut scope {
             record.word(hit.0);
             record.word(amount as u32);
@@ -983,7 +984,7 @@ impl DamageTaken {
 
     pub(crate) fn deliver(&self, owner: &dyn crate::world::game_hooks::GameWorld, response: DamageResponse) {
         let mut ctx = self.ctx.clone();
-        ctx.capture = ctx.session.shared.recording.active();
+        ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
@@ -1013,7 +1014,7 @@ impl DamageTaken {
 /// The payment notification closes before the purchased improvement is queued.
 pub(crate) fn improvement_scope(world: &crate::World, player: u64, class: u64, index: i32) -> Option<EeCpPlaceScope> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
-    let mut scope = pc::event_in(world, &buyer.ai_session().shared.recording, player, cpev::PAY_IMPROVEMENT)?;
+    let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT)?;
     let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
     scope.word(unit_type as u32);
     scope.word(index as u32);
@@ -1273,7 +1274,7 @@ impl GoalDone {
         let seek_base = transport
             && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
         let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
-        let mut scope = pc::event_in(world, &owner.ai_session().shared.recording, player, cpev::UNIT_GOAL_DONE);
+        let mut scope = pc::event_in(world, &owner.ai_session().recording, player, cpev::UNIT_GOAL_DONE);
         if let Some(note) = scope.as_mut() {
             note.word(u.id());
         }
@@ -1365,7 +1366,7 @@ impl EpochReached {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
         let tree = selected.objects.mTechnologies;
         let ctx = controller(world, selected).expect("registered computer player");
-        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::EPOCH_REACHED);
+        let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
             s.word(epoch as u32);
         }
@@ -1396,7 +1397,7 @@ impl EpochReached {
 
     pub(crate) fn enter(mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> EpochComplete {
         let mut guard = Scope { owner, s: std::cell::RefCell::new(self.scope), events: true };
-        self.ctx.capture = self.ctx.session.shared.recording.active();
+        self.ctx.capture = self.ctx.session.recording.active();
         let cp = Cp { owner, ctx: self.ctx };
         let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
         s.i(self.epoch as i64);
@@ -1518,10 +1519,10 @@ pub(crate) enum TurnPause {
 impl<'t> Update<'t> {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, .. } = seat;
-        ctx.capture = ctx.session.shared.recording.active();
+        ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
         let saved = trace_manager(&cp, "cp");
-        pc::ee_cp_capture_thread(&cp.ctx.session.shared.recording);
+        pc::ee_cp_capture_thread(&cp.ctx.session.recording);
         Self {
             cp,
             saved,
@@ -1570,12 +1571,7 @@ impl<'t> Update<'t> {
             self.start = ops::Start::Bonus;
             if let Some(map) = ops::CivilizationMap::for_new_game(world, player) {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
-                let file = super::events::choose_civilization(
-                    &self.cp.session().shared.random,
-                    map.epoch,
-                    map.waterless,
-                    map.space,
-                );
+                let file = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
                 self.choice = Some(CivilizationChoice { scope, file });
                 if let Some(path) = file {
                     return Some(ops::TurnAction::Civilization(path));
@@ -1663,7 +1659,7 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
     let (owner, player) = (cp.owner, cp.me());
     pk::own_clear(owner, player);
     pg::centers_delete_in(&cp);
-    cp.notify(ops::ClearAfterCenters { player, recording: &cp.session().shared.recording });
+    cp.notify(ops::ClearAfterCenters { player, recording: &cp.session().recording });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1672,7 +1668,7 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
 /// Publish the restored placement before rebasing the attack timer. Each
 /// centre's restore record then precedes any favourite selection.
 fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &RestoreRoster) -> i32 {
-    let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
+    let scope = pc::placement_in(world, &ctx.session.recording, ctx.player, plce::RESTORE);
     let player = world.player_by_handle(ctx.player).expect("registered player");
     let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
     let sites = center.map(|town| pg::restored_sites(world, ctx, town));
@@ -1811,7 +1807,7 @@ pub(crate) fn stage_managers(
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
     let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
     while let Some(lines) = (&mut pass).apply_in(world) {
-        pass.selected = Some(lines.draw(&ctx.session.shared.random));
+        pass.selected = Some(lines.draw(&ctx.random));
     }
     if pass.result != 0 {
         return Err("native manager restore failed");
@@ -1822,7 +1818,7 @@ pub(crate) fn stage_managers(
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
     let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass) {
-        pass.selected = Some(lines.draw(&cp.session().shared.random));
+        pass.selected = Some(lines.draw(&cp.ctx.random));
     }
     for unit in pass.retirements.into_iter().rev() {
         crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false);

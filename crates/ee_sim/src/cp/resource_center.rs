@@ -550,7 +550,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: u64, version: (u32, 
     use super::{lists, place_capture, Selection};
     use crate::units::{ffi::UnitLookup, player_units::UnitQuery};
     let owner = world.player_by_handle(player).expect("registered player");
-    let recording = owner.ai_session().shared.recording.clone();
+    let recording = owner.ai_session().recording.clone();
     let count = owner.computer().expect("computer player").fields.lists().centers.len();
     for index in 0..count {
         let mut scope = place_capture::placement_in(world, &recording, player, lists::EE_CP_PLCE_CENTER_RESTORE);

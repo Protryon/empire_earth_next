@@ -22,8 +22,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
         player_kind::{Recipient, Stranded},
     };
     let Some((player, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
-    let mut scope =
-        place_capture::event_in(world, &controller.ai_session().shared.recording, player, cpev::UNIT_STRANDED);
+    let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
@@ -87,7 +86,7 @@ pub(super) fn next_drop_site(
 /// units. Keep its order and publish mActive after the last PLCE record.
 pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
     let owner = world.player_by_handle(player).expect("registered player");
-    let recording = &owner.ai_session().shared.recording;
+    let recording = &owner.ai_session().recording;
     let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
     if let Some(note) = scope.as_mut() {
         note.word(u32::from(active));
@@ -1034,7 +1033,7 @@ mod tests {
                 Ok(())
             }
         }
-        let recording = world.player_by_handle(player).unwrap().ai_session().shared.recording.clone();
+        let recording = world.player_by_handle(player).unwrap().ai_session().recording.clone();
         let sink = Sink::default();
         recording.attach(sink.clone(), &[]).unwrap();
         world.units_mut().get_mut(first).unwrap().rts.mUnitID = 42;

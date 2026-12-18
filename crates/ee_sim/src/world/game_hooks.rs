@@ -676,8 +676,9 @@ pub struct GameSession {
 
 impl Default for GameSession {
     fn default() -> Self {
-        let ai = Arc::new(crate::ai::Session::default());
-        Self { shared: ai.shared.clone(), ai }
+        let shared = Arc::new(SharedWorld::default());
+        let ai = Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
+        Self { shared, ai }
     }
 }
 

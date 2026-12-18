@@ -1731,7 +1731,7 @@ pub mod game {
             if matches!(self.links.phase, LinkPhase::Units(0)) {
                 self.computer = crate::cp::player_game::computer_context(world, self.links.player);
                 if let Some(ctx) = &mut self.computer {
-                    ctx.capture = ctx.session.shared.recording.active();
+                    ctx.capture = ctx.session.recording.active();
                 }
             }
             let callback = self.links.advance(world);

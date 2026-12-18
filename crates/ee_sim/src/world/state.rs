@@ -253,10 +253,11 @@ impl World {
         self.standalone_variant = index;
     }
 
-    /// Connect the renderer's existing model table before sharing the session with AI players.
+    /// Install the renderer's model table on the world. AI retains only the output endpoints.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
         let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
-        let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
+        let ai_session =
+            std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
