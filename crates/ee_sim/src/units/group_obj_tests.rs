@@ -51,7 +51,60 @@ struct World {
     body_lists: BTreeMap<PlayerList, Vec<u64>>,
 }
 
+impl Removal {
+    /// The recording fixture owns synthetic references and links outside the arena.
+    fn replay(self, h: &mut World, held: bool) {
+        match self {
+            Self::Notify { group, owner, index, unit } => {
+                h.post_saved_group(&owner, index);
+                h.remove_member(group, RemovalSource::Notified(unit)).expect("explicit member");
+            }
+            Self::Member { removal, selection } => {
+                let RemoveMember { group, unit, active, .. } = removal;
+                if active && !held {
+                    h.reference_unit(unit);
+                }
+                if removal.slot.is_some() {
+                    h.dereference_unit(unit);
+                }
+                let old = h.update_world(|world| {
+                    if removal.erase(world) {
+                        let flags = removal.remaining_flags(world, &*h);
+                        removal.publish_flags(world, flags);
+                    }
+                    removal.previous(&*h)
+                });
+                if active {
+                    if old != 0 {
+                        dereference(h, old as G);
+                    }
+                    if let Some(path) =
+                        h.change_membership(unit, Membership::Remove(raw_of(group))).filter(|&path| path != 0)
+                    {
+                        h.cancel_and_release(path);
+                    }
+                    h.dereference_unit(unit);
+                }
+                if let Some(player) = selection {
+                    if let Some(owner) = h.refresh_outlines(group, SelectionRefresh::Removed { unit, player }) {
+                        h.post_selection(&owner);
+                    }
+                    h.update_world(|world| stamp_membership_change(world, group));
+                }
+            }
+        }
+    }
+}
+
 impl World {
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
+        let id = self.units.get_mut(&unit).map_or(0, |u| {
+            u.active_group = change.link();
+            u.id
+        });
+        self.update_world(|world| change.apply(world, id))
+    }
+
     fn store_path(&self, id: i32, done: bool, path: Vec<[i32; 2]>) -> u64 {
         let record = RequestRecord { r: EePathRequestRecord { id, done, ..Default::default() }, path };
         self.update_world(|world| request::from_record_in(world, record))
@@ -206,8 +259,18 @@ impl GroupHost for World {
     }
     fn add_members(&mut self, target: GroupSource, batch: MemberBatch) {
         let group = target.resolve(self);
-        let members = self.update_world(|world| batch.begin(world, group));
+        let count = if let MemberBatch::Copy { source, .. } = batch {
+            let count = self.inspect(|world, _| len(world, source));
+            clear(self, group);
+            Some(count)
+        } else {
+            None
+        };
+        let members = self.update_world(|world| batch.begin(world, group, count));
         for source in members {
+            if let MemberSource::JoinAfterRelease(unit) = source {
+                self.change_membership(unit, Membership::Join(raw_of(group)));
+            }
             let after = match self.inspect(|world, records| source.prepare(world, records, group)) {
                 Ok(add) => {
                     if add.join {
@@ -281,13 +344,6 @@ impl GroupHost for World {
             add(self, group, extra);
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
-    }
-    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
-        let id = self.units.get_mut(&unit).map_or(0, |u| {
-            u.active_group = change.link();
-            u.id
-        });
-        self.update_world(|world| change.apply(world, id))
     }
     fn request_cluster(
         &mut self,
@@ -2557,4 +2613,35 @@ fn copying_a_group_reads_each_index_after_the_previous_button_notice() {
     assert_eq!(w.inspect(|world, _| units(world, target)), [first, first]);
     assert_eq!(w.log, ["post saved 4", "post saved 4"]);
     assert_eq!((w.refs(first), w.refs(second)), (3, 1));
+}
+
+#[test]
+fn copying_freezes_the_source_count_before_target_release() {
+    let mut w = World::default();
+    let source = new(&mut w, GroupKind::Saved, PLAYER, 1);
+    let target = new(&mut w, GroupKind::Saved, PLAYER, 2);
+    let shared = w.unit(0x10, 1, 7, 1);
+    let late = w.unit(0x20, 2, 8, 2);
+    add(&mut w, source, shared);
+    add(&mut w, target, shared);
+    w.append_on_release = Some((source, late));
+    copy_units(&mut w, target, source);
+    w.inspect(|world, _| {
+        assert_eq!(units(world, source), [shared, late]);
+        assert_eq!(units(world, target), [shared]);
+    });
+    assert_eq!((w.refs(shared), w.refs(late)), (2, 1));
+}
+
+#[test]
+fn fill_after_release_links_even_an_ineligible_member_without_appending() {
+    let mut world = crate::World::new();
+    let active = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let holders = world.units().holders(id);
+    assert!(matches!(MemberSource::JoinAfterRelease(unit).publish_in(&mut world, active), AddedMember::Done));
+    assert!(units(&world, active).is_empty());
+    assert_eq!(world.units().holders(id), holders);
+    assert_eq!(references(&world, active), 2);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, crate::ids::GroupId::from_raw(raw_of(active)));
 }
