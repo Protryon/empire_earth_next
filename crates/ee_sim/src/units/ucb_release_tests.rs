@@ -17,7 +17,7 @@ pub(crate) struct Building {
     quarter: i32,
     disabled: bool,
     turned: bool,
-    power: Option<(u64, u64)>,
+    pub(crate) power: Option<(u64, u64)>,
     healing: Option<(u64, u64)>,
     converting: bool,
     ended: Option<(u64, u64)>,
@@ -34,9 +34,6 @@ impl BuildingActions for Mock {
 
     fn return_to_base(&mut self, unit: u64, cargo: u64) {
         self.building.returned = Some((unit, cargo))
-    }
-    fn regenerate_power(&mut self, class: u64, unit: u64) {
-        self.building.power = Some((class, unit));
     }
     fn update_healing(&mut self, class: u64, unit: u64) -> bool {
         assert!(self.building.power.is_none());
