@@ -1057,8 +1057,6 @@ pub trait UcHost {
     }
 
     /// Complex units use their model position, simple units the centre of the tile at its height.
-    #[cfg(not(test))]
-    fn world_position(&mut self, unit: u64) -> [f32; 3];
     #[cfg(test)]
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         panic!("unexpected position query on {unit}")
@@ -1396,19 +1394,13 @@ pub trait UcHost {
     }
 
     #[cfg(not(test))]
-    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool);
+    fn heal(&mut self, unit: u64, kind: super::uc_anim::Healing);
     #[cfg(test)]
     fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
         assert!(!healed, "unexpected panel check on {unit}");
         self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
 
-    #[cfg(not(test))]
-    fn regeneration_input(
-        &mut self,
-        unit: u64,
-        garrison: bool,
-    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)>;
     #[cfg(test)]
     fn regeneration_input(
         &mut self,
@@ -1419,8 +1411,6 @@ pub trait UcHost {
     }
 
     /// Skip empty slots together, returning one capture before any hit-point update.
-    #[cfg(not(test))]
-    fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)>;
     #[cfg(test)]
     fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
@@ -2136,39 +2126,18 @@ pub(crate) mod game {
                 (tile, special)
             })
         }
-        fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
-            self.records.records(|world| {
-                // Recheck selection after the hit point setter. Reset only
-                // sets an atomic flag and never invokes a UI callback.
-                if healed {
-                    if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
-                        panel.reset_panel();
+        fn heal(&mut self, unit: u64, kind: crate::units::uc_anim::Healing) {
+            use crate::units::uc_anim::{HealingPass, HealingPause};
+            let mut pass = HealingPass::new(kind);
+            while let Some(pause) = self.records.records(|world| pass.advance(world, unit)) {
+                match pause {
+                    HealingPause::Work(call) => {
+                        call.invoke_in(self.records.owner, (unit, 0));
                     }
+                    HealingPause::Record(formula) => pass.calculate(unit, formula),
+                    HealingPause::Refresh(panel) => panel.deliver(),
                 }
-                UnitEdit::RegenerationTimer(timer).apply_in(world, unit);
-            });
-        }
-
-        fn regeneration_input(
-            &mut self,
-            unit: u64,
-            garrison: bool,
-        ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
-            self.records.records(|world| {
-                let step = crate::units::step::UnitStep::for_tick(world, unit);
-                if step.world.in_cinematic() {
-                    return None;
-                }
-                let tick_ms = step.world.unit_clock().map(|p| p.mTickTimeMs);
-                let trace = FormulaTrace::for_session(&step.world.shared);
-                let interval = step.world.data.rules.combat.regeneration_interval;
-                let mut input = step.regeneration(garrison, tick_ms)?;
-                input.interval = interval;
-                Some((input, trace))
-            })
-        }
-        fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-            self.records.records(|world| scan.next_in(world, scan.carrier))
+            }
         }
         fn finish_animation(
             &mut self,
@@ -2202,9 +2171,6 @@ pub(crate) mod game {
             self.records.owner
         }
 
-        fn world_position(&mut self, unit: u64) -> [f32; 3] {
-            self.records.records(|world| crate::units::unit_geom::position_of_in(world, unit))
-        }
         fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
             self.records
                 .records(|world| emit_trail_if_due(world, class, unit))

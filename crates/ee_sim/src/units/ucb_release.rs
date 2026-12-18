@@ -82,6 +82,7 @@ pub trait BuildingActions: UcbRust + TickHost {
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
     /// Returns whether regeneration should run after any healing work.
+    #[cfg(test)]
     fn update_healing(&mut self, class: u64, unit: u64) -> bool;
 }
 
@@ -707,6 +708,9 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     h.advance_camouflage(class, unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
+    #[cfg(not(test))]
+    h.heal(unit, crate::units::uc_anim::Healing::Priest(class));
+    #[cfg(test)]
     if h.update_healing(class, unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
@@ -978,33 +982,6 @@ pub(crate) mod game {
                 false,
             );
             crate::units::atc::cancel_takeoff(self.records.owner, cargo);
-        }
-        fn update_healing(&mut self, class: u64, unit: u64) -> bool {
-            use crate::units::eu_more::UnitRecords;
-            use std::ops::ControlFlow;
-            let query = crate::units::unit_queries::UnitQueries { class, unit };
-            let regenerates =
-                |world: &crate::World| query.resolve(world).stats().is_some_and(|stats| stats.mRegeneration > 0);
-            let work = self.records.records(|world| {
-                if crate::world::ClassView::from_world_handle(world, class)
-                    .is_some_and(|c| c.unit_class().fields.mIsMedic)
-                {
-                    ucp_people::game::heal_search(world, unit);
-                    let goal = query.resolve(world).current_goal();
-                    if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit) {
-                        return ControlFlow::Continue(goal.prepare(crate::units::rust_goal::GoalAction::Work));
-                    }
-                }
-                ControlFlow::Break(regenerates(world))
-            });
-            match work {
-                ControlFlow::Continue(call) => {
-                    call.invoke_in(self.records.owner, (unit, 0));
-                    // Work can replace the priest's stats.
-                    self.map_records(regenerates)
-                }
-                ControlFlow::Break(ready) => ready,
-            }
         }
     }
 

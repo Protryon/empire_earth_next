@@ -548,3 +548,60 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     assert_eq!(reads, 3);
     assert_eq!((input.state, input.frame, input.tick_ms), (2, 8, 30));
 }
+
+#[test]
+fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
+    use crate::ids::StatsHandle;
+    use crate::world::{Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    world.set_standalone_rate(10, 1.);
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mHealingPoints = 3;
+    stats.fields.mRegeneration = 2;
+    stats.fields.mMaxHitPoints = 9;
+    let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+    let mut spawn = |points| {
+        let mut u = Box::new(Unit::new(true));
+        u.unit.mStats = stats;
+        u.unit.mHitPoints = points;
+        world.units_mut().insert(u, true)
+    };
+    let (carrier, unit) = spawn(3);
+    let (first, a) = spawn(4);
+    let (second, b) = spawn(5);
+    world.units_mut().get_mut(carrier).unwrap().complex.mRegenerationTimer = 0;
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(first), Some(first)]);
+    let mut body = HealingPass::new(Healing::Body);
+    assert!(body.advance(&mut world, unit).is_none());
+    assert_eq!(world.units().get(carrier).unwrap().unit.mHitPoints, 5);
+    world.units_mut().get_mut(carrier).unwrap().complex.mRegenerationTimer = -1;
+    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+    let mut pass = HealingPass::new(Healing::Garrison);
+    let mut targets = Vec::new();
+    while let Some(pause) = pass.advance(&mut world, unit) {
+        let formula = match pause {
+            HealingPause::Record(formula) => formula,
+            HealingPause::Refresh(panel) => {
+                panel.deliver();
+                panic!("unselected units require no panel");
+            }
+        };
+        if let HealingFormula::Passenger(target, _) = &formula {
+            targets.push(*target);
+            if *target == a {
+                let slots = &mut world.units_mut().get_mut(carrier).unwrap().complex.mCargo;
+                slots[1] = Some(second);
+                slots.push(Some(first));
+            }
+        }
+        assert_eq!(world.units().get(carrier).unwrap().complex.mRegenerationTimer, -1);
+        pass.calculate(unit, formula);
+    }
+    assert_eq!(targets, [a, b]);
+    assert_eq!(world.units().get(first).unwrap().unit.mHitPoints, 7);
+    assert_eq!(world.units().get(second).unwrap().unit.mHitPoints, 8);
+    assert_eq!(
+        world.units().get(carrier).unwrap().complex.mRegenerationTimer,
+        world.data().rules.combat.regeneration_interval
+    );
+}
