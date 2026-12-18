@@ -1288,11 +1288,11 @@ pub(super) use replant::ReplantOrders;
 /// placement failure after a callback. Replay resumes in the same borrow
 /// as the next record, while live callers finish before leaving the command.
 #[cfg(not(test))]
-enum UnitPass {
+enum UnitPass<R = replant::ReplantPass> {
     Members(unit_walk::Pass),
     Selection(membership::SelectionPass),
     Unload(unload::UnloadPass),
-    Replant(replant::ReplantPass),
+    Replant(R),
 }
 
 #[cfg(not(test))]
@@ -1305,12 +1305,38 @@ enum UnitWork {
 
 #[cfg(not(test))]
 impl UnitPass {
+    /// Only a resolved farm plot opens a production edit. An invalid order
+    /// does nothing; a valid order without a plot still needs the final flush.
+    fn prepare(
+        self,
+        world: &crate::World,
+    ) -> std::ops::ControlFlow<Option<UnitWork>, impl FnOnce(&mut crate::World) -> Option<UnitWork>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let prepared = match self {
+            Self::Members(pass) => UnitPass::Members(pass),
+            Self::Selection(pass) => UnitPass::Selection(pass),
+            Self::Unload(pass) => UnitPass::Unload(pass),
+            Self::Replant(pass) => match pass.advance(world) {
+                Some((orders, Some(plot))) => UnitPass::Replant((orders, plot)),
+                Some((orders, None)) => return Break(Some(UnitWork::Replant(orders, None))),
+                None => return Break(None),
+            },
+        };
+        Continue(move |world: &mut crate::World| match prepared {
+            UnitPass::Members(pass) => pass.advance(world).map(UnitWork::Members),
+            UnitPass::Selection(pass) => pass.advance(world).map(UnitWork::Selection),
+            UnitPass::Unload(pass) => pass.advance(world).map(UnitWork::Unload),
+            UnitPass::Replant((orders, plot)) => {
+                let approved = orders.approve(world, plot);
+                Some(UnitWork::Replant(orders, approved))
+            }
+        })
+    }
+
     fn advance(self, world: &mut crate::World) -> Option<UnitWork> {
-        match self {
-            Self::Members(pass) => pass.advance(world).map(UnitWork::Members),
-            Self::Selection(pass) => pass.advance(world).map(UnitWork::Selection),
-            Self::Unload(pass) => pass.advance(world).map(UnitWork::Unload),
-            Self::Replant(pass) => pass.advance(world).map(|(orders, plot)| UnitWork::Replant(orders, plot)),
+        match self.prepare(world) {
+            std::ops::ControlFlow::Break(result) => result,
+            std::ops::ControlFlow::Continue(edit) => edit(world),
         }
     }
 
@@ -1320,14 +1346,7 @@ impl UnitPass {
 
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut notify: impl FnMut(unit_walk::Feedback)) {
         loop {
-            // Looking up the next plot is read-only. Do not commit pending
-            // outputs until the replant itself or its final flush.
-            let work = match self {
-                Self::Replant(pass) => {
-                    owner.inspect(|world| pass.advance(world)).map(|(orders, plot)| UnitWork::Replant(orders, plot))
-                }
-                pass => owner.update(|world| pass.advance(world)),
-            };
+            let work = owner.prepare_update(|world| self.prepare(world));
             let Some(work) = work else { return };
             let (next, feedback) = work.deliver(owner);
             if let Some(event) = feedback {
