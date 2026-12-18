@@ -156,7 +156,9 @@ fn a_wall_farm_turns_its_pieces() {
 fn remains_rise_to_a_minimum_height() {
     let mut h = Mock { placement: true, ..Default::default() };
     let site = RemainsSite { class: 40, transform: GeTransformation::IDENTITY, tile: [0, 0], size: 1, human: true };
-    spawn_remains(&mut h, 2, site);
+    let (request, mut transform) = site.placement(2);
+    assert!(h.find_placement(&request, &mut transform.m));
+    spawn_placed_remains(&mut h, request, transform);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);
     assert_eq!(h.spawn_points.len(), 1);
