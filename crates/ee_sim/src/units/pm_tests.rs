@@ -39,7 +39,6 @@ struct MockUnit {
 
 #[derive(Default)]
 struct World {
-    mirror: Box<crate::World>,
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
     tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
@@ -328,31 +327,6 @@ impl PmHost for World {
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
-    }
-    fn push_motion(
-        &mut self,
-        obj: u64,
-        limit: crate::units::pm::PushLimit,
-        tick: &EeUnitsPmTick,
-    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        let unit = self.u(obj);
-        let id = unit.rts.mUnitID;
-        let input = crate::units::motion::EeUnitsPushIn {
-            period: tick.collision_period,
-            max_velocity: match limit {
-                PushLimit::Current => unit.cx.mVelocity,
-                PushLimit::Maximum => unit.stats.max_velocity,
-            },
-            tick_seconds: tick.tick_seconds,
-            loc_x: unit.location.x(),
-            loc_y: unit.location.y(),
-            push_x: unit.cx.mPushVelocityX,
-            push_y: unit.cx.mPushVelocityY,
-        };
-        let result = self
-            .mirror
-            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
-        (input, result)
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
@@ -1502,6 +1476,26 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
 }
 
 #[test]
+fn contact_push_reads_the_unit_after_collision_and_moves_once() {
+    let mut host = World::new();
+    let actor = host.add(ident(), 1.);
+    let view = host.view_of(actor);
+    let CollisionResume::Push(limit) = AfterMotion::Resolve.apply(&mut host.ctx(), Kind::Naval, view) else {
+        panic!("naval push")
+    };
+    assert!(matches!(limit, PushLimit::Maximum));
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mPushVelocityX = 2.;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    let tick = EeUnitsPmTick::default();
+    let push = crate::units::step::UnitStep::for_tick(&mut world, handle).push_motion(limit, &tick);
+    assert_eq!(push.0.push_x, 2.);
+    move_unit(&mut host.ctx(), Kind::Naval, view, push);
+    assert_eq!(host.notes.iter().filter(|note| note.0 == 4).count(), 1);
+}
+
+#[test]
 fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -1515,7 +1509,7 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     let mut host = World::new();
     let actor = host.add(ident(), 1.);
     let view = host.view_of(actor);
-    assert!(action.apply(&mut host.ctx(), Kind::Naval, view));
+    assert!(matches!(action.apply(&mut host.ctx(), Kind::Naval, view), CollisionResume::Recheck));
     assert_eq!(host.notes.len(), 1);
     assert_eq!(host.notes[0].0, 3);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
