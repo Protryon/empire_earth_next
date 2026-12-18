@@ -774,35 +774,48 @@ impl LoadingAction {
     /// Stop movement before drawing. A traced draw may change the unit's
     /// stats, so resolve the firing flag once the observer has returned.
     pub(super) fn begin(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, unit: u64) -> Option<Self> {
-        let action = super::step::UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            let load = state_in(world, goal)?;
-            let key = step.key?;
-            let command = i64::from(crate::world::UnitView::from_world_id(world, key)?.command_type());
-            if !Self::waiting(command) {
-                return Self::prepare(
-                    load,
-                    command,
-                    |l| l.boarding_line_in(world, unit),
-                    |container, index| super::rust_goal::replacement_for(world, container, index),
-                )
-                .map(Ok);
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut observed: Option<(_, crate::world::game_hooks::DeliveredDraw)> = None;
+        loop {
+            let action = owner.prepare_update(|world| {
+                if let Some((key, draw)) = observed.take() {
+                    // The observer may have replaced the session or the unit.
+                    // This read must not publish outputs from that callback.
+                    return Break(Self::animation(world, key, draw.resume(world)?).map(Ok));
+                }
+                Continue(|world: &mut crate::World| Self::decide(world, goal, unit))
+            })?;
+            match action {
+                Ok(action) => return Some(action),
+                Err((key, wait)) => observed = Some((key, wait.deliver(owner)?)),
             }
-            let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
-            if matches!(world.units().get(key)?.complex.mAnimation, 7 | 8) {
-                return None;
-            }
-            match world.try_gameplay_draw() {
-                Ok(draw) => Self::animation(world, key, draw).map(Ok),
-                Err(wait) => Some(Err((key, wait))),
-            }
-        })?;
-        match action {
-            Ok(action) => Some(action),
-            Err((key, wait)) => {
-                let draw = wait.finish(owner)?;
-                owner.inspect(|world| Self::animation(world, key, draw))
-            }
+        }
+    }
+
+    fn decide(
+        world: &mut crate::World,
+        goal: u64,
+        unit: u64,
+    ) -> Option<Result<Self, (crate::ids::UnitId, crate::world::game_hooks::PendingDraw)>> {
+        let load = state_in(world, goal)?;
+        let key = world.units().id_of_handle(unit)?;
+        let command = i64::from(crate::world::UnitView::from_world_id(world, key)?.command_type());
+        if !Self::waiting(command) {
+            return Self::prepare(
+                load,
+                command,
+                |l| l.boarding_line_in(world, unit),
+                |container, index| super::rust_goal::replacement_for(world, container, index),
+            )
+            .map(Ok);
+        }
+        let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
+        if matches!(world.units().get(key)?.complex.mAnimation, 7 | 8) {
+            return None;
+        }
+        match world.try_gameplay_draw() {
+            Ok(draw) => Self::animation(world, key, draw).map(Ok),
+            Err(wait) => Some(Err((key, wait))),
         }
     }
 
