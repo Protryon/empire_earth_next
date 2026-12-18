@@ -331,7 +331,12 @@ pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
         }
         h.queue_op(QueueOp::QueueLock, 0);
         for message in messages.drain(..) {
-            owner.command(|sim_world| h.dispatch(message, sim_world));
+            // Hold local sends until the command has released both the world
+            // borrow and the writer guarding it. The server can be waiting for
+            // that writer while dispatching a communications tick.
+            crate::gamecpp::net::before_local_delivery(|| {
+                owner.command(|sim_world| h.dispatch(message, sim_world));
+            });
         }
         h.queue_op(QueueOp::Fpu, 1);
         if h.queue_op(QueueOp::Updating, 0) != 0 && h.queue_op(QueueOp::Quitting, 0) == 0 {

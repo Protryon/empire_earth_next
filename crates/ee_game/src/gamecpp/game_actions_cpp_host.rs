@@ -715,13 +715,13 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_N_PAUSE | EE_SCREENS_GAH_E_PAUSE => {
             if let Some(s) = super::net::global().server {
-                s.pause_game(true).ok();
+                crate::gamecpp::net::pause_game(s, true);
             }
             0
         }
         EE_SCREENS_GAH_N_UNPAUSE | EE_SCREENS_GAH_E_UNPAUSE => {
             if let Some(s) = super::net::global().server {
-                s.pause_game(false).ok();
+                crate::gamecpp::net::pause_game(s, false);
             }
             0
         }

@@ -38,6 +38,7 @@ enum Input {
     Local(Net, PendingMessage, u8, bool),
     Response(ServerId, PendingMessage, u8, bool),
     LagStatus(ServerId, PendingMessage),
+    Pause(ServerId, bool),
 }
 
 fn enqueue(input: Input) -> Result<(), Input> {
@@ -61,6 +62,14 @@ pub(super) fn lag_status(server: ServerId, message: usize) {
     }
 }
 
+/// The server can be delivering a tick under its send lock and waiting for
+/// the UI's world writer. Send pause changes after the UI drops that writer.
+pub(crate) fn pause_game(server: ServerId, pause: bool) {
+    if let Err(input) = enqueue(Input::Pause(server, pause)) {
+        input.deliver().ok();
+    }
+}
+
 impl Input {
     fn deliver(self) -> Result<(), NetError> {
         match self {
@@ -80,6 +89,7 @@ impl Input {
                 }
                 result
             }
+            Self::Pause(server, pause) => server.pause_game(pause),
             Self::LagStatus(server, message) => {
                 server.send_message_to_all(message.0, false);
                 Ok(())

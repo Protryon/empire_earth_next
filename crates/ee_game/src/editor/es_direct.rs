@@ -380,7 +380,7 @@ pub fn server_paused(server: usize) -> bool {
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
     if let Some(s) = net::net(server as *const c_void).server {
-        s.pause_game(true).ok();
+        crate::gamecpp::net::pause_game(s, true);
     }
 }
 
