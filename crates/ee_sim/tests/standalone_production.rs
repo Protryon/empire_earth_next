@@ -605,3 +605,27 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
     assert!(!dest.tech().fields(epoch).mIsAllowed);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
 }
+
+#[test]
+fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
+    let (store, handle) = training_session();
+    let mut host = Game::for_owner(store.as_ref());
+    queue_research(&mut host, handle, 1130, false);
+    start_production(&mut host, handle);
+    let citizen = |world: &mut World| {
+        let class = world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        class.fields.mIsLandBuildingClass = false;
+    };
+    let (roster, bytes) = store.update(|world| {
+        citizen(world);
+        (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
+    });
+    let (mut dest, _) = definitions(&roster);
+    training_ground(&mut dest);
+    citizen(&mut dest);
+    UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    queue_research(&mut host, handle, 1131, false);
+    store.inspect(|world| assert!(UnitArchive::capture(world).is_err()));
+}

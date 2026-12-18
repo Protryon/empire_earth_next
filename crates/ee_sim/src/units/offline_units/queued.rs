@@ -112,6 +112,20 @@ impl QueuedGoals {
         })
     }
 
+    pub(super) fn gather_targets(&self) -> impl Iterator<Item = (SavedUnitId, SavedUnitId)> + '_ {
+        self.queues.iter().flat_map(|(&(owner, _), entries)| {
+            entries
+                .iter()
+                .filter_map(|entry| match entry.body {
+                    Body::Gather(order) => Some(order.links),
+                    _ => None,
+                })
+                .flatten()
+                .flatten()
+                .map(move |target| (owner, target))
+        })
+    }
+
     pub(super) fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
         self.queues.iter().flat_map(|(&(id, _), entries)| {
             entries.iter().filter_map(move |entry| match entry.body {

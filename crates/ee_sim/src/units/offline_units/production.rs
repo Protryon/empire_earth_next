@@ -178,6 +178,16 @@ impl Job {
 }
 
 impl Production {
+    pub(super) fn accepts_producer(&self, category: u32) -> bool {
+        use crate::unit_ids::EEUnitCategory;
+        // A citizen constructing a paid building carries its technology
+        // in mCurrentResearch. Its placement queue is stored separately.
+        category == EEUnitCategory::kUnitCategoryBuilding as u32
+            || (category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+                && self.queue.is_empty()
+                && self.current.as_ref().is_some_and(|job| job.flags & 1 != 0))
+    }
+
     fn jobs(&self) -> impl Iterator<Item = &Job> {
         self.current.iter().chain(self.queue.iter().map(|(job, _)| job))
     }

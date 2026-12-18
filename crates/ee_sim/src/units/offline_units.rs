@@ -651,11 +651,8 @@ impl UnitArchive {
             }
             if let Some(cx) = &row.idle {
                 if let Some(jobs) = &cx.jobs {
-                    if b.class
-                        .as_ref()
-                        .is_none_or(|c| c.category != crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32)
-                    {
-                        return Err("production on a non-building unit");
+                    if b.class.as_ref().is_none_or(|c| !jobs.accepts_producer(c.category)) {
+                        return Err("invalid production owner category");
                     }
                     jobs.collect_locks(b.owner, &mut research_locks)?;
                 }
@@ -748,6 +745,13 @@ impl UnitArchive {
         }
         // An ID lookup is not a holder. Every ghost needs at least one
         // incoming link that the unit archive itself can reconstruct.
+        // Native gather repair can retain a depleted source until the
+        // next order. It owns the same reference as a live resource.
+        for (owner, target) in self.queued.gather_targets() {
+            if !self.rows[&owner].is_ghost() {
+                ghosts.remove(&target);
+            }
+        }
         for target in self.launches.targets() {
             ghosts.remove(&target);
         }
