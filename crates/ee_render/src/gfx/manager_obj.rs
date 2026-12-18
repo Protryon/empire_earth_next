@@ -122,6 +122,7 @@ impl Default for EeGfxEffectArgs<'_> {
 /// current player's goal markers. Effects create and destroy effects while the manager runs them (a step's linked
 /// effects, the markers' lines), so the containers are cells, each borrowed only between effect calls.
 pub struct EeGfxEffectManager {
+    pub(super) models: std::sync::Arc<crate::model_cache::ModelCache>,
     units: &'static obj::EffectOwner,
     session: Arc<EffectResources>,
     store: RefCell<EffectStore>,
@@ -226,7 +227,7 @@ impl ManagerHost for Objects<'_> {
             && fields.mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: EffectKind) -> effect_store::EffectKey {
-        EffectId::new_loaded(self.m.units, kind).map_or(0, EffectId::key)
+        EffectId::new_loaded(self.m.units, self.m.models.clone(), kind).map_or(0, EffectId::key)
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // the manager's own file (the one `file` wraps)
@@ -251,11 +252,15 @@ impl ManagerHost for Objects<'_> {
 impl EffectId {
     /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
     /// one).
-    pub fn new_loaded(units: &'static obj::EffectOwner, kind: EffectKind) -> Option<EffectId> {
+    pub fn new_loaded(
+        units: &'static obj::EffectOwner,
+        models: std::sync::Arc<crate::model_cache::ModelCache>,
+        kind: EffectKind,
+    ) -> Option<EffectId> {
         if !kind.loadable() {
             return None;
         }
-        let e = EffectId::new(units);
+        let e = EffectId::new(units, models);
         e.begin(kind);
         Some(e)
     }
@@ -381,8 +386,13 @@ pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
 
 impl EeGfxEffectManager {
     /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-    pub fn new(units: &'static obj::EffectOwner, session: Arc<EffectResources>) -> EeGfxEffectManager {
+    pub fn new(
+        units: &'static obj::EffectOwner,
+        models: std::sync::Arc<crate::model_cache::ModelCache>,
+        session: Arc<EffectResources>,
+    ) -> EeGfxEffectManager {
         EeGfxEffectManager {
+            models,
             units,
             session,
             store: RefCell::new(EffectStore::new()),
@@ -423,7 +433,7 @@ impl EeGfxEffectManager {
     pub fn free(self, world: &WorldRead) {
         self.clear(world);
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         self.goals.borrow_mut().clear_in(token, self.units, &mworld().goals);
     }
 
@@ -525,7 +535,7 @@ impl EeGfxEffectManager {
         reserved: Option<ee_sim::world::effects::EffectHandle>,
     ) -> (i32, Option<u32>) {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         self.create_in(token, args, reserved.map(|h| h.0))
     }
 
@@ -561,7 +571,7 @@ impl EeGfxEffectManager {
     /// `ClearEffects`: every effect, in handle order, released, removed and unindexed.
     pub fn clear(&self, world: &WorldRead) {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         effect_manager::clear(&mut Store(self), &mut Objects::of(token, self))
     }
 
@@ -569,14 +579,14 @@ impl EeGfxEffectManager {
     /// the first other error.
     pub fn repair(&self, world: &WorldRead) -> i32 {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         effect_manager::repair(&mut Store(self), &mut Objects::of(token, self))
     }
 
     /// `Load`: the handle counter, each effect by kind, the markers, the destruction queue; the first read error.
     pub fn load(&self, world: &WorldRead, file: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         let mut f = File(file);
         effect_manager::load(
             &mut Store(self),
@@ -595,7 +605,7 @@ impl EeGfxEffectManager {
         missing_storms: Vec<super::effect_storm::ArchivedStorm>,
     ) -> i32 {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         let mut f = File(file);
         effect_manager::save(
             &mut Store(self),
@@ -609,7 +619,7 @@ impl EeGfxEffectManager {
     /// then the TEST ONLY captures (EFMU, EFST).
     pub fn update(&self, world: &WorldRead, tick: effect_store::EffectTick) {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         effect_manager::update(self.units, &mut Store(self), &mut Objects::of(token, self), tick);
         self.capture_manager(&session.recording);
         self.capture_states(token);
@@ -639,7 +649,7 @@ impl EeGfxEffectManager {
     /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
     pub fn elevation_changed(&self, world: &WorldRead, left: i64, top: i64, right: i64, bottom: i64) {
         let session = self.session();
-        let token = EffectScope { world, session: &session };
+        let token = EffectScope { models: &self.models, world, session: &session };
         let mut e = self.first();
         while let Some(effect) = e {
             e = self.next(effect);
@@ -740,7 +750,7 @@ pub(crate) fn memory_bytes(f: &EeGfxEffectFile) -> Vec<u8> {
 pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32) -> Option<u32> {
     let m = current()?;
     let resources = m.session();
-    let token = EffectScope { world, session: &resources };
+    let token = EffectScope { models: &m.models, world, session: &resources };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::UnitToPoint,
         graphic_effect: GraphicEffectId::from_handle(resources.graphic_effects.get(index)),

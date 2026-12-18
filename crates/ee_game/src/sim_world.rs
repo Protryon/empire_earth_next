@@ -37,7 +37,7 @@ pub(crate) fn check_capture(
 
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before loading any model definitions.
-    let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
+    let mut world = World::with_models(crate::graphics_owner::media().models.model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -662,12 +662,20 @@ impl WorldCell {
                 Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reserved } => {
-                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    let token = EffectScope {
+                        models: &crate::graphics_owner::media().models,
+                        world: &effect_world(),
+                        session: self.shared.effect_resources(),
+                    };
                     RenderEffects::create(token, &request, reserved);
                 }
                 #[cfg(not(test))]
                 Output::AreaIcon(icon) => {
-                    let token = EffectScope { world: &effect_world(), session: self.shared.effect_resources() };
+                    let token = EffectScope {
+                        models: &crate::graphics_owner::media().models,
+                        world: &effect_world(),
+                        session: self.shared.effect_resources(),
+                    };
                     RenderEffects::create_icon(token, icon);
                 }
                 Output::Contagion(event) => {

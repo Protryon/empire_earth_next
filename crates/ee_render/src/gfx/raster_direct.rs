@@ -56,6 +56,7 @@ pub(crate) fn with_live<R>(_: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
 #[cfg(test)]
 #[derive(Default)]
 pub struct TestTables {
+    models: ModelCache,
     pub(crate) built: BuiltModels,
     pub(crate) textures: crate::renderer::textures::TextureLibrary,
     pub(crate) scene: SceneState,
@@ -78,18 +79,8 @@ impl TestTables {
             scene: &mut self.scene,
             model_store: None,
             media: &mut self.media,
-            models: crate::model_cache::cache(),
+            models: &self.models,
         }
-    }
-}
-
-/// A model's `Reference` (the effects' plane models: effect_obj.rs), on the renderer's tables.
-pub(crate) fn reference(m: EeGfxModel) {
-    match m {
-        EeGfxModel::None => {}
-        // TODO(r4-gfx threads the callers): the session's media, handed down
-        EeGfxModel::Loaded(h) => crate::media::current().models.reference(h),
-        EeGfxModel::Built(_) => with_live(|t| t.reference(m)),
     }
 }
 

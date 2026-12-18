@@ -40,10 +40,17 @@ impl Opacity<'_> {
 
 impl OpacityHost for Opacity<'_> {
     fn model_center(&mut self, unit: UnitId, index: u32) -> Ge3DPoint {
-        ee_render::gfx::effect_reads::model_center(self.unit_model_part(unit, index))
+        ee_render::gfx::effect_reads::model_center(
+            &crate::graphics_owner::media().models,
+            self.unit_model_part(unit, index),
+        )
     }
     fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32 {
-        ee_render::gfx::effect_reads::model_radius(self.unit_model_part(unit, index), frame as usize)
+        ee_render::gfx::effect_reads::model_radius(
+            &crate::graphics_owner::media().models,
+            self.unit_model_part(unit, index),
+            frame as usize,
+        )
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         crate::gamecpp::map::world_terrain().mesh_z(x, y)

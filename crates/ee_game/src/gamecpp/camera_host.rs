@@ -62,7 +62,8 @@ fn resolve_focus_point(focus: Option<Focus>) -> Ge3DPoint {
             let (mut offset, height) = match volumes {
                 Some(v) => (v.center, v.bbox.height),
                 None => {
-                    let info = ee_render::gfx::effect_reads::model_info(model);
+                    let info =
+                        ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, model);
                     (info.center, info.bounding_box(0).unwrap_or_default().height)
                 }
             };

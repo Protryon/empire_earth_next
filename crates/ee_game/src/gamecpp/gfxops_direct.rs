@@ -195,7 +195,8 @@ mod imp {
         world.owner.expect("effect terrain owner").terrain_views.read(world.map).visible_rows().len() as u32
     }
     pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
-        ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count()
+        ee_render::gfx::effect_reads::model_info_in(&crate::graphics_owner::media().models, Gobj(gobj).model(idx))
+            .frame_count()
     }
     pub(crate) fn dx7_screen_info(
         rasterizer: rast::Rast,
