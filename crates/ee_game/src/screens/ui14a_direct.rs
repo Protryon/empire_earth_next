@@ -362,10 +362,6 @@ pub(crate) fn sbt_main_group_reset() {
 
 // ---- the main panel group's (EEUIFMGMainGroup.cpp)
 
-pub(crate) fn mg_unit_in_fanatic_set(unit: usize) -> bool {
-    super::ui_objects::ui()
-        .is_some_and(|ui| ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.read_for(ui.owner))
-}
 pub(crate) fn mg_player_human(player: usize) -> bool {
     super::ui_objects::ui().is_some_and(|ui| r::player_is_human(ui.owner, player))
 }
@@ -483,18 +479,17 @@ pub(crate) fn mf_comms_paused() -> bool {
 }
 /// `(long)the local player's total population`.
 pub(crate) fn mf_population() -> i64 {
-    i64::from(player_refs(es_direct::current_player()).economy(|e| e.total_population(false, false)))
+    player_economy(es_direct::current_player(), |e| i64::from(e.total_population(false, false)))
 }
-fn player_refs(player: usize) -> ee_sim::units::player::EeUnitsPlayerRefs<'static> {
-    ee_sim::units::player::ee_units_player_refs(
-        crate::gamecpp::records::user_interface().owner,
-        player as *const c_void,
-    )
+fn player_economy<R>(player: usize, read: impl FnOnce(ee_sim::units::player_econ::game::EconomyView<'_>) -> R) -> R {
+    crate::gamecpp::records::user_interface().owner.inspect(std::panic::Location::caller(), |world| {
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
+    })
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
 pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 {
     let player = r::unit_player(r::unit_handle_opt(call.o.mComplex));
-    i64::from(player_refs(player).economy(|e| e.queued(improvement as u32, kind as i32)))
+    i64::from(player_economy(player, |e| e.queued(improvement as u32, kind as i32)))
 }
 
 // ---- the button objects (`EEButtonObject`: a view of gamecpp db_media.rs `EeGameButton`)
@@ -748,21 +743,21 @@ pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
 
 // ---- HUD improvement costs and eligibility
 
-fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs<'static>, u32) {
+fn upgrade_owner(unit: i64) -> (usize, u32) {
     let ty = crate::gamecpp::records::with_class(class_of(unit as usize), |rec| rec.fields.mUnitType);
-    (player_refs(r::unit_player(unit as usize)), ty)
+    (r::unit_player(unit as usize), ty)
 }
 pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::UWideString) -> i64 {
-    let (refs, ty) = upgrade_owner(unit);
-    i64::from(refs.economy(|e| e.can_buy(ty, attribute as i32, Some(reason))))
+    let (player, ty) = upgrade_owner(unit);
+    i64::from(player_economy(player, |e| e.can_buy(ty, attribute as i32, Some(reason))))
 }
 pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
-    let (refs, ty) = upgrade_owner(unit);
-    i64::from(refs.economy(|e| e.maxed(ty, attribute as i32)))
+    let (player, ty) = upgrade_owner(unit);
+    i64::from(player_economy(player, |e| e.maxed(ty, attribute as i32)))
 }
 pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
-    let (refs, ty) = upgrade_owner(unit);
-    i64::from(refs.economy(|e| e.level(ty, attribute as i32)))
+    let (player, ty) = upgrade_owner(unit);
+    i64::from(player_economy(player, |e| e.level(ty, attribute as i32)))
 }
 
 // ---- the command buttons' production and calamity reads

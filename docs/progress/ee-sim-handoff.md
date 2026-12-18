@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 268, 2026-12-18. Simulation checkpoint `2a429260ce`. Fetch `origin/rust`
+Round 280, 2026-12-18. Simulation checkpoint `77dad2ec20`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -190,6 +190,10 @@ removed from the count before measuring round 65.
 | 263–264 (`423f5c3698`) | 0 | 0 | 0 | 0 | 0 |
 | 265–266 (`d523d89e6b`) | 0 | 0 | 0 | 0 | 0 |
 | 267–268 (`2a429260ce`) | 0 | 0 | 0 | 0 | 0 |
+| 269–270 (`a5d725645c`) | 0 | 0 | 0 | 0 | 0 |
+| 271–274 (`8610ad295b`) | 0 | 0 | 0 | 0 | 0 |
+| 275–278 (`0fa7f220ba`) | 0 | 0 | 0 | 0 | 0 |
+| 279–280 (`77dad2ec20`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -678,6 +682,11 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 263–264 | 23 | 47 | 70 | 1,127 |
 | 265–266 | 23 | 47 | 70 | 1,127 |
 | 267–268 | 21 | 45 | 66 | 1,125 |
+| 269–270 | 17 | 45 | 62 | 1,117 |
+| 271–274 | 17 | 46 | 63 | 1,113 |
+| 275–276 | 17 | 45 | 62 | 1,107 |
+| 277–278 | 17 | 97 | 114 | 1,115 |
+| 279–280 | 44 | 115 | 159 | 1,104 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -2016,6 +2025,114 @@ Preserve callbacks that replace a map, publish a roster or modify a clock.
 Do not combine the acquisition before detached path work with publication
 after it. They validate different session states.
 
+## Rounds 269–270
+
+The 62 direct sites include 17 inspections, 37 updates and eight prepared
+updates. Units account for 26, tech ten, scenario seven, world six, astar
+five, cp and app three each, and combat and netmsg one each. The expanded
+compiler scan also changed in these families.
+
+| Helper | Round 268 | Round 270 |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 147 | 136 |
+| with_world_unit_in | 22 | 21 |
+| scenario records | 37 | 35 |
+| read_records_in | 48 | 47 |
+| read_goal | 26 | 25 |
+| commit_for on goal mutations | 48 | 52 |
+| selection read_for | 15 | 14 |
+
+Four additional goal mutations combine decisions with their physics edit.
+Count the calls through both families when reviewing goal work. Timer,
+group and concrete store counts stayed flat. These layers overlap.
+
+* Fleeing, landing, blocking, loading and group acknowledgements resolve
+  observed draws against the session in the next World borrow. A retired
+  session cannot apply its result to a replacement. A group still draws
+  before checking the acknowledgement delay, even if no sound will play.
+* Carrier teardown stops for callbacks and reads the live passenger list
+  again. Repair orders retain the target while dropping finished goals.
+  Shot and waypoint updates can finish in the existing edit when no
+  notification can affect their results.
+* The game reads rally eligibility with the player's powers. Capture uses
+  the simulation's area snapshot for modifiers. The obsolete game area
+  effect host and its target query shims were removed.
+* Static helper counts cannot prove that a callback is dispensable.
+  In particular the aircraft's yaw rate comes from before following its
+  carrier, while position and scale must use the pose afterward.
+
+## Rounds 271–274
+
+Direct sites rose by one. Six calls to `draw_phase` replace five prepared
+edits and add one waypoint delivery site. The other sites are 17 reads,
+37 updates and three prepared edits. Use the round 271 scanner or newer
+for both revisions. The separate helper counts overlap with direct calls.
+
+| Helper | Round 270 | Round 274 |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 136 | 123 |
+| with_unit_in | 22 | 21 |
+| scenario records | 35 | 33 |
+| tech edit_in | 17 | 16 |
+| cp.select | 29 | 23 |
+| read_goal | 25 | 22 |
+| class map_records | 40 | 39 |
+| stored read_records | 11 | 10 |
+| goal commit_for | 52 | 50 |
+| unit records | 63 | 60 |
+| group inspect | 20 | 18 |
+| group update_world | 45 | 41 |
+| selection read_for | 14 | 13 |
+
+Group removal can unlink and release a member in one edit. The final
+release and notices can run other gameplay, so the next slot is resolved
+afterwards. Unit conversion keeps its original roster while scanning
+later hotkey groups. AI housing retains its original search radius through
+a morale recount. Combat resolves firing positions after reach callbacks.
+Contagion admission uses the same borrowed implementation in fixtures and
+production. Capture boundaries still separate contact, path and hit work.
+
+## Rounds 275–278
+
+Trigger evaluation and scheduled rounds share a continuation. Aircraft
+movement, cargo, copies, sight, storage, path results and adaptation share
+edits up to the next callback. A quiet bounded search resets as its result
+is collected. Read its budget before that point.
+
+The [compiler trial](ee-sim-ownership-pivot.md) removed the owner-based
+unit step entry. Compare the two committed trees with the same scanner.
+The write column includes update, prepare_update and draw_phase.
+
+| Static sites | Before trial | After trial |
+| --- | ---: | ---: |
+| UnitStep::for_owner | 115 | 0 |
+| Direct update | 36 | 83 |
+| Prepared edit | 3 | 4 |
+| Draw phase | 6 | 10 |
+| Lifecycle driver | 0 | 7 |
+| Class map_records | 39 | 37 |
+| Complex write_record | 2 | 4 |
+| CP notify | 38 | 39 |
+| Goal commit_for | 50 | 53 |
+| Group update_world | 41 | 42 |
+| Unit and class lookup (excluding imports) | 20 | 19 |
+| Unit lookup (excluding imports) | 19 | 18 |
+| World unit lookup | 21 | 19 |
+| Record commit_in | 24 | 27 |
+| Target inspect_target_for | 43 | 40 |
+| Unit records | 60 | 65 |
+
+## Rounds 279–280
+
+See the [ten-lane trial](ee-sim-ownership-pivot.md#ten-parallel-trials-rounds-279280)
+for the per-family table. The targeted helper count fell from 256 to 126.
+Direct edits and reads increased from 114 to 159. Of these, 101 are updates,
+four prepared edits, ten draw phases and 44 inspections. The remaining
+largest targeted families are utility reads (39), class reads (30) and
+scenario reads (23). Preserve reachability progress even if the runner
+buffers outputs until the end of a tick. Include the portable next save at
+1,900 seconds when changing group orders.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2076,6 +2193,50 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 275–280 evidence.** The first unit step trial at `5852c3fccb`
+passed the ordinary gate but stalled on the portable next save at 1,900 s.
+After `0fa7f220ba` all eight initial saves and restarts at communications
+batch 16 through 19 passed. Both checks also passed on the integrated
+`77dad2ec20` tree, along with 5,772 simulation tests (one ignored), the
+114-tick Learning replay, Windows x64 cross-target Clippy, Linux release
+build, scanner tests and unsafe ratchet. Native Windows was unavailable.
+The 2,100-second save matched for all 686 remaining ticks. The continuous
+3,086-tick communications trace matched the pre-trial run byte for byte.
+The Linux gate passed 10,182 tests with eight ignored, including the
+three 4,096-tick standalone comparisons. The seven seed-2 captures
+(units, scenario, groups, effects, oracle, calamity and missile) matched
+343 C++ digests and 211 additional round 159 records. The live tour,
+two-AI game and LAN passed. The host finished at physics tick 2,745 and
+the joiner at 2,747.
+
+**Rounds 271–274 evidence.** At `8610ad295b` the Linux workspace gate
+passed 10,146 tests with eight ignored, including separate 4,096-tick
+standalone server, scenario and physics checks. The simulation run passed
+5,736 with one ignored. The scanner tests, unsafe ratchet, Linux release
+build and Windows x64 cross-target Clippy passed. Native Windows was
+unavailable. All eight portable saves passed the initial check and batch
+16 restart through batch 19. Learning #0 matched 114 communications ticks.
+The 2,100-second save matched the remaining 686 ticks. Seven seed-2
+profiles (units, scenario, oracle, effects, groups, calamity and missile)
+matched 343 C++ digests and 211 round 159 records. The live tour, two-AI
+game and LAN passed. Both LAN peers finished at physics tick 2,754.
+
+**Rounds 269–270 evidence.** At `a5d725645c`, 5,712 simulation tests
+passed with one ignored. All eight saves passed the initial portable check
+and the batch 16 restart through batch 19. Windows x64 cross-target
+Clippy and the unsafe ratchet passed. No native Windows execution.
+The Linux workspace gate passed 10,122 tests with eight ignored, both
+standalone fixtures, Clippy and formatting. The 2,100-second save matched
+the remaining 686 communications ticks. Units and oracle passed again
+with 196 matching C++ digests and 25 matching round 159 records.
+
+The preceding build `a0bd1ff14e` differs only in the packaging of the
+naval resource, type and range arguments. It passed the three-way
+Learning #0 replay for 114 communications ticks, the live tour, the
+two-AI game and lobby LAN. Seven seed-2 profiles (units, scenario, oracle,
+effects, groups, calamity and missile) matched 343 C++ digests and 211
+records from round 159 without C++ references.
 
 **Rounds 267–268 evidence.** Linux simulation tests passed 5,698 with
 one ignored. All eight saves passed both the initial portable checks and

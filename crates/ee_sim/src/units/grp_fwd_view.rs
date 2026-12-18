@@ -83,15 +83,42 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn goal_clone(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.0, goal)
     }
-    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
-        use super::step::{StepUnit, UnitStep};
+}
+
+/// A construction order names the original building by saved id, while
+/// farmer orders already carry the complex unit's live id.
+pub(super) enum FarmSearch {
+    Site(u32),
+    Granary { building: u32, first: u32 },
+}
+
+impl FarmSearch {
+    pub(super) fn collect(self, world: &mut crate::World, out: &mut Vec<u32>) -> super::gather_world::FarmNotes {
+        use super::host::EE_UNIT_ID_NONE;
+        out.clear();
         let mut notes = super::gather_world::FarmNotes::default();
-        UnitStep::for_owner(self.0, StepUnit::Live(unit), |step| {
-            super::uh_body::collect_farm_ids(step.handle, out, |ring| {
-                let farm = notes.free_farm(step.world, step.handle, ring);
-                (farm != 0).then(|| step.world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
-            });
+        let (site, worker) = match self {
+            Self::Site(unit) => (unit, None),
+            Self::Granary { building, first } => {
+                let key = super::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(building));
+                let complex = (building != EE_UNIT_ID_NONE)
+                    .then(|| key.resolve(world))
+                    .flatten()
+                    .and_then(|(id, _)| crate::world::UnitView::from_world_id(world, id))
+                    .and_then(|u| u.complex_unit_in(world))
+                    .map_or(EE_UNIT_ID_NONE, |c| c.id());
+                (complex, Some(first))
+            }
+        };
+        let handle = UnitLookup::Live.resolve_in(world, site) as u64;
+        super::uh_body::collect_farm_ids(handle, out, |ring| {
+            let farm = notes.free_farm(world, handle, ring);
+            (farm != 0).then(|| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
         });
-        notes.publish();
+        if let Some(worker) = worker.filter(|_| !out.is_empty()) {
+            let at = world.unit_record(worker).map_or((0, 0), |u| (u.tile_x, u.tile_y));
+            super::uh_body::sort_farms(world, out, at.0, at.1, false);
+        }
+        notes
     }
 }

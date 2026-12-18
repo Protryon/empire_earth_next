@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(dead_code))]
 
+use super::player::PlayerQuery;
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
@@ -245,8 +246,11 @@ impl super::player::PlayerQuery for SightPublication {
 /// Retain the publishing game for the whole change, including changes to
 /// allies' visibility. No player reference crosses the callbacks.
 fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(&mut OwnedGame<'_>)) {
-    let publication = super::player::refs_of(owner, player)
-        .map_or_else(|| crate::world::view::WorldPublication::for_player(None), |refs| refs.read(SightPublication));
+    let publication = if player == 0 {
+        crate::world::view::WorldPublication::for_player(None)
+    } else {
+        owner.inspect(|world| SightPublication.read(world, player))
+    };
     let token = publication.read_for(owner);
     f(&mut OwnedGame { owner, token: &token });
 }
@@ -391,9 +395,9 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
 
 impl crate::app::map::SightMap for Nearby<'_, '_> {
     fn next_water(&mut self, scan: &mut crate::app::map::SightScan) -> Option<(u64, [i32; 2])> {
-        let player = super::player::refs_of(self.game.owner, self.player)
-            .unwrap_or_else(|| super::player::ee_units_player_refs(self.game.owner, std::ptr::null()));
-        player.read(WaterSearch { scan, source: &mut self.source, view: self.game.token.view() })
+        self.game.owner.inspect(|world| {
+            WaterSearch { scan, source: &mut self.source, view: self.game.token.view() }.read(world, self.player)
+        })
     }
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool) {
         player_change(self.game, self.player, tile, at, shared, add);

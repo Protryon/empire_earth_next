@@ -49,6 +49,7 @@ enum Trace {
     Crusader,
     SunkTopZ,
     Member,
+    GateNear,
     Launch,
     QueuedGoal,
     MineDepleted,
@@ -130,6 +131,11 @@ impl Mock {
 }
 
 impl TriggerRecords for Mock {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool {
+        let key = (Trace::GateNear, source.unit, source.class, i64::from(passers));
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() != 0
+    }
     fn landing(&mut self, source: &Condition, _animal: bool) -> Option<Landing> {
         assert_eq!((source.class, source.unit), (CLASS, UNIT));
         self.landing
@@ -164,7 +170,7 @@ impl TriggerRecords for Mock {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::GoalClock(_) => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate(_) | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
@@ -250,7 +256,7 @@ impl TriggerRecords for Mock {
     }
 
     /// Citizens ask only for a match. The base path needs goal flags as well.
-    fn active(&mut self, unit: u64, flags: bool) -> TriggerState {
+    fn active(&mut self, unit: u64, _event: u32, flags: bool) -> TriggerState {
         let goal = if flags {
             self.goal_info(unit, false)
         } else {
@@ -828,9 +834,13 @@ fn the_gate_and_the_mine() {
     assert_eq!(answer(&mut m, TRIGGER_LOCKED), 1);
     assert_eq!(answer(&mut m, TRIGGER_NOT_LOCKED), 0);
     assert_eq!(m.reads, 4, "each gate check reads its class and state together");
-    m.set(Trace::Member, UNIT, CLASS, Member::PasserNear as i64, 1);
+    m.set(Trace::GateNear, UNIT, CLASS, 1, 1);
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_OPENING_RANGE), 1);
     assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_NOT_IN_OPENING_RANGE), 0);
+    assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE), 0);
+    assert_eq!(m.reads, 8, "each proximity check uses the same trigger assessment");
+    assert!(!m.asked(Trace::Member));
     let mut m = with(category(EE_CLASS_KIND_MINING_BUILDING, 0));
     assert_eq!(answer(&mut m, TRIGGER_RESOURCE_DEPLETED), 0);
     m.set(Trace::MineDepleted, UNIT, 0, 0, 1);
@@ -992,13 +1002,13 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
     world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
-    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
+    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
     assert!(idle.goal.is_none() && idle.evaluation.is_none());
     assert_eq!(idle.last_attacker, attacker);
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
-    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
+    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate(0));
     assert!(ready.evaluation.is_some());
     assert_eq!(ready.goal.unwrap().kind, GOAL_ATTACK_UNIT);
     assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());

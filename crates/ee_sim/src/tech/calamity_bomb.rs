@@ -116,66 +116,56 @@ impl Callback {
     }
 }
 
-pub(super) fn restore(
-    owner: &dyn GameWorld,
-    target: u64,
-    mut end: RetiringEffect,
-    recording: &crate::app::capture::Recording,
-) {
-    enum Stage {
-        Enable,
-        Restore,
-        Resume(wonders::Pending),
-    }
-    enum Pause {
-        Action(u64, u64),
-        Wonder(wonders::Pause),
-    }
-    impl Stage {
-        fn advance(self, world: &mut crate::World, target: u64) -> Option<Pause> {
-            let pending = match self {
-                Stage::Enable => {
-                    let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
-                    world.units().get(key)?;
-                    UnitStep::retained(world, key).enable(0);
-                    let part = rec::unit_in(world, target)?;
-                    let class = rec::unit_class_handle_in(world, target);
-                    let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
-                    return Some(Pause::Action(class, unit));
-                }
-                Stage::Restore => wonders::Pending::restored(world, target)?,
-                Stage::Resume(pending) => pending,
-            };
-            pending.advance(world).map(Pause::Wonder)
-        }
-    }
-    let mut stage = Stage::Enable;
-    loop {
-        let pause = UnitStep::for_owner(owner, target, |step| {
-            let world = step.world;
-            let pause = stage.advance(world, target);
-            // If restoring the wonder queued a notification, it must run
-            // before capture or destruction. Only queue the visual here.
-            if pause.is_none() && !world.has_outputs() && !recording.active() {
-                end.advance(world);
+pub(super) enum Restore {
+    Enable,
+    Wonder,
+    Resume(wonders::Pending),
+}
+pub(super) enum RestorePause {
+    Action(u64, u64),
+    Wonder(wonders::Pause),
+}
+impl Restore {
+    pub(super) fn advance(self, world: &mut crate::World, target: u64) -> Option<RestorePause> {
+        let pending = match self {
+            Restore::Enable => {
+                let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
+                world.units().get(key)?;
+                UnitStep::retained(world, key).enable(0);
+                let part = rec::unit_in(world, target)?;
+                let class = rec::unit_class_handle_in(world, target);
+                let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
+                return Some(RestorePause::Action(class, unit));
             }
-            pause
-        });
-        stage = match pause {
-            None => {
-                end.finish(owner, recording.active());
-                return;
-            }
-            Some(Pause::Action(class, unit)) => {
+            Restore::Wonder => wonders::Pending::restored(world, target)?,
+            Restore::Resume(pending) => pending,
+        };
+        pending.advance(world).map(RestorePause::Wonder)
+    }
+}
+
+impl RestorePause {
+    pub(super) fn resume(self, owner: &dyn GameWorld) -> Restore {
+        match self {
+            Self::Action(class, unit) => {
                 #[cfg(not(test))]
                 uck_kinds::game::action_changed_in(owner, class, unit);
                 #[cfg(test)]
-                let _ = (class, unit);
-                Stage::Restore
+                let _ = (owner, class, unit);
+                Restore::Wonder
             }
-            Some(Pause::Wonder(call)) => Stage::Resume(call.resume(owner)),
-        };
+            Self::Wonder(call) => Restore::Resume(call.resume(owner)),
+        }
     }
+}
+
+pub(super) fn restore(
+    owner: &dyn GameWorld,
+    target: u64,
+    end: RetiringEffect,
+    recording: &crate::app::capture::Recording,
+) {
+    end.finish_after(owner, || recording.active(), Some((target, Restore::Enable)));
 }
 
 #[cfg(test)]

@@ -151,7 +151,38 @@ impl Default for SharedWorld {
 #[must_use]
 pub(crate) struct PendingDraw(std::sync::Weak<SharedWorld>);
 
+/// A gameplay step either finishes or saves the inputs needed after a draw.
+/// Read-only probes leave previously queued outputs for the next edit.
+pub(crate) enum DrawStep<T, S> {
+    Done(T),
+    Read(T),
+    Wait(S, PendingDraw),
+    Probe(S, PendingDraw),
+}
+
+/// A draw whose observer has run. Validate it against the World used for
+/// the next decision so replacement cannot occur between check and use.
+#[must_use]
+struct DeliveredDraw {
+    source: PendingDraw,
+    value: f32,
+}
+
+impl DeliveredDraw {
+    fn resume(self, world: &crate::World) -> Option<f32> {
+        std::ptr::eq(self.source.0.as_ptr(), world.shared.as_ref()).then_some(self.value)
+    }
+}
+
 impl PendingDraw {
+    /// Use when the next phase already needs a World borrow.
+    #[track_caller]
+    fn deliver(self, owner: &dyn GameWorld) -> Option<DeliveredDraw> {
+        let session = self.0.upgrade()?;
+        let (value, _) = owner.commit_draw(&session)?;
+        Some(DeliveredDraw { source: self, value })
+    }
+
     /// Stop the continuation if an earlier callback or the draw observer
     /// installed a different world, even if it reused the original unit IDs.
     #[track_caller]
@@ -479,6 +510,61 @@ impl dyn GameWorld + '_ {
     #[track_caller]
     pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         self.edit_phase(|world| (f(world), true))
+    }
+
+    /// Drive a decision that can pause for random draws. When no earlier
+    /// outputs must run, commit the observed draw in the current borrow.
+    /// Hold the session only until the notice has been delivered outside
+    /// the edit. Validate its identity in the next borrow before resuming.
+    #[track_caller]
+    pub(crate) fn draw_phase<T: Default, S>(
+        &self,
+        mut advance: impl FnMut(&mut crate::World, Option<(S, f32)>) -> DrawStep<T, S>,
+    ) -> T {
+        use std::ops::ControlFlow::{Break, Continue};
+        use DrawStep::{Done, Probe, Read, Wait};
+        let mut resumed: Option<(S, DeliveredDraw)> = None;
+        loop {
+            let source = std::cell::OnceCell::new();
+            let result = self.edit_phase(|world| {
+                let input = match resumed.take() {
+                    None => None,
+                    Some((state, draw)) => match draw.resume(world) {
+                        None => return (Break(T::default()), false),
+                        Some(value) => Some((state, value)),
+                    },
+                };
+                let (state, wait, publish) = match advance(world, input) {
+                    Done(result) => return (Break(result), true),
+                    Read(result) => return (Break(result), false),
+                    Wait(state, wait) => (state, wait, true),
+                    Probe(state, wait) => (state, wait, false),
+                };
+                let draw = if publish && world.has_outputs() {
+                    // An earlier output can reseed or replace the session.
+                    None
+                } else {
+                    let session = source.get_or_init(|| world.shared.clone());
+                    if !std::ptr::eq(wait.0.as_ptr(), session.as_ref()) {
+                        return (Break(T::default()), publish);
+                    }
+                    Some(session.random.begin_draw())
+                };
+                (Continue((state, wait, draw)), publish)
+            });
+            let (state, wait, draw) = match result {
+                Break(result) => return result,
+                Continue(next) => next,
+            };
+            let delivered = if let Some((value, notice)) = draw {
+                notice.deliver();
+                DeliveredDraw { source: wait, value }
+            } else {
+                let Some(draw) = wait.deliver(self) else { return T::default() };
+                draw
+            };
+            resumed = Some((state, delivered));
+        }
     }
 
     /// Prepare from live records and apply the resulting edit without releasing
@@ -945,6 +1031,48 @@ fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
     assert_eq!(store.inspect(|world| world.shared.random.seed()), expected.seed());
     expected.generate();
     assert_eq!(first.random.seed(), expected.seed());
+}
+
+#[test]
+fn traced_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Counted {
+        owner: TestOwner,
+        edits: AtomicUsize,
+    }
+    impl GameWorld for Counted {
+        fn write(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.edits.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, edit);
+        }
+    }
+    let world = crate::World::new();
+    let stream = world.shared.random.clone();
+    let owner = Arc::new(Counted { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
+    let observer = owner.clone();
+    stream.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        assert_eq!(observer.edits.load(Ordering::Relaxed), 1);
+        observer.owner.0.try_lock().unwrap().restore_gameplay_seed(73);
+    })));
+    let result = (owner.as_ref() as &dyn GameWorld).draw_phase(|world, resumed| match resumed {
+        None => DrawStep::Wait((), world.try_gameplay_draw().expect_err("traced draw")),
+        Some(((), value)) => DrawStep::Done(Some((value, world.gameplay_seed()))),
+    });
+    assert_eq!(result, Some((ee_base::random::RandomStream::default().generate(), 73)));
+    assert_eq!(owner.edits.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn delivered_draw_cannot_resume_after_replacement_even_if_the_old_session_survives() {
+    let store = WorldStore::default();
+    let original = store.shared();
+    let wait = store.inspect(crate::World::defer_gameplay_draw);
+    let delivered = wait.deliver(&store).unwrap();
+    let seed = original.random.seed();
+    store.update(|world| *world = crate::World::new());
+    assert_eq!(store.inspect(|world| delivered.resume(world)), None);
+    assert_ne!(seed, store.inspect(crate::World::gameplay_seed));
 }
 
 #[test]

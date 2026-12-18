@@ -431,6 +431,7 @@ pub(super) struct BindingEntry<'a> {
 
 pub(super) enum BindingInput<'a> {
     Open,
+    InstalledOrderMap(&'a mut Option<u64>),
     Call,
     Reflex(&'a mut [bool; 4]),
     Events(&'a mut [UnitsEvent; MAX_EVENTS]),
@@ -445,6 +446,10 @@ impl PlayerMutation for BindingEntry<'_> {
         let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
         let n = match self.input {
             BindingInput::Open => return (key, 0),
+            BindingInput::InstalledOrderMap(out) => {
+                *out = crate::units::rec::MapSource::Order.select(w).map(|map| map.as_handle());
+                return (key, 0);
+            }
             BindingInput::Call => 0,
             BindingInput::Reflex(out) => {
                 *out = [state.reflex_naval_flee, state.reflex_danger, state.reflex_militia, state.reflex_held];
@@ -1432,6 +1437,25 @@ mod tests {
         assert!(!player.units_in(&world).unwrap().held.contains(&42));
         assert_eq!(selection.next_in(&mut world, resolve), None);
         assert!(player.units_in(&world).unwrap().held.contains(&42));
+    }
+
+    #[test]
+    fn opening_installed_order_map_tracks_the_current_grid_without_marking_usage() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let mut map = Some(0);
+        let (key, _) = BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
+        assert_eq!(map, None);
+        world.set_standalone_rate(1, 1.);
+        for _ in 0..2 {
+            let handle = world.install_map(Box::new(crate::world::Map::new(1.)));
+            let (same, n) =
+                BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
+            assert_eq!((same, n), (key, 0));
+            assert_eq!(map, Some(handle));
+            assert!(!player.units_in(&world).unwrap().used);
+        }
     }
 
     #[test]

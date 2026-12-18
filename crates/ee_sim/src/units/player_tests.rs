@@ -610,9 +610,12 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
         assert!(p.can_afford(node.to_raw(), 9, 1));
         p.pay(node.to_raw(), 9, 0.5);
         assert!(!p.can_afford_single(node.to_raw(), 9, 1));
+        // A failed reservation rechecks the current stock and statistic
+        // inside the edit, without debiting either or opening a nested read.
+        assert!(!p.try_pay(node.to_raw(), 9));
     });
     assert_eq!(owner.reads.into_inner(), 2);
-    assert_eq!(owner.writes.into_inner(), 1);
+    assert_eq!(owner.writes.into_inner(), 2);
     let world = owner.world.into_inner().unwrap();
     let p = world.player_by_handle(player).unwrap();
     assert_eq!(p.saved.mResourceCaps[2], 25);

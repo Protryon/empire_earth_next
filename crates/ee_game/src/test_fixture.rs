@@ -51,7 +51,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::astar::cm_unit::can_get_to_unit(owner, c.h, i[0] as i32, i[1] as i32))
+            owner.update(std::panic::Location::caller(), |world| {
+                i64::from(ee_sim::astar::cm_unit::can_get_to_unit(world, c.h, i[0] as i32, i[1] as i32))
+            })
         }
         Op::FxMessageType => {
             if c.h == 0 {

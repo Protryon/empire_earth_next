@@ -425,8 +425,6 @@ pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
 pub(crate) mod area_effect_ffi;
-pub(crate) mod area_effect_host;
-pub(crate) mod area_effect_obj;
 #[cfg(test)]
 mod area_effect_store;
 pub(crate) mod civ_capture;

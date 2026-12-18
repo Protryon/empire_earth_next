@@ -185,7 +185,7 @@ fn group_key(group: u64) -> go::G {
 }
 
 pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Option<super::goal_obj::GoalCall> {
-    let (goal, unload) = plan.advance(world)?;
+    let (goal, unload) = plan.prepare(world, world.has_outputs(), crate::astar::cm_unit::can_get_to_in)?;
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..Default::default() }.apply_in(world);
     }
@@ -319,25 +319,7 @@ impl AgHost for AgGame<'_> {
         walk: &mut ag::FilterWalk,
         groups: &mut ag::SplitGroups,
     ) -> Option<(u64, ag::Departure)> {
-        let mut host = GameGroups::for_owner(self.owner);
-        let (unit, call, removal) = host.update_world(|world| {
-            let (unit, call) = walk.next(world, groups)?;
-            if matches!(call, ag::Departure::HoldAttacker) {
-                super::step::UnitStep::for_tick(world, unit).retain();
-            }
-            let removal = if matches!(call, ag::Departure::CheckRange { .. }) {
-                None
-            } else {
-                go::RemoveMember::hold_active(world, group_key(walk.group), unit)
-            };
-            Some((unit, call, removal))
-        })?;
-        if let Some(removal) = removal {
-            removal.finish(&mut host);
-        } else if !matches!(call, ag::Departure::CheckRange { .. }) {
-            self.remove(walk.group, unit);
-        }
-        Some((unit, call))
+        go::next_departure(&mut GameGroups::for_owner(self.owner), walk, groups)
     }
     fn remove(&mut self, g: u64, u: u64) {
         go::remove_unit(&mut GameGroups::for_owner(self.owner), group_key(g), u)
@@ -454,15 +436,22 @@ impl AgHost for AgGame<'_> {
     fn set_special_attack(&mut self, u: u64, v: bool) {
         EditTarget::Direct(u).edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::SpecialAttack(v));
     }
-    fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> ag::FormationPlace {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let place = ag::FormationPlace::read(step.world, unit, group, index);
-            UnitEdit::Formation { slot: place.slot, rank }.apply_in(step.world, unit);
-            place
+    fn place_member(
+        &mut self,
+        slot: ag::Slot,
+        group: &EeUnitsAgGroup,
+        (index, rank): (u32, i32),
+    ) -> (ag::FormationPlace, Option<u64>) {
+        GameGroups::for_owner(self.owner).update_world(|world| {
+            let place = ag::FormationPlace::read(world, slot.unit, group, index);
+            UnitEdit::Formation { slot: place.slot, rank }.apply_in(world, slot.unit);
+            let goal = place.location(slot).map(|l| {
+                crate::units::goal_obj::GoalSeed::Location(l.into())
+                    .insert_in(world, l.b1c)
+                    .expect("a location needs no targets")
+            });
+            (place, goal)
         })
-    }
-    fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
-        crate::astar::cm_unit::can_get_to_unit(self.owner, u, x, y)
     }
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
@@ -499,19 +488,7 @@ impl AgHost for AgGame<'_> {
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
         // `EEUGRust::NewLocation(&point, b1c, forced, face, yaw, auto_waypoint, group_state)` (goal_calls.rs)
-        crate::units::goal_calls::goal_new_location_in(
-            self.owner,
-            l.b1c,
-            crate::units::location::EeUnitsLocationGoal {
-                location: l.point,
-                yaw: l.yaw,
-                forced_move: l.forced,
-                should_face: l.face,
-                auto_waypoint: l.auto_waypoint,
-                group_path_state: l.group_state,
-                group_movement: false,
-            },
-        )
+        crate::units::goal_calls::goal_new_location_in(self.owner, l.b1c, l.into())
     }
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64 {
         crate::units::goal_calls::unload_in(self.owner, true, u, [x, y])
@@ -718,4 +695,18 @@ pub(crate) fn queue_goal(owner: &dyn GameWorld, unit: u64, goal: u64, item: i32)
         super::unit_queries::UnitQueries { unit, class: 0 },
         goals::QueueEntry { index: item as usize, goal },
     );
+}
+
+impl From<NewLocation> for crate::units::location::EeUnitsLocationGoal {
+    fn from(l: NewLocation) -> Self {
+        crate::units::location::EeUnitsLocationGoal {
+            location: l.point,
+            yaw: l.yaw,
+            forced_move: l.forced,
+            should_face: l.face,
+            auto_waypoint: l.auto_waypoint,
+            group_path_state: l.group_state,
+            group_movement: false,
+        }
+    }
 }

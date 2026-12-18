@@ -82,6 +82,44 @@ fn queue_keeps_flags_and_duplicates_across_nested_repairs() {
 }
 
 #[test]
+fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
+    use crate::units::{
+        gather::GOAL_GATHER,
+        goals::EeUnitsGoalQueue,
+        rust_goal::{Held, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
+        unload,
+    };
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let patrol = world.goals_mut().alloc(GOAL_PATROL, false, 0).to_raw();
+    let unload = world.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0).to_raw();
+    let gather = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+    let order = unload::Unload { transport: Held::Saved(11), destination: (7, 4), ..unload::EMPTY };
+    world.goals_mut().set_kind_state(unload, GoalKind::Unload(order));
+    let mut ship = Box::new(Unit::new(true));
+    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+        goals: vec![patrol, unload, gather],
+        ..Default::default()
+    }));
+    let (key, unit) = world.units_mut().insert(ship, true);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.unit_ids.register(11, unit as usize);
+    let holders = world.units().holders(key).unwrap();
+    let mut walk = GoalRepairs::new(OLD, RepairPhase::Classless);
+    assert!(matches!((&mut walk, Returned::Start).apply(&mut world,unit), GoalWork::Repair(g,_) if g==gather));
+    assert_eq!((walk.index, walk.failed, walk.status), (2, true, 0));
+    let Some(GoalKind::Unload(order)) = world.goals().kind_state(unload) else { panic!("unload lost") };
+    assert_eq!((order.transport, order.first, order.unload), (Held::Object(unit), (7, 4), (7, 4)));
+    assert_eq!(world.units().holders(key), Some(holders + 1));
+    world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
+    let next = (&mut walk, Returned::Goal { goal: gather, status: 0 }).apply(&mut world, unit);
+    assert!(matches!(next, GoalWork::Clear(0)));
+    assert_eq!(world.units().holders(key), Some(holders + 1));
+}
+
+#[test]
 fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
     use crate::units::goals::EeUnitsGoalQueue;
     use crate::world::GoalKind;

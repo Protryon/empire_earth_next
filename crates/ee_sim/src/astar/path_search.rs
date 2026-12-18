@@ -92,14 +92,6 @@ impl EeAStarPathGoalRec {
 
 /// World data used by tile searches. The machine owns its view until its map changes.
 pub trait TileWorld: SearchSession {
-    fn map_info(&self) -> (u64, i32);
-    fn map_size(&self, map: u64) -> i32 {
-        if map == 0 {
-            0
-        } else {
-            self.map_info().1
-        }
-    }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
     fn release_goal_unit(&mut self, unit: u64);
@@ -1232,7 +1224,25 @@ fn fresh_bounded(map: u64) -> PathSearch {
     search
 }
 
-fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
+#[derive(Clone, Copy)]
+enum BoundedMap {
+    Free,
+    Active,
+    Explicit(u64),
+}
+
+impl BoundedMap {
+    fn resolve(self, world: &crate::World) -> Option<u64> {
+        match self {
+            Self::Free => None,
+            Self::Active => Some(world.map().map_or(0, |m| m.as_handle())),
+            Self::Explicit(map) => Some(map),
+        }
+    }
+}
+
+/// Return the machine and the map selected before any cleanup callbacks.
+fn prepare(world: &mut dyn TileWorld, selection: BoundedMap) -> (u64, u64) {
     // Reuse or allocate under a single borrow. When replacing a machine,
     // keep its old slot visible to cleanup callbacks. Freeing clears it first.
     let result = PathSearch::phase(
@@ -1240,34 +1250,35 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
         |sim| {
             let searches = &mut sim.tile_searches;
             let current = searches.bounded;
-            if map.is_none() {
+            if matches!(selection, BoundedMap::Free) {
                 searches.short_lifetime = None;
                 searches.bounded = 0;
             }
             if let Some(old) = searches.machines.take(current) {
                 return Some(old);
             }
-            let mut machine = fresh_bounded(map?);
+            let mut machine = fresh_bounded(selection.resolve(sim)?);
             let h = machine.reserve_handle(sim);
             Some((h, machine))
         },
         |sim, h, s| {
+            let map = selection.resolve(sim);
             if Some(s.map) == map {
-                (Some(s), (h, None))
+                (Some(s), (h, map, None))
             } else {
-                (None, (h, Some((s, ArenaOrigin::of(sim)))))
+                (None, (h, map, Some((s, ArenaOrigin::of(sim)))))
             }
         },
     );
-    match result {
-        None => 0,
-        Some((h, None)) => h,
-        Some((_, Some((mut old, origin)))) => {
-            old.reset(world);
-            old.destroy(world);
-            map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| ())).unwrap_or(0)
-        }
-    }
+    let Some((handle, map, retired)) = result else { return (0, 0) };
+    let handle = if let Some((mut old, origin)) = retired {
+        old.reset(world);
+        old.destroy(world);
+        map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| ())).unwrap_or(0)
+    } else {
+        handle
+    };
+    (handle, map.unwrap_or(0))
 }
 
 type Tile = (i32, i32);
@@ -1283,9 +1294,20 @@ pub enum BoundedBudget {
 }
 
 pub struct MarginWindow {
-    pub bounds: EePathBounds,
+    pub map: u64,
+    pub raw_from: Tile,
     pub limit: i32,
     pub tiles: [Tile; 2],
+}
+
+impl MarginWindow {
+    fn bounds(&self, size: i32) -> EePathBounds {
+        let last = size.wrapping_sub(1);
+        let low = |v: i32| v.wrapping_sub(self.limit).max(0);
+        let high = |v: i32| v.wrapping_add(self.limit).min(last);
+        let (x, y) = self.raw_from;
+        EePathBounds { top: low(y), left: low(x), right: high(x), bottom: high(y) }
+    }
 }
 
 impl PathSearch {
@@ -1420,9 +1442,46 @@ impl ShortPath {
     }
 }
 
+/// Collect the result and start resetting the selected slot together.
+/// Pending outputs can select a different machine before Reset. Otherwise
+/// only a walker release has to leave the edit, with its machine detached.
+fn complete_bounded<T: TileWorld, R>(
+    host: &mut T,
+    read: impl FnOnce(&mut crate::World, u64, &mut PathSearch) -> R,
+) -> R {
+    let mut detached = None;
+    let (result, reselect) = PathSearch::phase(
+        host.session(),
+        |world| world.tile_searches.take(None),
+        |world, handle, mut search| {
+            let result = read(world, handle, &mut search);
+            if world.has_outputs() {
+                return (Some(search), (result, true));
+            }
+            if search.goal().unit != 0 {
+                detached = Some((handle, search, ArenaOrigin::of(world)));
+                return (None, (result, false));
+            }
+            search.st.reset_nodes();
+            search.m.found = false;
+            search.reset_unbound();
+            (Some(search), (result, false))
+        },
+    )
+    .expect("live bounded search handle");
+    if reselect {
+        host.reset_bounded();
+    } else if let Some((handle, mut search, origin)) = detached {
+        search.reset(host);
+        search.publish(host.session(), origin, Some(handle), |_, _| ());
+    }
+    result
+}
+
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
+    fn prepare_detour(&mut self) -> u64;
     fn free_bounded(&mut self);
     fn bind_bounded(
         &mut self,
@@ -1444,10 +1503,13 @@ pub trait Bounded {
 }
 impl<T: TileWorld> Bounded for T {
     fn prepare_bounded(&mut self, map: u64) -> u64 {
-        prepare(self, Some(map))
+        prepare(self, BoundedMap::Explicit(map)).0
+    }
+    fn prepare_detour(&mut self) -> u64 {
+        prepare(self, BoundedMap::Active).1
     }
     fn free_bounded(&mut self) {
-        prepare(self, None);
+        prepare(self, BoundedMap::Free);
     }
     fn bind_bounded(
         &mut self,
@@ -1468,7 +1530,7 @@ impl<T: TileWorld> Bounded for T {
             |world| world.tile_searches.take(None),
             |world, handle, mut search| {
                 if let Some(window) = &window {
-                    search.set_bounds(window.bounds);
+                    search.set_bounds(window.bounds(self.search_size(world, window.map)));
                 }
                 if let Some(modifier) = modifier {
                     search.goal.modifier = Some(modifier);
@@ -1526,8 +1588,8 @@ impl<T: TileWorld> Bounded for T {
         .restored
     }
     fn short_result(&mut self, machine: u64, unit: u64) -> (bool, Tile) {
-        configure(self.session(), None, |world, current| {
-            let search = if world.tile_searches.bounded == machine {
+        complete_bounded(self, |world, handle, current| {
+            let search = if handle == machine {
                 &*current
             } else {
                 world.tile_searches.machines.get(machine).expect("live short path search")
@@ -1543,7 +1605,7 @@ impl<T: TileWorld> Bounded for T {
         try_with_search(self, None, |s, host| s.reset(host)).expect("live bounded search handle")
     }
     fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>) {
-        configure(self.session(), None, |_, s| {
+        complete_bounded(self, |_, _, s| {
             let path = s.path();
             let visited = if include_visited { s.visited() } else { Vec::new() };
             (path, visited)
@@ -1552,23 +1614,16 @@ impl<T: TileWorld> Bounded for T {
     fn finish_bounded(&mut self, machine: u64) -> (Vec<EePathPoint>, Tile) {
         // The points belong to the original machine. A capture callback
         // may have selected another bounded slot for the tile and reset.
-        PathSearch::phase(
-            self.session(),
-            |world| world.tile_searches.take(Some(machine)),
-            |world, handle, mut search| {
-                let path = search.points();
-                let bounded = world.tile_searches.bounded;
-                let current = if handle == bounded {
-                    &mut search
-                } else {
-                    world.tile_searches.machines.get_mut(bounded).expect("live bounded search")
-                };
-                let tile = (current.m.tile_x, current.m.tile_y);
-                current.release_modifier();
-                (Some(search), (path, tile))
-            },
-        )
-        .expect("live path search handle")
+        complete_bounded(self, |world, handle, current| {
+            let path = if handle == machine {
+                current.points()
+            } else {
+                world.tile_searches.machines.get_mut(machine).expect("live path search").points()
+            };
+            let tile = (current.m.tile_x, current.m.tile_y);
+            current.release_modifier();
+            (path, tile)
+        })
     }
     fn run_detour(&mut self, machine: u64, bounds: EePathBounds, unit: u64, [from, to]: [Tile; 2]) -> bool {
         run_search(
@@ -1677,9 +1732,6 @@ mod tests {
         }
     }
     impl TileWorld for Fake {
-        fn map_info(&self) -> (u64, i32) {
-            (0x5000, self.map_size as i32)
-        }
         fn search_size(&self, _: &crate::World, _: u64) -> i32 {
             self.map_size as i32
         }
@@ -1733,6 +1785,15 @@ mod tests {
     }
 
     #[test]
+    fn margin_bounds_use_unclamped_start_and_current_extent() {
+        let window = MarginWindow { map: 17, raw_from: (-2, 8), limit: 3, tiles: [(0, 7), (4, 4)] };
+        let b = window.bounds(8);
+        assert_eq!((b.left, b.top, b.right, b.bottom), (0, 5, 1, 7));
+        let b = window.bounds(0);
+        assert_eq!((b.left, b.top, b.right, b.bottom), (0, 5, -1, -1));
+    }
+
+    #[test]
     fn retirement_keeps_the_last_walker_bound_until_detached_release() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -1780,6 +1841,19 @@ mod tests {
         assert_eq!(plan(&second), None);
         first.free_bounded();
         second.free_bounded();
+    }
+
+    #[test]
+    fn collecting_a_bounded_path_releases_the_walker_while_detached() {
+        let mut fake = Fake::default();
+        let h = fake.prepare_bounded(17);
+        fake.bind_bounded(4, 1, None, None);
+        fake.resize_on_release = Some((h, 32));
+        assert_eq!(fake.bounded_path(false), (Vec::new(), Vec::new()));
+        assert_eq!(fake.map_size, 32);
+        assert_eq!(*fake.refs.borrow(), [(true, 4), (false, 4)]);
+        assert_eq!(configure(fake.session(), Some(h), |_, s| s.goal.unit), 0);
+        fake.free_bounded();
     }
 
     #[test]
@@ -1854,7 +1928,8 @@ mod tests {
         assert_eq!(configure(fake.session(), Some(first), |_, s| s.map), 17);
         assert_eq!(configure(fake.session(), None, |_, s| s.map), 18);
         assert_eq!(fake.short_result(first, 0), (true, (7, 9)));
-        assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_some()));
+        assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_none()));
+        fake.bind_bounded(0, 0, Some(modifier_obj::TilePlan::walls()), None);
         assert_eq!(fake.finish_bounded(first), (Vec::new(), (7, 9)));
         assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_none()));
         fake.delete_tile(first);
@@ -1976,9 +2051,12 @@ mod tests {
             assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Find { unit: 0, requested }), (expected, 32));
         }
         assert_eq!(fake.bounded_window(0x5000, tiles, BoundedBudget::Short(240)), (240, 32));
-        assert_eq!(fake.short_result(h, 0).1, tiles[1]);
         let goal = configure(fake.session(), Some(h), |_, s| s.goal());
         assert_eq!((goal.start, goal.goal, goal.max_revs), (point(tiles[0]), point(tiles[1]), 240));
+        // Reading the result now also releases the bounded search for reuse.
+        assert_eq!(fake.short_result(h, 0).1, tiles[1]);
+        let reset = configure(fake.session(), Some(h), |_, s| s.goal());
+        assert_eq!((reset.start, reset.goal, reset.max_revs), (point((0, 0)), point((0, 0)), -1));
         fake.free_bounded();
     }
 

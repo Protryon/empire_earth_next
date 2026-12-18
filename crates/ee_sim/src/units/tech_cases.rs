@@ -373,6 +373,7 @@ enum ResearchStage {
 
 #[derive(Default)]
 struct ResearchCommit {
+    non_wall: bool,
     load: Option<UnitPreload>,
     goal: Option<u64>,
     completion: Option<CompletionPlan>,
@@ -381,26 +382,38 @@ struct ResearchCommit {
 impl ResearchChange {
     #[cfg(not(test))]
     pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) -> Option<u64> {
+        self.drive(owner, unit).goal
+    }
+
+    /// Cancellation clears the effect and production timer together. Class
+    /// replacement in an unload callback must precede the wall decision.
+    #[cfg(not(test))]
+    pub(super) fn finish_production(owner: &dyn GameWorld, unit: u64) -> bool {
+        Self::Cancel.drive(owner, unit).non_wall
+    }
+
+    #[cfg(not(test))]
+    fn drive(self, owner: &dyn GameWorld, unit: u64) -> ResearchCommit {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, stage));
+            let next = owner.update(|world| self.advance(super::step::UnitStep::for_tick(world, unit), stage));
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(),
                 Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
-                Break(commit) => {
-                    if let Some(load) = commit.load {
+                Break(mut commit) => {
+                    if let Some(load) = commit.load.take() {
                         load.post();
                         if matches!(self, Self::Replace { .. }) {
                             stage = ResearchStage::Loaded;
                             continue;
                         }
                     }
-                    if let Some(plan) = commit.completion {
+                    if let Some(plan) = commit.completion.take() {
                         plan.finish(owner);
                     }
-                    return commit.goal;
+                    return commit;
                 }
             }
         }
@@ -463,7 +476,9 @@ impl ResearchChange {
                 commit.load = Some(UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, next));
             }
             Self::Cancel => {
+                use super::uu_body::SiteData;
                 step.change(Change::Field(Field::ProductionTime(0)));
+                commit.non_wall = !step.world.unit_class(unit).wall;
             }
             Self::Replace { technology, new } => step.finish_replacement(technology, new),
             Self::Play(_) => {}
@@ -593,17 +608,6 @@ impl PlayerQuery for TechnologyCalamity {
 
 pub(super) fn wall_class_in(world: &crate::World, player: u64, tech: i64) -> u64 {
     TechnologyClass(tech as i32).query_in(world, player).class.unwrap_or(0)
-}
-
-#[cfg(not(test))]
-impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame<'_> {
-    fn research_properties(
-        &mut self,
-        player: u64,
-        technology: i32,
-    ) -> Option<crate::units::uh_body::ResearchProperties> {
-        super::player::refs_of(self.0, player)?.read(super::uh_body::ResearchOptions(technology))
-    }
 }
 
 /// Both technologies belong to the garrison owner. A missing replacement
@@ -753,7 +757,7 @@ mod slot_tests {
         assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 51);
         assert!(matches!(
             ResearchChange::Cancel.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released),
-            Break(_)
+            Break(ResearchCommit { non_wall: true, .. })
         ));
         let producer = &world.units().get(key).unwrap().complex;
         assert_eq!((producer.mProductionTime, producer.mCurrentResearch), (0, 100000));

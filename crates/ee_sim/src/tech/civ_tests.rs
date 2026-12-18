@@ -480,6 +480,7 @@ impl CivHost for World {
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         assert_eq!(player, 1);
         match change {
+            PlayerChange::Media(_) => unreachable!("mock media loads are recorded directly"),
             PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
             PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
         }

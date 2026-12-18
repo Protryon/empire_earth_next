@@ -9,9 +9,7 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 
 #[cfg(not(test))]
 use crate::{
-    units::{
-        cu_body, group_host::GameGroups, selection, u12a_small, uck_kinds, unit_calls, uu_reads::VolcanoSite, waypoints,
-    },
+    units::{cu_body, group_host::GameGroups, selection, u12a_small, uck_kinds, unit_calls, uu_reads::VolcanoSite},
     world::game_hooks::GameWorld,
 };
 
@@ -96,18 +94,18 @@ impl Clearance {
 
 #[cfg(not(test))]
 impl Move {
-    pub(super) fn deliver(self, owner: &dyn GameWorld) {
-        let unit = self.unit;
-        u12a_small::game::set_transformation_of(owner, unit, &self.transform.m, true);
-        if self.reset_path {
-            waypoints::drop_path(owner, unit);
-            cu_body::start_action(
-                &mut cu_body::game::Game::for_owner(owner),
-                unit,
-                crate::unit_ids::EEUnitActionID::kActionIdle as i64,
-            );
-            uck_kinds::game::current_action(owner, unit, false);
-        }
+    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<u64> {
+        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true);
+        self.reset_path.then_some(self.unit)
+    }
+
+    pub(super) fn idle(owner: &dyn GameWorld, unit: u64) {
+        cu_body::start_action(
+            &mut cu_body::game::Game::for_owner(owner),
+            unit,
+            crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+        );
+        uck_kinds::game::current_action(owner, unit, false);
     }
 }
 

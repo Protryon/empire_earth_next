@@ -33,7 +33,7 @@ const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 const ACTION_CLOSED: i32 = 15001;
 
 const TRIGGER_BUILDING_DESTROYED: i64 = 2001;
-const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
+pub(super) const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
 const TRIGGER_REPAIR_SITE_IN_RANGE: i64 = 4014;
 const TRIGGER_BUILD_SITE_CLEAR: i64 = 4021;
 const TRIGGER_BUILD_SITE_VISIBLE: i64 = 4022;
@@ -363,8 +363,8 @@ pub trait BuildHost: GoalHost {
     fn fill_parts(&mut self, outer: u64);
     /// `EEFindNextFreeTile(unit, target, out)`
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]>;
-    /// the foundation killed, its cost refunded to the worker's player (the node's costs)
-    fn cancel_foundation(&mut self, outer: u64, worker: u64, node: u64);
+    /// Destroy the foundation before pricing the refund against the current worker.
+    fn remove_foundation(&mut self, outer: u64);
     /// the unit's goal: a forced move to the point (`new EEUGLocation(&point, false, true, false, 0, false, false)`)
     fn location_goal(&mut self, unit: u64, point: [f32; 3]);
     /// the static helpers of `FindNextWork`: help build nearby, tend the next farm, gather near the building
@@ -553,29 +553,44 @@ fn at_build_site(b: &Build, worker: u64, records: &mut impl Construction) -> boo
 /// parts are filled, a mine starts gathering and the builder is uncounted (true).
 #[cfg(not(test))]
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
-    use super::goal_obj::{read_goal, GoalMutation};
-    let (missing, site) = read_goal(host.world_owner(), goal, |record| {
+    let check = super::goal_obj::read_goal(host.world_owner(), goal, |record| BuildingCheck::read(record, unit));
+    check.finish(goal, unit, host)
+}
+
+#[cfg(not(test))]
+pub(super) struct BuildingCheck {
+    missing: bool,
+    site: Option<ReadySite>,
+}
+
+#[cfg(not(test))]
+impl BuildingCheck {
+    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>, unit: u64) -> Self {
         let present = matches!(record.kind, Some(GoalKind::Build(b)) if b.target.object() != 0);
-        (!present, ReadySite::read(record, unit))
-    });
-    let Some(site) = site else { return missing };
-    let outer = site.outer;
-    if let Some((target_type, plan)) = site.new_building {
-        let player = plan.finish(host.world_owner()).player;
-        super::goal_view::complete_building(host.world_owner(), (player, outer), target_type);
+        Self { missing: !present, site: ReadySite::read(record, unit) }
     }
-    let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
-    if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
-        return false;
-    }
-    let mut parts = FinishParts { outer, goal, current: Some(outer) };
-    while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
-        match next {
-            PartCallback::Selected(ui) => ui.deliver(),
-            PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
+
+    pub(super) fn finish(self, goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
+        use super::goal_obj::GoalMutation;
+        let Some(site) = self.site else { return self.missing };
+        let outer = site.outer;
+        if let Some((target_type, plan)) = site.new_building {
+            let player = plan.finish(host.world_owner()).player;
+            super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type);
         }
+        let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
+        if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
+            return false;
+        }
+        let mut parts = FinishParts { outer, goal, current: Some(outer) };
+        while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
+            match next {
+                PartCallback::Selected(ui) => ui.deliver(),
+                PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
+            }
+        }
+        true
     }
-    true
 }
 
 struct ReadySite {
@@ -707,6 +722,7 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    fn refund(&mut self, refund: FoundationRefund) -> BuildAction;
     fn attack_part(&self, worker: u64, complex: u64) -> u64;
     fn in_work_reach(&self, worker: u64, part: u64) -> bool;
     fn beside(&mut self, worker: u64, site: (u64, u64)) -> bool;
@@ -737,6 +753,22 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    fn refund(&mut self, refund: FoundationRefund) -> BuildAction {
+        let player =
+            super::rec::player_handle_in(self, super::rec::unit_in(self, refund.worker).and_then(|u| u.rts.mPlayer));
+        if let Some((resource, amount)) = refund.credit {
+            super::player_kind::add_resource_in(self, player, resource, amount);
+        }
+        let resource = refund.credit.map_or(2, |(index, _)| index + 1);
+        if resource == 7 {
+            return refund.destination(self);
+        }
+        let pricing = crate::tech::pricing::PreparedCost::in_world(self, refund.node, 0x20);
+        let computer =
+            self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
+        BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
+    }
+
     fn attack_part(&self, worker: u64, complex: u64) -> u64 {
         super::uu_spots::attack_part_in(self, worker, complex)
     }
@@ -984,13 +1016,47 @@ pub(super) fn other_goal_queued(world: &crate::World, worker: u64, goal: u64) ->
     })
 }
 
+/// A price is sampled before the cost trace. Credit the live worker's
+/// player afterwards. The last credit shares the destination read.
+pub struct FoundationRefund {
+    outer: u64,
+    worker: u64,
+    node: crate::ids::TechNodeId,
+    point: [f32; 3],
+    credit: Option<(i32, i32)>,
+}
+
+impl FoundationRefund {
+    fn destination(self, records: &mut impl Construction) -> BuildAction {
+        let point = if self.point[0] <= 0.0 { records.fields(self.outer).location } else { self.point };
+        BuildAction::Location { outer: self.outer, cancel: None, point }
+    }
+}
+
+pub struct RefundPrice {
+    refund: FoundationRefund,
+    resource: i32,
+    pricing: crate::tech::pricing::PreparedCost,
+    computer: Option<crate::cp::player::CostScale>,
+}
+
+impl RefundPrice {
+    fn finish(mut self) -> BuildStep {
+        let cost = self.pricing.resource(self.resource, 1.);
+        self.refund.credit = Some((self.resource, self.computer.map_or(cost, |scale| scale.apply(cost))));
+        BuildStep::Refund(self.refund)
+    }
+}
+
 pub enum BuildStep {
+    Refund(FoundationRefund),
     Command(WorkTick),
     ClearSite(u64),
     Animated { worker: u64, target: u64, complex: u64, node: u64 },
 }
 
 pub enum BuildAction {
+    Price(RefundPrice),
     Gate { complex: u64, part: u64 },
     Resources,
     Wait,
@@ -1044,6 +1110,7 @@ impl BuildStep {
 
     fn advance(self, records: &mut impl Construction) -> Option<BuildAction> {
         let tick = match self {
+            Self::Refund(refund) => return Some(records.refund(refund)),
             Self::Command(tick) => tick,
             Self::ClearSite(goal) => {
                 let target = records.build(goal).target.object();
@@ -1128,14 +1195,18 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
                 host.deposit(unit, complex);
                 host.schedule(unit, schedule);
             }
-            BuildAction::Location { outer, cancel, mut point } => {
+            BuildAction::Location { outer, cancel, point } => {
                 if let Some(node) = cancel {
-                    host.cancel_foundation(outer, unit, node);
-                    if point[0] <= 0.0 {
-                        point = host.build_unit(outer).location;
-                    }
+                    host.remove_foundation(outer);
+                    let node = crate::ids::TechNodeId::from_raw(node).expect("a live tech node");
+                    next = BuildStep::Refund(FoundationRefund { outer, worker: unit, node, point, credit: None });
+                    continue;
                 }
                 host.location_goal(unit, point);
+            }
+            BuildAction::Price(price) => {
+                next = price.finish();
+                continue;
             }
             BuildAction::Gather(resource) => {
                 host.assign_gather(unit, resource, 0);
@@ -1911,6 +1982,10 @@ pub(crate) mod tests {
     }
 
     impl Construction for World {
+        fn refund(&mut self, refund: FoundationRefund) -> BuildAction {
+            self.log.push(format!("refund {:x} {:x}", refund.worker, refund.node.to_raw()));
+            refund.destination(self)
+        }
         fn attack_part(&self, _worker: u64, complex: u64) -> u64 {
             complex
         }
@@ -2098,8 +2173,8 @@ pub(crate) mod tests {
         fn next_free_tile(&mut self, _u: u64, _t: u64) -> Option<[f32; 3]> {
             self.free_tile
         }
-        fn cancel_foundation(&mut self, o: u64, w: u64, n: u64) {
-            self.log.push(format!("cancel {o:x} {w:x} {n:x}"));
+        fn remove_foundation(&mut self, outer: u64) {
+            self.log.push(format!("cancel {outer:x}"));
         }
         fn location_goal(&mut self, u: u64, p: [f32; 3]) {
             self.log.push(format!("location goal {u:x} {p:?}"));
@@ -2345,6 +2420,46 @@ pub(crate) mod tests {
         destroy(copy, &mut w);
         destroy(g, &mut w);
         assert_eq!(w.refs[&B], 0);
+    }
+
+    #[test]
+    fn foundation_refunds_resolve_each_credit_owner_and_finish_at_the_latest_site() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let [first, second] = [1, 2].map(|slot| crate::ids::PlayerId::new(slot).unwrap());
+        for id in [first, second] {
+            world.set_player(id, Box::new(crate::world::Player::new()));
+        }
+        let mut site = Box::new(crate::world::Unit::new(true));
+        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (site_id, outer) = world.units_mut().insert(site, false);
+        let mut builder = Box::new(crate::world::Unit::new(true));
+        builder.rts.mPlayer = Some(first);
+        let (key, worker) = world.units_mut().insert(builder, false);
+        let tech = world.tech_mut();
+        let node = tech.new_node(false);
+        let data = tech.new_data();
+        let tree = tech.new_tree();
+        tech.fields_mut(node).mTree = Some(tree);
+        tech.fields_mut(node).mData = Some(data);
+        tech.data_mut(data).unwrap().fields.mCosts = [0, 0, 10, 20, 30, 40, 50];
+        let mut next = BuildStep::Refund(FoundationRefund { outer, worker, node, credit: None, point: [0.; 3] });
+        for resource in 2..7 {
+            let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
+            assert_eq!(quote.resource, resource);
+            next = quote.finish();
+            if resource == 2 {
+                world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
+                world.tech_mut().data_mut(data).unwrap().fields.mCosts[3] = 25;
+            }
+        }
+        world.units_mut().get_mut(site_id).unwrap().physical_model.location.m[0][3] = 22.;
+        let Some(BuildAction::Location { point, cancel: None, .. }) = next.prepare_in(&mut world) else {
+            panic!("expected destination")
+        };
+        assert_eq!(point[0], 22.);
+        assert_eq!(&world.player(first).unwrap().saved.mResourceCaps[2..7], &[0; 5]);
+        assert_eq!(&world.player(second).unwrap().saved.mResourceCaps[2..7], &[10, 25, 30, 40, 50]);
     }
 
     #[test]

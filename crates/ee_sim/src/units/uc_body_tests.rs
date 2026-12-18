@@ -19,6 +19,7 @@ struct Mock {
     audible: bool,
     queries: Vec<(u64, u64, u64)>,
     adjusted: Vec<(u64, [f32; 3])>,
+    command_after_audio: Option<u32>,
 
     disabled: bool,
     makes: Option<u64>,
@@ -217,6 +218,9 @@ impl UcHost for Mock {
     fn adjust_sound(&mut self, source: UnitSound) {
         let params = self.sound_parameters(source);
         self.adjusted.push((source.unit, params));
+        if let Some(command) = self.command_after_audio.take() {
+            self.command = command;
+        }
     }
 
     fn building_disabled(&mut self, unit: u64) -> bool {
@@ -471,6 +475,25 @@ fn sound_visibility_keeps_the_scheduled_frame_without_a_live_unit() {
     drop(world);
     assert!(session.upgrade().is_none());
     assert!(!view.visible());
+}
+
+#[test]
+fn voice_adjustment_precedes_the_command_and_decay_read() {
+    let mut h = Mock { playing: Some(9), command_after_audio: Some(ACTION_UNIT_ROTTING), ..Default::default() }
+        .with_count(21)
+        .with_number(42);
+    assert_eq!(h.finish_tick(1, Some(100), Some(CommandTick::Body)), ACTION_UNIT_ROTTING);
+    assert_eq!(h.adjusted.len(), 1);
+    assert_eq!(h.ticks, [TickCall::Rot(1)]);
+}
+
+#[test]
+fn silent_or_removed_units_need_no_audio_callback() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert!(!refresh_voice(&mut world, unit, 0));
+    world.units_mut().remove(id);
+    assert!(!refresh_voice(&mut world, unit, 0));
 }
 
 #[test]
@@ -854,7 +877,9 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         u.rts.mTileY = 4;
         u.complex.mHeight = 8.;
     });
-    let crate::units::uc_create::CentreMove::Assign(goal) = host.centre_move(unit) else {
+    let crate::units::uc_create::CentreMove::Assign(goal) =
+        host.action_owner().update(|world| UnitStep::for_tick(world, unit).centre_move())
+    else {
         panic!("expected a fresh movement goal");
     };
     host.action_owner().inspect(|w| {

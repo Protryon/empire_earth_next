@@ -26,13 +26,17 @@ macro_rules! game {
 }
 
 /// Run the utility with the goal's session, borrowing the world only for each read.
-pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units::uu::UuHost) -> R) -> R {
+pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units::uu::UnitEdits) -> R) -> R {
     game!(f(&mut crate::units::uu_host::Session(owner)))
 }
 
 /// `EECanStandOn`.
-pub fn can_stand_on(owner: &dyn GameWorld, x: i32, y: i32, unit: u64) -> bool {
-    game!(ffi::can_stand_on_in(owner, [x, y], unit))
+pub(super) fn can_stand_on(world: &crate::World, tile: Tile, unit: u64) -> bool {
+    use super::uu::PlacementReader;
+    let mut reader = super::uu_cases::View(world);
+    let map = reader.map_handle();
+    let handle = reader.tile_handle(map, tile);
+    super::uu_note::stand_check(&mut reader, tile, unit, handle)
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.
@@ -53,14 +57,9 @@ pub fn find_next_free_tile(owner: &dyn GameWorld, unit: u64, target: u64, io: &m
     game!(ffi::find_next_free_tile_in(owner, unit, target, io))
 }
 
-/// `EEIsWithinReachOf`.
-pub fn within_reach_of(owner: &dyn GameWorld, point: [f32; 3], unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(owner, unit, target, Some(point)))
-}
-
-/// `EEIsWithinReach(unit, target)` (from the unit's own position).
-pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64) -> bool {
-    game!(ffi::within_reach(owner, unit, target, None))
+/// `EEIsWithinReachOf` from a waypoint or `EEIsWithinReach` from the worker.
+pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+    game!(ffi::within_reach_in(world, unit, target, at))
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
@@ -212,19 +211,19 @@ pub fn ai_random_shuffle<T>(items: &mut [T], mut random: impl FnMut(i32, i32) ->
 }
 
 /// `EEGetResourceSpots(resource, tiles)` (into an empty list).
-pub fn resource_spots(owner: &dyn GameWorld, resource: u64) -> Vec<Tile> {
+pub fn resource_spots(world: &crate::World, resource: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        ffi::resource_spots_in(owner, resource, &mut tiles);
+        ffi::resource_spots_in(world, resource, &mut tiles);
         tiles
     })
 }
 
 /// Test one square at the proposed resource tile and discard the adjusted position.
-pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile) -> bool {
+pub fn place_on_tile(world: &crate::World, unit: u64, class: u64, [x, y]: Tile) -> bool {
     game!({
         let mut at = [0.; 3];
-        ffi::find_place_on_tile_in(owner, (unit, class), [x, y], 1, [x, y], 1, &mut at)
+        ffi::find_place_on_tile_in(world, (unit, class), [x, y], 1, [x, y], 1, &mut at)
     })
 }
 

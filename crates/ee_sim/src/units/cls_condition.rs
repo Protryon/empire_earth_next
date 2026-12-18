@@ -57,8 +57,6 @@ pub enum Member {
     SelectRelease,
     EruptVolcano,
     HasSunk,
-    EnemiesNear,
-    PasserNear,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapCheck {
@@ -162,7 +160,7 @@ enum GoalAnswer {
 pub enum Focus {
     CurrentGoal,
     ActiveGoal,
-    Evaluate,
+    Evaluate(u32),
     Herd,
     Unit,
     Terrain,
@@ -328,7 +326,7 @@ impl TriggerState {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate(_) => {
                 let id = match focus {
                     Focus::CurrentGoal => cx.mGoalState,
                     _ => cx.mActiveGoal,
@@ -336,8 +334,8 @@ impl TriggerState {
                 if let Some(id) = id {
                     let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
                     state.goal = Some(Goal::from_record(link.handle, link.record));
-                    if matches!(focus, Focus::Evaluate) {
-                        state.evaluation = Some(link.prepare(crate::units::rust_goal::GoalAction::Evaluate));
+                    if let Focus::Evaluate(event) = focus {
+                        state.evaluation = Some(link.evaluate(u.as_handle(), event));
                     }
                 }
             }
@@ -460,12 +458,13 @@ pub struct Combatant {
 /// Records borrowed for the portion of a trigger that cannot invoke a
 /// goal, range or path callback.
 pub trait TriggerRecords {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool;
     fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing>;
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
     fn altitude(&mut self, unit: u64) -> f32;
     fn unit_snap(&mut self, obj: u64) -> CondUnit;
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
-    fn active(&mut self, unit: u64, flags: bool) -> TriggerState;
+    fn active(&mut self, unit: u64, event: u32, flags: bool) -> TriggerState;
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
@@ -477,6 +476,17 @@ pub trait TriggerRecords {
 }
 
 impl TriggerRecords for &crate::World {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool {
+        #[cfg(not(test))]
+        {
+            super::ucn_noted::gate_near_in(&mut super::uu_cases::View(self), source.class, source.unit, passers)
+        }
+        #[cfg(test)]
+        {
+            let _ = (source, passers);
+            unreachable!("gate trigger tests supply their own proximity query")
+        }
+    }
     fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing> {
         let source = super::unit_queries::UnitQueries { unit: x.unit, class: x.class };
         super::cls_air::landing_condition(source.resolve(self), x.event, animal)
@@ -497,8 +507,8 @@ impl TriggerRecords for &crate::World {
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
         self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
     }
-    fn active(&mut self, unit: u64, _flags: bool) -> TriggerState {
-        self.state(unit, Focus::Evaluate)
+    fn active(&mut self, unit: u64, event: u32, _flags: bool) -> TriggerState {
+        self.state(unit, Focus::Evaluate(event))
     }
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
         self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
@@ -833,7 +843,7 @@ type PendingGoal = std::ops::ControlFlow<GoalAnswer, (Goal, TriggerState)>;
 
 fn prepare_goal(r: &mut impl TriggerRecords, x: &Condition, base: bool) -> PendingGoal {
     use std::ops::ControlFlow::{Break, Continue};
-    let state = r.active(x.unit, base);
+    let state = r.active(x.unit, x.event, base);
     if let Some(goal) = state.goal {
         return Continue((goal, state));
     }
@@ -872,7 +882,6 @@ enum Check {
     Mana(i32),
     TempleConversion,
     Member(Member),
-    NotMember(Member),
     Launch { clearance: bool },
 }
 
@@ -907,7 +916,6 @@ impl Check {
                 return h.assess(|r| priest(r, x)).finish(h, x, None);
             }
             Self::Member(which) => h.member(u, x.class, which),
-            Self::NotMember(which) => !h.member(u, x.class, which),
             Self::Launch { clearance } => h.launch(u, clearance),
         };
         Answer::Value(i32::from(flag))
@@ -1148,10 +1156,10 @@ fn gate(r: &mut impl TriggerRecords, x: &Condition) -> Check {
                 _ => !gate.locked,
             }
         }
-        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => return Check::Member(Member::EnemiesNear),
-        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::EnemiesNear),
-        TRIGGER_UNIT_IN_OPENING_RANGE => return Check::Member(Member::PasserNear),
-        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::PasserNear),
+        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => r.gate_near(x, false),
+        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, false),
+        TRIGGER_UNIT_IN_OPENING_RANGE => r.gate_near(x, true),
+        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, true),
         _ => return building(r, x),
     };
     Check::Known(flag)

@@ -43,7 +43,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.finish_search(attacked));
+        use super::goal_obj::GoalMutation;
+        super::uai_cond::SearchComplete { unit, attacked }.commit_for(self.owner);
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
@@ -62,23 +63,13 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         );
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_select_to_release(self.owner, class, unit)
+        super::cls_host::ConditionAction::Select(class).run(self, unit)
     }
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit)
     }
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)
-    }
-    fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uu_cases::read_records_in(self.owner, |view| {
-            crate::units::ucn_noted::gate_near_in(view, class, unit, false)
-        })
-    }
-    fn passer_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::uu_cases::read_records_in(self.owner, |view| {
-            crate::units::ucn_noted::gate_near_in(view, class, unit, true)
-        })
     }
 }
 
@@ -97,11 +88,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn graphic_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
         graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
-    }
-    fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
-        let (container, other) = replacement;
-        super::cu_cargo::CargoTransfer::Replace { old: other, new: unit }
-            .run(super::cu_body::CuHost::world_owner(self), container);
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
@@ -127,9 +113,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn update_jit(&mut self, unit: u64) {
         crate::units::cu_cargo::update_jit(self, unit);
-    }
-    fn kill_cargo(&mut self, unit: u64) {
-        crate::units::cu_cargo::kill_cargo(self, unit);
     }
     fn cancel_queued_production(&mut self, unit: u64) {
         crate::units::cu_cargo::cancel_queued_production(self, unit);
@@ -177,12 +160,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::host_fwd::unit_frame(self.world_owner(), unit)
     }
 
-    fn drop_path(&mut self, unit: u64) {
-        crate::units::waypoints::drop_path(self.world_owner(), unit);
-    }
-    fn drop_finished_goals(&mut self, unit: u64) {
-        goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);
-    }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }

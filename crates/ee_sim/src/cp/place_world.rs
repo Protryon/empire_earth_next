@@ -409,20 +409,9 @@ mod game {
             let class = super::SiteClass(index).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
         }
-
-        pub fn houses(
-            &self,
-            bounds: crate::units::uu_reads::TileRect,
-            player: u64,
-            include_built: bool,
-            units: &mut Vec<u64>,
-        ) {
-            houses_in_rect(self.world, bounds, player, include_built, units)
-        }
     }
 
-    /// Read the ordered list while the unit is live. Recounting can call
-    /// back into the simulation, so return just the matching typed handle.
+    /// Resolve the ordered list before mutating the effect during the recount.
     pub(crate) fn morale_effect(
         unit: crate::world::UnitView<'_>,
         records: &crate::tech::area_records::AreaEffects,

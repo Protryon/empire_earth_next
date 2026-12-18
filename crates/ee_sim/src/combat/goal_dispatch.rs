@@ -1,10 +1,12 @@
 //! Unit and combat goals share a single set of typed requests.
 
-use crate::combat::goal_attack::{self as attack, attack_of_for};
-use crate::combat::goal_heal::{self as heal, heal_of_for, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
+use crate::combat::goal_attack as attack;
+#[cfg(test)]
+use crate::combat::goal_attack::attack_of_for;
+use crate::combat::goal_heal::{self as heal, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, EeCombatGoalIo,
-    EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
+    GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::GoalAction;
@@ -17,7 +19,7 @@ use crate::combat::goals::CombatGoal;
 /// These queries need only the goal and its linked units. Keep the answer
 /// with the generation selected by the caller, including the patient's
 /// current position. A heal goal with no patient preserves the input point.
-pub(crate) enum CombatAnswer {
+enum CombatAnswer {
     Number(i64),
     Point(Option<[u32; 3]>),
 }
@@ -58,10 +60,148 @@ fn answer(record: GoalRecord<'_>, kind: u8, action: GoalAction) -> CombatAnswer 
     }
 }
 
-pub(crate) fn prepare_read(record: GoalRecord<'_>, action: GoalAction) -> Option<CombatAnswer> {
+/// Unit references are sampled before text, file or combat callbacks.
+pub(crate) struct CombatRead(Delivery);
+enum Delivery {
+    Answer(CombatAnswer),
+    Attack(attack::EeCombatAttackGoal),
+    Ground([u32; 3]),
+    Patient(heal::EeCombatHealGoal),
+    SaveAttack(attack::AttackSnapshot),
+    SavePatient(heal::EeCombatHealGoal, u32),
+    Suits(Box<Suitability>),
+}
+
+struct Suitability {
+    result: bool,
+    check: Option<crate::app::capture_record::Record>,
+    capture: super::goal_objects::GoalObservation,
+}
+
+fn needs_snapshot(kind: u8, op: GoalAction) -> bool {
+    is_read(op)
+        || matches!(
+            op,
+            GoalAction::Save
+                | GoalAction::Load
+                | GoalAction::DebugText
+                | GoalAction::DebugLine
+                | GoalAction::Dump
+                | GoalAction::Suits
+        )
+        || (op == GoalAction::Destroy && kind == GOAL_HEAL_UNIT)
+        || (op == GoalAction::Destination && kind == GOAL_ATTACK_GROUND)
+}
+
+impl CombatRead {
+    fn read(record: GoalRecord<'_>, kind: u8, op: GoalAction, unit: u64) -> Self {
+        Self(match op {
+            _ if is_read(op) => Delivery::Answer(answer(record, kind, op)),
+            GoalAction::Suits => {
+                let (result, check, target, point) = match kind {
+                    GOAL_HEAL_UNIT => {
+                        let target = record.heal().target;
+                        let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
+                        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
+                        (result, check, target, [0; 3])
+                    }
+                    GOAL_ATTACK_GROUND => (record.has_projectile(unit), None, 0, record.ground().target),
+                    _ => (record.suits(unit), None, record.attack().target, [0; 3]),
+                };
+                let capture = record.observe(unit, target, GoalCapture::Suits { kind, result, point });
+                Delivery::Suits(Box::new(Suitability { result, check, capture }))
+            }
+            _ if kind == GOAL_ATTACK_GROUND => Delivery::Ground(record.ground().target),
+            GoalAction::Save if kind == GOAL_HEAL_UNIT => {
+                let (state, id) = heal::patient_in(record);
+                Delivery::SavePatient(state, id)
+            }
+            GoalAction::Save => Delivery::SaveAttack(attack::AttackSnapshot::from_record(record)),
+            _ if kind == GOAL_HEAL_UNIT => Delivery::Patient(record.heal()),
+            _ => Delivery::Attack(record.attack()),
+        })
+    }
+
+    fn deliver(
+        self,
+        op: GoalAction,
+        goal: u64,
+        (a, b): (u64, u64),
+        point: &mut [f32],
+        h: &mut impl GoalHost,
+        text: &mut dyn FnMut(&str),
+    ) -> i64 {
+        let version = (a as u32, b as u32);
+        let live = || crate::units::build::save_has_live_state(version.0, version.1);
+        match self.0 {
+            Delivery::Answer(result) => return result.apply(point),
+            Delivery::Suits(suit) => {
+                if let Some(check) = suit.check {
+                    check.commit();
+                }
+                suit.capture.commit(h);
+                return i64::from(suit.result);
+            }
+            Delivery::SavePatient(x, id) => return i64::from(heal::save_patient(h, (x, id))),
+            Delivery::SaveAttack(state) => {
+                return i64::from(attack::save_snapshot(h, state, live(), version.0 > 0 || version.1 >= 275))
+            }
+            Delivery::Ground(target) => match op {
+                GoalAction::Save => return i64::from(save_ground(h, target)),
+                GoalAction::Load => return i64::from(load_ground(h, goal, target)),
+                GoalAction::Destination => {
+                    let (out, capture) = reserve_ground(h, goal, a, target);
+                    point[..3].copy_from_slice(&floats(out));
+                    capture.commit(h);
+                }
+                _ => ground_text(op, target, &mut TextHost { host: h, append: text }),
+            },
+            Delivery::Attack(state) => match op {
+                GoalAction::Load => return i64::from(attack::load_snapshot(h, goal, state, version, live())),
+                _ => attack_text(op, state, &mut TextHost { host: h, append: text }),
+            },
+            Delivery::Patient(state) => match op {
+                GoalAction::Destroy => heal::destroy_patient(h, goal, state),
+                GoalAction::Load => return i64::from(heal::load_patient(h, goal, state)),
+                _ => heal_text(op, state, &mut TextHost { host: h, append: text }),
+            },
+        }
+        0
+    }
+    pub(crate) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        op: GoalAction,
+        goal: u64,
+        targets: (u64, u64),
+        io: &mut EeCombatGoalIo,
+        table: &EeCombatGoalTable,
+    ) -> i64 {
+        let mut texts = Vec::new();
+        let result =
+            self.deliver(op, goal, targets, &mut io.f, &mut TableHost(table, owner), &mut |t| texts.push(t.to_owned()));
+        for t in texts {
+            table.append(&t);
+        }
+        result
+    }
+}
+
+pub(crate) fn prepare_read(
+    record: GoalRecord<'_>,
+    action: GoalAction,
+    targets: Option<(u64, u64)>,
+) -> Option<CombatRead> {
     let kind = record.base?.kind;
-    (matches!(kind, GOAL_ATTACK_UNIT | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) && is_read(action))
-        .then(|| answer(record, kind, action))
+    if !matches!(kind, GOAL_ATTACK_UNIT | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) || !needs_snapshot(kind, action) {
+        return None;
+    }
+    // The base stream may change the goal. Only heal lacks a base stream.
+    if matches!(action, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
+        return None;
+    }
+    let actor = if matches!(action, GoalAction::Suits | GoalAction::Destination) { targets?.0 } else { 0 };
+    Some(CombatRead::read(record, kind, action, actor))
 }
 
 pub(crate) fn checksum_in(record: GoalRecord<'_>) -> i64 {
@@ -110,8 +250,8 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
 }
 
 /// The ground goal's texts: the out-of-synch dump, the debug line and text.
-fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let t = floats(ground_of_for(h.host.session(), goal).target);
+fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, target: [u32; 3], h: &mut TextHost<'_, H>) {
+    let t = floats(target);
     let text = match op {
         GoalAction::Dump => format!(
             "OUT OF SYNCH DUMP:  Attack Ground Location({:6.6}, {:6.6}, {:6.6})\n",
@@ -126,8 +266,7 @@ fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost
 }
 
 /// The attack goal's texts.
-fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let a = attack_of_for(h.host.session(), goal);
+fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, a: attack::EeCombatAttackGoal, h: &mut TextHost<'_, H>) {
     match op {
         GoalAction::Dump => {
             let l = floats(a.location);
@@ -186,8 +325,7 @@ fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost
 
 /// The heal goal's texts: the out-of-synch dump (the base goal's that followed is empty), the debug line (the
 /// location goal's: `EEUGLocation::GetDebugLine`, its auto-waypoint flag false) and text.
-fn heal_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let x = heal_of_for(h.host.session(), goal);
+fn heal_text<H: GoalHost + ?Sized>(op: GoalAction, x: heal::EeCombatHealGoal, h: &mut TextHost<'_, H>) {
     match op {
         GoalAction::Dump => {
             let id = if x.target != 0 { h.id(x.target) } else { 0xffff_ffff };
@@ -241,15 +379,7 @@ Target Health: {}/{} ({:.2}%)
 
 /// One operation of a heal goal (see [`body`]).
 #[allow(clippy::too_many_arguments)]
-fn heal_body<H: GoalHost>(
-    op: GoalAction,
-    goal: u64,
-    a: u64,
-    b: u64,
-    point: &mut [f32; 3],
-    h: &mut H,
-    text: &mut dyn FnMut(&str),
-) -> i64 {
+fn heal_body<H: GoalHost>(op: GoalAction, goal: u64, a: u64, b: u64, point: &mut [f32; 3], h: &mut H) -> i64 {
     match op {
         GoalAction::NewHeal => {
             heal::create(h, goal, a);
@@ -257,14 +387,6 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::HealNewEmpty => {
             heal::create_empty(h.session(), goal);
-            0
-        }
-        GoalAction::Destroy => {
-            heal::destroy(h, goal);
-            0
-        }
-        GoalAction::Dump | GoalAction::DebugLine | GoalAction::DebugText => {
-            heal_text(op, goal, &mut TextHost { host: h, append: text });
             0
         }
         GoalAction::Destination => {
@@ -277,14 +399,11 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, a, b as u32, goal)),
-        GoalAction::Load => i64::from(heal::load(h, goal)),
-        GoalAction::Save => i64::from(heal::save(h, goal)),
         GoalAction::Repair => i64::from(heal::repair(h, goal)),
         GoalAction::ReplaceUnit => {
             heal::replace_unit(h, goal, a, b);
             0
         }
-        GoalAction::Suits => i64::from(heal::suits(h, goal, a)),
         GoalAction::Work => {
             heal::work(h, goal, a);
             0
@@ -357,8 +476,9 @@ pub fn body<H: GoalHost>(
     text: &mut dyn FnMut(&str),
 ) -> i64 {
     // Direct kind calls have no prepared arena record.
-    if is_read(op) {
-        return read_goal(h.session(), goal, |record| answer(record, kind, op)).apply(point);
+    if needs_snapshot(kind, op) {
+        let plan = read_goal(h.session(), goal, |record| CombatRead::read(record, kind, op, a));
+        return plan.deliver(op, goal, (a, b), point, h, text);
     }
     if op == GoalAction::Clone {
         // Missing and unknown kinds inherit the attack handler while
@@ -368,7 +488,7 @@ pub fn body<H: GoalHost>(
         return copy.commit_for(h.session()) as i64;
     }
     if kind == GOAL_HEAL_UNIT {
-        return heal_body(op, goal, a, b, point, h, text);
+        return heal_body(op, goal, a, b, point, h);
     }
     let ground = kind == GOAL_ATTACK_GROUND;
     let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
@@ -401,22 +521,8 @@ pub fn body<H: GoalHost>(
             }
             0
         }
-        GoalAction::Dump | GoalAction::DebugLine | GoalAction::DebugText => {
-            let mut t = TextHost { host: h, append: text };
-            if ground {
-                ground_text(op, goal, &mut t);
-            } else {
-                // (the base goal's dump that followed is empty)
-                attack_text(op, goal, &mut t);
-            }
-            0
-        }
         GoalAction::Destination => {
-            let (out, capture) = if ground {
-                ground_destination(h, goal, a)
-            } else {
-                attack::destination(h, (goal, kind), a, bits_of(*point))
-            };
+            let (out, capture) = attack::destination(h, (goal, kind), a, bits_of(*point));
             *point = floats(out);
             capture.commit(h);
             0
@@ -433,23 +539,6 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, a, b as u32, goal)),
-        GoalAction::Load => {
-            if ground {
-                i64::from(ground_load(h, goal))
-            } else {
-                let live = crate::units::build::save_has_live_state(a as u32, b as u32);
-                i64::from(attack::load(h, goal, a as u32, b as u32, live))
-            }
-        }
-        GoalAction::Save => {
-            if ground {
-                i64::from(ground_save(h, goal))
-            } else {
-                // the version's flags (`a`, `b`: the major and minor version)
-                let live = crate::units::build::save_has_live_state(a as u32, b as u32);
-                i64::from(attack::save(h, goal, live, a as u32 > 0 || b as u32 >= 275))
-            }
-        }
         GoalAction::Repair => {
             if ground {
                 0
@@ -467,18 +556,6 @@ pub fn body<H: GoalHost>(
                 attack::replace_unit(h, goal, a, b);
             }
             0
-        }
-        GoalAction::Suits => {
-            let (result, observation) = read_goal(h.session(), goal, |record| {
-                let (result, target, point) = if ground {
-                    (record.has_projectile(a), 0, record.ground().target)
-                } else {
-                    (record.suits(a), record.attack().target, [0; 3])
-                };
-                (result, record.observe(a, target, GoalCapture::Suits { kind, result, point }))
-            });
-            observation.commit(h);
-            i64::from(result)
         }
         GoalAction::SetPathAttempts => {
             if !ground && a == 0 {

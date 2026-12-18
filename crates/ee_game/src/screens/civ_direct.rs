@@ -6,7 +6,7 @@
 use crate::gamecpp::globals::sound_manager;
 
 use super::hud_views::dispatch;
-use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
+use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
@@ -126,82 +126,9 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     })
 }
 
-// the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
-
-/// Resolve both published slots together. Allied and enemy flags can be
-/// independent, including while a game is being loaded.
-pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
-    dispatch(|screen| {
-        let player = |i: i32| screen.live.and_then(|w| w.player(i as usize));
-        let (p, q) = (player(a), player(b));
-        let left = p.map_or(0, |p| p.handle());
-        let right = q.map_or(0, |q| q.handle());
-        let relation = screen
-            .owner
-            .expect("area effect needs a live world")
-            .inspect(std::panic::Location::caller(), |w| ee_sim::world::player_fields::relation(w, left, right));
-        super::area_effect_host::relation_bits(left == right, relation.allied, relation.enemy)
-    })
-}
-
-/// `t->mIsBuilt`.
-pub(crate) fn aeh_built(t: usize) -> bool {
-    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.complex.mIsBuilt)).unwrap_or(false)
-}
-
-/// Copy both coordinates from the same physical-model position.
-pub(crate) fn aeh_position(t: usize, out: &mut [f32; 3]) {
-    *out = with_screen_owner(|owner| {
-        try_with_unit_in(owner, t, |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-    })
-    .unwrap_or_default();
-}
-
-pub(crate) fn aeh_carrier(t: usize) -> usize {
-    with_screen_owner(|owner| Some(complex_of_in(owner, t))).unwrap_or(0)
-}
-
-/// `t->mUnitClass->GetUnitType()`.
-pub(crate) fn aeh_unit_type(t: usize) -> u64 {
-    with_screen_owner(|owner| try_with_unit_class_in(owner, t, |c| c.fields.mUnitType as u64)).unwrap_or(0)
-}
-
-/// `t->mPlanetID`.
-pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    with_screen_owner(|owner| try_with_unit_in(owner, carrier, |u| u.complex.mPlanetID as i32)).unwrap_or(0)
-}
-
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
     with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
-}
-
-/// `owner->mStats->mAreaEffectScale`.
-pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    with_screen_owner(|cell| {
-        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
-            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale)
-        })
-    })
-    .unwrap_or(0.0)
-}
-
-/// `owner->mStats->mLeadership`.
-pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    with_screen_owner(|cell| {
-        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
-            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership)
-        })
-    })
-    .unwrap_or(0.0)
-}
-
-/// `owner->mUnitClass->mGarrisonBonus`.
-pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    with_screen_owner(|cell| try_with_unit_class_in(cell, owner, |c| c.fields.mGarrisonBonus)).unwrap_or_default()
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
@@ -258,14 +185,6 @@ pub(crate) fn request_options() -> Option<ee_sim::tech::civ_file::RequestOptions
     })
 }
 
-/// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
-pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
-    with_screen_owner(|owner| {
-        Some(ee_sim::units::UnitMembership { unit: t as u64, index: set as u32 as usize }.read_for(owner))
-    })
-    .unwrap_or(false)
-}
-
 // ---- the communications, the sound manager, a unit set's types and a node's kind
 
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
@@ -316,8 +235,10 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if let Some(editor) = owner {
         return f(&editor.lock().unwrap());
     }
-    ee_sim::tech::store::with_in(crate::sim_world::cell(), |_, world| {
-        world.player_by_handle(c as u64).map(|p| f(&p.civilization))
+    with_screen_owner(|owner| {
+        owner.inspect(std::panic::Location::caller(), |world| {
+            world.player_by_handle(c as u64).map(|p| f(&p.civilization))
+        })
     })
     .unwrap_or_default()
 }
@@ -335,31 +256,6 @@ pub(crate) fn cbh_civ_unchanged(c: usize) -> i32 {
 /// `civ->GetMaxPoints()`.
 pub(crate) fn cbh_civ_max(c: usize) -> i32 {
     civ(c, |v| v.mMaxPoints as i32 as i32)
-}
-
-// ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
-// upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
-
-/// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
-pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
-    let caller = std::panic::Location::caller();
-    dispatch(|screen| {
-        let index = usize::try_from(player).ok()?;
-        let handle = screen.live.and_then(|w| w.player(index))?.handle();
-        let owner = screen.owner?;
-        owner.inspect(caller, |world| {
-            let technology = world
-                .units()
-                .get_by_handle(t as u64)
-                .and_then(|u| u.unit.mUnitClass)
-                .and_then(|id| world.class(id))
-                .map_or(0, |c| c.fields.mTechnology);
-            let tree = ee_sim::tech::nodes::active_tree(world, handle)?;
-            let node = world.tech().tree_get(tree, technology)?;
-            Some(world.tech().node_data(node)?.fields.mKind as i64)
-        })
-    })
-    .unwrap_or_default()
 }
 
 /// `gWorld.PauseGame()`.

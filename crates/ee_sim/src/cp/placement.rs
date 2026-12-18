@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
-    CP_NO_TILE,
+    distance_squared, shuffle, sort_by_key, within, Block, CandidateAreas, PlaceHost, Rect, SiteAccess, SiteSafety,
+    SiteShore, Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
 
@@ -272,7 +272,7 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, None, None) == SiteSafety::Blocked
+    h.site_safety(t, None, SiteAccess::Unrestricted) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
@@ -364,26 +364,32 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     from: Tile,
 ) -> bool {
     let (x, y) = (t[0], t[1]);
-    let mut result = if margin {
-        h.block_takes(class, x - 1, y - 1, size + 2, size + 2)
-    } else {
-        h.block_takes(class, x, y, size, size)
-    };
-    if result && is_site_class(class) {
-        let tiles = h.side_tiles([x, y], size);
-        result = h.touches_continent(&tiles, continent);
-        if !result {
-            let tiles = h.corner_tiles([x, y], size);
-            result = h.touches_continent(&tiles, continent);
-        }
-    }
+    let (origin, width) = if margin { ([x - 1, y - 1], size + 2) } else { (t, size) };
+    let mut result = h.next_open_block(class, width, Block::Square, &mut [origin].iter()).is_some();
     if !result {
         return false;
     }
-    let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
-    let safety = h.site_safety(t, strict.then_some(class), access);
-    if !strict || safety == SiteSafety::Blocked {
-        return safety != SiteSafety::Blocked;
+    let strict_class = strict.then_some(class);
+    let safety = if is_site_class(class) {
+        // Generate each recorded tile list outside the world borrow. Only
+        // disconnected sides warrant the corner record and second pass.
+        let sides = h.side_tiles(t, size);
+        match h.site_safety(t, strict_class, SiteAccess::Perimeter { tiles: &sides, continent }) {
+            SiteSafety::Disconnected => {
+                let corners = h.corner_tiles(t, size);
+                h.site_safety(t, strict_class, SiteAccess::Perimeter { tiles: &corners, continent })
+            }
+            safety => safety,
+        }
+    } else {
+        let access = if is_anti_air(class) { SiteAccess::Unrestricted } else { SiteAccess::Land { from, continent } };
+        h.site_safety(t, strict_class, access)
+    };
+    if matches!(safety, SiteSafety::Blocked | SiteSafety::Disconnected) {
+        return false;
+    }
+    if !strict {
+        return true;
     }
     let open = safety == SiteSafety::OpenMap;
     if count_own(h, CP_TYPE_AIRPORT) > 0 {
@@ -538,7 +544,6 @@ impl BuilderSite {
 /// `FindAirportSite`: room for 4 (else 3) runway pieces facing away from the town centre, rings 5..99 round it,
 /// reachable and with no enemies near.
 pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let mut result = false;
     let center = h.layout().town();
     if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return false;
@@ -546,41 +551,21 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
     let size = h.building(CP_TYPE_AIRPORT).size.unwrap_or_default();
     let wall = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
     let mut length = size + wall * 4 + 2;
-    let offset = -2 - size;
-    let mut k = 4;
-    while k >= 3 && !result {
-        let mut r = 5;
-        while r < 100 && !result {
-            let tiles = h.square_ring_tiles(center, r);
-            for &t in &tiles {
-                if result {
-                    break;
-                }
-                let (x, y) = (t[0], t[1]);
-                let Some(direction) = h.airport_facing(center, t) else {
-                    continue;
-                };
-                match direction {
-                    0 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, size + 2, length),
-                    1 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - offset - length - 1, size + 2, length),
-                    2 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, length, size + 2),
-                    3 => result = h.block_takes(CP_TYPE_AIRPORT, x - offset - length - 1, y - 1, length, size + 2),
-                    _ => {}
-                }
-                if !result {
-                    continue;
-                }
-                result = !has_enemy_near(h, t);
-                if result {
-                    *out = t;
+    for _ in 0..2 {
+        let block = Block::Runway { center, length };
+        for radius in 5..100 {
+            let ring = h.square_ring_tiles(center, radius);
+            let mut tiles = ring.iter();
+            while let Some(tile) = h.next_open_block(CP_TYPE_AIRPORT, size, block, &mut tiles) {
+                if !has_enemy_near(h, tile) {
+                    *out = tile;
+                    return true;
                 }
             }
-            r += 1;
         }
         length -= wall;
-        k -= 1;
     }
-    result
+    false
 }
 
 /// `FindAntiAirSiteNear`: round a building (its tile and size).
@@ -936,8 +921,8 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     let mut sites: Vec<Tile> = Vec::new();
     if class == CP_TYPE_SPACE_TURRET {
         if layout.map_flags.is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
-            for (c, center) in h.town_continents(town) {
-                let mut tiles = h.shore_tiles(c);
+            let mut towns = CandidateAreas::new(town);
+            while let Some((center, mut tiles)) = h.next_town_shore(&mut towns) {
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
                 sites.extend(tiles);
             }
@@ -980,14 +965,8 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         if any_within(h, &units, site, distance) {
             continue;
         }
-        result = if class != CP_TYPE_SPACE_DOCK {
-            can_build_at(h, continent, class, site, size, false, true, town)
-        } else {
-            h.space_dock_open(site)
-        };
-        if result && !h.has_builder_for(site, class) {
-            result = false;
-        }
+        result = (class == CP_TYPE_SPACE_DOCK || can_build_at(h, continent, class, site, size, false, true, town))
+            && h.has_builder_for(site, class);
         if !result {
             continue;
         }
@@ -1026,11 +1005,9 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let radius = building.range * 1.5;
     let range = radius * radius;
     if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
-        for (c, hull) in h.town_continents(town) {
-            if result {
-                break;
-            }
-            let mut tiles = h.shore_tiles(c);
+        let mut towns = CandidateAreas::new(town);
+        while !result {
+            let Some((hull, mut tiles)) = h.next_town_shore(&mut towns) else { break };
             sort_by_key(h, &mut tiles, |t| distance_squared(hull, *t));
             let mut i = 0;
             while i < tiles.len() && !result {
@@ -1042,15 +1019,11 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
                 let mut ring_r = 1;
                 while ring_r <= 2 && !result {
                     let ring = h.square_ring_tiles(center, ring_r);
-                    let mut k = 0;
-                    while k < ring.len() && !result {
-                        result = class_exists
-                            && h.can_stand(class, ring[k])
-                            && h.block_takes(class, ring[k][0], ring[k][1], size, size);
-                        if result {
-                            *out = ring[k];
+                    if class_exists {
+                        if let Some(tile) = h.next_open_block(class, size, Block::Walkable, &mut ring.iter()) {
+                            *out = tile;
+                            result = true;
                         }
-                        k += 1;
                     }
                     ring_r += 1;
                 }
@@ -1123,27 +1096,20 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
             }
             radius_tiles = kept;
             shuffle(h, &mut radius_tiles);
-            let mut k = 0;
-            while k < radius_tiles.len() && !result {
-                let t = radius_tiles[k];
-                k += 1;
-                result = h.block_takes(class, t[0], t[1], size, size);
-                if result {
-                    *out = t;
-                }
+            if let Some(tile) = h.next_open_block(class, size, Block::Square, &mut radius_tiles.iter()) {
+                *out = tile;
+                result = true;
             }
         }
     }
     if !result {
         let mut units = Vec::new();
-        for choke in h.tower_chokes(town) {
-            let mut ring = h.open_choke_tiles(choke, class, &mut units);
+        let mut chokes = CandidateAreas::new(town);
+        while let Some(mut ring) = h.next_open_choke(&mut chokes, class, &mut units) {
             sort_by_key(h, &mut ring, |t| distance_squared(town, *t));
-            for tile in ring {
-                if h.block_takes(class, tile[0], tile[1], size, size) {
-                    *out = tile;
-                    return true;
-                }
+            if let Some(tile) = h.next_open_block(class, size, Block::Square, &mut ring.iter()) {
+                *out = tile;
+                return true;
             }
         }
     }

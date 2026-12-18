@@ -6,11 +6,11 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 268
+## Current implementation through round 280
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
-| Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns the continent manager, active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
+| Session ownership | Production scans report zero mutable globals and zero implicit World access. Unit steps borrow the caller’s World. World owns the continent manager, active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. World owns the authoritative clock. Retained readers sample a published copy. | Complete the live command, AI and scenario paths without game services. |
 | Restoration | The [native runner](ee-sim-native-replay.md) can save after advancing a loaded match, rebuild a fresh world and continue from the same input tape. The first Learning save exercises a dormant computer and a nonzero starting clock. | Expand coverage to more seeds, later checkpoint positions, additional campaigns and ordered events. Unsupported state must fail explicitly. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
@@ -19,6 +19,12 @@ for existing contracts. This document describes the target and migration order.
 Count static acquisition sites by family. A change to a helper can affect
 many callers. Neither a zero global scan nor a smaller helper count proves
 that a session can advance from a single mutable borrow.
+
+Observed random draws can commit in the requesting edit. The observer
+runs after release. Earlier pending outputs may reseed the stream, so an
+edit that publishes them waits for delivery first. The next borrow checks
+the session identity before applying the result. The draw driver is still
+an owner boundary until the remaining observers are ordinary outputs.
 
 The game and [standalone runner](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared tick driver](../../crates/ee_sim/src/units/tick_driver.rs).

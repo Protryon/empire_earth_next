@@ -314,6 +314,8 @@ pub fn link_in(world: &mut crate::World, unit: u64, after: usize) {
 /// Only the queue and physics roster bound are stable across callbacks.
 /// Resolve each unit and creator just before tile membership changes.
 pub(crate) struct PlacementBatch {
+    #[cfg(not(test))]
+    refresh: Option<PlacementEntry>,
     pending: std::vec::IntoIter<(u64, u64)>,
     pub(crate) players: usize,
 }
@@ -327,7 +329,12 @@ impl PlacementBatch {
         } else {
             0
         };
-        Self { pending: world.active_lists.placements.clone().into_iter(), players }
+        Self {
+            #[cfg(not(test))]
+            refresh: None,
+            pending: world.active_lists.placements.clone().into_iter(),
+            players,
+        }
     }
 
     fn next(&mut self, world: &crate::World) -> Option<PlacementEntry> {
@@ -384,31 +391,43 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-pub(crate) struct PlacedUnit {
-    entry: PlacementEntry,
-    dot: Option<crate::app::minimap::live::UnitDot>,
-    linked: bool,
-    region: Option<u64>,
+pub(crate) struct PlacedUnit(PlacementCall);
+
+#[cfg(not(test))]
+enum PlacementCall {
+    Tiles { unit: u64, dot: Option<crate::app::minimap::live::UnitDot>, region: Option<u64> },
+    Contacts { unit: u64, drain: super::cu_world::ContactDrain },
+    Deliver,
 }
 
 #[cfg(not(test))]
 impl PlacementBatch {
-    /// Resolve the queued entry and link its tiles in one borrow. The dot
-    /// and region use the resulting tile, chain insertion the original x.
+    /// Finish the preceding placement after the region's influence callbacks,
+    /// before selecting the next unit. Chain insertion uses the original x.
     pub(crate) fn place_next(&mut self, w: &mut crate::World) -> Option<PlacedUnit> {
+        if let Some(PlacementEntry { unit, anchor, x, .. }) = self.refresh.take() {
+            let step = super::step::UnitStep::for_tick(w, unit);
+            if let Some(drain) = step.place_and_refresh(anchor, x) {
+                return Some(PlacedUnit(PlacementCall::Contacts { unit, drain }));
+            }
+            if w.has_outputs() {
+                return Some(PlacedUnit(PlacementCall::Deliver));
+            }
+        }
         while let Some(entry) = self.next(w) {
             let PlacementEntry { unit, class, .. } = entry;
             super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
             let Some(u) = w.units().get_by_handle(unit) else {
                 continue;
             };
-            let region = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class);
-            return Some(PlacedUnit {
-                entry,
-                dot: crate::app::minimap::live::UnitDot::read(w, u),
-                linked: u.rts.mTileNode.is_some(),
-                region,
-            });
+            let dot = crate::app::minimap::live::UnitDot::read(w, u);
+            let region = if u.rts.mTileNode.is_some() {
+                self.refresh = Some(entry);
+                u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class)
+            } else {
+                None
+            };
+            return Some(PlacedUnit(PlacementCall::Tiles { unit, dot, region }));
         }
         None
     }
@@ -418,20 +437,19 @@ impl PlacementBatch {
 pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
     use super::uck_dispatch::game;
     use crate::app::minimap::live::Movement;
-    let PlacedUnit { entry: PlacementEntry { unit, x, anchor, .. }, dot, linked, region } = placed;
-    if let Some(dot) = dot {
-        dot.apply(Movement::Show);
-    }
-    if !linked {
-        return;
-    }
-    if let Some(class) = region {
-        game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
-    }
-    use super::step::UnitStep;
-    let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));
-    if drain.is_some() {
-        super::cu_world::ContactChange::Place.run(owner, unit, drain);
+    match placed.0 {
+        PlacementCall::Tiles { unit, dot, region } => {
+            if let Some(dot) = dot {
+                dot.apply(Movement::Show);
+            }
+            if let Some(class) = region {
+                game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
+            }
+        }
+        PlacementCall::Contacts { unit, drain } => {
+            super::cu_world::ContactChange::Place.run(owner, unit, Some(drain));
+        }
+        PlacementCall::Deliver => {}
     }
 }
 

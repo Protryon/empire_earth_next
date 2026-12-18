@@ -111,7 +111,6 @@ pub trait TransportCargo: UcRust {
 }
 pub trait UcxRust: UcHost {
     fn evacuate(&mut self, unit: u64, passengers: Vec<u64>);
-    fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
     fn clear_built(&mut self, unit: u64);
 }
 
@@ -183,36 +182,48 @@ impl UnloadPassengers {
     }
 }
 
-/// The new unit lifted to its flying height (the helicopter's and the spaceship's creation tail), from the location
-/// it had before its set up
-fn lift<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, t: &mut GeTransformation) {
-    let z = h.height_at(class, unit, [t.m[0][3], t.m[1][3], t.m[2][3]]);
-    t.m[2][3] = z;
-    h.apply_transform(unit, &t.m);
-    h.edit_unit(unit, UnitEdit::Height(z));
+/// Transport helicopters receive resources before lifting off. Space
+/// transports receive them afterwards. Each uses its pose before UnitCreated.
+#[derive(Clone, Copy)]
+pub(super) enum Lift {
+    Aircraft,
+    HelicopterTransport,
+    SpaceTransport,
 }
 
-/// `HelicopterTransportUnitCreated(unit)`: a new transport helicopter set up as a transport, lifted to its flying
-/// height.
-pub fn helicopter_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    transport_created(&mut *h, class, unit);
-    lift(h, class, unit, &mut t);
-}
-
-/// `SpaceshipVirtual78(unit)`: a new spaceship set up as any unit, lifted to its flying height.
-pub fn spaceship_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    base_unit_created(&mut *h, class, unit);
-    lift(h, class, unit, &mut t);
-}
-
-/// `SpaceTransportUnitCreated(unit)`: a new space transport at its flying height, with the class's resource.
-pub fn space_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    spaceship_created(&mut *h, class, unit);
-    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+impl Lift {
+    pub(super) fn create<H: UcHost + ?Sized>(
+        self,
+        h: &mut H,
+        class: u64,
+        unit: u64,
+        mut pose: GeTransformation,
+        #[cfg(test)] height: impl FnOnce(&mut H) -> f32,
+    ) {
+        base_unit_created(h, class, unit);
+        let transport = matches!(self, Self::HelicopterTransport);
+        #[cfg(not(test))]
+        let z = h.action_owner().update(|world| {
+            if transport {
+                UnitEdit::ResourceFrom(class).apply_in(world, unit);
+            }
+            let p = [pose.m[0][3], pose.m[1][3], pose.m[2][3]];
+            super::ucn_noted::height_at_in(world, class, unit, p)
+        });
+        #[cfg(test)]
+        let z = {
+            if transport {
+                h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+            }
+            height(h)
+        };
+        pose.m[2][3] = z;
+        h.apply_transform(unit, &pose.m);
+        h.edit_unit(unit, UnitEdit::Height(z));
+        if matches!(self, Self::SpaceTransport) {
+            h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+        }
+    }
 }
 
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
@@ -238,7 +249,7 @@ pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (position, target) = super::uc_rest::Helicopter::Transport.approach(h, class, unit);
+    super::uc_rest::Helicopter::Transport.approach(h, class, unit);
     #[cfg(test)]
     let (position, target) = {
         let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
@@ -247,6 +258,7 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: 
         h.landing_point(unit, &mut target);
         (position, target)
     };
+    #[cfg(test)]
     h.path_toward(unit, position, target, false);
 }
 
@@ -287,9 +299,6 @@ pub(crate) mod game {
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
         fn evacuate(&mut self, unit: u64, passengers: Vec<u64>) {
             cu_cargo::evacuate(self.records.owner, unit, passengers);
-        }
-        fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
-            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn clear_built(&mut self, unit: u64) {
             cu_body::game::clear_built(self.records.owner, unit)

@@ -74,7 +74,7 @@ pub struct Motion<'a> {
 }
 
 impl Motion<'_> {
-    fn arrive(self, destination: Tile) -> bool {
+    pub(super) fn arrive(self, destination: Tile) -> bool {
         if self.tile != destination {
             return false;
         }
@@ -293,22 +293,22 @@ impl Escape {
             (Self { direction, distance, recording }, spread, note, GameplayPair::begin(world))
         };
         let distance = |draw| ee_base::random::RandomStream::integer_from_draw(draw, 1, 2);
-        let prepared = owner.update(|world| {
-            let view = crate::world::UnitView::from_world_handle(world, unit)?;
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        let (mut escape, spread, note, draws) = owner.draw_phase(|world, resumed| {
+            if let Some(((), draw)) = resumed {
+                return Done(Some(turn(world, distance(draw), false)));
+            }
+            let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return Done(None) };
             if view.player_in(world).is_some_and(|p| p.id() == 0) {
-                Some(world.try_gameplay_draw().map(|draw| turn(world, distance(draw), false)))
+                match world.try_gameplay_draw() {
+                    Ok(draw) => Done(Some(turn(world, distance(draw), false))),
+                    Err(wait) => Wait((), wait),
+                }
             } else {
                 let sight = super::unit_geom::line_of_sight(&view);
-                Some(Ok(turn(world, lrintf(sight * MV_FLEE_DISTANCE_SCALE), true)))
+                Done(Some(turn(world, lrintf(sight * MV_FLEE_DISTANCE_SCALE), true)))
             }
         })?;
-        let (mut escape, spread, note, draws) = match prepared {
-            Ok(action) => action,
-            Err(wait) => {
-                let steps = distance(wait.finish(owner)?);
-                owner.update(|world| turn(world, steps, false))
-            }
-        };
         escape.direction = super::uu::turn_away(draws.finish(owner)?, escape.direction, i32::from(spread));
         note.i(escape.direction.into());
         Some(escape)
@@ -323,8 +323,18 @@ pub trait MoveHost {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R) -> R;
     /// The inner collision sphere and first-step flag of a moving melee attack.
+    #[cfg(not(test))]
+    fn start_detour(
+        &mut self,
+        actor: (u64, u64),
+        attack: u64,
+        approach: Option<(Ge3DPoint, Ge3DPoint)>,
+    ) -> Option<(i32, Option<Ge3DPoint>)>;
+    #[cfg(test)]
     fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)>;
+    #[cfg(test)]
     fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R) -> Option<R>;
+    #[cfg(test)]
     fn edit_cx(&mut self, obj: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
         self.motion(obj, |motion| f(motion.cx));
     }
@@ -361,16 +371,31 @@ pub trait MoveHost {
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn detour(
         &mut self,
         dispatch: (u64, u64),
         count: i32,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture);
+    #[cfg(not(test))]
+    fn arrival_or_detour(
+        &mut self,
+        actor: (u64, u64),
+        count: i32,
+        tile: Tile,
+    ) -> Option<(i32, Option<Obstacle>, crate::units::uu_line::CombatCapture)>;
+    #[cfg(not(test))]
+    fn change_motion(&mut self, unit: u64, change: MotionChange);
+    #[cfg(test)]
+    fn change_motion(&mut self, unit: u64, change: MotionChange) {
+        self.edit_cx(unit, |cx| change.apply(cx));
+    }
     fn goal_and_attacker(&mut self, unit: u64) -> (u64, u64);
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
     /// `GetIsAutoWaypoint`, `GetGroupPathState`/`SetGroupPathState`; a gather goal on wood (`EEGatherGoalCast`)
+    #[cfg(test)]
     fn begin_route(&mut self, dispatch: (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>);
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
@@ -385,6 +410,7 @@ pub trait MoveHost {
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64) -> bool;
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64);
+    #[cfg(test)]
     fn drop_path(&mut self, unit: u64);
     fn install_route(&mut self, unit: u64, route: RouteEdit);
     /// `gPathManager.FindBoundedPath(unit, map, kind, unit tile, to, out, 50, true, &reached)`'s path;
@@ -401,13 +427,31 @@ pub trait MoveHost {
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64);
 }
 
-/// The records a body reads and writes in place.
-fn set_collision_state<H: MoveHost + ?Sized>(h: &mut H, obj: u64, v: u16) {
-    h.edit_cx(obj, |cx| {
-        if cx.mCollisionState != v {
-            cx.mCollisionState = v;
+pub enum MotionChange {
+    Collision(u16),
+    Blocked { single: Option<Tile>, footprint: Vec<Tile> },
+    Line { line: Vec<Tile>, target: Tile },
+    ResetCount,
+}
+
+impl MotionChange {
+    pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
+        match self {
+            Self::Collision(value) => cx.mCollisionState = value,
+            Self::ResetCount => cx.mCollisionResolutionCount = 0.,
+            Self::Blocked { single, footprint } => {
+                cx.mBoundedPathTiles.extend(single.into_iter().chain(footprint).map(bounded_tile));
+                cx.mCollisionResolutionCount = 0.;
+            }
+            Self::Line { line, target } => {
+                cx.mBoundedPathTiles.extend(line.into_iter().filter(|t| *t != target).map(bounded_tile))
+            }
         }
-    });
+    }
+}
+
+fn set_collision_state<H: MoveHost + ?Sized>(h: &mut H, obj: u64, v: u16) {
+    h.change_motion(obj, MotionChange::Collision(v));
 }
 
 fn floor_tile(p: Ge3DPoint) -> Tile {
@@ -445,6 +489,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if goal != 0 {
         let goal_point = h.goal_location(goal);
         located = goal_point;
+        #[cfg(test)]
         if let Some((sphere, first_step)) = h.melee_approach(unit, attack) {
             let range = sphere + sphere + 5.0;
             let first = if goal_point.x > 0.1 && position.distance_to_squared(goal_point) < range * range {
@@ -459,6 +504,12 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
+    #[cfg(not(test))]
+    let Some((count, first)) = h.start_detour((class, unit), attack, (goal != 0).then_some((position, located))) else {
+        sidestep(h, class, unit, goal, attack, located);
+        return;
+    };
+    #[cfg(test)]
     let (count, first) = h.begin_route((class, unit), attack);
     let mut goal_point = if let Some(p) = first {
         p
@@ -468,30 +519,32 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         h.path_input(unit).position
     };
     let mut tile = floor_tile(goal_point);
-    if h.motion(unit, |motion| {
-        if motion.tile != tile {
-            motion.cx.mBoundedPathTiles.clear();
-        }
-        motion.arrive(tile)
-    })
-    .unwrap_or(tile == [0, 0])
+    #[cfg(not(test))]
+    let detour = h.arrival_or_detour((class, unit), count, tile);
+    #[cfg(test)]
+    let detour = if h
+        .motion(unit, |motion| {
+            if motion.tile != tile {
+                motion.cx.mBoundedPathTiles.clear();
+            }
+            motion.arrive(tile)
+        })
+        .unwrap_or(tile == [0, 0])
     {
+        None
+    } else {
+        Some(h.detour((class, unit), count))
+    };
+    let Some((index, obstacle, capture)) = detour else {
         h.set_blocking_unit(unit, 0);
         set_collision_state(h, unit, 8);
         return;
-    }
-    // Destination and arrival can change the path. Keep only the original count.
-    let (index, obstacle, capture) = h.detour((class, unit), count);
+    };
     // Footprint enumeration may reenter. Append to the current list afterwards.
     let footprint =
         if let Some(Obstacle::Footprint(carrier)) = obstacle { h.unit_tiles(carrier, 0.) } else { Vec::new() };
-    h.edit_cx(unit, |cx| {
-        if let Some(Obstacle::One(point)) = obstacle {
-            cx.mBoundedPathTiles.push(bounded_tile(point));
-        }
-        cx.mBoundedPathTiles.extend(footprint.into_iter().map(bounded_tile));
-        cx.mCollisionResolutionCount = 0.;
-    });
+    let single = if let Some(Obstacle::One(point)) = obstacle { Some(point) } else { None };
+    h.change_motion(unit, MotionChange::Blocked { single, footprint });
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
@@ -508,9 +561,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     });
     goal_point = selected.unwrap_or_else(|| h.path_input(unit).position);
     tile = floor_tile(goal_point);
-    h.edit_cx(unit, |cx| {
-        cx.mBoundedPathTiles.extend(line.into_iter().filter(|t| *t != tile).map(bounded_tile));
-    });
+    h.change_motion(unit, MotionChange::Line { line, target: tile });
     let mut path = h.find_bounded_path(unit, tile);
     if path.len() > 1 {
         let last = *path.last().expect("a path");
@@ -549,7 +600,7 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
             return;
         }
     }
-    h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
+    h.change_motion(unit, MotionChange::ResetCount);
     h.set_blocking_unit(unit, 0);
     let PathInput { mut position, radius, .. } = h.path_input(unit);
     let mut side = GeVector::new(-(goal_point.y - position.y), goal_point.x - position.x, 0.0);
@@ -914,6 +965,7 @@ pub(super) fn destination_tile(location: &GeTransformation, point: Ge3DPoint) ->
 
 /// `EEUnitClass::PathToGoal(unit)`: a path request from the unit's tile to its goal (its paths cancelled when it
 /// stands there), the start heading when unset; physics action 4 when it has no waypoints afterwards.
+#[cfg(test)]
 pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let goal = h.goal(unit);
     h.drop_path(unit);

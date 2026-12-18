@@ -4,7 +4,10 @@
 //! `SetOwner` and `ClearHolder`. The record functions also cover garrison, collision and squared distances.
 
 #[cfg(not(test))]
-use super::pm::{PushMove, PushResult};
+use super::{
+    dop_records::RecordUpdate,
+    pm::{PushMove, PushResult},
+};
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Link, Query};
@@ -32,42 +35,59 @@ fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z:
     #[cfg(test)]
     _h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, z));
     #[cfg(not(test))]
-    place(_h, unit, [x, y], z, None);
+    Position::Point([x, y], z).place(_h, unit);
 }
 
 #[cfg(not(test))]
 pub(super) fn push_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, push: PushMove) -> PushResult {
     move_to(h, unit, push.xy[0], push.xy[1], true);
-    place(h, unit, push.xy, None, Some(push))
+    Position::Contact(push).place(h, unit)
 }
 
 /// Keep the position mirror and the post-contact push state together.
 /// Starting a shuffle can replace the model. Resume only the frame/time
 /// update in that case, without overwriting a pose changed by the callback.
 #[cfg(not(test))]
-fn place<H: CuHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    [x, y]: [f32; 2],
-    z: Option<f32>,
-    push: Option<PushMove>,
-) -> PushResult {
-    let mut shuffled = false;
-    loop {
-        let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-            if !shuffled {
-                super::uc_body::UnitEdit::Position(x, y, z).apply_in(step.world, unit);
+enum Position {
+    Point([f32; 2], Option<f32>),
+    Contact(PushMove),
+    Shuffled(PushMove),
+}
+
+#[cfg(not(test))]
+impl RecordUpdate for &mut Position {
+    type Output = Option<PushResult>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        use super::uc_body::UnitEdit;
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        match self {
+            Position::Point([x, y], z) => {
+                UnitEdit::Position(*x, *y, *z).apply_in(step.world, unit);
+                Some(PushResult::default())
             }
-            match push {
-                None => Some(PushResult::default()),
-                Some(push) => step.apply_push(push, shuffled),
+            Position::Contact(push) => {
+                UnitEdit::Position(push.xy[0], push.xy[1], None).apply_in(step.world, unit);
+                let result = step.apply_push(*push, false);
+                if result.is_none() {
+                    *self = Position::Shuffled(*push);
+                }
+                result
             }
-        });
-        if let Some(result) = result {
-            return result;
+            Position::Shuffled(push) => step.apply_push(*push, true),
         }
-        super::cu_body::set_animation(h, unit, 0xd, -1, true);
-        shuffled = true;
+    }
+}
+
+#[cfg(not(test))]
+impl Position {
+    fn place(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) -> PushResult {
+        loop {
+            if let Some(result) = self.commit_in(h.world_owner(), unit) {
+                return result;
+            }
+            super::cu_body::set_animation(h, unit, 0xd, -1, true);
+        }
     }
 }
 

@@ -255,7 +255,25 @@ pub(super) struct NearbyTarget {
 impl super::goal_obj::GoalMutation for NearbyTarget {
     type Pending = TargetDecision;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        world.decide(self.unit, self.target)
+        let decision = world.decide(self.unit, self.target);
+        // An ignored target cannot run a goal callback. Finish the timer now.
+        if matches!(decision, TargetDecision::Ignore) {
+            SearchComplete { unit: self.unit, attacked: None }.prepare_in(world);
+        }
+        decision
+    }
+}
+
+/// After goal installation, re-read both owners before restarting the timer.
+pub(super) struct SearchComplete {
+    pub unit: u64,
+    pub attacked: Option<u64>,
+}
+
+impl super::goal_obj::GoalMutation for SearchComplete {
+    type Pending = ();
+    fn prepare_in(self, world: &mut crate::World) {
+        super::step::UnitStep::for_tick(world, self.unit).finish_search(self.attacked);
     }
 }
 
@@ -274,8 +292,6 @@ pub trait UaiHost {
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
-    fn enemies_near(&mut self, unit: u64, class: u64) -> bool;
-    fn passer_near(&mut self, unit: u64, class: u64) -> bool;
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
@@ -286,7 +302,7 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
     if let Some((kind, target)) = search {
         if target != 0 {
             let attack = match h.target_decision(unit, target) {
-                TargetDecision::Ignore => None,
+                TargetDecision::Ignore => return false,
                 TargetDecision::Attack(goal) => Some(goal),
                 TargetDecision::Convert(other) => {
                     // Conversion may reenter. Allocate only after it succeeds.
@@ -309,32 +325,25 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     use super::step::UnitStep;
-    use std::ops::ControlFlow::{Break, Continue};
+    use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
-    let interval = |draw: f32| draw * (1.25 - 0.75) + 0.75;
-    let result = owner.prepare_update(|world| {
-        let record = query.resolve(world).unit();
-        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return Break(Ok(true));
-        }
-        let goal = record.and_then(|u| u.complex.mActiveGoal);
-        // The old read-only probe never flushed earlier outputs. Keep them
-        // queued through the draw and dispatch only after the wait check.
-        if world.has_outputs() {
-            return Break(Err((goal, world.defer_gameplay_draw())));
-        }
-        Continue(move |world: &mut crate::World| {
-            let draw = world.try_gameplay_draw().map_err(|wait| (goal, wait))?;
-            Ok(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, interval(draw)))
-        })
-    });
-    match result {
-        Ok(expired) => expired,
-        Err((goal, wait)) => {
-            let Some(draw) = wait.finish(owner) else { return false };
-            UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, interval(draw)))
-        }
-    }
+    owner.draw_phase(|world, resumed| {
+        let (goal, draw) = match resumed {
+            Some(pair) => pair,
+            None => {
+                let record = query.resolve(world).unit();
+                if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+                    return Read(true);
+                }
+                let goal = record.and_then(|u| u.complex.mActiveGoal);
+                match world.try_gameplay_draw() {
+                    Ok(draw) => (goal, draw),
+                    Err(wait) => return Probe(goal, wait),
+                }
+            }
+        };
+        Done(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, draw * (1.25 - 0.75) + 0.75))
+    })
 }
 
 impl super::step::UnitStep<'_> {
@@ -378,13 +387,13 @@ impl Motion {
 /// Resolve the queue, exiting passenger and traffic controller from the same
 /// airport. Removing a stale plane can release holders and must run afterwards.
 #[derive(Debug, PartialEq)]
-enum Departure {
+pub(super) enum Departure {
     Ready(bool),
     Remove { controller: crate::ids::AtcId, plane: u64 },
 }
 
 impl super::step::UnitStep<'_> {
-    fn departure(self, clearance: bool) -> Departure {
+    pub(super) fn departure(self, clearance: bool) -> Departure {
         use super::{atc, cu_records::passenger, eu_more::record::UnitEdit, player_units::UnitQuery, rec};
         let world = self.world;
         let unit = self.handle;
@@ -421,13 +430,15 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn launch(h: &mut super::cls_host::ClsGame<'_>, unit: u64, clearance: bool) -> bool {
-    use super::cu_fwd_view::p;
-    match super::step::UnitStep::for_owner(h.owner, unit, |step| step.departure(clearance)) {
-        Departure::Ready(ready) => ready,
-        Departure::Remove { controller, plane } => {
-            super::atc::host_remove_plane(h.owner, controller, p(unit), p(plane));
-            false
+impl Departure {
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        use super::cu_fwd_view::p;
+        match self {
+            Departure::Ready(ready) => ready,
+            Departure::Remove { controller, plane } => {
+                super::atc::host_remove_plane(owner, controller, p(unit), p(plane));
+                false
+            }
         }
     }
 }
@@ -454,8 +465,6 @@ pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, memb
         Member::SelectRelease => h.select_to_release(unit, class),
         Member::EruptVolcano => h.erupt_volcano(unit, class),
         Member::HasSunk => h.has_sunk(unit, class),
-        Member::EnemiesNear => h.enemies_near(unit, class),
-        Member::PasserNear => h.passer_near(unit, class),
     }
 }
 

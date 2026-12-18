@@ -11,7 +11,7 @@ trait PlacementHost {
     fn add_pending(&mut self, player: u64);
     fn flush_placements(&mut self);
     fn finish(&mut self, unit: u64);
-    fn place_on_ground(&mut self, unit: u64);
+    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64);
 }
 
 impl PlacementHost for UnitSweepHost<'_> {
@@ -27,8 +27,8 @@ impl PlacementHost for UnitSweepHost<'_> {
     fn finish(&mut self, unit: u64) {
         ee_sim::units::cu_body::game::set_built(self.0, unit, true, false, true);
     }
-    fn place_on_ground(&mut self, unit: u64) {
-        ee_sim::units::cu_more::game::place_unit_on_ground(self.0, unit);
+    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
+        ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
     }
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
@@ -57,8 +57,10 @@ fn create(h: &mut impl PlacementHost, owner: &dyn GameWorld, class: u64, player:
     if let Some(producer) = placed {
         h.finish(producer);
     }
-    h.place_on_ground(unit);
-    owner.inspect(|world| world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID)))
+    owner.update(|world| {
+        h.place_on_ground(world, unit);
+        world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID))
+    })
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.
@@ -230,11 +232,9 @@ fn completion_runs_after_placement_and_before_grounding() {
                 u.rts.mUnitID += 1;
             });
         }
-        fn place_on_ground(&mut self, unit: u64) {
+        fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
             assert_eq!(unit, self.unit);
-            self.owner.inspect(|w| {
-                assert_eq!(w.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
-            });
+            assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
         }
     }
     let mut world = ee_sim::World::new();

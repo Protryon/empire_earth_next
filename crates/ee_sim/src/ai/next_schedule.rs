@@ -513,8 +513,10 @@ impl<'a> Run<'a> {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     let previous = scope(session, "cp");
                     report.write_losses(session, self.player);
-                    let population =
-                        crate::cp::player_world::total_population(scripts.owner, self.player.0, true, true);
+                    let population = scripts.owner.inspect(|world| {
+                        let economy = crate::units::player_econ::game::EconomyView { world, player: self.player.0 };
+                        i64::from(economy.total_population(true, true))
+                    });
                     report.write(session, self.player, population);
                     scope(session, previous);
                     scope(session, activity_scope.take().expect("pending activity"));

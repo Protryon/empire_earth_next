@@ -54,9 +54,8 @@ impl Replay {
             {
                 return ControlFlow::Break(true);
             }
-            let ready = crate::tech::store::edit_in(owner, |edit| {
-                self.prepare(edit.civilization(self.player.into()), previous)
-            })?;
+            let ready =
+                owner.update(|world| self.prepare(CivilizationEdit::new(world, self.player.into()), previous))?;
             let capture = ready.capture().cloned();
             self.pending = Some(ready);
             if let Some(files) = capture {

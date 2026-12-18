@@ -445,14 +445,13 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
 pub(crate) fn ee_ai_next_note_danger(
     cp: &Cp<'_>,
-    owner: &dyn crate::world::game_hooks::GameWorld,
     t: &WorldRead<'_>,
     me: CpHandle,
     citizen: u64,
     attacker: u32,
     militia_enabled: bool,
 ) {
-    let Some(g) = G::for_seat(owner, t, me) else { return };
+    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
@@ -522,16 +521,53 @@ pub(crate) fn naval_flight_in(
     Some(NavalFlight { origin, docks })
 }
 
+/// Resume at the prefetched successor after each order. If no more
+/// units can flee, report the danger in the same borrow as the last scan.
+struct NavalRetreat<'s, 't> {
+    cursor: &'s mut Scan<'t>,
+    g: &'s G<'t>,
+    origin: (i32, i32),
+    boat: bool,
+    moved: bool,
+}
+
+impl<'t> PlayerMutation for NavalRetreat<'_, 't> {
+    type Output = Option<UnitView<'t>>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self { cursor, g, origin: (x, y), boat, moved } = self;
+        let next = cursor.select_in(world)?.find_map(|u| {
+            let c = u.complex_unit_in(world)?;
+            if hp(&u) <= 0
+                || disabled(&c)
+                || detached(&c)
+                || world.units().handle_of_opt(c.container_id()) != 0
+                || !rm_near(&u, x, y, NAVAL_FLEE_RANGE)
+            {
+                return None;
+            }
+            let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+            let leaves = if boat {
+                category == CAT_NAVAL_CITIZEN
+            } else {
+                // the land units that cannot answer a ship: citizens and melee soldiers
+                category == CAT_LAND_CITIZEN
+                    || (matches!(category, CAT_LAND | CAT_HERO) && u.stats().is_some_and(|s| s.range() < 3.0))
+            };
+            leaves.then_some(c)
+        });
+        if next.is_none() && moved {
+            let time = g.game_time_in(world);
+            g.me_ptr.report_danger(world, [x, y], time, DANGER_RANGE);
+        }
+        next
+    }
+}
+
 /// Emit the dock search even when it found no refuge. Once movement
 /// starts, resume each roster scan after the preceding order's callbacks.
-pub(crate) fn ee_ai_next_naval_flee(
-    cp: &Cp<'_>,
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &WorldRead<'_>,
-    me: CpHandle,
-    flight: NavalFlight,
-) {
-    let Some(g) = G::for_seat(owner, t, me) else { return };
+pub(crate) fn ee_ai_next_naval_flee(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, flight: NavalFlight) {
+    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
     let NavalFlight { origin: (x, y), docks } = flight;
     let boat = docks.is_some();
     let refuge = if let Some(search) = docks {
@@ -544,31 +580,13 @@ pub(crate) fn ee_ai_next_naval_flee(
     };
     let mut count = 0usize;
     let mut cursor = Scan::new(g.t, &g.me);
-    while let Some(c) = cursor.next_matching(g.world_owner(), |world, u| {
-        let c = u.complex_unit_in(world)?;
-        if hp(&u) <= 0
-            || disabled(&c)
-            || detached(&c)
-            || world.units().handle_of_opt(c.container_id()) != 0
-            || !rm_near(&u, x, y, NAVAL_FLEE_RANGE)
+    if !cursor.exhausted() {
+        while let Some(c) =
+            cp.notify(NavalRetreat { cursor: &mut cursor, g: &g, origin: (x, y), boat, moved: count != 0 })
         {
-            return None;
+            order_move(g.world_owner(), &c, refuge.0, refuge.1);
+            count += 1;
         }
-        let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
-        let leaves = if boat {
-            category == CAT_NAVAL_CITIZEN
-        } else {
-            // the land units that cannot answer a ship: citizens and melee soldiers
-            category == CAT_LAND_CITIZEN
-                || (matches!(category, CAT_LAND | CAT_HERO) && u.stats().is_some_and(|s| s.range() < 3.0))
-        };
-        leaves.then_some(c)
-    }) {
-        order_move(g.world_owner(), &c, refuge.0, refuge.1);
-        count += 1;
-    }
-    if count > 0 {
-        cp.notify(Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) });
     }
     trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
 }

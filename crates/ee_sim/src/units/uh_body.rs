@@ -8,9 +8,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
+#[cfg(test)]
 use crate::units::host::{
-    EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT, EE_UNITS_RESEARCH_BUNDESWEHR,
-    EE_UNITS_RESEARCH_EPOCH, EE_UNITS_RESEARCH_FOUND, EE_UNITS_RESEARCH_HERO, EE_UNITS_RESEARCH_MAKES_UNIT,
+    EE_UNITS_RESEARCH_BUNDESWEHR, EE_UNITS_RESEARCH_EPOCH, EE_UNITS_RESEARCH_FOUND, EE_UNITS_RESEARCH_HERO,
+    EE_UNITS_RESEARCH_MAKES_UNIT,
 };
 
 const NONE: u32 = u32::MAX;
@@ -84,6 +86,7 @@ impl OrderAction {
 
 use super::unit_queries::{Target, UnitQueries};
 
+#[cfg(test)]
 pub trait ResearchQueries {
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
@@ -97,6 +100,7 @@ pub trait UnitOrders {
     fn load_valid(&mut self, goal: u64) -> bool;
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
+    #[cfg(test)]
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
 }
 
@@ -106,7 +110,7 @@ pub trait PlacementServices {
 }
 
 /// Services used by unit orders, placement, patrol and research.
-pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries {
+pub trait UhHost: PlacementServices + UnitOrders {
     /// The node's class and command metadata in one manager lookup.
     fn technology_calamity(
         &mut self,
@@ -306,6 +310,7 @@ impl Target<'_> {
 }
 
 /// `ee_units_host_free_farms`: `EEFindFreeFarm` from ring 1 until it finds none (none for a unit no id resolves).
+#[cfg(test)]
 pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) {
     out.clear();
     h.free_farm_ids(unit, out);
@@ -478,7 +483,8 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 
 }
 
 /// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
-pub fn research_node<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u8, i32) {
+#[cfg(test)]
+pub fn research_node<H: ResearchQueries + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u8, i32) {
     let Some(node) = h.research_properties(player, technology) else { return (0, 0) };
     let mut bits = EE_UNITS_RESEARCH_FOUND;
     if node.hero {
@@ -542,9 +548,11 @@ pub(crate) mod game {
             player: u64,
             technology: i32,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            crate::units::player::refs_of(self.0, player)?
-                .read(crate::units::tech_cases::TechnologyCalamity(technology))?
-                .1
+            use crate::units::player::PlayerQuery;
+            if player == 0 {
+                return None;
+            }
+            self.0.inspect(|world| crate::units::tech_cases::TechnologyCalamity(technology).read(world, player)?.1)
         }
 
         fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64 {

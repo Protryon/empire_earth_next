@@ -40,6 +40,7 @@ pub enum ScenarioRead {
     CaptureSeed,
     PlayerId(i32),
     EvaluateObject(i32, i32),
+    AreaOffMap(u32),
     AreaContainsUnit(i32, i32),
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
@@ -79,6 +80,21 @@ pub trait EffectHost:
 impl EffectHost for EeScenarioHost<'_> {}
 #[cfg(test)]
 impl<T: Host> EffectHost for T {}
+
+/// Placement reads even an unset area's tile cache. Effects skip such
+/// geometry, and tasks require both the area and the source object.
+#[derive(Clone, Copy)]
+pub enum AreaRequest {
+    Placement,
+    Effect,
+    Task(u32),
+}
+
+pub enum AreaTarget {
+    Unset,
+    OffMap,
+    Tiles(Vec<(i32, i32)>),
+}
 
 pub trait Host {
     fn map_size(&mut self) -> (i32, i32) {
@@ -121,10 +137,35 @@ pub trait Host {
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
         Vec::new()
     }
+    #[cfg(test)]
     /// An area's unset and off-map flags, or None for a missing area.
     fn area_state(&mut self, _index: u32) -> Option<(bool, bool)> {
         None
     }
+    #[cfg(test)]
+    fn target_area(&mut self, index: u32, source: Option<u32>) -> Option<AreaTarget> {
+        let (unset, off) = self.area_state(index)?;
+        if let Some(source) = source {
+            self.object(source as i32)?;
+        }
+        Some(if unset {
+            AreaTarget::Unset
+        } else if off {
+            AreaTarget::OffMap
+        } else {
+            AreaTarget::Tiles(self.tiles(TileQuery::Area(index as i32)))
+        })
+    }
+    #[cfg(not(test))]
+    fn target_area(&mut self, _index: u32, _source: Option<u32>) -> Option<AreaTarget> {
+        None
+    }
+
+    #[cfg(not(test))]
+    fn area_center(&mut self, _index: u32) -> Option<super::area::AreaCenter> {
+        None
+    }
+    #[cfg(test)]
     fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter> {
         (self.area_state(index) == Some((false, false)))
             .then_some(super::area::AreaCenter { tile: (0, 0), height: None })
@@ -147,6 +188,7 @@ pub trait Host {
     fn record(&mut self, _tag: super::effect_trace::Trace, _args: &[i64]) -> i64 {
         0
     }
+    #[cfg(test)]
     /// `GetScenarioObject(index)`'s numbers, `None` for no object.
     fn object(&mut self, _index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         None
@@ -255,12 +297,15 @@ impl Host for EeScenarioHost<'_> {
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
-            return crate::scenario::entry::area_tiles(self.scene, index as u32);
+            return match crate::scenario::entry::area_tiles(self.scene, index as u32, AreaRequest::Placement) {
+                Some(AreaTarget::Tiles(tiles)) => tiles,
+                _ => Vec::new(),
+            };
         }
         crate::scenario::object_reads::tiles(self.scene, op)
     }
-    fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
-        crate::scenario::entry::area_state(self.scene, index)
+    fn target_area(&mut self, index: u32, source: Option<u32>) -> Option<AreaTarget> {
+        crate::scenario::entry::area_tiles(self.scene, index, source.map_or(AreaRequest::Effect, AreaRequest::Task))
     }
     fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter> {
         crate::scenario::entry::area_center(self.scene, index)
@@ -290,15 +335,12 @@ impl Host for EeScenarioHost<'_> {
         self.graphic(crate::world::outputs::ScenarioGraphic::Weather(graphic, tiles.to_vec()))
     }
     fn place_graphic(&mut self, graphic: usize, placement: super::effect::GraphicPlacement) {
-        use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
+        use super::effect::GraphicTarget;
         use crate::world::outputs::ScenarioGraphic;
         let mut index = 0;
-        if let GraphicPlacement::Object { object, kind: GraphicKind::AreaIcon } = placement {
-            while self.scene.edit(|edit| edit.place_next_icon(object, graphic, &mut index)) {}
-            return;
-        }
-        while let Some(target) = self.scene.records(|records| placement.next(&records, &mut index)) {
+        while let Some(target) = self.scene.edit(|edit| edit.place_graphic(placement, graphic, &mut index)) {
             match target {
+                GraphicTarget::IconQueued => continue,
                 GraphicTarget::Point(point) => {
                     self.ctx.run_state_mut().expect("effect run").mPoint = point;
                     self.graphic(ScenarioGraphic::Placed(graphic, point));
@@ -311,8 +353,5 @@ impl Host for EeScenarioHost<'_> {
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         self.scene.records(|records| records.saved(id).effect())
-    }
-    fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        crate::scenario::entry::host_object(self.scene, index)
     }
 }

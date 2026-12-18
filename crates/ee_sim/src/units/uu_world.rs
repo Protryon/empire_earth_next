@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use crate::units::msvc_sort;
 use crate::units::uu::{
     extend_wall_line, make_wall_junctions, tile_unit_of_type, wall_line, wall_pieces_in, Overlap, PlacementRead,
-    PlacementReader, SearchHost, UuClassView, UuHost, UuView,
+    PlacementReader, UnitEdits, UuClassView, UuHost, UuView,
 };
-use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
+use crate::units::uu_place::{check_site, PlacementSite};
 use crate::units::uu_tiles::{
     ceil, move_in_direction, tile_direction, tiles_near_point, trunc_long, turn_direction, wall_piece, Tile,
 };
@@ -88,7 +88,7 @@ pub struct EeUnitsUuSoundView {
 }
 
 /// A borrowed view for wall assignments, escape routes and editor spacing.
-pub trait WorldSearch: PlacementReader {
+pub trait WorldSearch: super::uu::SearchTerrain {
     fn valid_ground(&mut self, at: Tile) -> bool;
     fn group_len(&mut self, group: u64) -> i32;
     fn group_unit(&mut self, group: u64, index: i32) -> u64;
@@ -102,7 +102,7 @@ pub trait WorldSearch: PlacementReader {
 }
 
 /// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
-pub trait UuWorld: SearchHost {
+pub trait UuWorld: UnitEdits {
     fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R) -> R;
     /// `unit->AddBuildTarget(piece)`; a builder starting over (`ClearGoals(0)`, `StartAction(kActionIdle)`,
     /// `mUnitClass->ActionChanged(unit)`)
@@ -878,7 +878,12 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, units: i32, pieces
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
-pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32, mut m: GeTransformation) -> [[f32; 4]; 4] {
+pub fn shape_wall<H: UnitEdits + ?Sized>(
+    h: &mut H,
+    complex: u64,
+    corner: i32,
+    mut m: GeTransformation,
+) -> [[f32; 4]; 4] {
     let piece = wall_piece(corner);
     if piece.turns != 0 {
         m.set_orientation(RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
@@ -936,7 +941,10 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
     for (i, &[x, y]) in tiles.iter().enumerate() {
         let mut flag = None;
         if (!matches!(placement, WallPlacement::Foundation) || h.can_produce(player, class))
-            && can_place_unit_on_tile(h, player, 0, unit_type as i32, x, y, skip_player_checks, false, &mut flag)
+            && h.read_search(|reader| {
+                let site = PlacementSite::read(reader, unit_type as i32, [x, y]);
+                check_site(reader, player, 0, site, skip_player_checks, false, &mut flag)
+            })
         {
             let piece = h.make_wall_piece(class, player, x, y, corners[i], &mut placement);
             placed.push([x, y]);
@@ -975,12 +983,7 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub(super) fn editor_can_place<R: WorldSearch + super::uu::SearchTerrain>(
-    reader: &mut R,
-    player: u64,
-    at: [f32; 3],
-    site: PlacementSite,
-) -> bool {
+pub(super) fn editor_can_place<R: WorldSearch>(reader: &mut R, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     if unit_type != 0x167 {
         if tile == 0 {

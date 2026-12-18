@@ -39,7 +39,6 @@ struct MockUnit {
 
 #[derive(Default)]
 struct World {
-    mirror: Box<crate::World>,
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
     tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
@@ -215,16 +214,17 @@ impl PmHost for World {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
     }
-    fn carrier_scale(&mut self, _obj: u64, _z: f32, _animal: bool) {}
-    fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).cx.mAngularVelocity
-    }
-    fn orientation(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).cx.mOrientation
+    fn aircraft_start(&mut self, obj: u64, follow: bool) -> AircraftStart {
+        let unit = self.view_of(obj);
+        let mut flight =
+            if follow { crate::units::pm_air::follow_route(&mut self.ctx(), unit) } else { AircraftStart::default() };
+        flight.pose = self.u(obj).location;
+        flight
     }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
         MotionSample {
+            angular_velocity: u.cx.mAngularVelocity,
             speed: u.cx.mVelocity,
             linear: Rates {
                 max: u.stats.max_velocity,
@@ -282,99 +282,67 @@ impl PmHost for World {
         })
     }
     fn place_on_ground(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn height_at(&mut self, _obj: u64, p: Ge3DPoint) -> f32 {
-        p.z
+    fn movement_end(&mut self, obj: u64, end: MovementEnd) {
+        let row = self.u(obj);
+        if matches!(end, MovementEnd::WaypointHeight) {
+            if let Some(p) = row.waypoints.first() {
+                row.cx.mHeight = p.z;
+            }
+        } else {
+            let pose = end.bob(row.location, &mut row.cx.mF220, row.class.bob_height, row.class.bob_pitch);
+            self.set_transformation(obj, &pose);
+        }
     }
     fn set_animation(&mut self, obj: u64, a: i32, _b: i32, paused: bool) {
         let u = self.u(obj);
         u.cx.mAnimation = a as _;
         u.cx.mIsAnimationPaused = paused;
     }
-    fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
-        self.u(obj).blocking = blocker;
+    fn blocked(&mut self, obj: u64, reason: Blocked) {
+        let row = self.u(obj);
+        row.blocking = reason.target();
+        reason.stop(&mut row.cx);
+        if matches!(reason, Blocked::GiveUp) {
+            row.goal_kind = 0;
+            row.cx.mCollisionState = 0;
+            row.command = ACTION_IDLE;
+        }
     }
-    fn clear_goal_queue(&mut self, obj: u64) {
-        self.u(obj).goal_kind = 0;
-    }
-    fn start_action(&mut self, obj: u64, action: i32) {
-        self.u(obj).command = action as u32;
-    }
-    fn action_changed(&mut self, _obj: u64) {}
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
-        PushInputs {
-            motion: self.collision_motion(obj),
+    fn push_inputs(&mut self, obj: u64, other: u64, source: PushSource) -> Option<PushInputs> {
+        if source == PushSource::Contact {
+            if let Some((source, visited)) = &mut self.gate_walk {
+                visited.push(other);
+                let source = *source;
+                self.u(source).contacts.clear();
+                return None;
+            }
+        }
+        let motion = |u: &MockUnit| CollisionMotion {
+            location: u.location,
+            radius: u.cx.mCollisionRadius,
+            velocity: u.cx.mVelocity,
+            state: u.cx.mCollisionState,
+            immune_until: u.cx.mPushImmuneUntil,
+            max_velocity: u.stats.max_velocity,
+            melee: u.class.is_melee != 0,
+            goal_kind: u.goal_kind,
+        };
+        Some(PushInputs {
+            motion: motion(self.u(obj)),
+            other: motion(self.u(other)),
             final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
             friendly: self.u(obj).player == self.u(other).player,
-        }
+        })
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
     }
-    fn push_motion(
-        &mut self,
-        obj: u64,
-        limit: crate::units::pm::PushLimit,
-        tick: &EeUnitsPmTick,
-    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        let unit = self.u(obj);
-        let id = unit.rts.mUnitID;
-        let input = crate::units::motion::EeUnitsPushIn {
-            period: tick.collision_period,
-            max_velocity: match limit {
-                PushLimit::Current => unit.cx.mVelocity,
-                PushLimit::Maximum => unit.stats.max_velocity,
-            },
-            tick_seconds: tick.tick_seconds,
-            loc_x: unit.location.x(),
-            loc_y: unit.location.y(),
-            push_x: unit.cx.mPushVelocityX,
-            push_y: unit.cx.mPushVelocityY,
-        };
-        let result = self
-            .mirror
-            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
-        (input, result)
-    }
-    fn after_motion(&mut self, obj: u64, roll_elapsed: Option<f32>) -> AfterMotion {
-        let u = self.u(obj);
-        let before = u.cx.mRoll;
-        if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
-            let id = u.rts.mUnitID;
-            let after = self.mirror.with_unit_store_ctx(|s, d| {
-                crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
-            });
-            self.u(obj).cx.mRoll = after;
-            return AfterMotion::Roll { before, after };
-        }
-        let (action, clear) = collision_outcome(
-            &u.cx,
-            !u.contacts.is_empty(),
-            u.class.max_velocity,
-            u.cx.mAngularVelocity.yaw,
-            || u.class.is_melee != 0 && u.goal_kind == GOAL_ATTACK_UNIT,
-            || u.command == ACTION_IDLE,
-        );
-        if clear {
-            u.cx.mCollisionResolutionCount = 0.;
-        }
-        action
-    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
     }
-    fn contact_gate(&mut self, obj: u64) -> i32 {
-        if let Some((source, visited)) = &mut self.gate_walk {
-            visited.push(obj);
-            let source = *source;
-            self.u(source).contacts.clear();
-            return 2;
-        }
-        0
-    }
-
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -424,6 +392,7 @@ impl PmHost for World {
     fn air_route(&mut self, obj: u64) -> AirRoute {
         let unit = self.u(obj);
         let mut route = AirRoute {
+            yaw_rate: unit.cx.mAngularVelocity.yaw,
             carrier: unit.home,
             location: unit.location,
             traffic: unit.air_traffic_type,
@@ -783,6 +752,23 @@ fn a_blocker_on_the_waypoints_tile_blocks_the_land_step() {
 }
 
 #[test]
+fn retry_charges_the_models_fraction_once_after_sliding_along_a_blocked_tile() {
+    for kind in [Kind::Land, Kind::Hovercraft, Kind::Naval, Kind::SubmergedNaval, Kind::SeaAnimal, Kind::Spaceship] {
+        let mut w = World::new();
+        w.floor_tiles(0, 5, 0, 5);
+        let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
+        w.u(actor).cx.mCollisionResolutionCount = 1.;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        let mut io = Ge3DPoint::new(2.5, 1.5, 0.);
+        let view = w.view_of(actor);
+        assert!(clip_step(&mut w.ctx(), kind, view, GeVector { x: 1., y: 0., z: 0. }, &mut io));
+        assert_eq!(io.x, 1.5);
+        let elapsed = if matches!(kind, Kind::Naval | Kind::Spaceship) { 25.0f32 * 0.33 } else { 25. };
+        assert_eq!(w.u(actor).cx.mCollisionResolutionCount, 1. + elapsed);
+    }
+}
+
+#[test]
 fn a_step_off_the_map_is_undone_along_the_whole_move() {
     let mut w = World::new();
     w.floor_tiles(0, 5, 0, 5);
@@ -1024,18 +1010,30 @@ fn the_sea_animal_circles_until_order_five() {
 
 #[test]
 fn an_idle_unit_without_contacts_rests_and_the_roll_levels() {
-    let mut w = World::new();
-    let a = w.add(ident(), 1.0);
-    w.u(a).cx.mRoll = 0.3;
-    w.u(a).cx.mCollisionResolutionCount = 0.0;
-    let view = w.view_of(a);
-    after_step(&mut w.ctx(), Kind::Naval, view);
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mRoll = 0.3;
+    unit.complex.mCollisionResolutionCount = 1.;
+    unit.complex.mIsCollidable = 0;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    assert!(ModelWork::Contacts.checks_contacts(Kind::Naval));
+    assert!(!ModelWork::Contacts.checks_contacts(Kind::Airplane));
+    assert!(!ModelWork::Fall.checks_contacts(Kind::Naval));
+    let outcome = UnitStep::for_tick(&mut world, handle).contacts(Some(0.025), false);
+    assert_eq!(outcome, AfterMotion::Done);
+    let cx = &world.units().get(key).unwrap().complex;
     let want = 0.3f32 - 0.025 * 0.5;
-    assert_eq!(w.u(a).cx.mRoll.to_bits(), want.to_bits());
-    // the airplanes have no after-step
-    w.u(a).cx.mRoll = 0.3;
-    after_step(&mut w.ctx(), Kind::Airplane, view);
-    assert_eq!(w.u(a).cx.mRoll, 0.3);
+    assert_eq!(cx.mRoll.to_bits(), want.to_bits());
+    assert_eq!(cx.mCollisionResolutionCount, 0.);
+
+    // Even with the recorder off, pending outputs must see the unreset
+    // collision count and can change which contacts need resolving.
+    world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 3.;
+    world.request_replant(7);
+    let outcome = UnitStep::for_tick(&mut world, handle).contacts(Some(0.025), false);
+    assert!(matches!(outcome, AfterMotion::Roll { .. }));
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 3.);
 }
 
 #[test]
@@ -1109,6 +1107,20 @@ fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
 }
 
 #[test]
+fn aircraft_motion_uses_the_post_docking_pose_once() {
+    let (mut host, _, plane) = deck_world();
+    host.u(plane).cx.mAngularVelocity.yaw = 0.75;
+    let start = host.aircraft_start(plane, true);
+    assert_eq!(start.command, ACTION_TAXI);
+    assert_eq!(start.yaw_rate, 0.75);
+    assert_eq!(start.pose.m, host.u(plane).location.m);
+    assert_ne!(start.pose.z(), 0.2);
+    let turn = host.aircraft_start(plane, false);
+    assert_eq!(turn.pose.m, start.pose.m);
+    assert_eq!(host.routed, vec![plane]);
+}
+
+#[test]
 fn follow_carrier_places_the_plane_along_the_deck() {
     let (mut w, carrier, plane) = deck_world();
     let u = w.view_of(plane);
@@ -1178,6 +1190,34 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 }
 
 #[test]
+fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pair() {
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+    let mut peer = Box::new(crate::world::Unit::new(true));
+    peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    peer.complex.mIsCitizen = true;
+    peer.complex.mGoalState = Some(goal);
+    let (peer_key, other) = world.units_mut().insert(peer, false);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mover = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let allowed = |world: &crate::World, source| PushInputs::read(mover.resolve(world), other, source).is_some();
+    assert!(!allowed(&world, PushSource::Contact));
+    assert!(allowed(&world, PushSource::Direct));
+    let worker = &mut world.units_mut().get_mut(key).unwrap().complex;
+    worker.mIsCitizen = true;
+    worker.mGoalState = Some(goal);
+    assert!(allowed(&world, PushSource::Contact));
+
+    let mut gate = crate::world::UnitClass::new();
+    gate.fields.mCategory = CATEGORY_GATE;
+    let gate_id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(gate_id, gate);
+    world.units_mut().get_mut(peer_key).unwrap().unit.mUnitClass = Some(gate_id);
+    assert!(!allowed(&world, PushSource::Contact));
+    assert!(allowed(&world, PushSource::Direct));
+}
+
+#[test]
 fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     let mut world = crate::World::new();
     let mine = crate::ids::PlayerId::new(1).unwrap();
@@ -1195,13 +1235,18 @@ fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
     let mut other = Box::new(crate::world::Unit::new(true));
     other.rts.mPlayer = Some(theirs);
-    let (_, peer) = world.units_mut().insert(other, true);
-    let a = PushInputs::read(&world, &unit, None, peer);
+    other.complex.mVelocity = 2.;
+    let (key, peer) = world.units_mut().insert(other, true);
+    let (actor, handle) = world.units_mut().insert(Box::new(unit), true);
+    let mover = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let a = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
     assert!(!a.friendly);
     assert_eq!(a.final_waypoint.unwrap().x, 3.);
     world.player_mut(mine).unwrap().saved.mEnemies[2] = 0;
-    unit.waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
-    let b = PushInputs::read(&world, &unit, None, peer);
+    world.units_mut().get_mut(key).unwrap().complex.mVelocity = 4.;
+    world.units_mut().get_mut(actor).unwrap().waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
+    let b = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
+    assert_eq!((a.other.velocity, b.other.velocity), (2., 4.));
     assert!(b.friendly && b.final_waypoint.is_none());
 }
 
@@ -1215,7 +1260,7 @@ fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
     add_push(&mut w.ctx(), u, -2., 1.);
     assert_eq!((w.u(obj).cx.mPushVelocityX, w.u(obj).cx.mPushVelocityY), (1., -3.));
     w.u(obj).cx.mPushVelocityX = -0.;
-    clear_push(&mut w.ctx(), u);
+    clear_push(&mut w.u(u.obj).cx);
     assert_eq!(w.u(obj).cx.mPushVelocityX.to_bits(), (-0.0f32).to_bits());
     assert_eq!(w.u(obj).cx.mPushVelocityY, 0.);
 }
@@ -1322,6 +1367,25 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
 }
 
 #[test]
+fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
+    use crate::units::{step::UnitStep, unit_queries::UnitQueries};
+    let mut world = crate::World::new();
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.complex.mAngularVelocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
+    plane.physical_model.location.m[2][3] = 6.;
+    let (key, unit) = world.units_mut().insert(plane, false);
+    let route = AirRoute::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let plane = world.units_mut().get_mut(key).unwrap();
+    plane.complex.mAngularVelocity.yaw = 4.;
+    plane.physical_model.location.m[2][3] = 1.;
+    let pose = UnitStep::for_tick(&mut world, unit).carrier_pose(false);
+    let motion = MotionSample::read(&world, world.units().get(key).unwrap(), None);
+    assert_eq!((route.yaw_rate, route.location.z()), (1., 6.));
+    assert_eq!((motion.angular_velocity.yaw, motion.angular_velocity.pitch, pose.z()), (4., 2., 1.));
+}
+
+#[test]
 fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_bank() {
     use crate::units::step::UnitStep;
     let mut w = crate::World::new();
@@ -1338,7 +1402,9 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (id, obj) = w.units_mut().insert(u, true);
     for (z, animal, expected) in [(5., true, 3.), (-5., false, 2.), (-5., true, 1.), (20., false, 4.)] {
-        UnitStep::new(&mut w, obj, false).scale_on_carrier(z, animal);
+        w.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = z;
+        let pose = UnitStep::new(&mut w, obj, false).carrier_pose(animal);
+        assert_eq!(pose.z(), z);
         assert_eq!(w.units().get(id).unwrap().physical_model.scale, expected);
     }
     let facing = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
@@ -1453,6 +1519,26 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
 }
 
 #[test]
+fn contact_push_reads_the_unit_after_collision_and_moves_once() {
+    let mut host = World::new();
+    let actor = host.add(ident(), 1.);
+    let view = host.view_of(actor);
+    let CollisionResume::Push(limit) = AfterMotion::Resolve.apply(&mut host.ctx(), Kind::Naval, view) else {
+        panic!("naval push")
+    };
+    assert!(matches!(limit, PushLimit::Maximum));
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mPushVelocityX = 2.;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    let tick = EeUnitsPmTick::default();
+    let push = crate::units::step::UnitStep::for_tick(&mut world, handle).push_motion(limit, &tick);
+    assert_eq!(push.0.push_x, 2.);
+    move_unit(&mut host.ctx(), Kind::Naval, view, push);
+    assert_eq!(host.notes.iter().filter(|note| note.0 == 4).count(), 1);
+}
+
+#[test]
 fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -1461,8 +1547,14 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     unit.complex.mCollisionResolutionCount = 3.;
     unit.complex.mIsCollidable = 1;
     let (id, handle) = world.units_mut().insert(unit, false);
-    let action = UnitStep::new(&mut world, handle, false).after_motion(Some(0.025));
+    let action = UnitStep::new(&mut world, handle, false).contacts(Some(0.025), true);
     assert!(matches!(action, AfterMotion::Roll { before: 0.25, .. }));
+    let mut host = World::new();
+    let actor = host.add(ident(), 1.);
+    let view = host.view_of(actor);
+    assert!(matches!(action.apply(&mut host.ctx(), Kind::Naval, view), CollisionResume::Recheck));
+    assert_eq!(host.notes.len(), 1);
+    assert_eq!(host.notes[0].0, 3);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mCollisionResolutionCount, 3.);
     cx.mRoll = 0.125;
@@ -1526,4 +1618,34 @@ fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
     assert_eq!(tick.tick_seconds, 0.5);
     assert_eq!(tick.ticks_per_second, 2.);
     assert_eq!(tick.tick_time, 500.);
+}
+
+#[test]
+fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear() {
+    use super::cu_transition::Pause;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let mut walker = Box::new(crate::world::Unit::new(true));
+    walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.complex.mBlockingUnit = Some(blocker);
+    walker.complex.mCollisionResolutionCount = 5.;
+    walker.complex.mVelocity = 3.;
+    walker.complex.mCollisionState = 2;
+    let (key, unit) = world.units_mut().insert(walker, true);
+    let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
+    let Continue(Pause::Release(last)) = blocked.advance(&mut world) else { panic!("missing last release") };
+    assert_eq!(last.unit, other);
+    let row = &world.units().get(key).unwrap().complex;
+    assert_eq!(row.mBlockingUnit, Some(blocker));
+    assert_eq!((row.mCollisionResolutionCount, row.mVelocity), (5., 3.));
+    assert!(matches!(blocked.advance(&mut world), Continue(Pause::Call(BlockerCall::ClearGoals))));
+    let row = &world.units().get(key).unwrap().complex;
+    assert_eq!(row.mBlockingUnit, None);
+    assert_eq!(
+        (row.mCollisionResolutionCount, row.mVelocity, row.mCollisionState, row.mCurrentPhysicsAction),
+        (0., 0., 2, 6)
+    );
+    assert!(matches!(blocked.advance(&mut world), Break(Some(action)) if action == ACTION_IDLE as i32));
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionState, 0);
 }

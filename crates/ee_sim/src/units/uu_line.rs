@@ -229,15 +229,27 @@ impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64)> L
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineCheck {
+    Shot,
+    Range,
+}
+
 /// `EEIsLineToUnitBlocked(unit, target, &blocker, &x, &y)`: whether a wall on the tile line blocks the unit's shot;
 /// the blocker (when one was asked), the last tile reached. CBLB records it.
 fn line_to_unit_blocked<H: LfHost + ?Sized>(
     h: &mut H,
     unit: u64,
     target: u64,
+    check: LineCheck,
     tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64),
 ) -> (bool, Option<u64>, i32, i32) {
-    let (i, recording) = h.read_line(|w| {
+    let Some((i, recording)) = h.read_line(|w| {
+        // A high shot passes a range check without tracing a line or
+        // recording CBLB. Actual shots still check for obstructions.
+        if check == LineCheck::Range && crate::combat::leaves::through_walls(w, unit) {
+            return None;
+        }
         let from = unit_in(w, unit);
         let to = unit_in(w, target);
         let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
@@ -250,8 +262,10 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
             target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
             bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
         };
-        (input, h.active_capture(w))
-    });
+        Some((input, h.active_capture(w)))
+    }) else {
+        return (false, None, 0, 0);
+    };
     let mut line = Line { tile_top, h, capture: &recording, unit, target, blocker: None };
     let out = line_blocked(&i, &mut line);
     let blocker = line.blocker;
@@ -324,7 +338,15 @@ pub(crate) mod game {
         unit: u64,
         target: u64,
     ) -> (bool, Option<u64>, i32, i32) {
-        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target, |_, x, y, height, bare| {
+        line_for(owner, unit, target, LineCheck::Shot)
+    }
+
+    pub(crate) fn range_blocked(owner: &dyn GameWorld, unit: u64, target: u64) -> bool {
+        line_for(owner, unit, target, LineCheck::Range).0
+    }
+
+    fn line_for(owner: &dyn GameWorld, unit: u64, target: u64, check: LineCheck) -> (bool, Option<u64>, i32, i32) {
+        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target, check, |_, x, y, height, bare| {
             crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare)
         })
     }

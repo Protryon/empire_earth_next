@@ -5,7 +5,7 @@ use super::{
     calamity_class::{ClassSnapshot, Phase},
     calamity_update::kind,
 };
-use crate::units::{rec, step::UnitStep};
+use crate::units::rec;
 use crate::world::{
     effects::{EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
@@ -101,16 +101,45 @@ impl RetiringEffect {
         }
     }
 
-    pub(super) fn finish(mut self, owner: &dyn GameWorld, capture: bool) {
-        if capture {
-            if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
-                if *effect != 0 {
-                    super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
+        self.finish_after(owner, || capture, None);
+    }
+
+    pub(super) fn finish_after(
+        mut self,
+        owner: &dyn GameWorld,
+        capture: impl Fn() -> bool,
+        mut bomb: Option<(u64, super::calamity_bomb::Restore)>,
+    ) {
+        let mut observed = false;
+        while bomb.is_some() || self.pending.is_some() || self.cast.is_some() {
+            if bomb.is_none() && !observed {
+                observed = true;
+                if capture() {
+                    if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
+                        if *effect != 0 {
+                            super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+                        }
+                    }
                 }
             }
-        }
-        while self.pending.is_some() || self.cast.is_some() {
-            owner.update(|world| self.advance(world));
+            let callback = owner.update(|world| {
+                if let Some((target, stage)) = bomb.take() {
+                    if let Some(pause) = stage.advance(world, target) {
+                        return Some((target, pause));
+                    }
+                    // Deliver any wonder notifications and capture before
+                    // destroying the visual. A quiet restore can retire now.
+                    if world.has_outputs() || capture() {
+                        return None;
+                    }
+                }
+                self.advance(world);
+                None
+            });
+            if let Some((target, pause)) = callback {
+                bomb = Some((target, pause.resume(owner)));
+            }
         }
     }
 }
@@ -120,53 +149,68 @@ impl RetiringEffect {
 pub(super) struct SightChange {
     key: crate::ids::UnitId,
     starting: bool,
+    bonus: f32,
+    applied: bool,
     #[cfg(not(test))]
-    before: Option<(crate::units::sight_host::PreparedSight, [u32; 2])>,
+    projection: Option<(crate::units::sight_host::PreparedSight, [u32; 2])>,
 }
 
 impl SightChange {
-    pub(super) fn prepare(world: &crate::World, caster: u64, starting: bool) -> Option<Self> {
+    pub(super) fn prepare(world: &mut crate::World, caster: u64, starting: bool, bonus: f32) -> Option<Self> {
         let key = rec::unit_id_in(world, caster)?;
         let unit = world.units().get(key)?;
         if !starting && unit.unit.mHitPoints <= 0 {
             return None;
         }
-        #[cfg(not(test))]
-        let before = {
-            let part = world.units().handle_of_opt(unit.unit.mComplexUnit);
-            crate::units::sight_host::PreparedSight::complex(world, part, None)
-        };
-        Some(Self {
+        let mut change = Self {
             key,
             starting,
+            bonus,
+            applied: false,
             #[cfg(not(test))]
-            before,
-        })
+            projection: crate::units::sight_host::PreparedSight::complex(
+                world,
+                world.units().handle_of_opt(unit.unit.mComplexUnit),
+                None,
+            ),
+        };
+        #[cfg(not(test))]
+        if change.projection.is_some() || world.has_outputs() {
+            return Some(change);
+        }
+        // No visibility callback separates this read from the change.
+        change.apply_in(world);
+        None
     }
 
-    pub(super) fn apply(self, owner: &dyn GameWorld, bonus: f32) {
+    pub(super) fn apply_in(&mut self, world: &mut crate::World) {
+        self.applied = true;
+        let units = world.units_mut();
+        let part = units.get(self.key).and_then(|u| u.unit.mComplexUnit);
+        let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
+        let sight = &mut unit.complex.mSight;
+        *sight = if self.starting { *sight + self.bonus } else { *sight - self.bonus };
         #[cfg(not(test))]
-        if let Some((sight, tile)) = self.before {
-            sight.run(owner, tile, false);
+        {
+            let handle = unit.as_handle();
+            self.projection = crate::units::sight_host::PreparedSight::complex(world, handle, None);
         }
-        let key = self.key;
+    }
+
+    /// Off requires a fresh lookup. On completes this change.
+    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<Self> {
         #[cfg(not(test))]
-        let mut after = None;
-        UnitStep::for_owner(owner, crate::units::step::StepUnit::Retained(key), |step| {
-            let units = step.world.units_mut();
-            let part = units.get(key).and_then(|u| u.unit.mComplexUnit);
-            let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
-            let sight = &mut unit.complex.mSight;
-            *sight = if self.starting { *sight + bonus } else { *sight - bonus };
-            #[cfg(not(test))]
-            {
-                let handle = unit.as_handle();
-                after = crate::units::sight_host::PreparedSight::complex(step.world, handle, None);
+        {
+            let mut this = self;
+            if let Some((sight, tile)) = this.projection.take() {
+                sight.run(owner, tile, this.applied);
             }
-        });
-        #[cfg(not(test))]
-        if let Some((sight, tile)) = after {
-            sight.run(owner, tile, true);
+            (!this.applied).then_some(this)
+        }
+        #[cfg(test)]
+        {
+            let _ = owner;
+            (!self.applied).then_some(self)
         }
     }
 }
@@ -431,10 +475,7 @@ mod tests {
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let sight = || owner.0.lock().unwrap().units().get(parent).unwrap().complex.mSight;
         let change = |starting| {
-            let prepared = SightChange::prepare(&owner.0.lock().unwrap(), handle, starting);
-            if let Some(change) = prepared {
-                change.apply(&owner, 1.5);
-            }
+            assert!(SightChange::prepare(&mut owner.0.lock().unwrap(), handle, starting, 1.5).is_none());
         };
         change(true);
         assert_eq!(sight(), 7.75);
@@ -448,6 +489,26 @@ mod tests {
         }
         change(false);
         assert_eq!(sight(), 6.25);
+    }
+
+    #[test]
+    fn sight_resume_resolves_the_part_again_before_restoring_visibility() {
+        let owner = crate::world::game_hooks::TestOwner::default();
+        let mut world = crate::World::new();
+        let (caster, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let [(first, _), (second, _)] = [0, 1].map(|_| {
+            let mut part = Box::new(Unit::new(true));
+            part.complex.mSight = 4.;
+            world.units_mut().insert(part, false)
+        });
+        world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(first);
+        let change = SightChange { key: caster, starting: true, bonus: 2., applied: false };
+        let mut pending = change.deliver(&owner).unwrap();
+        world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(second);
+        pending.apply_in(&mut world);
+        assert!(pending.deliver(&owner).is_none());
+        assert_eq!(world.units().get(first).unwrap().complex.mSight, 4.);
+        assert_eq!(world.units().get(second).unwrap().complex.mSight, 6.);
     }
 
     #[test]

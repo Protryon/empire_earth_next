@@ -332,23 +332,14 @@ impl OfflineTrigger {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
-        mut inputs: super::round::OfflineInputs<'_>,
+        inputs: super::round::OfflineInputs<'_>,
     ) -> Result<bool, TriggerError> {
-        let shared = owner.tick_session().ok_or(TriggerError::MissingSession)?;
-        let mut check: Option<OfflineCheck> = None;
-        loop {
-            let work = owner.update(|world| {
-                inputs.population = inputs.population.or(world.population_rules);
-                let active = match &mut check {
-                    Some(check) => check,
-                    None => check.insert(self.start(world, index)?),
-                };
-                active.advance(world, inputs)
-            })?;
-            match work {
-                std::ops::ControlFlow::Break(fired) => return Ok(fired),
-                std::ops::ControlFlow::Continue(call) => check.as_mut().unwrap().resume(owner, shared, inputs, call),
-            }
+        use super::round::{OfflineRun, RoundError};
+        match OfflineRun::Trigger(self, index).drive(owner, inputs) {
+            Ok(super::round::Completed::Trigger(fired)) => Ok(fired),
+            Err(RoundError::MissingSession) => Err(TriggerError::MissingSession),
+            Err(RoundError::Trigger(error)) => Err(error),
+            _ => unreachable!("a single trigger cannot advance the round"),
         }
     }
 

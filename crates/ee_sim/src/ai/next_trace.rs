@@ -158,21 +158,16 @@ fn tiles(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
 
 /// Keep the output owned, so file and debugger writes occur after the
 /// unit removal has released its borrow of the player's script memory.
-pub(crate) enum DeathTrace {
-    Unit { sample: crate::ai::trace_line::TraceSample, text: String },
-    Citizen { publication: crate::world::view::WorldPublication, epoch: i32 },
+pub(crate) struct DeathTrace {
+    sample: crate::ai::trace_line::TraceSample,
+    text: String,
+    citizen: bool,
 }
 
 impl DeathTrace {
-    pub(crate) fn write(self, owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
-        match self {
-            Self::Unit { sample, text } => {
-                sample.write(Some("cp"), b"unit.death", cstr(text.as_bytes()).as_bytes());
-            }
-            Self::Citizen { publication, epoch } => {
-                trace_death_in(owner, &publication.read_for(owner), me, unit, epoch);
-            }
-        }
+    pub(crate) fn write(self) {
+        let (manager, event) = if self.citizen { (NEXT, "next.death") } else { (Some("cp"), "unit.death") };
+        self.sample.write(manager, event.as_bytes(), cstr(self.text.as_bytes()).as_bytes());
     }
 }
 
@@ -251,7 +246,8 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
     let (player, objects) = me.select_in(world)?;
     let view = PlayerView::from_player(player);
     let published = crate::world::view::WorldPublication::for_player(Some(view)).read();
-    let time = published.view()?.game_time() as u32;
+    let roster = published.view()?;
+    let time = roster.game_time() as u32;
     let session = player.ai_session();
     let id = view.id();
     if id as usize >= MAX_TRACED || !trace_on(session) {
@@ -292,9 +288,12 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
             }
         });
         if LiveNext::existing(objects).is_some() {
-            return Some(DeathTrace::Citizen {
-                publication: published.publication(),
-                epoch: view.epoch_in(world).unwrap_or(-1),
+            let epoch = view.epoch_in(world).unwrap_or(-1);
+            let text = citizen_death(world, roster, view, &u, &c, category == CAT_NAVAL_CITIZEN, epoch);
+            return Some(DeathTrace {
+                sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+                text,
+                citizen: true,
             });
         }
     } else if building_category(category) {
@@ -305,7 +304,8 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
     } else {
         counters(session, id, |n| n.lost[2] += 1);
     }
-    Some(DeathTrace::Unit {
+    Some(DeathTrace {
+        citizen: false,
         sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
         text: soldier_lost(world, session, town, &u, &c, killer),
     })

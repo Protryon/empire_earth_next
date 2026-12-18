@@ -314,8 +314,8 @@ impl ResourceSpots {
     }
 }
 
-pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    super::uu_cases::read_records_in(owner, |reader| ResourceSpots::collect(reader, unit, tiles)).record(tiles);
+pub fn resource_spots_in(world: &crate::World, unit: u64, tiles: &mut Vec<Tile>) {
+    ResourceSpots::collect(&mut super::uu_cases::View(world), unit, tiles).record(tiles);
 }
 
 /// Release the gatherer and inspect all the surrounding tiles in that edit.
@@ -446,18 +446,14 @@ pub(crate) fn is_tile_unblocked_in_world(world: &crate::World, (player, tile): (
 }
 
 /// `EECanStandOn` (8).
-pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let map = reader.map_handle();
-        let tile = reader.tile_handle(map, [x, y]);
-        stand_check(reader, [x, y], unit, tile)
-    })
+pub fn can_stand_on_in(owner: &dyn GameWorld, tile: Tile, unit: u64) -> bool {
+    super::uu_cases::read_records_in(owner, |reader| super::uu_direct::can_stand_on(reader.0, tile, unit))
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
 #[allow(clippy::too_many_arguments)]
 pub fn find_place_on_tile_in(
-    owner: &dyn GameWorld,
+    world: &crate::World,
     (unit, unit_class): (u64, u64),
     [x, y]: Tile,
     size: i32,
@@ -465,26 +461,25 @@ pub fn find_place_on_tile_in(
     square: i32,
     io: &mut [f32; 3],
 ) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let actor = uu::PlacementActor::read(reader, unit, unit_class);
-        let session = Session::from_world(reader.0);
-        let n = Note::for_session(4, Some(session));
-        let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
-        n.i(actor.unit.as_ref().map_or(-2, recorded_id))
-            .i(class_id)
-            .i(x.into())
-            .i(y.into())
-            .i(size.into())
-            .i(to_x.into())
-            .i(to_y.into())
-            .i(square.into());
-        let mut p = *io;
-        let found = uu::place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, &mut p);
-        io[0] = p[0];
-        io[1] = p[1];
-        n.b(found).p(*io);
-        found
-    })
+    let reader = &mut super::uu_cases::View(world);
+    let actor = uu::PlacementActor::read(reader, unit, unit_class);
+    let session = Session::from_world(reader.0);
+    let n = Note::for_session(4, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
+    n.i(actor.unit.as_ref().map_or(-2, recorded_id))
+        .i(class_id)
+        .i(x.into())
+        .i(y.into())
+        .i(size.into())
+        .i(to_x.into())
+        .i(to_y.into())
+        .i(square.into());
+    let mut p = *io;
+    let found = uu::place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, &mut p);
+    io[0] = p[0];
+    io[1] = p[1];
+    n.b(found).p(*io);
+    found
 }
 
 pub(crate) enum Approach {
@@ -513,7 +508,7 @@ pub(crate) fn pick_tile_near_in(
     approach: Approach,
     io: &mut [f32; 3],
 ) -> bool {
-    let (tiles, actors, session) = super::uu_cases::read_records_in(owner, |reader| {
+    super::uu_cases::read_records_in(owner, |reader| {
         let tiles = match approach {
             Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
             Approach::Firing => {
@@ -521,16 +516,17 @@ pub(crate) fn pick_tile_near_in(
                 firing_tiles(reader, origin, container, range)
             }
         };
-        (tiles, (reader.record(unit), reader.record(container)), Session::from_world(reader.0))
-    });
-    let n = Note::for_session(7, Some(session));
-    n.t(&tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(false);
-    let mut p = *io;
-    let found = uu::pick_near(&mut Scoped(owner), &tiles, unit, container, actors, false, &mut p);
-    io[0] = p[0];
-    io[1] = p[1];
-    n.b(found).p(*io);
-    found
+        let actors = (reader.record(unit), reader.record(container));
+        let session = Session::from_world(reader.0);
+        let n = Note::for_session(7, Some(session));
+        n.t(&tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(false);
+        let mut p = *io;
+        let found = uu::pick_near(&mut reader.0, &tiles, unit, container, actors, false, &mut p);
+        io[0] = p[0];
+        io[1] = p[1];
+        n.b(found).p(*io);
+        found
+    })
 }
 
 /// Safe `EEFindPlacement` (10) over Rust values.
@@ -555,32 +551,27 @@ impl PlacementSource {
         self,
         owner: &dyn GameWorld,
     ) -> Option<(bool, super::uc_produce::FindPlacement, GeTransformation)> {
-        let (p, mut t, search, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-            let (p, t) = match self {
+        super::uu_cases::read_records_in(owner, |reader| {
+            let (p, mut t) = match self {
                 Self::At(p, t) => (p, t),
                 Self::Remains(source) => source.placement(reader.0)?,
             };
             let session = Session::from_world(reader.0);
-            Some((
-                p,
-                t,
-                uu::PlacementSearch::read(reader, p),
-                session.unit_id(reader.0, p.unit),
-                session.unit_id(reader.0, p.target),
-                session,
-            ))
-        })?;
-        let n = Note::for_session(10, Some(session));
-        let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
-        n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-        n.i(i64::from(p.flags[0]))
-            .i(i64::from(p.flags[1]))
-            .i(i64::from(p.flags[2]))
-            .i(i64::from(p.flags[3]))
-            .i(target_id);
-        let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
-        n.b(found).m(&t.m);
-        Some((found, p, t))
+            let search = uu::PlacementSearch::read(reader, p);
+            let unit_id = session.unit_id(reader.0, p.unit);
+            let target_id = session.unit_id(reader.0, p.target);
+            let n = Note::for_session(10, Some(session));
+            let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+            n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+            n.i(i64::from(p.flags[0]))
+                .i(i64::from(p.flags[1]))
+                .i(i64::from(p.flags[2]))
+                .i(i64::from(p.flags[3]))
+                .i(target_id);
+            let found = uu::find_placement(&mut reader.0, search, &mut t);
+            n.b(found).m(&t.m);
+            Some((found, p, t))
+        })
     }
 }
 
@@ -658,30 +649,29 @@ pub(crate) fn block_takes_at(
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.
 pub fn dock_ship_placement_in(
-    owner: &dyn GameWorld,
+    world: &mut crate::World,
     point: [f32; 3],
     (unit_class, unit): (u64, u64),
     (face_point, facing_only): (bool, bool),
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
-        let reader = &mut super::uu_cases::View(step.world);
-        let site = uu_place::DockSite::read(reader, unit_class, unit);
-        let session = Session::from_world(reader.0);
-        let n = Note::for_session(9, Some(session));
-        let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
-        n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
-        let mut t = GeTransformation { m: *m };
-        let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
-        *m = t.m;
-        if launch.yaw.is_some() || n.on() {
-            let yaw = launch.finish(step, n.on());
-            if let Some(yaw) = yaw {
-                n.b(launch.found).m(&t.m).f(yaw);
-            }
+    let step = super::step::UnitStep::resolve(world, unit);
+    let reader = &mut super::uu_cases::View(step.world);
+    let site = uu_place::DockSite::read(reader, unit_class, unit);
+    let session = Session::from_world(reader.0);
+    let n = Note::for_session(9, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
+    n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
+    let mut t = GeTransformation { m: *m };
+    let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
+    *m = t.m;
+    if launch.yaw.is_some() || n.on() {
+        let yaw = launch.finish(step, n.on());
+        if let Some(yaw) = yaw {
+            n.b(launch.found).m(&t.m).f(yaw);
         }
-        launch.found
-    })
+    }
+    launch.found
 }
 
 /// A spot search may choose a different linked piece. UUTL still records
@@ -699,30 +689,30 @@ fn find_spot(
     io: &mut [f32; 3],
     read: impl FnOnce(&mut dyn PlacementReader) -> Spot,
 ) -> bool {
-    let (site, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
         let site = read(reader);
         let target_id = match &site {
             Spot::Resource(record) | Spot::Wall(record) => recorded_id(record),
             Spot::Next(_) => session.unit_id(reader.0, target),
         };
-        (site, session.unit_id(reader.0, unit), target_id, session)
-    });
-    let tag = match &site {
-        Spot::Resource(_) => 27,
-        Spot::Next(_) => 28,
-        Spot::Wall(_) => 29,
-    };
-    let n = Note::for_session(tag, Some(session));
-    n.i(unit_id).i(target_id);
-    let mut host = Scoped(owner);
-    let found = match site {
-        Spot::Resource(record) => uu_spots::find_resource_spot(&mut host, unit, target, record, io),
-        Spot::Next(piece) => uu_spots::find_next_free_tile(&mut host, unit, piece, io),
-        Spot::Wall(record) => uu_spots::wall_spot(&mut host, unit, target, record, io),
-    };
-    n.b(found).p(*io);
-    found
+        let unit_id = session.unit_id(reader.0, unit);
+        let tag = match &site {
+            Spot::Resource(_) => 27,
+            Spot::Next(_) => 28,
+            Spot::Wall(_) => 29,
+        };
+        let n = Note::for_session(tag, Some(session));
+        n.i(unit_id).i(target_id);
+        let mut host = reader.0;
+        let found = match site {
+            Spot::Resource(record) => uu_spots::find_resource_spot(&mut host, unit, target, record, io),
+            Spot::Next(piece) => uu_spots::find_next_free_tile(&mut host, unit, piece, io),
+            Spot::Wall(record) => uu_spots::wall_spot(&mut host, unit, target, record, io),
+        };
+        n.b(found).p(*io);
+        found
+    })
 }
 
 pub fn find_resource_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
@@ -818,23 +808,20 @@ pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
 }
 
 /// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
-pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
-    // The target's top is installed geometry. Resolve the worker, target and
-    // their classes together, then emit CBRT before completing the UUTL note.
-    let (session, ids, recording, measurement) = super::uu_cases::read_records_in(owner, |view| {
-        let session = Session::from_world(view.0);
-        let ids = [unit, target].map(|u| session.unit_id(view.0, u));
-        let distance = uu_world::gather_distance_squared(view, unit, target, at);
-        let recording = session.active().then(|| view.0.shared.recording.clone());
-        let measurement = crate::combat::cg_query::cgq_in_gather_reach(view.0, distance, unit, target);
-        (session, ids, recording, measurement)
-    });
+pub(super) fn within_reach_in(world: &crate::World, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+    // Resolve the worker and target from the path decision's world. CBRT
+    // must still be emitted before the UUTL note is closed.
+    let session = Session::borrowed(&world.shared.recording);
+    let ids = [unit, target].map(|u| session.unit_id(world, u));
+    let distance = uu_world::gather_distance_squared(&mut super::uu_cases::View(world), unit, target, at);
+    let recording = session.active().then_some(world.shared.recording.as_ref());
+    let measurement = crate::combat::cg_query::cgq_in_gather_reach(world, distance, unit, target);
     let n = Note::for_session(if at.is_none() { 60 } else { 61 }, Some(session));
     if let Some(p) = at {
         n.p(p);
     }
     n.i(ids[0]).i(ids[1]);
-    let r = measurement.finish(recording.as_deref());
+    let r = measurement.finish(recording);
     n.b(r);
     r
 }
@@ -855,19 +842,18 @@ pub fn footprint_visible_in(world: &crate::World, unit: u64, player: u64) -> boo
 }
 
 /// `EEGetEscapePoint` (18) is only called, and recorded, for computer units.
-pub(super) fn computer_escape_point(owner: &dyn GameWorld, unit: u64) -> Option<[f32; 2]> {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let player = UnitView::from_world_handle(reader.0, unit)?.player_in(reader.0)?;
-        if player.computer_player_handle() == 0 {
-            return None;
-        }
-        let mut point = [0.; 2];
-        let record = reader.record(unit);
-        let result = uu_world::escape_point(reader, unit, record.0.complex, &mut point);
-        let n = Note::for_session(18, Some(Session::borrowed(&reader.0.shared.recording)));
-        n.i(recorded_id(&record)).b(result).f(point[0]).f(point[1]);
-        result.then_some(point)
-    })
+pub(super) fn computer_escape_point(world: &crate::World, unit: u64) -> Option<[f32; 2]> {
+    let reader = &mut super::uu_cases::View(world);
+    let player = UnitView::from_world_handle(world, unit)?.player_in(world)?;
+    if player.computer_player_handle() == 0 {
+        return None;
+    }
+    let mut point = [0.; 2];
+    let record = reader.record(unit);
+    let result = uu_world::escape_point(reader, unit, record.0.complex, &mut point);
+    let n = Note::for_session(18, Some(Session::borrowed(&world.shared.recording)));
+    n.i(recorded_id(&record)).b(result).f(point[0]).f(point[1]);
+    result.then_some(point)
 }
 
 /// Record the unit, class and player in one visit. The movement calls run
@@ -1139,8 +1125,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     let mut stage = Stage::Begin;
     let mut note = None;
     loop {
-        let pause = super::step::UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
+        let pause = owner.update(|world| {
             let deposit = match stage {
                 Stage::Begin => {
                     let (load, session) = recorded_actor(world, unit);

@@ -47,14 +47,11 @@ fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)>
 impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
     fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
         let scene = self.scene;
-        let seed = scene.capturing().then(|| scene.seed());
-        let start = scene.records(|records| {
+        let (_, id) = super::entry::evaluate_selected(scene, false, |records, seed| {
             let lists = records.live_lists();
             let id = token_object(&lists, number, attribute)?;
-            Some(super::objeval::Start::read(&lists, id, seed))
+            Some((super::objeval::Start::read(&lists, id, seed), id))
         })?;
-        let id = start.id;
-        super::entry::evaluate_object(scene, start, false);
         scene.records(|records| {
             let count = token_count(&records.lists(), id)?;
             if !attribute {

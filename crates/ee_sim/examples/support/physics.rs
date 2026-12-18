@@ -516,9 +516,8 @@ impl Driver {
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
                 if n.is_multiple_of(2) {
-                    let accepted = account.can_afford(node, 3, 1);
+                    let accepted = account.try_pay(node, 3);
                     if accepted {
-                        account.pay(node, 3, 1.);
                         pending += 1;
                     }
                     Some(accepted)

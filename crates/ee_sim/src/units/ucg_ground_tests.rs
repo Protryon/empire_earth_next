@@ -101,7 +101,9 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
 #[test]
 fn a_new_ship_sits_at_sea_level() {
     let mut h = Mock::default();
-    naval_created(&mut h, 1, 2);
+    let mut pose = GeTransformation::IDENTITY;
+    h.read_transform(2, &mut pose.m);
+    naval_created(&mut h, 1, 2, pose);
     let (unit, _, completed) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));

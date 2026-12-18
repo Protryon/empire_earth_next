@@ -4,9 +4,26 @@ use super::*;
 use crate::tech::pricing::PreparedCost;
 
 #[derive(Clone, Copy)]
-pub(super) struct Price {
+pub struct Price {
     pub node: u64,
     pub unit_class: i32,
+}
+
+/// Raw prices do not open an economy capture scope. A caller combining
+/// admission and payment keeps both operations on its current ledger.
+impl Price {
+    fn check(self, world: &crate::World, player: u64, count: i32, check: Afford) -> bool {
+        self.node != 0 && PriceCheck { price: self, check, count }.read(world, player)
+    }
+    pub fn can_afford_scaled(self, world: &crate::World, player: u64, scale: f32, count: i32) -> bool {
+        self.check(world, player, count, Afford::Scaled(scale))
+    }
+    pub fn can_afford_single(self, world: &crate::World, player: u64, count: i32) -> bool {
+        self.check(world, player, count, Afford::Single)
+    }
+    pub fn can_afford(self, world: &crate::World, player: u64, count: i32) -> bool {
+        self.check(world, player, count, Afford::Either)
+    }
 }
 
 pub(super) enum Afford {

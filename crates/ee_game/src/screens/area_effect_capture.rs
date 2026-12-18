@@ -14,7 +14,6 @@ use ee_sim::app::capture::AreaTick;
 
 use ee_sim::tech::area_effect::{self as ae, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
 
-use crate::screens::area_effect_obj as obj;
 use crate::screens::game_cpp::AreaCpp;
 
 fn tag(name: &[u8; 4]) -> u32 {
@@ -72,8 +71,8 @@ fn reference<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C
 }
 
 /// An own effect's state.
-fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
-    let (snapshot, cover) = world.inspect(std::panic::Location::caller(), |w| {
+fn own(world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize) {
+    world.inspect(std::panic::Location::caller(), |w| {
         let records = &w.area_effects;
         let snapshot = records.snapshot(effect);
         let e = snapshot.fields;
@@ -82,34 +81,35 @@ fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &
                 .coverage_in(w, effect, owner.raw() as u64, Some((e.mPlayer, e.mLocation)))
                 .is_some_and(|check| check.covers_in(w)) as u32
         });
-        (snapshot, cover)
+        let tf = snapshot.template;
+        r.i32(tf.mKind as i64);
+        r.i32(tf.mID as i64);
+        r.i32(e.mPlayer as i64);
+        let (x, y) = (e.mLocation.x, e.mLocation.y);
+        r.f32(x);
+        r.f32(y);
+        let unit_id = e
+            .mUnit
+            .and_then(|unit| w.units().get_by_handle(unit.raw() as u64))
+            .map_or(0, |unit| unit.rts.mUnitID as i32);
+        r.i32(ae::checksum(&e, e.mLocation, unit_id) as i64);
+        let mut host = snapshot.modifier_owner(w);
+        r.i32(ae::strength(&mut host, &e, &tf) as i64);
+        r.f32(ae::radius(&mut host, &tf));
+        r.f32(ae::scale(&mut host));
+        r.u32(ee_sim::tech::area_effect::is_immunity(&e) as u32);
+        for kind in 1..=3 {
+            let out = ae::modify(&mut host, &e, &tf, kind, 1000);
+            r.u32(out.is_some() as u32);
+            r.i32(out.unwrap_or(-12345) as i64);
+        }
+        let morale = e.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+        let (dirty, max, count): (bool, i32, i32) = if morale { (e.mDirty, e.mMax, e.mCount) } else { (false, 0, 0) };
+        r.u32(morale as u32 | (dirty as u32) << 1);
+        r.i32(max as i64);
+        r.i32(count as i64);
+        r.u32(cover);
     });
-    let tf = snapshot.template;
-    let e = snapshot.fields;
-    r.i32(tf.mKind as i64);
-    r.i32(tf.mID as i64);
-    r.i32(e.mPlayer as i64);
-    let (x, y) = (e.mLocation.x, e.mLocation.y);
-    r.f32(x);
-    r.f32(y);
-    let unit_id = e.mUnit.map_or(0, |unit| c.aes_unit_id(unit.raw()) as u32 as i32);
-    r.i32(ae::checksum(&e, e.mLocation, unit_id) as i64);
-    let mut host = obj::Host::for_snapshot(c, &snapshot);
-    r.i32(ae::strength(&mut host, &e, &tf) as i64);
-    r.f32(ae::radius(&mut host, &tf));
-    r.f32(ae::scale(&mut host));
-    r.u32(ee_sim::tech::area_effect::is_immunity(&e) as u32);
-    for kind in 1..=3 {
-        let out = ae::modify(&mut host, &e, &tf, kind, 1000);
-        r.u32(out.is_some() as u32);
-        r.i32(out.unwrap_or(-12345) as i64);
-    }
-    let morale = e.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
-    let (dirty, max, count): (bool, i32, i32) = if morale { (e.mDirty, e.mMax, e.mCount) } else { (false, 0, 0) };
-    r.u32(morale as u32 | (dirty as u32) << 1);
-    r.i32(max as i64);
-    r.i32(count as i64);
-    r.u32(cover);
 }
 
 /// AETP: every template.
@@ -184,7 +184,7 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
                 r.u32(n as u32);
                 for i in 0..n {
                     let effect = c.aes_own_at(u, i);
-                    own(world, c, &mut r, effect);
+                    own(world, &mut r, effect);
                 }
                 let n = c.aes_affecting_count(u);
                 r.u32(n as u32);
@@ -317,5 +317,30 @@ mod tests {
         let mut r = Record::default();
         reference(&world, &mut fake, &mut r, effect.raw());
         assert_eq!(r.0, [77, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]);
+    }
+
+    #[test]
+    fn ownerless_morale_captures_template_strength_and_unscaled_radius() {
+        use crate::screens::area_effect_store::fixture;
+        let world = crate::sim_world::WorldCell::isolated();
+        let effect = world.update(std::panic::Location::caller(), |w| {
+            let template = fixture::template(
+                w,
+                ae::EeAreaEffectTemplateFields {
+                    mKind: ae::EE_AREA_EFFECT_MORALE,
+                    mRadius: 2.,
+                    mLevel: 3,
+                    ..Default::default()
+                },
+            );
+            fixture::effect(w, template, ae::init(ae::EE_AREA_EFFECT_MORALE, 4, 0))
+        });
+        let mut record = Record::default();
+        own(&world, &mut record, effect.raw());
+        let (words, trailing) = record.0.as_chunks::<4>();
+        assert!(trailing.is_empty());
+        let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
+        assert_eq!(&words[6..9], &[3, 2f32.to_bits(), 1f32.to_bits()]);
+        assert_eq!(words.last(), Some(&2));
     }
 }

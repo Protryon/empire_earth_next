@@ -172,6 +172,67 @@ impl Explore {
     }
 }
 
+/// Skipped tiles are still eligible for a later ring. An attempted
+/// destination is remembered as bad only when standing or routing fails.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TileOutcome {
+    Skipped,
+    Blocked,
+    Reachable,
+}
+
+#[derive(Clone, Copy)]
+pub struct Candidate {
+    pub(crate) unit: u64,
+    pub(crate) from: (i32, i32),
+    pub(crate) to: (i32, i32),
+    rejected: bool,
+}
+
+impl Candidate {
+    pub(crate) fn admit(self, world: &crate::World) -> std::ops::ControlFlow<TileOutcome> {
+        use std::ops::ControlFlow::{Break, Continue};
+        if screened(world, self.unit, self.to, self.rejected) {
+            return Break(TileOutcome::Skipped);
+        }
+        if !super::uu_direct::can_stand_on(world, self.to.into(), self.unit) {
+            return Break(TileOutcome::Blocked);
+        }
+        Continue(())
+    }
+}
+
+pub(super) fn screened(world: &crate::World, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
+    let Some(tile) = super::rec::order_map(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
+        return true;
+    };
+    let border = world.map().is_some_and(|map| {
+        let m = &map.rts;
+        let h = m.mL195610;
+        x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
+    });
+    if border || crate::units::tile_sight::VisibleTile(tile.handle()).for_owner(world, unit) {
+        return true;
+    }
+    let u = crate::world::UnitView::from_world_handle(world, unit);
+    let class = u.as_ref().and_then(|u| u.class_in(world));
+    let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
+        && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
+            || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
+                crate::units::cls_answers::can_move_on_terrain(
+                    &c.unit_class().fields,
+                    u.stats().map(|s| &s.upgrade().fields),
+                    12,
+                )
+            }));
+    let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
+    airborne
+        || rejected
+        || u.and_then(|u| u.active_group_id())
+            .and_then(|id| world.groups().get(id))
+            .is_some_and(|group| crate::units::ag::is_cell_taken(world, group, cell))
+}
+
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
     /// Read the current search state before probing rings or continents.
@@ -184,12 +245,7 @@ pub trait ExploreHost: GoalHost {
 
     fn scan_rings(&mut self, unit: u64, search: &mut Explore) -> RingOutcome;
     fn fallback(&mut self, unit: u64, search: &mut Explore) -> Option<(i32, i32)>;
-    /// Screen hidden tiles against both rejected destinations and current group claims.
-    fn tile_screen(&mut self, unit: u64, tile: (i32, i32), rejected: bool) -> bool;
-    /// `EECanStandOn(tile, unit)`
-    fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
-    /// A reachable path, or both tiles still in the same path area after release.
-    fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
+    fn probe(&mut self, candidate: Candidate) -> TileOutcome;
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore>;
 }
 
@@ -259,18 +315,15 @@ impl RingSearch {
             let tiles = ring_tiles(host, (cx, cy), ring as i32);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
-                if host.tile_screen(unit, (tx, ty), e.bad.contains(point(tx, ty))) {
-                    continue;
+                let candidate =
+                    Candidate { unit, from: (cx, cy), to: (tx, ty), rejected: e.bad.contains(point(tx, ty)) };
+                match host.probe(candidate) {
+                    TileOutcome::Skipped => continue,
+                    TileOutcome::Blocked => {
+                        Arc::make_mut(&mut e.bad).insert(point(tx, ty));
+                    }
+                    TileOutcome::Reachable => return RingOutcome::Found,
                 }
-                if !host.can_stand(unit, (tx, ty)) {
-                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
-                    continue;
-                }
-                if !host.reachable(unit, (cx, cy), (tx, ty)) {
-                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
-                    continue;
-                }
-                return RingOutcome::Found;
             }
             ring = ring.wrapping_add(1);
         }
@@ -772,14 +825,17 @@ mod tests {
                 })
             }
         }
-        fn tile_screen(&mut self, _unit: u64, tile: (i32, i32), rejected: bool) -> bool {
-            self.screened.contains(&tile) || rejected
-        }
-        fn can_stand(&mut self, _u: u64, tile: (i32, i32)) -> bool {
-            !self.no_stand.contains(&tile)
-        }
-        fn reachable(&mut self, _unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
-            !self.unreachable.contains(&to) || self.other_area.contains(&to) == self.other_area.contains(&from)
+        fn probe(&mut self, candidate: Candidate) -> TileOutcome {
+            let Candidate { from, to, rejected, .. } = candidate;
+            if self.screened.contains(&to) || rejected {
+                TileOutcome::Skipped
+            } else if self.no_stand.contains(&to)
+                || (self.unreachable.contains(&to) && self.other_area.contains(&to) != self.other_area.contains(&from))
+            {
+                TileOutcome::Blocked
+            } else {
+                TileOutcome::Reachable
+            }
         }
         fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>) {
             if let Some(unit) = claim {
@@ -872,6 +928,13 @@ mod tests {
     }
 
     #[test]
+    fn an_uninstalled_map_skips_the_candidate_before_standing_or_pathfinding() {
+        let world = crate::World::new();
+        let candidate = Candidate { unit: 0, from: (3, 3), to: (4, 5), rejected: false };
+        assert_eq!(candidate.admit(&world), std::ops::ControlFlow::Break(TileOutcome::Skipped));
+    }
+
+    #[test]
     fn the_ring_search_widens_and_picks_the_last_good_tile() {
         let goal = 0xe0_0001u64;
         create(goal);
@@ -886,6 +949,7 @@ mod tests {
         assert_eq!(tile(goal), (49, 52));
         let e = get(goal);
         assert!(e.bad.contains(point(0, 0)) && e.bad.contains(point(51, 52)) && e.bad.contains(point(50, 52)));
+        assert!(!e.bad.contains(point(52, 52)));
         assert_eq!(e.radius, 0);
         assert_eq!(w.log, ["ring 2", "notice", "tell [49.5, 52.5, 0.0]", "attempts 0"]);
         assert!(evaluate(goal, TRIGGER_UNIT_FACING_NOT_REQUIRED));

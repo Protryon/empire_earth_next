@@ -213,12 +213,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        cu_fwd_view::{self as fwd, OwnedLiveUnit},
-        cu_view::UnitEdit,
-        eu_more::UnitRecords,
-        host_fwd, rec,
-    };
+    use crate::units::{cu_fwd_view::OwnedLiveUnit, cu_view::UnitEdit, eu_more::UnitRecords, host_fwd, rec};
 
     fn loss_in(w: &mut crate::World, unit: u64, hit: Hit, points: i32, complex: bool) -> Damage {
         let attacker = hit.player;
@@ -498,17 +493,7 @@ pub mod game {
             Impact::Surface { sparks }.emit(self.owner, self.unit);
         }
         fn kill(&mut self) {
-            if fwd::mark_dying_for(self.owner, self.unit) {
-                crate::units::cu_body::kill(
-                    &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                    self.unit,
-                    true,
-                    false,
-                    false,
-                );
-            } else {
-                crate::units::eu_body::game::kill_in(self.owner, self.unit, true, false, false)
-            }
+            self.dispatch_death(true);
         }
         fn finish_damage(&mut self, damage: Damage, complex: bool) {
             use crate::units::eu_more::Game;

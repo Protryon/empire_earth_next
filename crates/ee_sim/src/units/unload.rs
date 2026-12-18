@@ -8,6 +8,7 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
+use super::dop_repair::Version;
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
@@ -62,9 +63,13 @@ trait UnloadState {
     fn get(&mut self, goal: u64) -> Unload;
     fn put(&mut self, goal: u64, state: Unload);
     fn take(&mut self, goal: u64) -> Option<Unload>;
+    fn repair(&mut self, goal: u64, version: Version) -> i32;
 }
 
 impl UnloadState for crate::World {
+    fn repair(&mut self, goal: u64, version: Version) -> i32 {
+        restore(self, goal, None, version)
+    }
     fn get(&mut self, goal: u64) -> Unload {
         match self.goals().kind_state(goal) {
             Some(GoalKind::Unload(u)) => *u,
@@ -91,6 +96,9 @@ struct UnloadOrder<'a> {
 }
 
 impl UnloadState for UnloadOrder<'_> {
+    fn repair(&mut self, goal: u64, version: Version) -> i32 {
+        super::goal_obj::GoalLinks::SavedUnload { snapshot: self.snapshot.take(), version }.run(self.owner, goal)
+    }
     fn get(&mut self, goal: u64) -> Unload {
         if let Some(state) = self.snapshot.take() {
             return state;
@@ -159,7 +167,6 @@ impl Departure {
 }
 
 pub trait UnloadHost: GoalHost {
-    fn restore_carrier(&mut self, id: u32) -> Option<Carrier>;
     fn carrier(&mut self, unit: u64) -> Carrier;
     /// Computer players recalculate the stop for a citizen in the first cargo slot.
     fn departure(&mut self, unit: u64) -> Departure;
@@ -509,9 +516,15 @@ fn load(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &
 
 /// `RepairPointers`: the transport from its id (the unit's complex unit, referenced) and its range; saves up to
 /// 0.218 take the unload tile for all three tiles; 0.
-fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &mut dyn UnloadHost) -> i32 {
-    let mut u = state.get(goal);
-    if let Some(carrier) = host.restore_carrier(u.transport.saved_id()) {
+pub(super) fn restore(world: &mut crate::World, goal: u64, snapshot: Option<Unload>, version: Version) -> i32 {
+    let order = snapshot.unwrap_or_else(|| world.get(goal));
+    let carrier = super::rust_goal::restore_carrier_in(world, order.transport.saved_id());
+    world.put(goal, repaired(order, carrier, version));
+    0
+}
+
+fn repaired(mut u: Unload, carrier: Option<Carrier>, Version { major, minor }: Version) -> Unload {
+    if let Some(carrier) = carrier {
         u.transport = Held::of(carrier.unit);
         u.range = carrier.range_squared();
         if major == 0 && minor <= VERSION_TILES {
@@ -521,8 +534,7 @@ fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host:
     } else {
         u.transport = Held::None;
     }
-    state.put(goal, u);
-    0
+    u
 }
 
 struct BodyReq {
@@ -562,7 +574,7 @@ fn body_with(state: &mut impl UnloadState, req: BodyReq, io: &mut EeUnitsGoalIo,
         GoalAction::Start => start(state, goal, a, host),
         GoalAction::Save => return i64::from(save(state, goal, host)),
         GoalAction::Load => return i64::from(load(state, goal, a as u32, b as u32, host)),
-        GoalAction::Repair => return i64::from(repair(state, goal, a as u32, b as u32, host)),
+        GoalAction::Repair => return i64::from(state.repair(goal, Version { major: a as u32, minor: b as u32 })),
         GoalAction::Evaluate => return i64::from(evaluate(state, goal, a, b as i64, host)),
         GoalAction::ReplaceUnit => replace_unit(state, goal, a, b, host),
         GoalAction::Suits => return i64::from(state.get(goal).transport.object() != 0 && a != 0),
@@ -741,15 +753,18 @@ mod tests {
         }
     }
 
+    fn repair(state: &mut crate::World, goal: u64, version: Version, host: &mut World) -> i32 {
+        let order = state.get(goal);
+        let unit = host.find_unit(order.transport.saved_id(), false);
+        let carrier = (unit != 0).then(|| {
+            host.reference(unit);
+            host.carrier(unit)
+        });
+        state.put(goal, repaired(order, carrier, version));
+        0
+    }
+
     impl UnloadHost for World {
-        fn restore_carrier(&mut self, id: u32) -> Option<Carrier> {
-            let unit = self.find_unit(id, false);
-            if unit == 0 {
-                return None;
-            }
-            self.reference(unit);
-            Some(self.carrier(unit))
-        }
         fn carrier(&mut self, unit: u64) -> Carrier {
             Carrier {
                 unit,
@@ -1026,7 +1041,7 @@ mod tests {
         assert_eq!(load(&mut sim, other, 0, 0x10c, &mut w), 0);
         w.log.clear();
         w.range = 2.5;
-        assert_eq!(repair(&mut sim, other, 0, 0x10c, &mut w), 0);
+        assert_eq!(repair(&mut sim, other, Version { major: 0, minor: 0x10c }, &mut w), 0);
         assert_eq!(w.log, ["find 1000077 false", "ref 100007700"]);
         let u = sim.get(other);
         assert_eq!((u.destination, u.first, u.unload, u.range), ((11, 20), (8, 20), (9, 20), 6.25));
@@ -1036,7 +1051,7 @@ mod tests {
         w.reads = vec![0x77, 3, 4, 99];
         assert_eq!(load(&mut sim, old, 0, 0xda, &mut w), 0);
         assert_eq!(w.reads, [99]);
-        repair(&mut sim, old, 0, 0xda, &mut w);
+        repair(&mut sim, old, Version { major: 0, minor: 0xda }, &mut w);
         let u = sim.get(old);
         assert_eq!((u.destination, u.first, u.unload), ((3, 4), (3, 4), (3, 4)));
         // a transport gone: none, 0; a short file: the failing status
@@ -1044,7 +1059,7 @@ mod tests {
         create_empty(&mut sim, gone);
         w.reads = vec![0xffff_ffff, 1, 2, 3, 4, 5, 6];
         load(&mut sim, gone, 0, 0x10c, &mut w);
-        assert_eq!(repair(&mut sim, gone, 0, 0x10c, &mut w), 0);
+        assert_eq!(repair(&mut sim, gone, Version { major: 0, minor: 0x10c }, &mut w), 0);
         assert_eq!(fields(&mut sim, gone).0, 0);
         w.reads = vec![0x77, 1];
         assert_eq!(load(&mut sim, gone, 0, 0x10c, &mut w), 5);

@@ -411,12 +411,12 @@ fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_
     actor.rts.mTileY = 7;
     let (key, unit) = world.units_mut().insert(actor, false);
     assert_eq!(firing_ring_in(&world, unit, 0), ([4., 0., 8.], 0));
+    let source = FiringPoint::Model(unit);
+    let tile = FiringPoint::Tile(unit);
     world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 9.;
-    let mut out = Ge3DPoint::new(0., 0., 0.);
-    fallback_position(&world, unit, unit, &mut out);
-    assert_eq!([out.x, out.y, out.z], [9., 0., 8.]);
-    fallback_position(&world, unit, 0, &mut out);
-    assert_eq!([out.x, out.y, out.z], [12.5, 7.5, 8.]);
+    let out = source.resolve(&world, [0; 3]);
+    assert_eq!(out.map(f32::from_bits), [9., 0., 8.]);
+    assert_eq!(tile.resolve(&world, out).map(f32::from_bits), [12.5, 7.5, 8.]);
 }
 
 #[test]
@@ -715,7 +715,9 @@ fn shot_prediction_defers_the_shooter_read_only_for_a_goal_callback() {
     let world = crate::World::new();
     let mut host = World::default();
     let mut h = Stored::with_world(&mut host, &world);
-    let (plan, sample) = DropPlan::predict(&mut h, UNIT, 0, |_| panic!("location goal must resolve first"));
+    let (plan, sample) =
+        DropPlan::predict(&mut h, UNIT, DropRequest::Target(0), |_| panic!("location goal must resolve first"))
+            .unwrap();
     assert!(matches!(plan, DropPlan::Goal(_)));
     assert!(sample.is_none());
     let (_, _, sample) = DropPlan::aim(&mut h, UNIT, TARGET, |_| 12);

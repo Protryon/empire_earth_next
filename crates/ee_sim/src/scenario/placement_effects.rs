@@ -227,6 +227,18 @@ struct CreatedUnit {
     owner: Option<u32>,
 }
 
+#[cfg(not(test))]
+struct GroundCreated(crate::ids::ScenarioElementId);
+
+#[cfg(not(test))]
+impl UnitMutation for GroundCreated {
+    type Output = Result<CreatedUnit, PendingChange>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        crate::units::cu_more::game::place_unit_on_ground(world, unit);
+        CreationView::new(world).placed_unit(unit, Some(self.0))
+    }
+}
+
 struct PendingChange {
     target: super::unit_change::UnitIdentity,
     change: super::effect_types::AttributeChange,
@@ -295,11 +307,16 @@ impl<'a> CreationView<'a> {
                 random: o.mHasAttributeCheck == 2,
             });
         }
-        let Some(u) = world.units().get_by_handle(unit) else { return Ok(CreatedUnit::default()) };
+        Ok(self.created_unit(unit))
+    }
+
+    fn created_unit(&self, unit: u64) -> CreatedUnit {
+        let world = self.0;
+        let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
         let sound =
             u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
         let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
-        Ok(CreatedUnit { id: u.rts.mUnitID, sound, owner })
+        CreatedUnit { id: u.rts.mUnitID, sound, owner }
     }
 }
 
@@ -751,6 +768,54 @@ mod live {
         wall
     }
 
+    /// Only host callbacks interrupt creation. The run retains the object
+    /// identity while the wall owner and final sound follow the live unit.
+    enum Spawn {
+        Plan,
+        Place(u64),
+        Prepare(u64, Creation),
+        Ground(u64),
+        Changed(u64),
+    }
+
+    enum SpawnAction {
+        Search(u64, crate::scenario::placement::Search),
+        Create(u64, Option<u64>),
+        Prepare(u64, Preparation),
+        Publish(u64, u64),
+        Change(u64, PendingChange),
+        Done(CreatedUnit),
+    }
+
+    impl Spawn {
+        fn advance(
+            self,
+            mut phase: views::ScenarioEdit<'_, '_>,
+            object: crate::ids::ScenarioElementId,
+            player: i32,
+            unit_type: i32,
+            copy_from: Option<u32>,
+        ) -> SpawnAction {
+            match self {
+                Self::Plan => {
+                    let records = phase.snapshot();
+                    let search = crate::scenario::placement::Search::read(&records.lists(), object);
+                    SpawnAction::Search(records.creation().class(&search, unit_type, copy_from), search)
+                }
+                Self::Place(class) => SpawnAction::Create(class, phase.snapshot().wall_owner(player, class)),
+                Self::Prepare(unit, stage) => match phase.unit(unit.into(), stage) {
+                    Some(action) => SpawnAction::Prepare(unit, action),
+                    None => SpawnAction::Publish(unit, phase.roster_slot(player as usize).unwrap_or_default()),
+                },
+                Self::Ground(unit) => match phase.unit(unit.into(), GroundCreated(object)) {
+                    Ok(created) => SpawnAction::Done(created),
+                    Err(pending) => SpawnAction::Change(unit, pending),
+                },
+                Self::Changed(unit) => SpawnAction::Done(phase.snapshot().creation().created_unit(unit)),
+            }
+        }
+    }
+
     pub(in crate::scenario) fn create_unit(
         host: &mut EeScenarioHost<'_>,
         player: i32,
@@ -759,44 +824,38 @@ mod live {
     ) {
         let run = host.ctx.run_mut().expect("effect run");
         let object = entry::opt_elem_id(run.ctx.object).expect("live scenario element id");
-        let (class, search) = host.scene.records(|records| {
-            let search = crate::scenario::placement::Search::read(&records.lists(), object);
-            (records.creation().class(&search, unit_type, copy_from), search)
-        });
-        let point = &mut run.state.mCreateLocation;
-        if !entry::find_placement(host.scene, search, unit_type as u32, point) {
-            return;
-        }
-        // Placement can reenter. Resolve the owner and its technology
-        // together afterwards, then release the borrow before creating.
-        let wall = host.scene.records(|records| records.wall_owner(player, class));
-        let unit = if let Some(owner) = wall {
-            create_wall(host.scene, run, class, owner)
-        } else {
-            units::uck_dispatch::game::create_unit(
-                host.scene.owner(),
-                class,
-                0,
-                [point.x as i32, point.y as i32],
-                player,
-                false,
-            ) as u64
-        };
         let scene = host.scene;
-        use std::ops::ControlFlow::{Break, Continue};
-        let mut stage = Creation::New;
-        let recipient = loop {
-            let action = scene.edit(|mut phase| match phase.unit(unit.into(), stage) {
-                Some(action) => Continue(action),
-                None => Break(phase.roster_slot(player as usize).unwrap_or_default()),
-            });
+        let mut stage = Spawn::Plan;
+        let CreatedUnit { id, sound, owner } = loop {
+            let action = scene.edit(|phase| stage.advance(phase, object, player, unit_type, copy_from));
             stage = match action {
-                Break(recipient) => break recipient,
-                Continue(Preparation::FinishBuilding(complex)) => {
-                    finish_building(scene.owner(), complex);
-                    Creation::Completed
+                SpawnAction::Search(class, search) => {
+                    if !entry::find_placement(scene, search, unit_type as u32, &mut run.state.mCreateLocation) {
+                        return;
+                    }
+                    Spawn::Place(class)
                 }
-                Continue(Preparation::Orient(Aircraft { size, transform, handle })) => {
+                SpawnAction::Create(class, wall) => {
+                    let unit = if let Some(owner) = wall {
+                        create_wall(scene, run, class, owner)
+                    } else {
+                        let point = &run.state.mCreateLocation;
+                        units::uck_dispatch::game::create_unit(
+                            scene.owner(),
+                            class,
+                            0,
+                            [point.x as i32, point.y as i32],
+                            player,
+                            false,
+                        ) as u64
+                    };
+                    Spawn::Prepare(unit, Creation::New)
+                }
+                SpawnAction::Prepare(unit, Preparation::FinishBuilding(complex)) => {
+                    finish_building(scene.owner(), complex);
+                    Spawn::Prepare(unit, Creation::Completed)
+                }
+                SpawnAction::Prepare(unit, Preparation::Orient(Aircraft { size, transform, handle })) => {
                     let s = &mut run.state;
                     let heading = heading_to_center(size, s.mCreateLocation);
                     if let Some(t) = transform {
@@ -804,20 +863,25 @@ mod live {
                     }
                     s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
                     units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
-                    Creation::Oriented
+                    Spawn::Prepare(unit, Creation::Oriented)
                 }
-            };
-        };
-        units::player_units::add_pending_units(scene.owner(), recipient, false, true);
-        units::placement::flush_in(scene.owner());
-        units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
-        let mut source = Some(object);
-        let CreatedUnit { id, sound, owner } = loop {
-            let pending = match scene.records(|records| records.creation().placed_unit(unit, source.take())) {
-                Ok(unit) => break unit,
-                Err(pending) => pending,
-            };
-            entry::ee_scenario_en_change_unit(scene, pending.target, pending.change, pending.maximum, pending.random);
+                SpawnAction::Publish(unit, recipient) => {
+                    units::player_units::add_pending_units(scene.owner(), recipient, false, true);
+                    units::placement::flush_in(scene.owner());
+                    Spawn::Ground(unit)
+                }
+                SpawnAction::Change(unit, pending) => {
+                    entry::ee_scenario_en_change_unit(
+                        scene,
+                        pending.target,
+                        pending.change,
+                        pending.maximum,
+                        pending.random,
+                    );
+                    Spawn::Changed(unit)
+                }
+                SpawnAction::Done(created) => break created,
+            }
         };
         if copy_from.is_none() {
             run.state.lists().created.push(id);

@@ -63,8 +63,7 @@ pub trait UuOps {
     fn set_hit_points(&mut self, unit: u64, amount: i32);
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, class: u64, player: u64);
-    fn space_energy_wall(&mut self, unit: u64);
-    fn finish_wall(&mut self, unit: u64, foundation: bool);
+    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>);
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
         super::uu_note::event(stream, words);
@@ -128,6 +127,10 @@ pub fn editor_transport_takes(r: &mut impl Records, player: u64, unit_type: i32)
         && r.type_can_enter(transport, unit_type)
 }
 
+pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: u64, player: u64) -> bool {
+    r.class_type(unit) == TYPE_WALL_SPACE && r.space_wall_available(player)
+}
+
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)
 pub fn make_wall_piece<H: UuOps + ?Sized>(
     h: &mut H,
@@ -155,12 +158,9 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             let maximum = h.read(|r| r.max_hit_points(piece));
             h.set_hit_points(piece, maximum);
             complete(complex);
-            if h.read(|r| r.class_type(complex) == TYPE_WALL_SPACE && r.space_wall_available(player)) {
-                h.space_energy_wall(complex);
-            }
         }
     }
-    h.finish_wall(complex, foundation);
+    h.finish_wall(complex, (!foundation).then_some(player));
     piece
 }
 

@@ -466,7 +466,7 @@ pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool 
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
 pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    super::step::UnitStep::for_owner(owner, unit, |step| queue_kill_key(step.world, player, step.key?, force));
+    RosterEdit::Kill(force).run(owner, player, unit);
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
@@ -733,7 +733,11 @@ enum Removal {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum RemovalCall {
+enum RosterCall {
+    Admit {
+        complex: u64,
+        foundation: bool,
+    },
     Wonder(u64),
     Camouflage,
     Town(u64),
@@ -757,12 +761,12 @@ struct RemovalFacts {
 
 impl Removal {
     #[cfg(test)]
-    fn advance(self, world: &mut crate::World, player: u64, unit: u64) -> Option<RemovalCall> {
+    fn advance(self, world: &mut crate::World, player: u64, unit: u64) -> Option<RosterCall> {
         let u = super::player_views::unit_info(world, unit);
         self.prepare(world, player, unit, u)
     }
 
-    fn prepare(self, world: &mut crate::World, player: u64, unit: u64, u: EeUnitsPlayerUnit) -> Option<RemovalCall> {
+    fn prepare(self, world: &mut crate::World, player: u64, unit: u64, u: EeUnitsPlayerUnit) -> Option<RosterCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
             world.shared.log.unit_lost(world, player, unit);
@@ -793,7 +797,7 @@ impl Removal {
         let pl = world.player_by_handle_mut(player)?;
         let call = step.decide(info, &mut pl.saved, &mut pl.fields);
         #[cfg(not(test))]
-        if call == Some(RemovalCall::Forest) {
+        if call == Some(RosterCall::Forest) {
             // The wall callback can replace the tree. Clear its stock before
             // checking for another source of wood on the same tile.
             if let Some(tree) = super::rec::unit_mut_in(world, unit) {
@@ -810,7 +814,7 @@ impl Removal {
         facts: RemovalFacts,
         saved: &mut EeUnitsPlayerSaved,
         fields: &mut EeUnitsPlayerFields,
-    ) -> Option<RemovalCall> {
+    ) -> Option<RosterCall> {
         let u = facts.unit;
         loop {
             self = match self {
@@ -824,7 +828,7 @@ impl Removal {
                             saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_sub(1);
                         }
                         if facts.wonder {
-                            return Some(RemovalCall::Wonder(u.complex));
+                            return Some(RosterCall::Wonder(u.complex));
                         }
                         Self::Vital
                     }
@@ -833,20 +837,20 @@ impl Removal {
                     if u.land_building && u.vital {
                         saved.mNumVitalBuildings = saved.mNumVitalBuildings.wrapping_sub(1);
                         if saved.mNumVitalBuildings == 0 {
-                            return Some(RemovalCall::Camouflage);
+                            return Some(RosterCall::Camouflage);
                         }
                     }
                     Self::Town
                 }
                 Self::Town => {
                     if u.complex != 0 && !facts.clearing {
-                        return Some(RemovalCall::Town(u.complex));
+                        return Some(RosterCall::Town(u.complex));
                     }
                     Self::Herd
                 }
                 Self::Herd => {
                     if u.complex != 0 {
-                        return Some(RemovalCall::Herd(u.complex));
+                        return Some(RosterCall::Herd(u.complex));
                     }
                     Self::Counts
                 }
@@ -859,20 +863,20 @@ impl Removal {
                         fields.mNumTeleporters = fields.mNumTeleporters.wrapping_sub(1);
                     }
                     let site = (u.wall && u.on_tile && u.complex != 0 && !u.built).then_some(u.complex);
-                    return Some(RemovalCall::Account { site });
+                    return Some(RosterCall::Account { site });
                 }
                 Self::AreaEffects => {
                     #[cfg(test)]
                     if u.unit_type == TYPE_HOUSE {
-                        return Some(RemovalCall::Recompute);
+                        return Some(RosterCall::Recompute);
                     }
                     Self::Wall
                 }
                 Self::Wall => {
                     return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
-                        .then_some(RemovalCall::Wall)
+                        .then_some(RosterCall::Wall)
                 }
-                Self::Forest => return (u.tree && facts.update_forest).then_some(RemovalCall::Forest),
+                Self::Forest => return (u.tree && facts.update_forest).then_some(RosterCall::Forest),
             };
         }
     }
@@ -1129,15 +1133,32 @@ impl CapitolChange {
 /// needs removing. Keep its unit facts live through the area-effect check.
 #[derive(Clone, Copy)]
 enum RosterEdit {
+    Kill(bool),
+    Place,
+    #[cfg(not(test))]
+    Register,
+    #[cfg(not(test))]
+    Clear,
+    #[cfg(not(test))]
+    Released,
     Remove(Removal),
     Account(CapitolChange),
     Permissions(CapitolChange),
 }
 
 enum RosterResult {
+    #[cfg(not(test))]
+    Pulse {
+        player: u64,
+        camouflage: bool,
+    },
+    #[cfg(not(test))]
+    Move(super::player_rest::game::Displacement),
+    #[cfg(not(test))]
+    Release(super::cu_records::FinalRelease),
     Wonder(wonders::Pause),
     Site(super::cu_records::FinalRelease),
-    Next(Option<RemovalCall>),
+    Next(Option<RosterCall>),
     Refresh(CapitolChange, std::sync::Arc<crate::world::ui_posts::UiPosts>),
 }
 impl super::step::UnitStep<'_> {
@@ -1260,20 +1281,111 @@ fn register_completion(
     Break((u.unit_type, first))
 }
 
-impl RosterEdit {
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> Option<RemovalCall> {
-        let mut pending: Option<wonders::Pending> = None;
-        loop {
-            match super::step::UnitStep::for_owner(owner, unit, |step| {
-                if let Some(call) = pending.take().and_then(|power| power.advance(step.world)) {
-                    return RosterResult::Wonder(call);
+/// Registration, clearance and demolition may each suspend for a callback.
+/// No unit or player reference survives the callback.
+struct RosterWalk {
+    edit: RosterEdit,
+    pending: Option<wonders::Pending>,
+    #[cfg(not(test))]
+    clearance: super::player_rest::game::BuildingClearance,
+}
+impl RosterWalk {
+    fn advance(&mut self, world: &mut crate::World, roster: Roster, unit: u64) -> RosterResult {
+        use RosterEdit::*;
+        let player = roster.resolve(world);
+        if let Kill(force) = self.edit {
+            queue_kill_in(world, player, unit, force);
+            return RosterResult::Next(None);
+        }
+        let step = super::step::UnitStep::for_tick(world, unit);
+        if matches!(self.edit, Place) {
+            return RosterResult::Next(
+                note_placement(step, player).map(|(complex, foundation)| RosterCall::Admit { complex, foundation }),
+            );
+        }
+        #[cfg(not(test))]
+        if matches!(self.edit, Register | Clear | Released) {
+            return self.complete(step, player);
+        }
+        if let Some(call) = self.pending.take().and_then(|power| power.advance(step.world)) {
+            return RosterResult::Wonder(call);
+        }
+        self.edit.apply(step, player)
+    }
+
+    #[cfg(not(test))]
+    fn complete(&mut self, mut step: super::step::UnitStep<'_>, player: u64) -> RosterResult {
+        use std::ops::ControlFlow::{Break, Continue};
+        use RosterEdit::*;
+        if matches!(self.edit, Register) {
+            let (kind, first) = match register_completion(&mut step, player, self.pending.take()) {
+                Continue(call) => return RosterResult::Wonder(call),
+                Break(result) => result,
+            };
+            self.edit = Clear;
+            if first || matches!(kind, TYPE_TOWN_CENTER | TYPE_CAPITOL) {
+                return RosterResult::Pulse { player, camouflage: first };
+            }
+        }
+        if matches!(self.edit, Clear) {
+            if let Some(movement) = self.clearance.advance(&mut step) {
+                return RosterResult::Move(movement);
+            }
+            // A movement callback may have replaced the building.
+            let unit = step.roster_info();
+            if unit.unit_type == TYPE_HOUSE {
+                super::uu_body::mark_generated(step.world, player);
+            }
+            if unit.wall {
+                if let Some(last) = super::player_lists::remove_site(step.world, player, step.handle) {
+                    self.edit = Released;
+                    return RosterResult::Release(last);
                 }
-                self.apply(step, player)
-            }) {
+            }
+        }
+        let complex = match placement_work(step.world, player) {
+            PlacementWork::Skip => return RosterResult::Next(None),
+            PlacementWork::WallsOnly => 0,
+            PlacementWork::Roster => step.handle,
+        };
+        RosterResult::Next(Some(RosterCall::Admit { complex, foundation: false }))
+    }
+}
+
+impl RosterEdit {
+    fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: impl Into<Roster>,
+        unit: u64,
+    ) -> Option<RosterCall> {
+        let player = player.into();
+        let mut walk = RosterWalk {
+            edit: self,
+            pending: None,
+            #[cfg(not(test))]
+            clearance: Default::default(),
+        };
+        loop {
+            match owner.update(|world| walk.advance(world, player, unit)) {
+                #[cfg(not(test))]
+                RosterResult::Pulse { player, camouflage } => {
+                    let mut changes = super::player::refs_of(owner, player).expect("completion owner");
+                    if camouflage {
+                        changes.camouflage(true);
+                    }
+                    changes.pulse(unit);
+                }
+                #[cfg(not(test))]
+                RosterResult::Move(movement) => movement.run(owner),
+                #[cfg(not(test))]
+                RosterResult::Release(last) => last.finish(owner),
                 RosterResult::Next(next) => return next,
                 RosterResult::Wonder(call) => {
-                    pending = Some(call.resume(owner));
-                    self = Self::Remove(Removal::Vital);
+                    walk.pending = Some(call.resume(owner));
+                    if matches!(walk.edit, Self::Remove(_)) {
+                        walk.edit = Self::Remove(Removal::Vital);
+                    }
                 }
                 RosterResult::Site(release) => {
                     #[cfg(test)]
@@ -1281,14 +1393,14 @@ impl RosterEdit {
                     #[cfg(not(test))]
                     {
                         release.finish(owner);
-                        self = Self::Account(CapitolChange::Taken);
+                        walk.edit = Self::Account(CapitolChange::Taken);
                     }
                 }
                 RosterResult::Refresh(change, ui) => {
                     ui.refresh_group();
                     // A refresh may replace the tree or the unit. Resolve
                     // both again without changing the capitol count twice.
-                    self = Self::Permissions(change);
+                    walk.edit = Self::Permissions(change);
                 }
             }
         }
@@ -1300,13 +1412,13 @@ impl RosterEdit {
         let unit = step.handle;
         let change = match self {
             Self::Remove(removal) => match removal.prepare(world, player, unit, info) {
-                Some(RemovalCall::Wonder(complex)) => {
+                Some(RosterCall::Wonder(complex)) => {
                     if let Some(call) = wonders::Pending::removed(player, complex).advance(world) {
                         return RosterResult::Wonder(call);
                     }
                     return Self::Remove(Removal::Vital).apply(step, player);
                 }
-                Some(RemovalCall::Account { site }) => {
+                Some(RosterCall::Account { site }) => {
                     if let Some(release) = site.and_then(|unit| super::player_lists::remove_site(world, player, unit)) {
                         return RosterResult::Site(release);
                     }
@@ -1315,6 +1427,7 @@ impl RosterEdit {
                 next => return RosterResult::Next(next),
             },
             Self::Account(change) | Self::Permissions(change) => change,
+            _ => unreachable!("non-accounting roster edit"),
         };
         if matches!(self, Self::Permissions(_)) {
             change.apply_permissions(world, player);
@@ -1483,12 +1596,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         use super::player::PlayerBacking;
         let (complex, foundation) = match &self.backing {
             PlayerBacking::World(player) => {
-                let Some(placement) =
-                    super::step::UnitStep::for_owner(self.h.live().owner, x, |step| note_placement(step, *player))
+                let Some(RosterCall::Admit { complex, foundation }) =
+                    RosterEdit::Place.run(self.h.live().owner, *player, x)
                 else {
                     return;
                 };
-                placement
+                (complex, foundation)
             }
             #[cfg(test)]
             PlayerBacking::Test { fields, .. } => {
@@ -1562,29 +1675,30 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             };
             let Some(call) = call else { break };
             edit = RosterEdit::Remove(match call {
+                RosterCall::Admit { .. } => unreachable!("placement while removing a unit"),
                 #[cfg(test)]
-                RemovalCall::Wonder(complex) => {
+                RosterCall::Wonder(complex) => {
                     self.remove_wonder(owner, complex);
                     Removal::Vital
                 }
                 #[cfg(not(test))]
-                RemovalCall::Wonder(_) => unreachable!("wonder transitions are handled by the roster"),
-                RemovalCall::Camouflage => {
+                RosterCall::Wonder(_) => unreachable!("wonder transitions are handled by the roster"),
+                RosterCall::Camouflage => {
                     self.h.changes().camouflage(false);
                     Removal::Town
                 }
-                RemovalCall::Town(complex) => {
+                RosterCall::Town(complex) => {
                     self.h.changes().leave_town(owner, complex);
                     Removal::Herd
                 }
-                RemovalCall::Herd(complex) => {
+                RosterCall::Herd(complex) => {
                     self.h.changes().leave_herd(owner, complex);
                     Removal::Counts
                 }
                 #[cfg(not(test))]
-                RemovalCall::Account { .. } => unreachable!("site release is handled by the roster"),
+                RosterCall::Account { .. } => unreachable!("site release is handled by the roster"),
                 #[cfg(test)]
-                RemovalCall::Account { site } => {
+                RosterCall::Account { site } => {
                     if let Some(site) = site {
                         self.h.changes().remove_site(owner, site);
                     }
@@ -1592,15 +1706,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     Removal::AreaEffects
                 }
                 #[cfg(test)]
-                RemovalCall::Recompute => {
+                RosterCall::Recompute => {
                     self.h.changes().recompute();
                     Removal::Wall
                 }
-                RemovalCall::Wall => {
+                RosterCall::Wall => {
                     self.h.changes().wall(owner, x, true);
                     Removal::Forest
                 }
-                RemovalCall::Forest => {
+                RosterCall::Forest => {
                     #[cfg(test)]
                     self.h.changes().remove_tree(owner, x);
                     break;
@@ -1644,65 +1758,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         #[cfg(not(test))]
         let work = {
-            use super::player_rest::game::{BuildingClearance, Displacement};
-            use std::ops::ControlFlow::{Break, Continue};
-            enum Callback {
-                Power(wonders::Pause),
-                Pulse { camouflage: bool },
-                Move(Displacement),
-                Release(super::cu_records::FinalRelease),
-            }
-            enum Completion {
-                Register(Option<wonders::Pending>),
-                Clear(BuildingClearance),
-                Released,
-            }
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
-            let player = *player;
-            let mut phase = Completion::Register(None);
-            loop {
-                let next = super::step::UnitStep::for_owner(owner, c, |mut step| {
-                    if let Completion::Register(pending) = &mut phase {
-                        let (kind, first) = match register_completion(&mut step, player, pending.take()) {
-                            Continue(call) => return Continue(Callback::Power(call)),
-                            Break(result) => result,
-                        };
-                        phase = Completion::Clear(BuildingClearance::default());
-                        if first || matches!(kind, TYPE_TOWN_CENTER | TYPE_CAPITOL) {
-                            return Continue(Callback::Pulse { camouflage: first });
-                        }
-                    }
-                    if let Completion::Clear(scan) = &mut phase {
-                        if let Some(movement) = scan.advance(&mut step) {
-                            return Continue(Callback::Move(movement));
-                        }
-                        // A movement callback may have replaced the building.
-                        let unit = step.roster_info();
-                        if unit.unit_type == TYPE_HOUSE {
-                            super::uu_body::mark_generated(step.world, player);
-                        }
-                        if unit.wall {
-                            if let Some(last) = super::player_lists::remove_site(step.world, player, c) {
-                                phase = Completion::Released;
-                                return Continue(Callback::Release(last));
-                            }
-                        }
-                    }
-                    Break(placement_work(step.world, player))
-                });
-                match next {
-                    Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
-                    Continue(Callback::Pulse { camouflage }) => {
-                        if camouflage {
-                            self.h.changes().camouflage(true);
-                        }
-                        // The camouflage callback can change the class before the pulse.
-                        self.h.changes().pulse(c);
-                    }
-                    Continue(Callback::Move(movement)) => movement.run(owner),
-                    Continue(Callback::Release(last)) => last.finish(owner),
-                    Break(result) => break result,
-                }
+            match RosterEdit::Register.run(owner, *player, c) {
+                Some(RosterCall::Admit { complex: 0, .. }) => PlacementWork::WallsOnly,
+                Some(RosterCall::Admit { .. }) => PlacementWork::Roster,
+                _ => PlacementWork::Skip,
             }
         };
         match work {
@@ -1723,6 +1783,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
     /// units in a fortress.
+    #[cfg(test)]
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
         use super::player::PlayerBacking;
         match &self.backing {
@@ -1753,6 +1814,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::GetNumHeroes`: the living heroes and/or those in production.
+    #[cfg(test)]
     pub fn num_heroes(&mut self, living: bool, in_production: bool) -> i32 {
         let total = HeroTotal { living, orders: in_production };
         #[cfg(test)]

@@ -35,6 +35,7 @@ pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
     fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
 }
 pub trait UcgSeaRust {
+    #[cfg(test)]
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     fn place(&mut self, unit: u64, at: [f32; 3]);
 }
@@ -150,6 +151,7 @@ pub fn building_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, locat
 }
 
 /// `SubmergedNavalGroundLocation(location)`: a submarine never goes below the sea floor.
+#[cfg(test)]
 pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &mut [f32; 3]) {
     let z = h.mesh_z(location[0], location[1]);
     if z >= location[2] {
@@ -379,11 +381,6 @@ pub(crate) mod game {
         }
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-            self.map_records(|world| {
-                crate::units::rec::MapSource::Order.select(world).expect("terrain map").terrain.mesh_z(x, y)
-            })
-        }
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
             crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true);
         }

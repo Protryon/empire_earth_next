@@ -221,11 +221,11 @@ impl UuOps for Mock {
     fn pay(&mut self, class: u64, _player: u64) {
         self.record(Pay, class, 0);
     }
-    fn space_energy_wall(&mut self, unit: u64) {
-        self.record(SpaceEnergyWall, unit, 0);
-    }
-    fn finish_wall(&mut self, unit: u64, foundation: bool) {
-        if foundation && self.read(|r| r.is_wall_not_tower(unit)) {
+    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>) {
+        if completed_by.is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, player))) {
+            self.record(SpaceEnergyWall, unit, 0);
+        }
+        if completed_by.is_none() && self.read(|r| r.is_wall_not_tower(unit)) {
             self.record(AddConstructionSite, unit, 0);
         }
         if !self.read(|r| r.paid(unit)) {

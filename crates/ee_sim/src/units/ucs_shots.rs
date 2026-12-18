@@ -67,43 +67,90 @@ impl Launch {
         }
     }
 
-    fn apply<H: ShotHost + ?Sized>(self, h: &mut H, unit: u64) -> bool {
-        let (mut t, yaw, pitch, speed, reached) = match self {
+    fn begin(self, edit: impl FnMut(UnitEdit)) -> LaunchEvent {
+        match self {
             Self::Missile(LaunchSnapshot { transform, launcher }) => {
                 let mut rotation = GeTransformation::IDENTITY;
                 rotation.set_orientation(RotationOrder::Ypr, 0., launcher.pitch, 0.);
-                let t = transform.compose(&rotation);
-                h.update_unit_tile(unit, &t.m);
-                h.launch_edits(unit, [UnitEdit::LaunchTimers, UnitEdit::Velocity(0.)]);
-                return true;
+                LaunchEvent::Missile(transform.compose(&rotation))
             }
             Self::Bomb(LaunchSnapshot { transform, launcher }) => {
                 let (direction, yaw) = forward(&transform);
                 let pitch = (um_arccos(-direction.z) - HALF_PI + launcher.pitch).clamp(-HALF_PI, 0.);
-                (transform, yaw, pitch, launcher.speed.unwrap_or_default(), true)
+                LaunchStep::Flight { transform, yaw, pitch, speed: launcher.speed.unwrap_or_default(), reached: true }
+                    .advance(edit)
             }
-            Self::Projectile { transform, arc } => {
-                let (reached, angle, speed) = arc.map_or((false, 0., 0.), |(input, capture)| {
-                    let (reached, angle) = h.resolve_arc(input, capture);
-                    (reached, angle, input.speed)
-                });
+            Self::Projectile { transform, arc: Some((input, capture)) } => LaunchEvent::Arc(transform, input, capture),
+            Self::Projectile { transform, arc: None } => {
                 let (_, yaw) = forward(&transform);
-                (transform, yaw, angle, speed, reached)
+                LaunchStep::Flight { transform, yaw, pitch: 0., speed: 0., reached: false }.advance(edit)
             }
-        };
-        let velocity = um_cos(pitch) * speed;
-        h.launch_edits(
-            unit,
-            [
-                UnitEdit::FlightTime(0),
-                UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0. }),
-                UnitEdit::ProjectileStart(position(&t)),
-                UnitEdit::Velocity(velocity),
-            ],
-        );
-        t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.);
-        h.update_unit_tile(unit, &t.m);
-        reached
+        }
+    }
+
+    #[cfg(test)]
+    fn apply<H: ShotHost + ?Sized>(self, h: &mut H, unit: u64) -> bool {
+        let mut event = self.begin(|edit| h.edit_unit(unit, edit));
+        loop {
+            match event.deliver(h, unit) {
+                Ok(reached) => return reached,
+                Err(step) => event = step.advance(|edit| h.edit_unit(unit, edit)),
+            }
+        }
+    }
+}
+
+enum LaunchStep {
+    MissileTimers,
+    Flight { transform: GeTransformation, yaw: f32, pitch: f32, speed: f32, reached: bool },
+}
+
+impl LaunchStep {
+    fn advance(self, mut edit: impl FnMut(UnitEdit)) -> LaunchEvent {
+        match self {
+            Self::MissileTimers => {
+                edit(UnitEdit::LaunchTimers);
+                edit(UnitEdit::Velocity(0.));
+                LaunchEvent::Done
+            }
+            Self::Flight { mut transform, yaw, pitch, speed, reached } => {
+                let velocity = um_cos(pitch) * speed;
+                edit(UnitEdit::FlightTime(0));
+                edit(UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0. }));
+                edit(UnitEdit::ProjectileStart(position(&transform)));
+                edit(UnitEdit::Velocity(velocity));
+                transform.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.);
+                LaunchEvent::Move(transform, reached)
+            }
+        }
+    }
+}
+
+enum LaunchEvent {
+    Arc(GeTransformation, crate::combat::EeCombatBallisticIn, super::uu_line::CombatCapture),
+    Missile(GeTransformation),
+    Move(GeTransformation, bool),
+    Done,
+}
+
+impl LaunchEvent {
+    fn deliver(self, h: &mut (impl ShotHost + ?Sized), unit: u64) -> Result<bool, LaunchStep> {
+        match self {
+            Self::Arc(transform, input, capture) => {
+                let (reached, pitch) = h.resolve_arc(input, capture);
+                let (_, yaw) = forward(&transform);
+                Err(LaunchStep::Flight { transform, yaw, pitch, speed: input.speed, reached })
+            }
+            Self::Missile(transform) => {
+                h.update_unit_tile(unit, &transform.m);
+                Err(LaunchStep::MissileTimers)
+            }
+            Self::Move(transform, reached) => {
+                h.update_unit_tile(unit, &transform.m);
+                Ok(reached)
+            }
+            Self::Done => Ok(true),
+        }
     }
 }
 
@@ -114,9 +161,27 @@ pub fn launch_projectile(
     unit: u64,
     location: [f32; 3],
 ) -> bool {
+    use super::eu_more::UnitRecords;
     let mut host = crate::units::uc_body::game::Game::for_owner(owner);
-    let launch = host.map_records(|world| Launch::read(world, class, unit, location));
-    launch.is_some_and(|launch| launch.apply(&mut host, unit))
+    // Bombs and unarmed projectiles need no callback before setting their
+    // velocity. A missile instead moves before initializing the live timers.
+    let mut resume: Option<LaunchStep> = None;
+    loop {
+        let event = host.records.records(|world| {
+            let edit = |world: &mut crate::World, change: UnitEdit| {
+                change.apply_in(world, unit);
+            };
+            Some(match resume.take() {
+                None => Launch::read(world, class, unit, location)?.begin(|change| edit(world, change)),
+                Some(step) => step.advance(|change| edit(world, change)),
+            })
+        });
+        let Some(event) = event else { return false };
+        match event.deliver(&mut host, unit) {
+            Ok(reached) => return reached,
+            Err(next) => resume = Some(next),
+        }
+    }
 }
 
 /// Resolve the source and its firing arc while the projectile placement is still borrowed.
@@ -155,11 +220,6 @@ pub(crate) trait ShotHost: PlacementHost {
         input: crate::combat::EeCombatBallisticIn,
         capture: super::uu_line::CombatCapture,
     ) -> (bool, f32);
-    fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-        for edit in edits {
-            self.edit_unit(unit, edit);
-        }
-    }
     #[cfg(test)]
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn unload_first(&mut self, unit: u64) -> u64;
@@ -379,13 +439,6 @@ mod game {
         ) -> (bool, f32) {
             let mut line = crate::units::uu_line::game::Game::for_owner(self.records.owner);
             crate::units::uu_fill::resolve_ballistic(&mut line, input, capture)
-        }
-        fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-            crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
-                for edit in edits {
-                    edit.apply_in(step.world, unit);
-                }
-            });
         }
         fn unload_first(&mut self, unit: u64) -> u64 {
             crate::units::cu_cargo::unload_stored(self.records.owner, unit)

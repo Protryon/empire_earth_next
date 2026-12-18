@@ -20,6 +20,7 @@ fn motion_writes(action: u32) -> [Edit; 4] {
 enum Edit {
     Store(PendingStore, ActionNote, i64),
     DeathSound,
+    GateSound,
     DeathEffect,
     QueueDeath,
     Advance,
@@ -44,6 +45,20 @@ impl Edit {
                 action.note(ActionNote::KillUnitAndParts, 0, 0);
                 #[cfg(not(test))]
                 super::compound::kill_chain(step);
+            }
+            Self::GateSound => {
+                action.note(ActionNote::GateSound, 0, 0);
+                #[cfg(not(test))]
+                {
+                    use crate::units::{audio, cu_records::RecordQuery};
+                    let world = &mut *step.world;
+                    let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
+                    if sound != 0 {
+                        let params = crate::units::uck_dispatch::SoundClass(Some(action.host.class), sound)
+                            .resolve(world, step.handle);
+                        audio::Cue::new(world, sound).queue_once(world, params);
+                    }
+                }
             }
             Self::DeathSound => {
                 #[cfg(test)]
@@ -134,7 +149,9 @@ impl ActionReads<'_> {
     /// A callback such as an animation starts a new batch.
     fn stores<const N: usize>(&mut self, edits: [Edit; N]) {
         #[cfg(not(test))]
-        crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |mut step| {
+        let actor = self.host;
+        #[cfg(not(test))]
+        actor.step(|mut step| {
             for edit in edits {
                 edit.apply(self, &mut step);
             }
@@ -146,6 +163,9 @@ impl ActionReads<'_> {
     }
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
         self.stores([Store(edit, tag, value)]);
+    }
+    pub(super) fn gate_sound(&mut self) {
+        self.stores([Edit::GateSound]);
     }
     pub(super) fn moving(&mut self, action: u32) {
         self.stores(motion_writes(action));

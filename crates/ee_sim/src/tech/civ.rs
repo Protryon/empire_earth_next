@@ -177,7 +177,7 @@ pub struct CivTables {
 /// Share a consistent set of categories, costs, premades and powers from `owner`
 /// across a builder operation without holding a simulation borrow over UI or file calls.
 pub fn catalog_in(owner: &dyn crate::world::game_hooks::GameWorld) -> std::sync::Arc<CivTables> {
-    super::store::with_in(owner, |store, _| store.civ.clone())
+    owner.inspect(|world| world.tech().civ.clone())
 }
 
 /// Share a consistent set of categories, costs, premades and powers across a

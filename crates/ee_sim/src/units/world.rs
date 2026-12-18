@@ -402,17 +402,33 @@ pub struct Harvest {
     pub(super) unit_type: i32,
 }
 
+/// Resource and range sampled together before beginning a fish search.
+#[derive(Clone, Copy)]
+pub struct FishSearch {
+    pub(super) fish: u64,
+    pub(super) kind: u32,
+    pub(super) range: i32,
+}
+
 pub enum NavalAction {
     Idle,
-    FindFish,
+    FindFish(FishSearch),
     Wait(f32),
 }
 
 impl NavalAction {
-    pub(super) fn immediate(kind: i32, computer: bool) -> Option<Self> {
+    pub(super) fn immediate(
+        resource: u64,
+        kind: i32,
+        computer: bool,
+        fish_search: impl FnOnce() -> (u32, i32),
+    ) -> Option<Self> {
         match kind {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
-            UNIT_TYPE_RES_FISH => Some(Self::FindFish),
+            UNIT_TYPE_RES_FISH => {
+                let (kind, range) = fish_search();
+                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
+            }
             _ => None,
         }
     }
@@ -430,9 +446,9 @@ pub trait GatheringHost: WorldHost + GatherHost {
     /// Set the gathered type, then face the resource for a land citizen.
     fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
-    fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
+    fn find_fish(&mut self, unit: u64, search: FishSearch) -> u64;
     /// A waiting worker starts physics and faces the resource before the animation draw.
-    fn naval_start(&mut self, unit: u64, resource: u64) -> NavalAction;
+    fn naval_start(&mut self, unit: u64, goal: u64) -> NavalAction;
     fn can_fire_over_walls(&mut self, unit: u64) -> bool;
 }
 
@@ -652,15 +668,12 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
 /// (the result), 2 nothing, 3 waits facing the resource (animation 7 or 8 by the physics draw)
-pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, resource: u64) -> (i64, u64) {
-    if resource == 0 {
-        return (0, 0);
-    }
-    match h.naval_start(unit, resource) {
+pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: u64) -> (i64, u64) {
+    match h.naval_start(unit, goal) {
         NavalAction::Idle => (0, 0),
-        NavalAction::FindFish => {
-            let found = h.find_fish(unit, resource);
-            if found == 0 || found == resource {
+        NavalAction::FindFish(search) => {
+            let found = h.find_fish(unit, search);
+            if found == 0 || found == search.fish {
                 (2, 0)
             } else {
                 (1, found)
@@ -727,13 +740,17 @@ mod gathering_tests {
             self.reset_active_path(unit, None);
             self.log.push(format!("halt {unit:x} 6"));
         }
-        fn find_fish(&mut self, _unit: u64, _fish: u64) -> u64 {
+        fn find_fish(&mut self, _unit: u64, _search: FishSearch) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
         }
-        fn naval_start(&mut self, unit: u64, resource: u64) -> NavalAction {
+        fn naval_start(&mut self, unit: u64, goal: u64) -> NavalAction {
             use crate::units::{build::BuildHost, rust_goal::GoalHost};
+            let resource = crate::units::gather::gather_units(self.world_owner(), goal).0;
+            if resource == 0 {
+                return NavalAction::Idle;
+            }
             let kind = self.build_unit(resource).unit_type;
-            if let Some(action) = NavalAction::immediate(kind, self.build_unit(unit).computer) {
+            if let Some(action) = NavalAction::immediate(resource, kind, self.build_unit(unit).computer, || (0, 0)) {
                 return action;
             }
             self.set_physics_action(unit, 4);
@@ -934,24 +951,32 @@ mod gathering_tests {
     fn naval_search_outcomes() {
         let mut w = world(CATEGORY_NAVAL_CITIZEN, 0, UNIT_TYPE_RES_FISH, RESOURCE_FOOD, 0);
         w.naval_random.set_seed(8000);
-        assert_eq!(naval_search(&mut w, U, 0), (0, 0));
-        assert_eq!(naval_search(&mut w, U, R), (2, 0));
+        use crate::units::{
+            gather, goal_obj,
+            rust_goal::{Held, TEST_GOAL_OWNER},
+        };
+        let goal = goal_obj::goal_new(gather::GOAL_GATHER, false);
+        assert_eq!(naval_search(&mut w, U, goal), (0, 0));
+        TEST_GOAL_OWNER.update(|world| gather::Edit::Resource(Held::Object(R)).apply_in(world.goals_mut(), goal));
+        assert_eq!(naval_search(&mut w, U, goal), (2, 0));
         w.knobs.insert("fish", R as i64);
-        assert_eq!(naval_search(&mut w, U, R), (2, 0));
+        assert_eq!(naval_search(&mut w, U, goal), (2, 0));
         w.knobs.insert("fish", 0x3000);
-        assert_eq!(naval_search(&mut w, U, R), (1, 0x3000));
+        assert_eq!(naval_search(&mut w, U, goal), (1, 0x3000));
         // a computer player's farm: idle; another resource: wait facing it, 7 or 8 by the draw
         w.unit(R).unit_type = UNIT_TYPE_FARM;
         w.unit(U).computer = true;
-        assert_eq!(naval_search(&mut w, U, R), (0, 0));
+        assert_eq!(naval_search(&mut w, U, goal), (0, 0));
         w.unit(U).computer = false;
         assert_eq!(w.naval_random.seed(), 8000);
-        assert_eq!(naval_search(&mut w, U, R), (3, 0));
+        assert_eq!(naval_search(&mut w, U, goal), (3, 0));
         assert_eq!(w.log[w.log.len() - 3..], ["physics 1000 4", "face 1000 2000", "animation 1000 8"]);
         assert_eq!(w.naval_random.seed(), ee_base::random::URandom::new(8000).next_in_series());
         w.naval_random.set_seed(8000);
         w.knobs.insert("walls", 1);
-        assert_eq!(naval_search(&mut w, U, R), (3, 0));
+        assert_eq!(naval_search(&mut w, U, goal), (3, 0));
+        TEST_GOAL_OWNER.update(|world| gather::Edit::Resource(Held::None).apply_in(world.goals_mut(), goal));
+        goal_obj::goal_delete_in(TEST_GOAL_OWNER, goal);
         assert_eq!(w.log.last().unwrap(), "animation 1000 7");
     }
 }

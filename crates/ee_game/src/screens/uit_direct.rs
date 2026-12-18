@@ -284,7 +284,26 @@ pub(crate) fn mg_player_observer(player: usize) -> bool {
         })
     })
 }
-pub(crate) fn mg_rally_powers(player: usize) -> super::game_cpp::RallyPowers {
+fn can_rally(world: &ee_sim::World, unit: usize) -> bool {
+    use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
+    use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
+    let Some(class) = world
+        .units()
+        .get_by_handle(unit as u64)
+        .and_then(|part| world.units().get(part.unit.mComplexUnit?))
+        .and_then(|unit| world.class(unit.unit.mUnitClass?))
+    else {
+        return false;
+    };
+    let f = &class.fields;
+    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory as usize);
+    (is_land && f.mCanSetRallyPoint)
+        || ((f.mCategory == kUnitCategoryNavalBuilding as u32 || f.mCategory == kUnitCategorySpaceBuilding as u32)
+            && f.mAirTrafficType != 0)
+        || f.mUnitType == kUnitTypeCpMissileBase as u32
+}
+
+pub(crate) fn mg_rally_powers(player: usize, unit: usize) -> super::game_cpp::RallyPowers {
     use super::game_cpp::RallyPowers;
     use ee_sim::tech_consts::EECivPowerID;
     let Some(ui) = super::ui_objects::ui() else { return RallyPowers::default() };
@@ -292,8 +311,9 @@ pub(crate) fn mg_rally_powers(player: usize) -> super::game_cpp::RallyPowers {
         ee_sim::units::player::with_player_in(world, player as u64, |p| {
             let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
             RallyPowers {
-                fanaticism: has(EECivPowerID::kCivPowerFanaticism),
-                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing),
+                fanaticism: has(EECivPowerID::kCivPowerFanaticism)
+                    && ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.resolve(world),
+                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
                 jit_on: p.fields.mJITManufacturing,
             }
         })

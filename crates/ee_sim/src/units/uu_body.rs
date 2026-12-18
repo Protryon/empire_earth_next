@@ -59,8 +59,6 @@ const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = 15013;
 const TECH_GATE_SPACE: i64 = 15014;
 /// `kTechNone` (PlayEffect's none)
-#[cfg(not(test))]
-const TECH_NONE: i64 = 100000;
 /// the anti-air ammunition (`mAmmoType` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
 /// the foundation upgrades of the sizes 1, 2 and 3-4 (`mUnitClassUpgrades[0x136 / 0x132 / 0x133]`)
@@ -221,6 +219,34 @@ impl AdaptationGrant {
         (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
     }
 
+    /// An accepted upgrade runs effects before settlement. A refusal can
+    /// settle immediately unless earlier outputs can change the sender.
+    fn advance(
+        &self,
+        world: &mut crate::World,
+        kind: Acquisition,
+        resumed: Option<(Acquired, bool)>,
+    ) -> Option<(Acquired, Option<crate::tech::civ_session::PreparedUpgrade>)> {
+        let (acquired, purchased) = match resumed {
+            Some(result) => result,
+            None => {
+                let (ready, acquired) = self.prepare(world, kind);
+                if ready.is_some() || world.has_outputs() {
+                    return Some((acquired, ready));
+                }
+                (acquired, false)
+            }
+        };
+        self.restore(world, purchased);
+        let viewer =
+            crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+        let step = crate::units::step::UnitStep::for_tick(world, self.source);
+        if let Some((colour, name)) = self.sender(&step, viewer) {
+            step.world.announce_adaptation(colour, name, acquired);
+        }
+        None
+    }
+
     fn restore(&self, world: &mut crate::World, purchased: bool) {
         if let Some(recipient) = world.player_by_handle_mut(self.player) {
             if purchased {
@@ -250,7 +276,6 @@ pub trait ConstructionHost: UbHost {
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
-    fn finish_conversion(&mut self, unit: u64, new: u64, class: u64);
 }
 
 /// An owned search area lets the target walk re-enter the world after the
@@ -540,6 +565,8 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    type SavedGroup;
+    fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup>;
     fn live_unit(&self, id: u32) -> u64;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
@@ -562,6 +589,13 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    type SavedGroup = super::group_obj::G;
+    fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup> {
+        use super::group_obj::{contains, GroupRecords};
+        let group = std::ptr::with_exposed_provenance_mut(self.saved_group_at(member.player, slot as i64) as usize);
+        contains(self, group, member.unit).then_some(group)
+    }
+
     fn live_unit(&self, id: u32) -> u64 {
         super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
     }
@@ -701,10 +735,10 @@ pub trait UbHost {
     fn utility_result(&self, unit: u64) -> UtilityResult;
     fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
     fn deselect(&mut self, source: Placement);
-    fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
+    fn update_group(&mut self, group: <Self::Site as SiteData>::SavedGroup, unit: u64, replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     /// Resolve the source generation and previous part in the same edit that retains the swap.
-    fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool);
+    fn swap_queues(&mut self, unit: u64, new: u64, building: Option<u64>) -> (u64, bool);
     /// Return whether the current class needs an action notification after the reset.
     fn reset_production(&mut self, unit: u64) -> bool;
     fn remove(&mut self, unit: u64, reason: Removal);
@@ -741,6 +775,41 @@ fn ceil(value: f32) -> i32 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct SavedMember {
+    player: u64,
+    unit: u64,
+}
+
+/// Resolve the original roster once, then scan empty or unrelated slots in
+/// the same borrow. A membership change can replace any of the later groups.
+fn transfer_groups(h: &mut (impl UbHost + ?Sized), source: u64, replacement: Option<u64>) {
+    let mut slots = 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS;
+    let mut roster = None;
+    while !slots.is_empty() {
+        let member = h.read_site(|site| {
+            let member = match roster {
+                Some(pair) => pair,
+                None => {
+                    let old = site.placement(source);
+                    if replacement.is_some_and(|new| site.placement(new).player != old.player) {
+                        return None;
+                    }
+                    let pair = SavedMember {
+                        player: old.player,
+                        unit: if replacement.is_some() { source } else { old.complex },
+                    };
+                    roster = Some(pair);
+                    pair
+                }
+            };
+            slots.find_map(|slot| site.membership(slot, member).map(|group| (group, member.unit)))
+        });
+        let Some((group, unit)) = member else { break };
+        h.update_group(group, unit, replacement);
+    }
+}
+
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
@@ -762,10 +831,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         (r.health(unit).fraction(), r.placement(unit))
     });
     h.deselect(selection);
-    let source = h.read_site(|r| r.placement(unit));
-    for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
-        h.update_group(slot, (source.player, source.complex), None);
-    }
+    transfer_groups(h, unit, None);
     // The original Rust media bridge interpreted this unit handle as a class
     // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
     let media_type = h.read_site(|r| r.class_summary(unit).kind as i32);
@@ -781,11 +847,11 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         (new, building)
     });
     if new != 0 {
-        if let Some(new_class) = building {
+        let converted_building = if let Some(new_class) = building {
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
-            h.finish_conversion(unit, new, class.handle);
+            Some(class.handle)
         } else {
             let category = class.category;
             let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
@@ -794,8 +860,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
                 ACTION_IDLE
             };
             h.start_action(new, action);
-        }
-        let (source, first_part) = h.swap_queues(unit, new);
+            None
+        };
+        let (source, first_part) = h.swap_queues(unit, new, converted_building);
         old = source;
         if first_part {
             h.replace_children(unit, new);
@@ -1050,18 +1117,11 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     if let Some(refresh) = refresh {
         h.refresh_health(refresh);
     }
-    let (old, first_part) = h.swap_queues(unit, new);
+    let (old, first_part) = h.swap_queues(unit, new, None);
     if replace_children && first_part {
         h.replace_children(unit, new);
     }
-    if let Some(new_player) = h.read_site(|r| {
-        let player = r.placement(new).player;
-        (r.placement(old).player == player).then_some(player)
-    }) {
-        for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
-            h.update_group(slot, (new_player, old), Some(new));
-        }
-    }
+    transfer_groups(h, old, Some(new));
     h.remove(unit, Removal::Replaced);
     h.drop_unsuited_goals(new);
     damage_effect(h, unit, new, old, fraction);
@@ -1684,7 +1744,8 @@ pub mod game {
         // utility note alive through all callbacks and drop it outside the borrow.
         let mut pending = None;
         loop {
-            let (update, movement) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (update, movement) = owner.update(|world| {
+                let mut step = UnitStep::for_tick(world, unit);
                 let (update, movement) = match pending.take() {
                     Some(update) => (update, TileMove::Snapped),
                     None => TileUpdate::prepare(&mut step, matrix),
@@ -1744,22 +1805,15 @@ pub mod game {
             })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
-            let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
-            // Even a missing level counts as purchased once charged. A
-            // refused grant still restores points and announces the attempt.
-            let purchased = ready.is_some();
-            if let Some(ready) = ready {
-                ready.apply_effects(self.owner);
-            }
-            UnitStep::for_owner(self.owner, grant.source, |step| {
-                grant.restore(step.world, purchased);
-                let viewer = crate::world::WorldView::from_world(step.world)
-                    .and_then(|v| v.current_player())
-                    .map_or(0, |p| p.handle());
-                if let Some((colour, name)) = grant.sender(&step, viewer) {
-                    step.world.announce_adaptation(colour, name, acquired);
+            let mut resumed = None;
+            while let Some((acquired, ready)) = self.edit_site(|world| grant.advance(world, kind, resumed.take())) {
+                // Even a missing level counts as purchased once charged.
+                let purchased = ready.is_some();
+                if let Some(ready) = ready {
+                    ready.apply_effects(self.owner);
                 }
-            });
+                resumed = Some((acquired, purchased));
+            }
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
@@ -1784,18 +1838,6 @@ pub mod game {
             complete_building(self.owner, complex, false, true);
         }
 
-        fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
-            use crate::units::cu_body;
-            let state = UnitStep::for_owner(self.owner, new, |step| step.conversion_state(unit, class));
-            let mut host = cu_body::game::Game::for_owner(self.owner);
-            match state {
-                Some(WallState::Animation(index)) => {
-                    cu_body::set_animation(&mut host, new, i64::from(index), -1, false)
-                }
-                Some(WallState::GateCommand(action)) => cu_body::start_action(&mut host, new, i64::from(action)),
-                None => {}
-            }
-        }
         fn replace_children(&mut self, unit: u64, new: u64) {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
             let class = self.read_site(|r| r.unit_class(unit));
@@ -1851,21 +1893,12 @@ pub mod game {
             );
         }
 
-        fn update_group(&mut self, slot: usize, (player, unit): (u64, u64), replacement: Option<u64>) {
-            use crate::units::{
-                group_host::GameGroups,
-                group_obj::{self, GroupHost, GroupRecords},
-            };
+        fn update_group(&mut self, group: crate::units::group_obj::G, unit: u64, replacement: Option<u64>) {
+            use crate::units::{group_host::GameGroups, group_obj};
             let mut groups = GameGroups::for_owner(self.owner);
-            let member = groups.inspect(|w, records| {
-                let group = std::ptr::with_exposed_provenance_mut(records.saved_group_at(player, slot as i64) as usize);
-                group_obj::contains(w, group, unit).then_some(group)
-            });
-            if let Some(group) = member {
-                match replacement {
-                    Some(new) => group_obj::add(&mut groups, group, new),
-                    None => group_obj::remove_unit(&mut groups, group, unit),
-                }
+            match replacement {
+                Some(new) => group_obj::add(&mut groups, group, new),
+                None => group_obj::remove_unit(&mut groups, group, unit),
             }
         }
 
@@ -1873,33 +1906,46 @@ pub mod game {
             crate::units::host_fwd::player_class_media(self.owner, player, unit_type, request);
         }
 
-        fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {
-            self.records(|world| {
-                let old = Placement::read(world, unit).complex;
-                let first_part = Placement::read(world, old).previous == 0;
-                let pair = crate::world::outputs::UnitSwap {
-                    old: world.units().id_of_handle(old).expect("original unit"),
-                    new: world.units().id_of_handle(new).expect("replacement unit"),
+        fn swap_queues(&mut self, unit: u64, new: u64, building: Option<u64>) -> (u64, bool) {
+            use crate::units::cu_body;
+            use std::ops::ControlFlow::{Break, Continue};
+            let mut building = building;
+            loop {
+                let pending = self.records(|world| {
+                    if let Some(class) = building.take() {
+                        let state = UnitStep::for_tick(world, new).conversion_state(unit, class);
+                        if state.is_some() || world.has_outputs() {
+                            return Continue(state);
+                        }
+                    }
+                    let old = Placement::read(world, unit).complex;
+                    let first_part = Placement::read(world, old).previous == 0;
+                    let pair = crate::world::outputs::UnitSwap {
+                        old: world.units().id_of_handle(old).expect("original unit"),
+                        new: world.units().id_of_handle(new).expect("replacement unit"),
+                    };
+                    assert!(world.queue_unit_swap(pair));
+                    Break((old, first_part))
+                });
+                let state = match pending {
+                    Break(result) => return result,
+                    Continue(Some(state)) => state,
+                    Continue(None) => continue,
                 };
-                assert!(world.queue_unit_swap(pair));
-                (old, first_part)
-            })
+                let mut host = cu_body::game::Game::for_owner(self.owner);
+                match state {
+                    WallState::Animation(index) => cu_body::set_animation(&mut host, new, i64::from(index), -1, false),
+                    WallState::GateCommand(action) => cu_body::start_action(&mut host, new, i64::from(action)),
+                }
+            }
         }
 
         fn reset_production(&mut self, unit: u64) -> bool {
-            use crate::units::{
-                cu_body, cu_misc,
-                cu_records::{Change, Field},
-                cu_small, cu_world,
-            };
+            use crate::units::{cu_body, cu_small, cu_world, tech_cases::ResearchChange};
             let mut host = cu_body::game::Game::for_owner(self.owner);
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
-            cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            UnitStep::for_owner(self.owner, unit, |mut step| {
-                step.change(Change::Field(Field::ProductionTime(0)));
-                !step.world.unit_class(unit).wall
-            })
+            ResearchChange::finish_production(self.owner, unit)
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {
@@ -2068,11 +2114,6 @@ pub mod game {
             let u = world.units().get(key)?;
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
             Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
-        }
-
-        pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step))
-                .map_or(0, |search| search.run(owner, unit))
         }
     }
 

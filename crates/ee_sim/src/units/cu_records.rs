@@ -245,6 +245,7 @@ pub enum Query {
     #[cfg(test)]
     GatheredValid,
     PreviousNext,
+    #[cfg(test)]
     HasClass,
     Collidable,
     Deletable,
@@ -727,6 +728,7 @@ impl Query {
             Self::PreviousNext => {
                 linked(cx.mPreviousPart.and_then(|id| units.get(id)).and_then(|p| p.complex.mNextPart))
             }
+            #[cfg(test)]
             Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),
@@ -794,6 +796,11 @@ pub enum Change {
     /// Mark the new coordinates and decide whether the hidden-unit update
     /// must run before resolving the map tile.
     MoveCoordinates((i64, i64)),
+    IgnoreTarget(u64),
+    CheckIgnored {
+        target: u64,
+        check_location: bool,
+    },
     ReleaseExiting(u64),
     RestartSearch,
     /// Remove the slot, credit its weight and return whether a reference
@@ -890,6 +897,15 @@ impl Change {
     }
 
     fn apply_to(self, world: &mut World, handle: u64, id: Option<crate::ids::UnitId>) -> bool {
+        // The combat capture records attempts even after a callback has
+        // removed the actor. Resolve both endpoints before checking its key.
+        if let Self::IgnoreTarget(target) = self {
+            crate::combat::world::ignore_target(world, handle, target);
+            return false;
+        }
+        if let Self::CheckIgnored { target, check_location } = self {
+            return crate::combat::world::is_target_ignored(world, handle, target, check_location);
+        }
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
@@ -1054,7 +1070,7 @@ impl Change {
                     crate::units::cu_inline::set_velocity(&mut x.complex, bc, 0.0);
                 }
             }
-            Self::PatrolGroup(_) => unreachable!(),
+            Self::PatrolGroup(_) | Self::IgnoreTarget(_) | Self::CheckIgnored { .. } => unreachable!(),
             Self::Field(field) => {
                 if let Some(record) = world.units_mut().get_mut(id) {
                     return field.apply(record);
@@ -1686,6 +1702,10 @@ mod recording {
                 Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
                 Self::ReloadTimer { timer, .. } => (Trace::SetReloadTimer, 0, i64::from(timer), 0),
                 Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
+                Self::IgnoreTarget(target) => (Trace::IgnoreTarget, target, 0, 0),
+                Self::CheckIgnored { target, check_location } => {
+                    (Trace::TargetIgnored, target, i64::from(check_location), 0)
+                }
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),

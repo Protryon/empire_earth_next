@@ -14,7 +14,7 @@ impl OwnedGroups<'_> {
     }
 }
 
-pub(crate) trait GroupWorld {
+pub trait GroupWorld {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 }
 
@@ -233,11 +233,14 @@ mod live {
 
     impl GroupHost for OwnedGroups<'_> {
         type Records = crate::World;
-        fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-            self.world_owner().inspect(|world| read(world, world))
+        fn records<'a>(&'a self, world: &'a crate::World) -> &'a Self::Records {
+            world
         }
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
+        }
+        fn remove_member(&mut self, group: G, source: go::RemovalSource<'_>) -> Option<usize> {
+            go::RemovePass::new(group, source).run(self)
         }
         fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
             let mut pending = None;
@@ -415,34 +418,7 @@ mod live {
             speaker: crate::units::selection::Speaker,
             cue: crate::units::selection::Sound,
         ) {
-            use ee_data::world_constants::EEWorldConstant;
-            self.update_world(|world| {
-                if cue == crate::units::selection::Sound::Acknowledgement {
-                    let (active, last) = crate::units::player::with_player_in(world, player, |p| {
-                        (
-                            p.objects.mActiveGroup.raw() as u64,
-                            (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
-                        )
-                    })
-                    .unwrap_or_default();
-                    let change = go::change_time_of(world, active);
-                    let now = world.shared.clock.presentation_ms();
-                    let delay = if change == last.0 {
-                        world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
-                    } else {
-                        0
-                    };
-                    if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                        return;
-                    }
-                    crate::units::player::with_player_mut_in(world, player, |p| {
-                        p.fields.mLastAcknowledgedGroup = change;
-                        p.fields.mLastAcknowledgementTime = now as i32;
-                    });
-                }
-                let unit = speaker.resolve(world);
-                crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
-            })
+            self.update_world(|world| speaker.queue(world, player, cue))
         }
     }
 

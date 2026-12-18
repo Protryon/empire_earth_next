@@ -452,6 +452,20 @@ fn motion_keeps_nonarrival_state_and_waits_for_the_blocker_callback_on_retry() {
 }
 
 #[test]
+fn blocking_motion_appends_the_single_tile_before_the_footprint_and_resets_retries() {
+    let mut m = Mock::map(10, 10);
+    let c = m.class(|_| {});
+    let u = m.add(2.5, 3.5, c);
+    let cx = &mut m.u(u).cx;
+    cx.mCollisionResolutionCount = 4.;
+    cx.mBoundedPathTiles.push(bounded_tile([1, 2]));
+    MotionChange::Blocked { single: Some([2, 2]), footprint: vec![[3, 2], [4, 2]] }.apply(cx);
+    assert_eq!(cx.mCollisionResolutionCount, 0.);
+    let tiles: Vec<_> = cx.mBoundedPathTiles.iter().map(|p| [p.mX, p.mY]).collect();
+    assert_eq!(tiles, [[1, 2], [2, 2], [3, 2], [4, 2]]);
+}
+
+#[test]
 fn find_path_on_the_goal_tile_arrives() {
     let mut m = Mock::map(10, 10);
     let c = m.class(|_| {});

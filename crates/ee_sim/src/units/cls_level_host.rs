@@ -25,10 +25,31 @@ impl RunwayHost for ClsGame<'_> {
         .unwrap_or_default()
     }
     fn finish(&mut self, chain: super::cls_level::RunwayChain) {
-        use super::step::UnitStep;
-        let mut construction = chain.construction();
-        while let Some(last) = UnitStep::for_owner(self.owner, chain.airport, |step| construction.advance(step.world)) {
-            last.finish(self.owner);
+        Construction::Runway(chain.construction()).run(self.owner);
+    }
+}
+
+/// A runway can release an old part. Resume linking only after that
+/// callback. Gate tint clears are a single uninterrupted pass.
+pub(super) enum Construction<'a> {
+    Runway(super::cls_level::RunwayConstruction<'a>),
+    Walls(&'a [u64], super::ucb_gate::WallFacing),
+}
+impl Construction<'_> {
+    fn advance(&mut self, world: &mut crate::World) -> Option<super::cu_records::FinalRelease> {
+        match self {
+            Self::Runway(chain) => chain.advance(world),
+            Self::Walls(walls, facing) => {
+                for &unit in *walls {
+                    facing.apply(super::step::UnitStep::for_tick(world, unit));
+                }
+                None
+            }
+        }
+    }
+    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        while let Some(last) = owner.update(|world| self.advance(world)) {
+            last.finish(owner);
         }
     }
 }

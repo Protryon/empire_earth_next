@@ -729,11 +729,12 @@ pub(crate) struct ShotPlan {
 }
 
 /// Each graphic is delivered before the next step can observe the unit.
-pub(crate) enum ShotVisual {
+pub(crate) enum ShotEvent {
     Impact(Obstruction),
     Special { target: u64 },
     Muzzle,
     Trail { target: u64, point: [f32; 3] },
+    Finish(Option<ShotEnd>),
 }
 
 /// The initial number of tags survives every launch and effect callback.
@@ -871,46 +872,41 @@ impl ShotTrigger {
     /// Resolve the animation, timer writes and firing mode on either side of
     /// each physics draw. The tags belong to the animation at entry.
     fn timing(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, Option<ShotLaunch>) {
-        enum Phase {
-            Start(ShotTrigger),
-            Install(crate::units::cu_world::ReloadTimer),
-        }
-        let mut phase = Phase::Start(self);
+        use crate::units::{cu_world::Reload, step::UnitStep};
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        let mut trigger = Some(self);
         let mut frame = 0;
         let mut launch = None;
-        loop {
-            let draw = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
-                let reload = match phase {
-                    Phase::Start(trigger) => {
-                        let (current, start) = trigger.prepare(&mut step);
-                        frame = current;
-                        match start {
-                            ShotStart::MissingClass => None,
-                            ShotStart::Reload(draw) => Some(draw),
-                            ShotStart::Stored { class } => {
-                                launch = Some(ShotLaunch { class, tags: None });
-                                None
-                            }
-                            ShotStart::Fire { class, tags, draw } => {
-                                launch = Some(ShotLaunch { class, tags: Some(tags) });
-                                draw
-                            }
+        let result = owner.draw_phase(|world, resumed: Option<(Reload, f32)>| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let mut pending = match resumed {
+                Some((reload, value)) => reload.sampled(value).commit(&mut step),
+                None => {
+                    let (current, start) = trigger.take().expect("one shot start").prepare(&mut step);
+                    frame = current;
+                    match start {
+                        ShotStart::MissingClass => None,
+                        ShotStart::Reload(draw) => Some(draw),
+                        ShotStart::Stored { class } => {
+                            launch = Some(ShotLaunch { class, tags: None });
+                            None
+                        }
+                        ShotStart::Fire { class, tags, draw } => {
+                            launch = Some(ShotLaunch { class, tags: Some(tags) });
+                            draw
                         }
                     }
-                    Phase::Install(timer) => timer.commit(&mut step),
-                }?;
-                let mut reload = reload;
-                loop {
-                    match step.world.try_gameplay_draw() {
-                        Ok(draw) => reload = reload.sampled(draw).commit(&mut step)?,
-                        Err(wait) => return Some((reload, wait)),
-                    }
                 }
-            });
-            let Some((reload, wait)) = draw else { return (frame, launch) };
-            let Some(draw) = wait.finish(owner) else { return (frame, None) };
-            phase = Phase::Install(reload.sampled(draw));
-        }
+            };
+            while let Some(reload) = pending {
+                match step.world.try_gameplay_draw() {
+                    Ok(draw) => pending = reload.sampled(draw).commit(&mut step),
+                    Err(wait) => return Wait(reload, wait),
+                }
+            }
+            Done(launch.take())
+        });
+        (frame, result)
     }
 
     #[cfg(not(test))]
@@ -930,8 +926,7 @@ pub(crate) trait ShotHost: WorldHost {
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool);
     fn idle(&mut self, unit: u64);
     fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan);
-    fn show(&mut self, unit: u64, effect: ShotVisual);
-    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>);
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>);
 }
 
 #[cfg(not(test))]
@@ -983,51 +978,70 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         })
     }
 
-    fn show(&mut self, unit: u64, effect: ShotVisual) {
-        use super::world_views;
-        let class = self.combat_class();
-        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| match effect {
-            ShotVisual::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
-            ShotVisual::Special { target } => {
-                // Capital ships fire from the final tag. Publish that tag
-                // before queuing the effect that will read it.
-                let (count, tag) = weapon_tags(step.world, unit);
-                let last = count.wrapping_sub(1);
-                if tag != last {
-                    if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                        u.complex.mWeaponTagPoint = last;
-                    }
-                }
-                world_views::special_effect(step.world, class, step.handle, target);
-            }
-            ShotVisual::Muzzle => world_views::flash(step.world, class, step.handle),
-            ShotVisual::Trail { target, point } => {
-                if super::store::unit_of_in(step.world, step.handle)
-                    .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
-                    && !crate::units::host_fwd::high_tech_tools(step.world, step.handle)
-                {
-                    return;
-                }
-                world_views::shot_effect(step.world, class, step.handle, target, point)
-            }
-        })
-    }
-
-    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>) {
         use super::capture_units::game::ActionSample;
         use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
-        let sample = crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
-            if let (Some(key), Some(end)) = (step.key, end) {
-                end.commit(step.world, key);
+        let class = self.combat_class();
+        let mut events = events.peekable();
+        while events.peek().is_some() {
+            let sample = self.action_session().update(|world| {
+                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
+                if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
+                    ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
+                } else {
+                    None
+                }
+            });
+            if let Some(sample) = sample {
+                sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
             }
-            if !step.world.shared.recording.active() {
-                return None;
-            }
-            ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
-        });
-        if let Some(sample) = sample {
-            sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
         }
+    }
+}
+
+impl ShotEvent {
+    /// Only emitted effects can reenter. Skip absent graphics in the
+    /// current edit, but deliver every queued request before reading the
+    /// next tag, ammunition count or class. Finish requests a capture.
+    fn advance(
+        step: &mut crate::units::step::UnitStep<'_>,
+        class: u64,
+        events: &mut impl Iterator<Item = Self>,
+    ) -> bool {
+        use super::world_views;
+        let unit = step.handle;
+        for event in events {
+            match event {
+                Self::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
+                Self::Special { target } => {
+                    let (count, tag) = weapon_tags(step.world, unit);
+                    let last = count.wrapping_sub(1);
+                    if tag != last {
+                        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                            u.complex.mWeaponTagPoint = last;
+                        }
+                    }
+                    world_views::special_effect(step.world, class, unit, target);
+                }
+                Self::Muzzle => world_views::flash(step.world, class, unit),
+                #[cfg(not(test))]
+                Self::Trail { .. }
+                    if super::store::unit_of_in(step.world, unit)
+                        .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
+                        && !crate::units::host_fwd::high_tech_tools(step.world, unit) => {}
+                Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
+                Self::Finish(end) => {
+                    if let (Some(key), Some(end)) = (step.key, end) {
+                        end.commit(step.world, key);
+                    }
+                    return true;
+                }
+            }
+            if step.world.has_outputs() {
+                break;
+            }
+        }
+        false
     }
 }
 
@@ -1039,10 +1053,11 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
 fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
     let Some(count) = tags else {
         h.launch_stored(unit);
-        h.finish_shot(unit, None);
+        h.emit(unit, std::iter::once(ShotEvent::Finish(None)));
         return;
     };
     let mut done = false;
+    let mut impact = None;
     let (mut target, point, ShotPlan { class, check_line, unit_type, special, turret }) = h.aim(unit);
     if !class.projectile {
         let obstacle = if check_line && target != 0 { h.obstruction(unit, target) } else { None };
@@ -1050,10 +1065,10 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
                 if h.apply_hit(unit, blocker, HitKind::Obstacle) == HitResult::Friendly {
-                    h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
+                    impact = Some(ShotEvent::Impact(Obstruction::Unit(blocker)));
                 }
             }
-            Some(terrain @ Obstruction::Terrain(_)) => h.show(unit, ShotVisual::Impact(terrain)),
+            Some(terrain @ Obstruction::Terrain(_)) => impact = Some(ShotEvent::Impact(terrain)),
             None => {
                 h.apply_hit(unit, target, HitKind::Direct);
             }
@@ -1062,7 +1077,7 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
         h.launch(unit, target, point, turret);
     } else if special {
         if capital(unit_type) {
-            h.show(unit, ShotVisual::Special { target });
+            h.emit(unit, std::iter::once(ShotEvent::Special { target }));
             if h.apply_hit(unit, target, HitKind::CapitalSpecial) == HitResult::Idle {
                 h.idle(unit);
             }
@@ -1073,17 +1088,10 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
     } else {
         h.apply_hit(unit, target, HitKind::Direct);
     }
-    if count != 0 {
-        if class.muzzle_flash {
-            h.show(unit, ShotVisual::Muzzle);
-        }
-        if class.shot_effect && !done {
-            // Delivery reads the shooter's current weapon tag for CBEW.
-            // Finish this output batch before advancing the tag or consuming ammo.
-            h.show(unit, ShotVisual::Trail { target, point });
-        }
-    }
-    h.finish_shot(unit, Some(ShotEnd { tags: count, uses_ammunition: class.ammunition }));
+    let flash = (count != 0 && class.muzzle_flash).then_some(ShotEvent::Muzzle);
+    let trail = (count != 0 && class.shot_effect && !done).then_some(ShotEvent::Trail { target, point });
+    let finish = ShotEvent::Finish(Some(ShotEnd { tags: count, uses_ammunition: class.ammunition }));
+    h.emit(unit, [impact, flash, trail, Some(finish)].into_iter().flatten());
 }
 
 // ---- Query host
@@ -1134,6 +1142,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn ignore_target(&mut self, object: u64) {
         self.query.ignore_target(object)
     }
+    #[cfg(test)]
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
     }

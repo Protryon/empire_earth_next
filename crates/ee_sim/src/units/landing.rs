@@ -144,13 +144,11 @@ impl Search {
     }
 
     fn run(mut self, owner: &dyn GameWorld) -> Option<(bool, [f32; 2])> {
-        let mut resumed = None;
-        loop {
-            match owner.update(|world| self.advance(world, resumed)) {
-                Ok(result) => return Some(result),
-                Err(wait) => resumed = Some(radius(wait.finish(owner)?)),
-            }
-        }
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        owner.draw_phase(|world, resumed| match self.advance(world, resumed.map(|((), draw)| radius(draw))) {
+            Ok(result) => Done(Some(result)),
+            Err(wait) => Wait((), wait),
+        })
     }
 }
 
@@ -189,20 +187,6 @@ impl Altitude {
             }
         }
         target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn land(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-        target: &mut [f32; 3],
-    ) {
-        super::step::UnitStep::for_owner(owner, unit, |mut step| {
-            self.apply(step.world, class, target);
-            step.landing_point(target);
-        });
     }
 }
 

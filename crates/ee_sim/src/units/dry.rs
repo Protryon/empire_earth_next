@@ -215,6 +215,7 @@ use std::collections::BTreeMap;
 /// registry have different lifetimes and must be sampled independently.
 #[derive(Default)]
 pub(super) struct SweepInputs {
+    players: BTreeMap<u64, u32>,
     rows: BTreeMap<u32, EeUnitRecord>,
     live: BTreeMap<u32, Member>,
     routes: BTreeMap<u64, [u32; 2]>,
@@ -273,7 +274,10 @@ impl SweepInputs {
                 (id.to_raw(), [points.len() as u32 + 1, first])
             })
             .collect();
-        Self { rows, live, routes }
+        // Use installed slots, as PlayerView::from_world_handle does.
+        // A staged player is not visible to the command log yet.
+        let players = world.players().map(|(_, player)| (player.as_handle(), player.raw_id())).collect();
+        Self { players, rows, live, routes }
     }
     fn filter(&self, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32 {
         let Some(filter) = compare else {
@@ -306,7 +310,7 @@ pub(super) trait SweepReads: Host {
     type Inputs;
     fn fill_members(&self, inputs: &Self::Inputs, ids: &[u32], slot: i64) -> Vec<u32>;
     fn resolved(&self, inputs: &Self::Inputs, unit: u32) -> u32;
-    fn pid(&self, player: HostRef) -> u32;
+    fn pid(&self, inputs: &Self::Inputs, player: HostRef) -> u32;
     fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32;
     fn goal_state_kind(&self, inputs: &Self::Inputs, id: u32) -> u8;
     fn tile(&self, inputs: &Self::Inputs, id: u32) -> (i64, i64);
@@ -329,8 +333,8 @@ impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::
             EE_UNIT_ID_NONE
         }
     }
-    fn pid(&self, player: HostRef) -> u32 {
-        self.sender(player).0
+    fn pid(&self, inputs: &Self::Inputs, player: HostRef) -> u32 {
+        inputs.players.get(&(player.0 as u64)).copied().unwrap_or(0)
     }
     fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32 {
         inputs.filter(units, compare)
@@ -356,7 +360,7 @@ impl SweepReads for crate::units::host::tests::MockHost {
     fn resolved(&self, _: &Self::Inputs, _unit: u32) -> u32 {
         EE_UNIT_ID_NONE
     }
-    fn pid(&self, player: HostRef) -> u32 {
+    fn pid(&self, _: &Self::Inputs, player: HostRef) -> u32 {
         player.0 as usize as u32
     }
     fn filter_members(
@@ -542,7 +546,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[RELEASE, tag(group) as u32]);
     }
     fn pending_push(&mut self, player: HostRef, group: HostRef) {
-        self.log(&[PENDING, self.game.pid(player), tag(group) as u32]);
+        self.log(&[PENDING, self.game.pid(self.inputs, player), tag(group) as u32]);
     }
     fn group_keep_mobile(&mut self, group: HostRef) {
         self.game.filter_members(self.inputs, &mut self.groups[tag(group)], None);
@@ -573,7 +577,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         let index = self.random(0, count as i32 - 1);
         let units = &self.groups[tag(group)];
         let unit = usize::try_from(index).ok().and_then(|i| units.get(i).copied()).unwrap_or(EE_UNIT_ID_NONE);
-        self.log(&[ACKNOWLEDGE, self.game.pid(player), tag(group) as u32, index as u32, unit]);
+        self.log(&[ACKNOWLEDGE, self.game.pid(self.inputs, player), tag(group) as u32, index as u32, unit]);
     }
     fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
         let h = self.game.map_height(x, y)?;
@@ -584,10 +588,17 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);
     }
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-        self.log(&[SEND_COMMAND, tag(group) as u32, target, self.game.pid(player), command as u32, queue as u32]);
+        self.log(&[
+            SEND_COMMAND,
+            tag(group) as u32,
+            target,
+            self.game.pid(self.inputs, player),
+            command as u32,
+            queue as u32,
+        ]);
     }
     fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-        self.log(&[ACKNOWLEDGE_UNIT, self.game.pid(player), unit]);
+        self.log(&[ACKNOWLEDGE_UNIT, self.game.pid(self.inputs, player), unit]);
     }
     fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
         let point = self.game.town_patrol_point(unit);
@@ -596,7 +607,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
         let (x, y) = self.game.tile(self.inputs, target);
-        self.log(&[ADD_UNIT_TILE, unit, target, self.game.pid(player), bits(x as f32), bits(y as f32)]);
+        self.log(&[ADD_UNIT_TILE, unit, target, self.game.pid(self.inputs, player), bits(x as f32), bits(y as f32)]);
     }
     fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
         let route = self.game.unit_patrol_group(unit);
@@ -623,10 +634,10 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.keep(group, KEEP_NON_CITIZENS, crate::units::group::MemberFilter::NonCitizens);
     }
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
-        self.log(&[LONE_PATROL, self.game.pid(player), bits(x), bits(y)]);
+        self.log(&[LONE_PATROL, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-        self.log(&[INSERT_POINT, unit, self.game.pid(player), bits(x), bits(y)]);
+        self.log(&[INSERT_POINT, unit, self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
         let route = self.game.unit_goal_patrol_route(unit);
@@ -637,10 +648,16 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
         self.log(&[ADD_POINT]);
         self.log_route(route);
-        self.log(&[self.game.pid(player), bits(x), bits(y)]);
+        self.log(&[self.game.pid(self.inputs, player), bits(x), bits(y)]);
     }
     fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
-        self.log(&[LOG_GOAL_ADD_POINT, self.goal_of(goal.as_ptr()).ctor, self.game.pid(player), bits(x), bits(y)]);
+        self.log(&[
+            LOG_GOAL_ADD_POINT,
+            self.goal_of(goal.as_ptr()).ctor,
+            self.game.pid(self.inputs, player),
+            bits(x),
+            bits(y),
+        ]);
     }
     fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
         self.log(&[SPREAD_UNIT, tag(group) as u32, target, x as u32, y as u32]);
@@ -661,7 +678,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
         self.log(&[
             WALL_PLAN,
-            self.game.pid(player),
+            self.game.pid(self.inputs, player),
             technology as u32,
             bits(start.0),
             bits(start.1),
@@ -696,19 +713,25 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         true
     }
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
-        self.log(&[UNLOAD_WARNING, self.game.pid(player), x as u32, y as u32]);
+        self.log(&[UNLOAD_WARNING, self.game.pid(self.inputs, player), x as u32, y as u32]);
     }
-    fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)> {
-        let choice = self.game.building_technology(player, technology);
-        let pid = self.game.pid(player);
+    fn building_technology(
+        &mut self,
+        player: HostRef,
+        technology: i32,
+        builder: super::host::OrderMember,
+    ) -> Option<(u32, i32, i32)> {
+        let unit = builder.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        let choice = self.game.building_technology(player, technology, super::host::OrderMember::Unit(unit));
+        let pid = self.game.pid(self.inputs, player);
         self.log(&[
             TECH_CLASS,
             pid,
             technology as u32,
             u32::from(choice.is_some()),
-            choice.map_or(-1, |(class, _)| class) as u32,
+            choice.map_or(-1, |(_, class, _)| class) as u32,
         ]);
-        if let Some((crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
+        if let Some((_, crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
         }
         choice
@@ -716,12 +739,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
         // yes without asking (so the sweep reaches the rest of the body; CanProduce's cost reads are the tech
         // capture's TCST records, which the sweep must not add)
-        self.log(&[CAN_PRODUCE, self.game.pid(player), technology as u32]);
+        self.log(&[CAN_PRODUCE, self.game.pid(self.inputs, player), technology as u32]);
         true
     }
     fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, x, y);
-        self.log(&[CAN_PLACE, self.game.pid(player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
+        self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
         true
     }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
@@ -783,7 +806,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         let (class_enum, all) = c.map_or((0, false), |(_, e, a)| (e, a));
         self.log(&[
             CALAMITY_OF,
-            self.game.pid(player),
+            self.game.pid(self.inputs, player),
             technology as u32,
             u32::from(c.is_some()),
             class_enum as u32,
@@ -791,12 +814,19 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         ]);
         c
     }
-    fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
-        request.allowed(self, player)
+    fn cast_member(&mut self, player: HostRef, request: CastRequest<super::host::OrderMember>) -> Option<(u32, bool)> {
+        let request = request.resolve(|group, index| self.groups[tag(group)].get(index).copied())?;
+        Some((request.unit, request.allowed(self, player)))
     }
     fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
         let result = self.game.caster(player, technology, unit, check)?;
-        self.log(&[CONTAINS, self.game.pid(player), technology as u32, result.kind as u32, u32::from(result.contains)]);
+        self.log(&[
+            CONTAINS,
+            self.game.pid(self.inputs, player),
+            technology as u32,
+            result.kind as u32,
+            u32::from(result.contains),
+        ]);
         if let Some((p, c)) = result.power {
             self.log(&[POWER, unit, p as u32]);
             self.log(&[COST, c as u32]);
@@ -805,7 +835,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn unit_player(&mut self, unit: u32) -> HostRef {
         let p = self.game.unit_player(unit);
-        self.log(&[UNIT_PLAYER, unit, self.game.pid(p)]);
+        self.log(&[UNIT_PLAYER, unit, self.game.pid(self.inputs, p)]);
         p
     }
     fn group_split_calamity_casters(
@@ -850,7 +880,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[CLEAR_GOALS, unit]);
     }
     fn player_selection(&mut self, player: HostRef) -> HostRef {
-        self.log(&[PLAYER_SELECTION, self.game.pid(player)]);
+        self.log(&[PLAYER_SELECTION, self.game.pid(self.inputs, player)]);
         group_ref(0) // the sweep's selection
     }
     fn airport_selection(
@@ -879,11 +909,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_has_tile_node(&mut self, unit: u32) -> bool {
         self.game.unit_has_tile_node(unit)
     }
-    fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
-        self.game.rally_member_category(unit, building_type)
-    }
-    fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-        self.game.unit_num_goal_queues(unit)
+    fn next_rally_member(&mut self, units: &mut std::vec::IntoIter<u32>, building_type: i64) -> Option<(u32, i64)> {
+        self.game.next_rally_member(units, building_type)
     }
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
         self.log(&[CLEAR_QUEUE, unit, queue as u32]);
@@ -977,7 +1004,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[UNIT_SET_GOAL, unit, self.goal_of(goal.0).ctor]);
     }
     fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-        self.log(&[EVENT, self.game.pid(player), x as u32, y as u32, code as u32]);
+        self.log(&[EVENT, self.game.pid(self.inputs, player), x as u32, y as u32, code as u32]);
     }
     fn group_add_unit(&mut self, group: HostRef, unit: u32) {
         self.log(&[ADD_UNIT, tag(group) as u32, unit]);
@@ -993,9 +1020,6 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
         self.game.research_node(player, technology)
-    }
-    fn scenario_game(&mut self, player: HostRef) -> bool {
-        self.game.scenario_game(player)
     }
     fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate {
         let candidate = self.game.research_candidate(unit, building_type);
@@ -1018,7 +1042,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
 
 impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
     fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
-        self.log(&[MAKE_BUILDING, self.game.pid(player), unit_type as u32, x as u32, y as u32]);
+        self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32]);
         DRY_BUILDING
     }
     fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {

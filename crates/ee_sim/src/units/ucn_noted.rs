@@ -231,7 +231,7 @@ pub fn ee_units_ucn_rendezvous_tiles(
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let (mut n, meeting) = transport_input(
+    let (mut n, ()) = transport_input(
         owner,
         CaptureTag::FindRendezvousTiles,
         class,
@@ -240,9 +240,6 @@ pub fn ee_units_ucn_rendezvous_tiles(
         },
         |map, cls| tr::rendezvous_tiles(map, cls, units, transport, out_transport, out_unit),
     );
-    if let Some(meeting) = meeting {
-        meeting.finish(&mut ClsGame::new(owner), out_transport, out_unit);
-    }
     n.t(*out_transport).t(*out_unit);
     n.commit();
 }
@@ -344,22 +341,25 @@ pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo
 }
 
 /// `SelectUnitToRelease` (note 30).
-pub fn ee_units_ucn_select_to_release(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let (mut n, choice) = super::step::UnitStep::for_owner(owner, unit, |step| {
-        let mut n = note(step.world, CaptureTag::SelectUnitToRelease);
+pub(super) struct Selection(Note, Option<super::ucb_release::Departure>);
+impl Selection {
+    pub(super) fn prepare(world: &mut crate::World, class: u64, unit: u64) -> Self {
+        let mut n = note(world, CaptureTag::SelectUnitToRelease);
         if n.is_on() {
-            n.c(step.world, class).u(step.world, unit);
+            n.c(world, class).u(world, unit);
         }
-        let choice = k::game::select_to_release(step.world, class, unit);
-        (n, choice)
-    });
-    let selected = choice.is_some();
-    if let Some(choice) = choice {
-        super::ucb_release::finish_selection(&mut super::uc_body::game::Game::for_owner(owner), unit, choice);
+        Self(n, k::game::select_to_release(world, class, unit))
     }
-    n.i(i64::from(selected));
-    n.commit();
-    selected
+    pub(super) fn finish(self, owner: &dyn GameWorld, unit: u64) -> bool {
+        let Self(mut n, choice) = self;
+        let selected = choice.is_some();
+        if let Some(choice) = choice {
+            super::ucb_release::finish_selection(&mut super::uc_body::game::Game::for_owner(owner), unit, choice);
+        }
+        n.i(i64::from(selected));
+        n.commit();
+        selected
+    }
 }
 
 // ---- EEUnitClassAir.cpp: the landable's flight
@@ -400,24 +400,6 @@ pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64)
     r
 }
 
-/// `ApproachCarrier` (note 13).
-pub fn ee_units_ucn_approach_carrier(owner: &dyn GameWorld, class: u64, unit: u64, steep: bool) {
-    let n = begin(owner, CaptureTag::ApproachCarrier, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit).i(i64::from(steep));
-    });
-    crate::units::cls_carrier_host::ee_units_cr_approach_carrier(owner, class, unit, u8::from(steep));
-    ResultNote::State(unit).commit(owner, n);
-}
-
-/// `TakeOffFromCarrier` (note 14): the unit's state and its model's scale after.
-pub fn ee_units_ucn_take_off_from_carrier(owner: &dyn GameWorld, class: u64, unit: u64) {
-    let n = begin(owner, CaptureTag::TakeOffFromCarrier, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit);
-    });
-    crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(owner, class, unit);
-    ResultNote::Takeoff(unit).commit(owner, n);
-}
-
 /// `GetNextFlightState` (note 12).
 pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u64) -> u32 {
     let mut n = begin(owner, CaptureTag::GetNextFlightState, |n, w| {
@@ -429,46 +411,104 @@ pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u
     r
 }
 
-fn runway_start(
-    owner: &dyn GameWorld,
-    UnitQueries { class, unit }: UnitQueries,
-    [dx, dy]: [i32; 2],
-    landing: bool,
-) -> (Note, super::cls_air::RunwayStart) {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
-        let w = &*step.world;
-        let mut n = note(w, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
-        if n.is_on() {
-            n.c(w, class).s(w, unit);
-            if landing {
-                n.home(w, unit);
+/// Explicit carrier orders bypass runway selection and airport assignment.
+#[derive(Clone, Copy)]
+pub(super) enum Flight {
+    CarrierApproach(bool),
+    CarrierTakeoff,
+    Approach(bool),
+    Takeoff,
+}
+
+pub(super) enum FlightPlan {
+    Assign(Option<crate::ids::AtcId>),
+    Runway(Note, super::cls_air::RunwayStart, (i32, i32)),
+    Land(Note, Option<super::cls_carrier::Landing>),
+    Launch(Note, super::cls_carrier::DeckLaunch),
+}
+
+impl Flight {
+    pub(super) fn prepare(self, step: super::step::UnitStep<'_>, class: u64) -> FlightPlan {
+        use super::{
+            cls_air, cls_carrier_host,
+            uca_air::{Airfield, FlightRoute},
+        };
+        let unit = step.handle;
+        let landing = matches!(self, Self::Approach(_) | Self::CarrierApproach(_));
+        let world = &*step.world;
+        let route = match self {
+            Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
+            Self::Approach(_) | Self::Takeoff => Airfield::route_in(world, unit, landing),
+        };
+        match route {
+            FlightRoute::Assign(control) => FlightPlan::Assign(control),
+            FlightRoute::Runway((dx, dy)) => {
+                let mut n =
+                    note(world, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
+                if n.is_on() {
+                    n.c(world, class).s(world, unit);
+                    if landing {
+                        n.home(world, unit);
+                    }
+                    n.i(i64::from(dx)).i(i64::from(dy));
+                }
+                FlightPlan::Runway(n, cls_air::RunwayStart::begin(step, class, landing), (dx, dy))
             }
-            n.i(i64::from(dx)).i(i64::from(dy));
+            FlightRoute::Carrier => {
+                let mut n =
+                    note(world, if landing { CaptureTag::ApproachCarrier } else { CaptureTag::TakeOffFromCarrier });
+                if n.is_on() {
+                    n.c(world, class).s(world, unit).home(world, unit);
+                }
+                if let Self::Approach(steep) | Self::CarrierApproach(steep) = self {
+                    n.i(i64::from(steep));
+                    FlightPlan::Land(n, cls_carrier_host::approach(step, class, steep))
+                } else {
+                    FlightPlan::Launch(n, cls_carrier_host::launch(step, class))
+                }
+            }
         }
-        (n, super::cls_air::RunwayStart::begin(step, class, landing))
-    })
+    }
 }
-
-/// `ApproachRunway` (note 15).
-pub fn ee_units_ucn_approach_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
-    let (n, start) = runway_start(owner, UnitQueries { class, unit }, [dx, dy], true);
-    super::cls_air::approach_runway(&mut ClsGame::new(owner), class, start, unit, dx, dy);
-    ResultNote::State(unit).commit(owner, n);
-}
-
-/// `TakeOffFromRunway` (note 16).
-pub fn ee_units_ucn_take_off_from_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
-    let (n, start) = runway_start(owner, UnitQueries { class, unit }, [dx, dy], false);
-    super::cls_air::take_off_from_runway(&mut ClsGame::new(owner), class, start, unit, dx, dy);
-    ResultNote::State(unit).commit(owner, n);
+impl FlightPlan {
+    pub(super) fn finish(self, owner: &dyn GameWorld, class: u64, unit: u64, flight: Flight) {
+        use super::{cls_air, cls_carrier::CarrierHost, uca_air};
+        let landing = matches!(flight, Flight::Approach(_) | Flight::CarrierApproach(_));
+        match self {
+            Self::Assign(control) => {
+                uca_air::assign_takeoff(&mut super::uc_body::game::Game::for_owner(owner), (class, unit), control)
+            }
+            Self::Runway(n, start, (dx, dy)) => {
+                let mut game = ClsGame::new(owner);
+                if landing {
+                    cls_air::approach_runway(&mut game, class, start, unit, dx, dy);
+                } else {
+                    cls_air::take_off_from_runway(&mut game, class, start, unit, dx, dy);
+                }
+                ResultNote::State(unit).commit(owner, n);
+            }
+            Self::Land(n, approach) => {
+                if let Some(approach) = approach {
+                    ClsGame::new(owner).land(unit, approach);
+                }
+                ResultNote::State(unit).commit(owner, n);
+            }
+            Self::Launch(n, launch) => {
+                launch.finish(&mut ClsGame::new(owner), class, unit);
+                ResultNote::Takeoff(unit).commit(owner, n);
+            }
+        }
+    }
 }
 
 /// `IsAwayFromGoal` (note 18).
 pub fn ee_units_ucn_away_from_goal(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::IsAwayFromGoal, |n, w| {
-        n.c(w, class).s(w, unit).home(w, unit);
+    let (mut n, r) = prepare(owner, CaptureTag::IsAwayFromGoal, |n, w| {
+        if n.is_on() {
+            n.c(w, class).s(w, unit).home(w, unit);
+        }
+        super::cls_carrier_host::away_from_goal(w, unit)
     });
-    let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(owner, unit) != 0;
     n.i(i64::from(r));
     n.commit();
     r
@@ -499,138 +539,204 @@ impl<'a> ResourceSearch<'a> {
     /// Read the goal, assign its planet when needed and prepare the first
     /// ring before releasing the world for a shuffle.
     fn run(self, owner: &dyn GameWorld, fixed: Option<(u64, i32)>) -> (u64, Option<u64>) {
+        let mut cursor = ResourceCursor { request: self, fixed, fallback: None, ring: None };
+        CitizenSearch::Resources(&mut cursor).run(owner, self.unit)
+    }
+}
+
+/// `FindStorage` (note 43).
+pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
+    super::rust_goal::StorageRequest::Dispatched { class, any: any_storage }.find(owner, unit)
+}
+
+impl super::rust_goal::StorageRequest {
+    pub(super) fn find(self, owner: &dyn GameWorld, unit: u64) -> u64 {
+        CitizenSearch::Storage(self).run(owner, unit).0
+    }
+}
+
+/// The potentially large ring and its occupant iterator stay on the caller's
+/// stack. No unit or terrain reference survives a shuffle or capture callback.
+struct ResourceCursor<'a> {
+    request: ResourceSearch<'a>,
+    fixed: Option<(u64, i32)>,
+    fallback: Option<(super::uc_rest::ResourceOrigin, u64)>,
+    ring: Option<(Note, super::citizen::ResourceSearch<'a>)>,
+}
+impl<'a> ResourceCursor<'a> {
+    fn advance(&mut self, world: &mut crate::World) -> (bool, Option<crate::world::game_hooks::GameplayShuffle>) {
         use super::{
             citizen::{ResourceRequest, ResourceSearch},
             citizen_host::Arena,
             uc_rest::ResourceOrigin,
         };
         use crate::astar::cm_unit::can_get_to_in;
-        let Self { unit, resource: wanted, kind, taken, farms } = self;
-        let mut fallback: Option<(ResourceOrigin, u64)> = None;
-        let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
+        let super::ucn_noted::ResourceSearch { unit, resource: wanted, kind, taken, farms } = self.request;
+        let fixed = self.fixed;
         loop {
-            let (n, mut search, more, shuffle) = super::step::UnitStep::for_owner(owner, unit, |step| {
-                let world = step.world;
-                let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
-                    // Each reach query (including any planet assignment) ends
-                    // before ranking its candidate against the edited world.
-                    while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
-                        if can_get_to_in(world, unit, candidate.destination()) {
-                            search.rank(&mut Arena(&*world), candidate);
-                        }
+            let (mut n, mut search) = if let Some((n, mut search)) = self.ring.take() {
+                // Each reach query (including any planet assignment) ends
+                // before ranking its candidate against the edited world.
+                while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
+                    if can_get_to_in(world, unit, candidate.destination()) {
+                        search.rank(&mut Arena(&*world), candidate);
                     }
-                    (n, search)
-                } else {
-                    let (class, category, center, range) = if let Some((origin, center)) = fallback.take() {
-                        (origin.class, origin.category, center, origin.range)
-                    } else if let Some((center, range)) = fixed {
-                        let (class, category) = super::rec::unit_and_class_in(world, unit)
-                            .and_then(|(_, c)| c)
-                            .map(|c| (c.as_handle(), c.fields.mCategory))
-                            .unwrap_or_default();
-                        (class, category, center, range)
-                    } else {
-                        let origin = super::rec::unit_and_class_in(world, unit)
-                            .map(|(u, c)| ResourceOrigin::read(world, u, c))
-                            .unwrap_or_default();
-                        let reachable = origin.storage != 0 && {
-                            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                            can_get_to_in(world, origin.storage, (x, y))
-                        };
-                        let (center, retry) = origin.centers(unit, reachable);
-                        let result = (origin.class, origin.category, center, origin.range);
-                        fallback = retry.map(|at| (origin, at));
-                        result
-                    };
-                    let mut n = note(world, CaptureTag::FindResourceOfKind);
-                    if n.is_on() {
-                        n.c(world, class)
-                            .u(world, unit)
-                            .u(world, center)
-                            .u(world, wanted)
-                            .i(i64::from(range))
-                            .i(i64::from(kind));
-                        n.ul(world, taken).i(i64::from(farms));
-                    }
-                    let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
-                    (n, ResourceSearch::start(&mut Arena(&*world), request))
-                };
-                let more = search.next_ring(&mut Arena(&*world));
-                if !more {
-                    n.u(world, search.result);
                 }
-                let shuffle = if more {
-                    search.tiles_for_shuffle().len() > 1
-                } else {
-                    fixed.is_some() && search.result == 0 && taken.len() > 1
-                };
-                (n, search, more, shuffle.then(|| world.gameplay_shuffle()))
-            });
-            if more {
-                if shuffle.is_some_and(|order| !order.apply(owner, search.tiles_for_shuffle())) {
-                    return (0, None);
-                }
-                ring = Some((n, search));
+                (n, search)
             } else {
-                n.commit();
-                if search.result == 0 && fixed.is_some() && !taken.is_empty() {
-                    // Only a mine search supplies rejected units around a fixed site.
-                    let mine = match shuffle {
-                        Some(order) => order.first(owner, taken),
-                        None => taken.first().copied(),
+                let (class, category, center, range) = if let Some((origin, center)) = self.fallback.take() {
+                    (origin.class, origin.category, center, origin.range)
+                } else if let Some((center, range)) = fixed {
+                    let (class, category) = super::rec::unit_and_class_in(world, unit)
+                        .and_then(|(_, c)| c)
+                        .map(|c| (c.as_handle(), c.fields.mCategory))
+                        .unwrap_or_default();
+                    (class, category, center, range)
+                } else {
+                    let origin = super::rec::unit_and_class_in(world, unit)
+                        .map(|(u, c)| ResourceOrigin::read(world, u, c))
+                        .unwrap_or_default();
+                    let reachable = origin.storage != 0 && {
+                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                        can_get_to_in(world, origin.storage, (x, y))
                     };
-                    return (0, mine);
+                    let (center, retry) = origin.centers(unit, reachable);
+                    let result = (origin.class, origin.category, center, origin.range);
+                    self.fallback = retry.map(|at| (origin, at));
+                    result
+                };
+                let mut n = note(world, CaptureTag::FindResourceOfKind);
+                if n.is_on() {
+                    n.c(world, class)
+                        .u(world, unit)
+                        .u(world, center)
+                        .u(world, wanted)
+                        .i(i64::from(range))
+                        .i(i64::from(kind));
+                    n.ul(world, taken).i(i64::from(farms));
                 }
-                if search.result != 0 || fallback.is_none() {
-                    return (search.result, None);
-                }
+                let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
+                (n, ResourceSearch::start(&mut Arena(&*world), request))
+            };
+            let more = search.next_ring(&mut Arena(&*world));
+            if !more {
+                n.u(world, search.result);
             }
+            let shuffle = if more {
+                search.tiles_for_shuffle().len() > 1
+            } else {
+                fixed.is_some() && search.result == 0 && taken.len() > 1
+            };
+            self.ring = Some((n, search));
+            // A singleton ring needs no random draw or external delivery.
+            if more && !shuffle && !world.has_outputs() {
+                continue;
+            }
+            return (more, shuffle.then(|| world.gameplay_shuffle()));
         }
     }
 }
 
-/// `FindStorage` (note 43).
-pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
-    use super::{
-        citizen::{storage_search, StoragePhase},
-        citizen_host::Arena,
-    };
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut notes = super::gather_world::FarmNotes::default();
-    let (mut n, phase) = prepare(owner, CaptureTag::FindStorage, |n, w| {
+enum CitizenSearch<'c, 'a> {
+    Resources(&'c mut ResourceCursor<'a>),
+    Storage(super::rust_goal::StorageRequest),
+    Farm(Note, super::citizen::FarmSearch, Vec<u64>),
+}
+enum SearchPause<'c, 'a> {
+    Ring(&'c mut ResourceCursor<'a>, bool, Option<crate::world::game_hooks::GameplayShuffle>),
+    Clear(u64),
+    Publish(super::gather_world::FarmNotes, CitizenSearch<'c, 'a>),
+    Done(Note, u64),
+}
+impl<'c, 'a> CitizenSearch<'c, 'a> {
+    fn advance(self, world: &mut crate::World, unit: u64) -> SearchPause<'c, 'a> {
+        use super::{
+            citizen::{storage_search, StoragePhase},
+            citizen_host::Arena,
+            gather_world::FarmNotes,
+            rust_goal::StorageAction,
+        };
+        let (mut n, result) = match self {
+            Self::Resources(cursor) => {
+                let (more, shuffle) = cursor.advance(world);
+                return SearchPause::Ring(cursor, more, shuffle);
+            }
+
+            Self::Storage(request) => {
+                let (class, any) = match request.resolve(world, unit) {
+                    StorageAction::Search(class, any) => (class, any),
+                    StorageAction::Clear(group) => return SearchPause::Clear(group),
+                };
+                let mut n = note(world, CaptureTag::FindStorage);
+                if n.is_on() {
+                    n.c(world, class).u(world, unit).i(i64::from(any)).resource(world, unit);
+                }
+                let result = match storage_search(&mut Arena(&*world), unit, any) {
+                    StoragePhase::Found(result) => result,
+                    StoragePhase::Farm(search) => {
+                        let mut notes = FarmNotes::default();
+                        let sites = notes.drop_sites(world, search.farm);
+                        // UUTL precedes any load edit. Without a recording
+                        // there is no callback to separate the two phases.
+                        if notes.pending() {
+                            return SearchPause::Publish(notes, Self::Farm(n, search, sites));
+                        }
+                        search.finish(&mut Arena(&mut *world), sites)
+                    }
+                };
+                (n, result)
+            }
+            Self::Farm(n, search, sites) => (n, search.finish(&mut Arena(&mut *world), sites)),
+        };
         if n.is_on() {
-            n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+            n.u(world, result).resource(world, unit);
         }
-        match storage_search(&mut Arena(w), unit, any_storage) {
-            StoragePhase::Found(result) => {
-                if n.is_on() {
-                    n.u(w, result).resource(w, unit);
+        SearchPause::Done(n, result)
+    }
+    fn run(mut self, owner: &dyn GameWorld, unit: u64) -> (u64, Option<u64>) {
+        loop {
+            self = match owner.update(|world| self.advance(world, unit)) {
+                SearchPause::Clear(group) => {
+                    super::group_obj::clear(
+                        &mut super::group_host::GameGroups::for_owner(owner),
+                        group as usize as *mut _,
+                    );
+                    Self::Storage(super::rust_goal::StorageRequest::Cleared)
                 }
-                Break(result)
-            }
-            StoragePhase::Farm(search) => {
-                let sites = notes.drop_sites(w, search.farm);
-                Continue((search, sites))
-            }
-        }
-    });
-    let result = match phase {
-        Break(result) => result,
-        Continue((search, sites)) => {
-            // Publish UUTL before changing the load. The drop sites and
-            // worker can change while the arena is released.
-            notes.publish();
-            super::step::UnitStep::for_owner(owner, unit, |step| {
-                let result = search.finish(&mut Arena(&mut *step.world), sites);
-                if n.is_on() {
-                    n.u(step.world, result).resource(step.world, unit);
+                SearchPause::Publish(notes, next) => {
+                    notes.publish();
+                    next
                 }
-                result
-            })
+                SearchPause::Done(n, result) => {
+                    n.commit();
+                    return (result, None);
+                }
+                SearchPause::Ring(cursor, more, shuffle) => {
+                    let (n, mut search) = cursor.ring.take().expect("prepared ring");
+                    if more {
+                        if shuffle.is_some_and(|order| !order.apply(owner, search.tiles_for_shuffle())) {
+                            return (0, None);
+                        }
+                        cursor.ring = Some((n, search));
+                    } else {
+                        n.commit();
+                        let taken = cursor.request.taken;
+                        if search.result == 0 && cursor.fixed.is_some() && !taken.is_empty() {
+                            let mine = match shuffle {
+                                Some(order) => order.first(owner, taken),
+                                None => taken.first().copied(),
+                            };
+                            return (0, mine);
+                        }
+                        if search.result != 0 || cursor.fallback.is_none() {
+                            return (search.result, None);
+                        }
+                    }
+                    Self::Resources(cursor)
+                }
+            }
         }
-    };
-    n.commit();
-    result
+    }
 }
 
 /// `HasGatherPoint` (note 45).

@@ -54,6 +54,8 @@ enum Phase {
     Teleport(Option<TeleportStep>),
     Hold(Option<crate::ids::UnitId>),
     Jump,
+    #[cfg(not(test))]
+    Arrival(teleport::Arrival),
     Disease(disease::Disease),
     Warp(warp::Phase),
     ResumeWarp,
@@ -79,6 +81,8 @@ enum Event {
     Hold(teleport::Hold),
     ObserveJump,
     Jump,
+    #[cfg(not(test))]
+    Arrival(Option<crate::world::ui_posts::IconRefresh>),
     Disease(disease::Event),
     Warp(warp::Event),
     ObserveMark,
@@ -297,6 +301,13 @@ impl<'a> Update<'a> {
             }
             Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit as u64, resume)),
             Phase::Jump => step.jump(world),
+            #[cfg(not(test))]
+            Phase::Arrival(mut arrival) => {
+                let ui = arrival.advance(world);
+                self.phase =
+                    if arrival.done() { Phase::Teleport(Some(TeleportStep::Jump)) } else { Phase::Arrival(arrival) };
+                Event::Arrival(ui)
+            }
             Phase::Disease(mut cast) => {
                 let event = cast.advance_in(world, step);
                 self.phase = Phase::Disease(cast);
@@ -372,11 +383,17 @@ impl<'a> Update<'a> {
                 OrderMedia::StartSecondary { handle: step.handle }.emit(owner);
                 #[cfg(not(test))]
                 {
-                    teleport::jump(owner, &step.links, &step.class);
-                    self.phase = Phase::Teleport(Some(TeleportStep::Jump));
+                    self.phase = teleport::jump(owner, &step.links, &step.class)
+                        .map_or(Phase::Teleport(Some(TeleportStep::Jump)), Phase::Arrival);
                 }
                 #[cfg(test)]
                 unreachable!("placement requires the production terrain driver");
+            }
+            #[cfg(not(test))]
+            Event::Arrival(ui) => {
+                if let Some(ui) = ui {
+                    ui.deliver();
+                }
             }
             Event::Disease(event) => {
                 let Phase::Disease(cast) = &mut self.phase else { unreachable!() };

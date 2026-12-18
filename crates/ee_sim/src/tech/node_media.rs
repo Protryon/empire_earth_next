@@ -199,7 +199,7 @@ pub(super) enum MediaWalk<'a> {
     Next(&'a mut std::vec::IntoIter<TechNodeId>),
 }
 
-pub(super) type MediaProgress = ControlFlow<Option<(EpochMedia, usize)>, MediaStep>;
+type MediaProgress = ControlFlow<Option<(EpochMedia, usize)>, MediaStep>;
 
 impl MediaWalk<'_> {
     pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
@@ -216,7 +216,7 @@ impl MediaWalk<'_> {
 
     /// Once the last class or effect callback has returned, the final
     /// publication edit can also choose the computer player's epoch walk.
-    pub(super) fn advance(&mut self, world: &mut crate::World, player: usize, load: bool) -> MediaProgress {
+    fn advance(&mut self, world: &mut crate::World, player: usize, load: bool) -> MediaProgress {
         if let Some(step) = self.publish_next(world, load) {
             return ControlFlow::Continue(step);
         }
@@ -228,7 +228,7 @@ impl MediaWalk<'_> {
 
     pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         loop {
-            match super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {
+            match owner.update(|world| self.advance(world, player, load)) {
                 ControlFlow::Continue(step) => step.finish(owner, player, load),
                 ControlFlow::Break(epoch) => {
                     if let Some((media, tree_owner)) = epoch {

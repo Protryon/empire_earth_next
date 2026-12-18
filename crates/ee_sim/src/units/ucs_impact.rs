@@ -313,11 +313,8 @@ impl ImpactActions for super::uc_body::game::SessionGame<'_> {
             .apply(self.records.owner, unit);
     }
     fn place(&mut self, unit: u64, point: [f32; 3]) {
-        crate::units::cu_more::place_on_ground(
-            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
-            point,
-        );
+        use super::eu_more::UnitRecords;
+        self.records.records(|world| crate::units::cu_more::place_on_ground(world, unit, point));
     }
 }
 

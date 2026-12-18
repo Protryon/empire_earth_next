@@ -466,8 +466,29 @@ fn start_production_refunds_unavailable_entries() {
 
 impl Completion {
     fn resume(&mut self, world: &mut crate::World) -> PartAction {
-        self.advance(crate::units::step::UnitStep::for_tick(world, self.part))
+        self.advance(crate::units::step::UnitStep::for_tick(world, self.part), |_| PartAction::Done)
     }
+}
+
+#[test]
+fn site_completion_runs_after_payment_and_resumes_without_repaying() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.complex.mIsBuilt = true;
+    let (key, unit) = world.units_mut().insert(building, false);
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: true, load_buttons: true };
+    let first = walk.advance(UnitStep::for_tick(&mut world, unit), |w| {
+        assert!(w.units().get(key).unwrap().complex.mIsPaidFor);
+        PartAction::Refresh
+    });
+    assert_eq!(first, PartAction::Refresh);
+    world.units_mut().get_mut(key).unwrap().complex.mIsPaidFor = false;
+    let resumed = walk.advance(UnitStep::for_tick(&mut world, unit), |w| {
+        assert!(!w.units().get(key).unwrap().complex.mIsPaidFor);
+        PartAction::Done
+    });
+    assert_eq!(resumed, PartAction::Done);
 }
 
 #[test]
@@ -864,6 +885,22 @@ fn animation_wrap_uses_the_graphic_after_model_replacement() {
     assert!(request.paused);
     assert_eq!(request.next_frame(0, None), 0);
     assert_eq!(request.next_frame(i64::MAX, None), 0);
+}
+
+#[test]
+fn location_resets_search_before_even_a_rejected_command() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, unit) = world.units_mut().insert(actor, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    step.world.units_mut().get_mut(id).unwrap().complex.mTargetSearchTimer = 7;
+    let destination = crate::units::location::EeUnitsLocationGoal { location: [8., 5., 0.], ..Default::default() };
+    let movement = MovementCommand::Location(destination).request(&mut step);
+    assert_eq!(movement, 8000);
+    assert!(!accepts_action(ACTION_DYING, movement as u32));
+    assert_eq!(step.world.units().get(id).unwrap().complex.mTargetSearchTimer, 0);
 }
 
 #[test]

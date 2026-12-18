@@ -137,55 +137,78 @@ impl Retaliation {
             u.complex.mLastAttacker = None;
         }
     }
+
+    fn order(world: &mut World, unit: u64) -> (Self, crate::units::goals::PendingCombatOrder) {
+        let (response, sight) = Self::begin(world, unit);
+        let seen = sight.resolve(world, response.target, true);
+        let order = crate::units::goals::CombatOrder::Retaliate {
+            target: response.target,
+            location: response.destination(world, seen),
+        };
+        (response, order.begin(world, unit))
+    }
 }
 
 #[cfg(not(test))]
 pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
-    use crate::units::step::UnitStep;
-
-    let (response, order) = UnitStep::for_owner(owner, unit, |step| {
-        let w = step.world;
-        let (response, sight) = Retaliation::begin(w, unit);
-        let seen = sight.resolve(w, response.target, true);
-        let order = crate::units::goals::CombatOrder::Retaliate {
-            target: response.target,
-            location: response.destination(w, seen),
-        };
-        (response, order.begin(w, unit))
-    });
-    let target = response.target;
-    let goal = order.finish(owner);
+    use std::ops::ControlFlow::{Break, Continue};
 
     enum Next {
-        CheckReach(u64),
+        Resume,
+        Search(u64, super::world::AttackSearch),
+        Assist(u64),
         Release(FinalRelease),
-        Done,
+        Done(u32),
     }
 
+    let mut response = None;
+    let mut goal = 0;
     let mut candidates = None;
-    let mut unreachable = None;
+    let mut completed = None;
     let mut released = false;
-    let mut sample = None;
     // Reachability can leave its input unchanged. Reuse the previous tile.
     let mut tile = [0; 2];
     loop {
-        let next = UnitStep::for_owner(owner, unit, |step| {
-            let w = step.world;
-            if let Some(helper) = unreachable.take() {
-                super::world::ignore_target(w, helper, target);
+        let mut order = None;
+        let mut sample = None;
+        let next = owner.update(|w| {
+            let response = *response.get_or_insert_with(|| {
+                let (response, pending) = Retaliation::order(w, unit);
+                order = Some(pending);
+                response
+            });
+            // A queue callback can change the defender's player before
+            // recruitment. A completed queue only needs its goal handle.
+            if order.as_ref().is_some_and(|pending| pending.needs_callback() || w.has_outputs()) {
+                return Next::Resume;
             }
+            let target = response.target;
             let (player, nearby) = candidates.get_or_insert_with(|| {
                 response.recruit_for(w).map(|p| (p, cg_world::nearby_allies(w, unit, 5.))).unwrap_or_default()
             });
-            while let Some(near) = nearby.pop() {
-                // Check orders only after recording the ignore check.
-                if eligible_in(w, near, *player)
-                    && can_attack_in(w, near, target)
-                    && !super::world::is_target_ignored(w, near, target, true)
-                    && available_in(w, near)
-                {
-                    return Next::CheckReach(near);
+            loop {
+                // Do not repeat eligibility or the recorded ignore check
+                // when a path search resumes for an admitted helper.
+                let (near, route) = if let Some((helper, route)) = completed.take() {
+                    (helper, Some(route))
+                } else {
+                    let Some(near) = nearby.pop() else { break };
+                    if !eligible_in(w, near, *player)
+                        || !can_attack_in(w, near, target)
+                        || super::world::is_target_ignored(w, near, target, true)
+                        || !available_in(w, near)
+                    {
+                        continue;
+                    }
+                    (near, None)
+                };
+                let [x, y] = &mut tile;
+                let mut request = cg_query::ReachRequest::Candidate(x, y);
+                match request.advance(w, [near, target], route) {
+                    Continue(search) => return Next::Search(near, search),
+                    Break(true) => return Next::Assist(near),
+                    Break(false) => super::world::ignore_target(w, near, target),
                 }
             }
             if !released {
@@ -195,24 +218,22 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
             }
             response.clear_attacker(w);
             sample = ActionSample::read(w, unit, 0);
-            Next::Done
+            Next::Done(response.attacker_id)
         });
+        if let Some(pending) = order {
+            goal = pending.finish(owner);
+        }
         match next {
-            Next::CheckReach(near) => {
-                let [x, y] = &mut tile;
-                if cg_query::is_attack_reachable_for(owner, near, target, (x, y)) {
-                    cg_context::assist(owner, near, goal);
-                } else {
-                    unreachable = Some(near);
-                }
-            }
+            Next::Resume => {}
+            Next::Search(near, search) => completed = Some((near, search.run(owner))),
+            Next::Assist(near) => cg_context::assist(owner, near, goal),
             Next::Release(release) => {
                 release.finish(owner);
                 released = true;
             }
-            Next::Done => {
+            Next::Done(attacker_id) => {
                 if let Some(sample) = sample {
-                    sample.commit(cg_query::EE_COMBAT_XA_ATTACKED, response.attacker_id);
+                    sample.commit(cg_query::EE_COMBAT_XA_ATTACKED, attacker_id);
                 }
                 break;
             }
@@ -283,6 +304,23 @@ mod tests {
         assert_eq!(attacker_in(&w, unit), Some(helper));
         w.units_mut().remove(next.unwrap());
         assert_eq!(attacker_in(&w, unit), Some(0));
+    }
+
+    #[test]
+    fn retaliation_binds_the_initial_target_before_recruitment() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let (mut w, [unit, target, _]) = arena();
+        w.goals_mut().enable_fixture_orders();
+        crate::units::goals::grow_unit_goal_queues(w.units_mut().get_by_handle_mut(unit).unwrap(), 1);
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 123;
+        let (response, pending) = Retaliation::order(&mut w, unit);
+        assert_eq!((response.target, response.attacker_id), (target, 123));
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
+        let goal = pending.finish(owner);
+        owner.inspect(|world| {
+            assert_eq!(super::super::goal_objects::GoalRecord::in_world(world, goal).attack().target, target);
+            assert_eq!(attacker_in(world, unit), Some(target));
+        });
     }
 
     #[test]

@@ -42,15 +42,18 @@ impl Cloak {
     }
 }
 
-pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandle, class: &ClassSnapshot) {
+pub(super) fn activate(
+    world: &mut crate::World,
+    wave: &mut super::cloak_group::Propagation,
+    caster: u64,
+    area: AreaEffectHandle,
+    class: &ClassSnapshot,
+) -> Option<super::cloak_group::Event> {
     let visual = EffectRequest {
         graphic_effect: class.effects[0],
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
-    let mut wave = super::cloak_group::Propagation::Start;
-    while let Some(event) = UnitStep::for_owner(owner, caster, |step| wave.advance(step, area, class.cost, visual)) {
-        event.deliver(owner);
-    }
+    wave.advance(UnitStep::for_tick(world, caster), area, class.cost, visual)
 }
 
 /// Keep the area linked during its destructor and the cloak active until
@@ -217,7 +220,9 @@ mod tests {
         };
         assert_eq!(state(), (3, 0, vec![first, second]));
         let class = ClassSnapshot { effects: [39, 0, 0, 0], ..Default::default() };
-        activate(owner, caster, first, &class);
+        assert!(owner
+            .update(|world| activate(world, &mut super::super::cloak_group::Propagation::Start, caster, first, &class))
+            .is_none());
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect {
@@ -243,7 +248,9 @@ mod tests {
             unit.rts.mPlayer = Some(slot);
             unit.unit.mUnitClass = Some(id);
         });
-        activate(owner, caster, first, &class);
+        assert!(owner
+            .update(|world| activate(world, &mut super::super::cloak_group::Propagation::Start, caster, first, &class))
+            .is_none());
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
             [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == caster
         ));

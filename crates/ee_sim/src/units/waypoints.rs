@@ -279,22 +279,50 @@ struct Swimming {
 }
 
 impl Swimming {
-    fn resume(
-        mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        delivery: PathDelivery<'_>,
-        draw: f32,
-    ) -> Snap {
-        UnitStep::for_owner(owner, super::step::StepUnit::Retained(self.unit), |mut step| {
-            if step.key.is_none() {
-                return Snap::Ready(None);
+    fn resume(mut self, world: &mut crate::World, delivery: PathDelivery<'_>, draw: f32) -> Snap {
+        let mut step = UnitStep::retained(world, self.unit);
+        if step.key.is_none() {
+            return Snap::Ready(None);
+        }
+        if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
+            return Snap::Depth(self, wait);
+        }
+        step.append_route(&self.path, self.skip);
+        step.finish_delivery(delivery)
+    }
+}
+
+/// A depth observer may replace the session, even reusing the same unit key.
+/// Validate its draw in the edit that advances the route. Location callbacks
+/// deliberately resume on the current goal instead.
+fn publish_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    delivery: PathDelivery<'_>,
+) -> Option<GoalCall> {
+    use crate::world::game_hooks::DrawStep::{Done, Wait};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut location = None;
+    loop {
+        let result = owner.draw_phase(|world, resumed: Option<(Swimming, f32)>| {
+            let snap = if let Some((route, draw)) = resumed {
+                route.resume(world, delivery, draw)
+            } else if let Some(at) = location.take() {
+                let taken = !matches!(delivery, PathDelivery::Found(_));
+                Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
+            } else {
+                UnitStep::for_tick(world, unit).publish_path(delivery)
+            };
+            match snap {
+                Snap::Depth(route, wait) => Wait(route, wait),
+                Snap::Location(call) => Done(Some(Continue(call))),
+                Snap::Ready(call) => Done(Some(Break(call))),
             }
-            if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
-                return Snap::Depth(self, wait);
-            }
-            step.append_route(&self.path, self.skip);
-            step.finish_delivery(delivery)
-        })
+        })?;
+        match result {
+            Break(call) => return call,
+            Continue(call) => location = Some(call.point_for_owner(owner, [0.; 3])),
+        }
     }
 }
 
@@ -615,6 +643,10 @@ impl UnitStep<'_> {
                 points
             }
             PathDelivery::AfterReset => return Snap::prepare(self, true),
+            PathDelivery::Discard => {
+                self.drop_path();
+                return Snap::Ready(None);
+            }
         };
         let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
         let found = matches!(delivery, PathDelivery::Found(_));
@@ -835,6 +867,49 @@ impl AfterPath {
     }
 }
 
+/// Resume on the route that survived completion callbacks, recording,
+/// and release of the path manager's capture references.
+pub fn waypoint_step(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    check: crate::units::cls_condition::WaypointCheck,
+) -> bool {
+    use crate::astar::pm;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut pending = None;
+    loop {
+        let result = pm::consume_call(
+            owner,
+            |world| {
+                // Open the first request alongside the unit check unless
+                // queued outputs could replace the manager before it runs.
+                let result = match pending.take() {
+                    Some(request) => request,
+                    None => {
+                        let result = UnitStep::for_tick(world, unit).check_waypoints(check);
+                        if world.has_outputs() {
+                            return Break(result);
+                        }
+                        result
+                    }
+                };
+                match result {
+                    WaypointResult::Wait(call, after) => Continue((Some((call, ())), after)),
+                    other => Break(other),
+                }
+            },
+            |world, answer, after| {
+                after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
+            },
+        );
+        match result {
+            WaypointResult::Answer(value) => return value,
+            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }).flag(),
+            wait @ WaypointResult::Wait(..) => pending = Some(wait),
+        }
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -843,31 +918,6 @@ mod game {
 
     pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
-    }
-
-    /// Resume on the route that survived completion callbacks, recording,
-    /// and release of the path manager's capture references.
-    pub fn waypoint_step(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        check: crate::units::cls_condition::WaypointCheck,
-    ) -> bool {
-        let mut result = UnitStep::for_owner(owner, unit, |step| step.check_waypoints(check));
-        loop {
-            match result {
-                WaypointResult::Answer(value) => return value,
-                WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }).flag(),
-                WaypointResult::Wait(call, after) => {
-                    result = pm::call_then(
-                        owner,
-                        |_| (call, ()),
-                        |world, reply| {
-                            after.resume(UnitStep::for_tick(world, unit), reply.is_some_and(|(r, ())| r.flag()))
-                        },
-                    );
-                }
-            }
-        }
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
@@ -896,29 +946,23 @@ mod game {
         }
     }
 
-    pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+    pub fn drop_path(world: &mut crate::World, unit: u64) {
+        UnitStep::for_tick(world, unit).drop_path();
+    }
+
+    /// Kill cancels the searches before clearing any route left by callbacks.
+    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        pm::call_then(
+            owner,
+            |_| (PathCall::CancelPaths { unit, auto_paths: true }, ()),
+            |world, _| drop_path(world, unit),
+        );
     }
 
     /// Publish the path and prepare the goal callback together. Resolving a
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
-        let taken = !matches!(delivery, PathDelivery::Found(_));
-        let mut snap = UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery));
-        let after = loop {
-            snap = match snap {
-                Snap::Ready(call) => break call,
-                Snap::Location(call) => {
-                    let at = call.location_for_owner(owner);
-                    UnitStep::for_owner(owner, unit, |step| Snap::Ready(step.finish_snap(at, taken)))
-                }
-                Snap::Depth(route, wait) => {
-                    let Some(draw) = wait.finish(owner) else { return };
-                    route.resume(owner, delivery, draw)
-                }
-            };
-        };
-        if let Some(call) = after {
+        if let Some(call) = publish_route(owner, unit, delivery) {
             call.invoke_in(owner, (unit, 0));
         }
     }

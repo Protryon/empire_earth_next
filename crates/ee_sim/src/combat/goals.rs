@@ -235,7 +235,7 @@ const A_TURN_TO_FACE_HEALEE: u32 = 16002;
 const GOAL_ATTACK_UNIT: i32 = 2;
 const FAMILY_BUILDING: u32 = 3;
 const OFF_MAP: i32 = -10000;
-const TURNING_ANIMATION: i32 = 0xd;
+pub(super) const TURNING_ANIMATION: i32 = 0xd;
 pub(super) const HIGH_FIRING_ANIMATION: i32 = 8;
 
 #[derive(Clone, Copy)]

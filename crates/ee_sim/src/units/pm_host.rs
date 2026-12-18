@@ -4,6 +4,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::cu_transition::{Pause, UnitTransition};
+use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -11,8 +13,8 @@ use crate::app::capture_record;
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
-    AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile,
-    EeUnitsPmUnit, MotionGoal, PmHost, StepTile, SurfaceHit,
+    AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTile, EeUnitsPmUnit,
+    MotionGoal, PmHost, StepTile, SurfaceHit,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec;
@@ -37,10 +39,6 @@ fn with_unit_class<R>(
 }
 
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
-/// a gate's `mCommand->mType` that leaves it open
-const GATE_OPEN_COMMAND: u32 = 0x3a99;
-/// `kUnitCategoryGate`
-const CATEGORY_GATE: u64 = 0x19;
 
 fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
     step.key
@@ -53,56 +51,77 @@ fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
 pub(super) enum SurfaceImpact {
     Aircraft(AircraftContact),
     Decal(Ge3DPoint),
+    Ground(Ge3DPoint),
+    Arrival { distance: f32, ripple: Option<Ge3DPoint> },
 }
 
 impl SurfaceImpact {
     pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
         let mut pending = Some(self);
         while let Some(impact) = pending {
-            pending = super::step::UnitStep::for_owner(owner, unit, |step| {
-                let at = match impact {
-                    Self::Decal(at) => at,
-                    Self::Aircraft(mut contact) => {
-                        let tile = rec::TileSource::Handle(contact.tile)
-                            .in_world(step.world)
-                            .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
-                            .unwrap_or_default();
-                        match contact.resolve(tile) {
-                            SurfaceHit::Clear => return None,
-                            SurfaceHit::Splash => {
-                                let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
-                                let at = Ge3DPoint { z: 0., ..contact.at };
-                                step.world
-                                    .emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-                                // The effect can change the terrain under the aircraft.
-                                contact.splash = false;
-                                return Some(Self::Aircraft(contact));
-                            }
-                            SurfaceHit::Stop { death, decal } => {
-                                if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                                    super::pm::apply_velocity(&mut u.complex, 0.);
-                                }
-                                if death {
-                                    let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
-                                    step.world.emit_effect(super::host_fwd::unit_request(unit, graphic_effect, false));
-                                    // Resolve the class anew after the death effect.
-                                    return decal.then_some(Self::Decal(contact.at));
-                                }
-                                if !decal {
-                                    return None;
-                                }
-                                contact.at
-                            }
-                        }
-                    }
-                };
-                let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
-                if graphic_effect != 0 {
-                    step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
-                }
-                None
-            });
+            pending = owner.update(|world| impact.advance(world, unit));
         }
+    }
+
+    /// An effect may move or destroy the aircraft. Subsequent impact
+    /// checks always resolve its tile and class after delivery.
+    fn advance(self, world: &mut crate::World, unit: u64) -> Option<Self> {
+        let step = super::step::UnitStep::for_tick(world, unit);
+        let at = match self {
+            Self::Ground(at) => {
+                super::cu_more::place_on_ground(step.world, unit, [at.x, at.y, at.z]);
+                return None;
+            }
+            Self::Arrival { distance, ripple } => {
+                let arrived = super::ucn_noted::has_arrived_in(step.world, unit, distance);
+                if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                    unit.complex.mHasArrived = arrived;
+                }
+                if let Some(at) = ripple {
+                    let graphic_effect = step.world.shared.graphic_effects.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+                    step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+                }
+                return None;
+            }
+            Self::Decal(at) => at,
+            Self::Aircraft(mut contact) => {
+                let tile = rec::TileSource::Handle(contact.tile)
+                    .in_world(step.world)
+                    .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
+                    .unwrap_or_default();
+                match contact.resolve(tile) {
+                    SurfaceHit::Clear => return None,
+                    SurfaceHit::Splash => {
+                        let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
+                        let at = Ge3DPoint { z: 0., ..contact.at };
+                        step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+                        // The effect can change the terrain under the aircraft.
+                        contact.splash = false;
+                        return Some(Self::Aircraft(contact));
+                    }
+                    SurfaceHit::Stop { death, decal } => {
+                        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                            super::pm::apply_velocity(&mut u.complex, 0.);
+                        }
+                        if death {
+                            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
+                            step.world.emit_effect(super::host_fwd::unit_request(unit, graphic_effect, false));
+                            // Resolve the class anew after the death effect.
+                            return decal.then_some(Self::Decal(contact.at));
+                        }
+                        if !decal {
+                            return None;
+                        }
+                        contact.at
+                    }
+                }
+            }
+        };
+        let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
+        if graphic_effect != 0 {
+            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+        }
+        None
     }
 }
 
@@ -155,8 +174,27 @@ fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
 
 /// The game's host: the C++ functions.
 pub struct Game<'a> {
+    pub(super) ending: Option<super::pm::MovementEnd>,
+    pub(super) aircraft: Option<super::pm::AircraftStart>,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) recording: Option<&'a std::sync::Arc<crate::app::capture::Recording>>,
+}
+
+impl UnitTransition for BlockerChange {
+    type Output = Option<i32>;
+    type Call = BlockerCall;
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+    ) -> std::ops::ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        self.advance(world)
+    }
+    fn deliver(&mut self, owner: &dyn GameWorld, call: BlockerCall) -> Option<Self::Output> {
+        if matches!(call, BlockerCall::ClearGoals) {
+            super::cu_misc::clear_goal_queue(&mut super::cu_body::game::Game::for_owner(owner), self.unit, 0);
+        }
+        None
+    }
 }
 
 impl PmHost for Game<'_> {
@@ -178,8 +216,10 @@ impl PmHost for Game<'_> {
         if obj == 0 {
             return;
         }
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
-            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+        // The movement algorithm can edit either participant after a
+        // collision or a capture callback. Resolve it only at this write.
+        self.owner.update(|world| {
+            if let Some(unit) = rec::unit_mut_in(world, obj) {
                 f(&mut unit.complex);
             }
         });
@@ -266,14 +306,8 @@ impl PmHost for Game<'_> {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
     }
-    fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.scale_on_carrier(z, animal));
-    }
-    fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        read_unit(self.owner, obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
-    }
-    fn orientation(&mut self, obj: u64) -> GeOrientation {
-        read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
+    fn aircraft_start(&mut self, _: u64, _: bool) -> super::pm::AircraftStart {
+        self.aircraft.take().expect("prepared aircraft motion")
     }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
         with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()
@@ -348,18 +382,11 @@ impl PmHost for Game<'_> {
         with_unit_and_class(self.owner, unit, CollisionCandidate::read).flatten()
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
-        crate::units::cu_more::place_on_ground(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            [p.x, p.y, p.z],
-        );
+        SurfaceImpact::Ground(p).apply(self.owner, obj);
     }
-    fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
-        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link_for(self.owner, |world, unit| {
-            let class =
-                unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-            super::ucn_noted::height_at_in(world, class, obj, [p.x, p.y, p.z])
-        })
+    fn movement_end(&mut self, _: u64, end: super::pm::MovementEnd) {
+        debug_assert!(self.ending.is_none());
+        self.ending = Some(end);
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
@@ -370,103 +397,45 @@ impl PmHost for Game<'_> {
             paused,
         );
     }
-    fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
-        crate::units::cu_world::set_blocking_unit(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            blocker as u64,
-        );
-    }
-    fn clear_goal_queue(&mut self, obj: u64) {
-        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(self.owner), obj, 0);
-    }
-    fn start_action(&mut self, obj: u64, action: i32) {
-        crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            action as i64,
-        );
-    }
-    fn action_changed(&mut self, obj: u64) {
-        let class = class_of(self.owner, obj);
-        // SAFETY: the live unit and its class
-        crate::units::uck_kinds::game::action_changed_in(self.owner, class, obj);
+    fn blocked(&mut self, obj: u64, reason: Blocked) {
+        let change = BlockerChange { unit: obj, reason, phase: BlockerPhase::Begin };
+        if let Some(action) = change.run(self.owner) {
+            super::cu_body::start_action(
+                &mut super::cu_body::game::Game::for_owner(self.owner),
+                obj,
+                i64::from(action),
+            );
+            let class = class_of(self.owner, obj);
+            super::uck_kinds::game::action_changed_in(self.owner, class, obj);
+        }
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj)
     }
-    fn push_inputs(&mut self, obj: u64, other: u64) -> crate::units::pm::PushInputs {
-        with_unit_and_class(self.owner, obj, |world, unit, class| {
-            crate::units::pm::PushInputs::read(world, unit, class, other)
-        })
-        .unwrap_or_default()
+    fn push_inputs(&mut self, obj: u64, other: u64, source: super::pm::PushSource) -> Option<super::pm::PushInputs> {
+        UnitQueries { unit: obj, class: 0 }
+            .inspect_target_for(self.owner, |mover| super::pm::PushInputs::read(mover, other, source))
     }
     fn trample(&mut self, obj: u64, other: u64) {
-        // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
-        let mut amount: i32 = 0;
-        // `EECombatComputeDamage(kDamageTrample, unit, other, mStats->GetAttack(), mUnitClass->mAmmoType,
-        // mUnitClass->mWeapon, 0.0f, amount)`
-        let (class, attack, ammo, weapon) = with_unit_and_class(self.owner, obj, |w, u, cls| {
-            let attack = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mAttack);
-            cls.map_or((0, attack, 0, 0), |c| (c.as_handle(), attack, c.fields.mAmmoType, c.fields.mWeapon))
-        })
-        .unwrap_or_default();
-        let form = crate::combat::DAMAGE_TRAMPLE;
-        let hit = crate::combat::cg_query::cgq_compute_damage(
-            self.owner,
-            form,
-            obj,
-            other,
-            class,
-            attack,
-            ammo,
-            weapon,
-            0.0,
-            &mut amount,
-        );
-        if hit {
-            let player = with_unit(self.owner, obj, |u| u.player().map_or(0, |p| p.id()));
-            run_take_hit(self.owner, (other, obj), amount as i64, player, 1);
+        // Snapshot both participants before TakeHit can reenter the simulation.
+        let hit = UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, |source| {
+            let attack = source.stats().map_or(0., |s| s.mAttack);
+            let class = source.unit().and_then(|u| source.world.class(u.unit.mUnitClass?));
+            let amount = crate::combat::damage::trample_in(source.world, obj, other, class, attack)?;
+            let player = source.view().and_then(|u| u.player_in(source.world)).map_or(0, |p| p.id());
+            Some((amount, player))
+        });
+        if let Some((amount, player)) = hit {
+            run_take_hit(self.owner, (other, obj), i64::from(amount), player, 1);
         }
-    }
-    fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {
-        with_unit_and_class(self.owner, obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         with_unit(self.owner, obj, |u| {
             u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd
         })
     }
-    fn push_motion(
-        &mut self,
-        unit: u64,
-        limit: crate::units::pm::PushLimit,
-        tick: &EeUnitsPmTick,
-    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(limit, tick))
-    }
-    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> super::pm::AfterMotion {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.after_motion(roll_elapsed))
-    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
-    }
-    fn contact_gate(&mut self, obj: u64) -> i32 {
-        // 0 none, 1 a gate the unit collides with, 2 a closed gate
-        let (category, gate, command) = with_unit(self.owner, obj, |u| {
-            let Some(class) = u.class() else { return (0, false, 0) };
-            let gate = crate::units::cls_condition::class_kinds(&class.unit_class().fields)
-                & crate::units::kinds::EE_CLASS_KIND_GATE
-                != 0;
-            (class.category(), gate, u.command_type())
-        });
-        if category != CATEGORY_GATE {
-            return 0;
-        }
-        if gate && command != GATE_OPEN_COMMAND {
-            return 2;
-        }
-        1
     }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)
@@ -532,16 +501,7 @@ impl PmHost for Game<'_> {
         SurfaceImpact::Aircraft(contact).apply(self.owner, obj);
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let arrived = super::ucn_noted::has_arrived_in(step.world, obj, distance);
-            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                unit.complex.mHasArrived = arrived;
-            }
-            if let Some(at) = ripple {
-                let graphic_effect = step.world.shared.graphic_effects.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
-                step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-            }
-        });
+        SurfaceImpact::Arrival { distance, ripple }.apply(self.owner, obj);
     }
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
         // Read the linked animation and pose from one carrier generation.

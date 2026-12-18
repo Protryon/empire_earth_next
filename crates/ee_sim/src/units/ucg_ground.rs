@@ -151,9 +151,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(h: &mut H, _class: u64, u
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
-pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
+pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, mut t: GeTransformation) {
     base_unit_created(&mut *h, class, unit);
     t.m[2][3] = 0.0;
     h.apply_transform(unit, &t.m);
@@ -187,7 +185,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     h.advance_orbitals(unit);
-    h.advance_command(unit, CommandTick::BodyOrResources);
+    h.finish_tick(unit, None, Some(CommandTick::BodyOrResources));
 }
 
 #[cfg(not(test))]

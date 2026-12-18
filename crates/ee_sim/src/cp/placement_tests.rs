@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use super::place_host::{
-    corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
-    CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect, RectFilter,
-    SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Block,
+    Building, CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, Layout, OwnedPlacement, PlaceHost, Rect,
+    SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -22,9 +22,9 @@ pub(crate) struct Fake {
     pub town: Tile,
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
+    pub corner_queries: usize,
     pub effects: BTreeSet<(i32, i32, i32)>,
     pub centers: Vec<(Vec<u32>, u32, bool)>,
-    pub load_words: Vec<u32>,
     pub draws: Vec<i32>,
     pub random_value: i32,
     pub ranges: Vec<(i32, f32)>,
@@ -47,9 +47,9 @@ impl Default for Fake {
             town: [CP_NO_TILE, CP_NO_TILE],
             epoch: 1,
             threats: BTreeSet::new(),
+            corner_queries: 0,
             effects: BTreeSet::new(),
             centers: Vec::new(),
-            load_words: Vec::new(),
             draws: Vec::new(),
             random_value: 0,
             ranges: Vec::new(),
@@ -97,23 +97,16 @@ impl Fake {
         }
         handle
     }
+    fn unit_continent(&mut self, unit: u64) -> u16 {
+        let t = self.unit(unit).tile;
+        self.tile_continent(t)
+    }
     fn occupied(&self, t: Tile) -> bool {
         self.units.iter().any(|u| u.tile == t && u.valid != 0)
     }
 }
 
 impl PlaceHost for Fake {
-    fn scope_open(&mut self, method: u32, _unit: Option<u64>) -> u64 {
-        u64::from(method == super::lists::EE_CP_PLCE_CENTER_LOAD)
-    }
-    fn scope_on(&mut self, scope: u64) -> bool {
-        scope != 0
-    }
-    fn scope_word(&mut self, scope: u64, word: u32) {
-        if scope != 0 {
-            self.load_words.push(word);
-        }
-    }
     fn player_id(&mut self) -> u32 {
         1
     }
@@ -175,8 +168,8 @@ impl PlaceHost for Fake {
         let docks = existing_docks(class, self.owned_placements());
         Some(DockInputs { nature, docks, size })
     }
-    fn town_continents(&mut self, _from: Tile) -> Vec<(u64, Tile)> {
-        Vec::new()
+    fn next_town_shore(&mut self, _towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)> {
+        None
     }
     fn centers(&mut self) -> Vec<u64> {
         (0..self.centers.len() as u64).map(|i| 0x1000 + i).collect()
@@ -209,11 +202,8 @@ impl PlaceHost for Fake {
             (distance_squared(a, self.unit(b).tile) as f32) < area
         })
     }
-    fn can_stand(&mut self, _class: i32, tile: Tile) -> bool {
-        self.tile_terrain(tile) == Some(0)
-    }
-    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
-        border_passes(tiles, site, |t| self.can_stand(builder, t))
+    fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
+        border_passes(tiles, site, |t| self.tile_terrain(t) == Some(0))
     }
     fn center_tile(&mut self, center: u64) -> Option<Tile> {
         let (units, main, _) = &self.centers[(center - 0x1000) as usize];
@@ -226,14 +216,9 @@ impl PlaceHost for Fake {
         )
     }
     fn shore_at(&mut self, t: Tile) -> Vec<Tile> {
-        let id = self.tile_continent(t);
-        if id == 0 {
-            Vec::new()
-        } else {
-            self.shore_tiles(id.into())
+        if self.tile_continent(t) == 0 {
+            return Vec::new();
         }
-    }
-    fn shore_tiles(&mut self, _continent: u64) -> Vec<Tile> {
         // the water tiles with a land neighbour, top row first
         let mut out = Vec::new();
         for y in 0..SIZE {
@@ -267,11 +252,10 @@ impl PlaceHost for Fake {
             None => 0,
         }
     }
-    fn unit_continent(&mut self, unit: u64) -> u16 {
-        let t = self.unit(unit).tile;
-        self.tile_continent(t)
-    }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
+        if class == CP_TYPE_SPACE_DOCK {
+            return false;
+        }
         let area = self.tile_continent(tile);
         let site = BuilderSite::new(tile, class, &self.layout(), || self.class_size);
         self.own.clone().into_iter().any(|unit| {
@@ -280,28 +264,57 @@ impl PlaceHost for Fake {
             site.accepts(i, |_| connected, |t| self.shore_at(t))
         })
     }
-    fn tower_chokes(&mut self, _town: Tile) -> Vec<u64> {
-        Vec::new()
+    fn next_open_choke(
+        &mut self,
+        _chokes: &mut CandidateAreas<u64>,
+        _class: i32,
+        _units: &mut Vec<u64>,
+    ) -> Option<Vec<Tile>> {
+        None
     }
-    fn open_choke_tiles(&mut self, _choke: u64, _class: i32, _units: &mut Vec<u64>) -> Vec<Tile> {
-        unreachable!()
-    }
-    fn block_takes(&mut self, _unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
-        for tx in x..x + w {
-            for ty in y..y + h {
-                if self.tile_terrain([tx, ty]) != Some(0) || self.occupied([tx, ty]) {
-                    return false;
+    fn next_open_block(
+        &mut self,
+        _class: i32,
+        size: i32,
+        block: Block,
+        tiles: &mut std::slice::Iter<'_, Tile>,
+    ) -> Option<Tile> {
+        tiles.find_map(|&t| {
+            let land = self.tile_terrain(t) == Some(0);
+            let ([x, y], [w, h]) = block.footprint(
+                t,
+                size,
+                || land,
+                |center| {
+                    self.tile_terrain(t)?;
+                    self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
+                },
+            )?;
+            for tx in x..x + w {
+                for ty in y..y + h {
+                    if self.tile_terrain([tx, ty]) != Some(0) || self.occupied([tx, ty]) {
+                        return None;
+                    }
                 }
             }
+            Some(t)
+        })
+    }
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
+        self.corner_queries += 1;
+        corner_tiles_all(t[0], t[1], size)
+    }
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
+        match access {
+            SiteAccess::Perimeter { tiles, continent }
+                if !tiles.iter().any(|&p| self.tile_continent(p) == continent) =>
+            {
+                return SiteSafety::Disconnected
+            }
+            SiteAccess::Land { continent, .. } if self.tile_continent(t) != continent => return SiteSafety::Blocked,
+            _ => {}
         }
-        true
-    }
-    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32> {
-        self.tile_terrain(t)?;
-        self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
-    }
-    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
-        if access.is_some_and(|land| self.tile_continent(t) != land.continent) || self.threats.contains(&t) {
+        if self.threats.contains(&t) {
             SiteSafety::Blocked
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
@@ -312,19 +325,9 @@ impl PlaceHost for Fake {
             SiteSafety::Clear
         }
     }
-    fn units_in_rect(&mut self, rect: Rect, _filter: RectFilter, units: &mut Vec<u64>) {
-        for (i, u) in self.units.iter().enumerate() {
-            if rect.contains(u.tile) {
-                units.push(i as u64 + 1);
-            }
-        }
-    }
     fn random(&mut self, max: i32) -> i32 {
         self.draws.push(max);
         self.random_value.min(max)
-    }
-    fn space_dock_open(&mut self, _t: Tile) -> bool {
-        false
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -339,11 +342,23 @@ impl PlaceHost for Fake {
         };
         super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
     }
-    fn morale_radius(&mut self, _unit: u64) -> Option<f32> {
-        self.morale.map(|m| m.2)
-    }
-    fn morale_recount(&mut self, _unit: u64) -> Option<(i32, i32, f32)> {
-        self.morale
+    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing {
+        let anchor = anchor.map(|a| (self.unit_continent(a), self.unit(a).tile));
+        super::resource_center::Housing::collect(
+            self.unit(main),
+            anchor,
+            self.morale.map_or(0., |m| m.2),
+            self.morale,
+            |rect, _| {
+                self.units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| rect.contains(u.tile))
+                    .map(|(i, _)| i as u64 + 1)
+                    .collect()
+            },
+            |handle| self.units[handle as usize - 1].tile,
+        )
     }
     fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
         [None, Some(6.4), None, Some(3.6)]
@@ -579,6 +594,41 @@ fn next_place_adjacent_prefers_the_touching_tile() {
 }
 
 #[test]
+fn runway_footprints_follow_all_four_facing_quarters() {
+    let block = Block::Runway { center: [2, 3], length: 10 };
+    for (direction, origin, dimensions) in
+        [(0, [10, 19], [4, 10]), (1, [10, 13], [4, 10]), (2, [10, 19], [10, 4]), (3, [4, 19], [10, 4])]
+    {
+        let footprint = block.footprint(
+            [11, 20],
+            2,
+            || panic!("unexpected walkability check"),
+            |center| {
+                assert_eq!(center, [2, 3]);
+                Some(direction)
+            },
+        );
+        assert_eq!(footprint, Some((origin, dimensions)));
+    }
+}
+
+#[test]
+fn runway_search_resumes_after_threat_and_rechecks_the_remaining_tiles() {
+    let mut h = Fake::default();
+    let block = Block::Runway { center: [2, 3], length: 10 };
+    let candidates = [[4, 4], [12, 4], [20, 4], [28, 4]];
+    let mut tiles = candidates.iter();
+    h.set(candidates[0], WATER);
+    h.threats.insert(candidates[1]);
+    let first = h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles).unwrap();
+    assert_eq!(first, candidates[1]);
+    assert!(has_enemy_near(&mut h, first));
+    assert_eq!(tiles.as_slice(), &candidates[2..]);
+    h.add(CP_TYPE_HOUSE, candidates[2], true);
+    assert_eq!(h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles), Some(candidates[3]));
+}
+
+#[test]
 fn airport_end_and_wonder_rings() {
     let mut h = Fake::default();
     assert!(!is_near_airport_end(&mut h, [3, 3], 2, 2.0));
@@ -655,6 +705,22 @@ fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     assert!(!h.has_builder_for(tile, tower_class(2)));
     h.units[0].hit_points = 0;
     assert!(!h.has_builder_for(tile, CP_TYPE_DOCK));
+}
+
+#[test]
+fn dock_retries_corners_only_when_sides_are_disconnected() {
+    let mut h = Fake::default();
+    let tile = [8, 9];
+    let allowed = |h: &mut Fake| can_build_at(h, 2, CP_TYPE_DOCK, tile, 1, false, false, [-1, -1]);
+    assert!(!allowed(&mut h));
+    h.set([7, 8], WATER);
+    assert!(allowed(&mut h));
+    assert_eq!(h.corner_queries, 2);
+    h.set([7, 9], WATER);
+    assert!(allowed(&mut h));
+    h.threats.insert(tile);
+    assert!(!allowed(&mut h));
+    assert_eq!(h.corner_queries, 2);
 }
 
 #[test]

@@ -161,14 +161,6 @@ pub mod game {
     pub(crate) fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
-    pub(crate) fn area_state(scene: v::ScenarioContext<'_>, index: u32) -> Option<(bool, bool)> {
-        scene.records(|records| {
-            let lists = records.current_lists();
-            let area = &lists.area(index as usize)?.mFields;
-            Some((area.is_unset(), area.is_off_map()))
-        })
-    }
-
     use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, world_views as v};
     impl Cinematic for EeScenarioRoundHost<'_> {
         fn in_cinematic(&mut self) -> bool {
@@ -224,13 +216,6 @@ pub mod game {
         }
     }
 
-    pub(crate) fn host_object(
-        scene: v::ScenarioContext<'_>,
-        index: i32,
-    ) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        scene.records(|records| records.current_lists().object(index as u32 as usize).map(|o| o.mFields))
-    }
-
     fn host<'a>(ctx: &'a mut EeScenarioHostContext, scene: v::ScenarioContext<'a>) -> EeScenarioHost<'a> {
         EeScenarioHost { ctx: crate::scenario::host::ScenarioHostTarget::Host(ctx), scene }
     }
@@ -262,32 +247,29 @@ pub mod game {
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
     pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
-        let seed = scene.capturing().then(|| scene.seed());
-        let (start, scan, boundary) = scene.edit(|edit| edit.start_indexed(index, include_dead, seed))?;
-        Some(finish_object(scene, start, include_dead, Some((scan, boundary))))
+        evaluate_selected(scene, include_dead, |records, seed| {
+            Some((objeval::Start::at(&records.current_lists(), index, seed)?, ()))
+        })
+        .map(|(result, ())| result)
     }
 
-    pub(crate) fn evaluate_object(scene: v::ScenarioContext<'_>, start: objeval::Start, include_dead: bool) -> bool {
-        finish_object(scene, start, include_dead, None)
-    }
-
-    fn finish_object(
+    /// Resolve token IDs, dialogue speakers or indexed objects together with
+    /// their first scan. Resume outside the edit for draws and nested effects.
+    pub(in crate::scenario) fn evaluate_selected<T>(
         scene: v::ScenarioContext<'_>,
-        start: objeval::Start,
         include_dead: bool,
-        first: Option<(objeval::Scan, objeval::Boundary)>,
-    ) -> bool {
-        let objeval::Start { id, fields, before } = start;
-        let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
+        select: impl FnOnce(v::ScenarioRecords<'_>, Option<u32>) -> Option<(objeval::Start, T)>,
+    ) -> Option<(bool, T)> {
+        let seed = scene.capturing().then(|| scene.seed());
+        let objeval::Evaluation { start, scan, boundary, inputs } =
+            scene.edit(|edit| edit.start_scan(include_dead, seed, select))?;
+        let mut ctx = EeScenarioHostContext { object: elem_ptr(start.id), ..Default::default() };
         let mut h = host(&mut ctx, scene.for_object());
-        let result = match first {
-            Some((scan, boundary)) => objeval::finish(&mut h, scan, boundary),
-            None => objeval::evaluate_from(&mut h, include_dead, fields),
-        };
-        if let Some(before) = before {
-            cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
+        let result = objeval::finish(&mut h, scan, boundary);
+        if let Some(before) = start.before {
+            cap::ee_scenario_cap_object_end(scene, start.id, include_dead, result, &before);
         }
-        result
+        Some((result, inputs))
     }
 
     /// `EESMObject::PickUnitType`.
@@ -940,37 +922,6 @@ pub mod game {
         }
     }
     // -------------------------------------------------------------------------------------------- the area
-    fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
-        if let (Some(sink), Some(record)) = (scene.recording, record) {
-            sink.commit(record.tag, &record.data);
-        }
-    }
-
-    /// Missing areas suppress capture. A missing unit still records a miss.
-    fn contains(scene: v::ScenarioContext<'_>, index: u32, point: area::AreaPoint) -> Option<bool> {
-        let (hit, record) = scene.records(|records| {
-            let mut geography = records.geography();
-            geography.continents = scene.inputs.continents;
-            let (id, hit, result) = geography.query(&records.current_lists(), index, point)?;
-            let record = if scene.capturing() {
-                sm_capture::area(scene.capture_scope, &records.lists(), id, result)
-            } else {
-                None
-            };
-            Some((hit, record))
-        })?;
-        deliver_area(scene, record);
-        Some(hit)
-    }
-
-    pub(crate) fn area_contains_unit(scene: v::ScenarioContext<'_>, index: u32, unit: i32) -> Option<bool> {
-        contains(scene, index, area::AreaPoint::Unit(unit))
-    }
-
-    pub(crate) fn area_contains_tile(scene: v::ScenarioContext<'_>, index: u32, tile: (i32, i32)) -> bool {
-        contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
-    }
-
     pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
         let (center, record) = scene.edit(|edit| {
             let mut area = edit.area(index)?;
@@ -980,25 +931,19 @@ pub mod game {
                 if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
             Some((center, record))
         })?;
-        deliver_area(scene, record);
+        scene.deliver_area(record);
         Some(center)
     }
 
-    pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
-        let (tiles, record) = scene.edit(|edit| {
-            let Some(mut area) = edit.area(index) else { return (Vec::new(), None) };
-            let (tiles, tick) = area.refresh_tiles();
-            let record = if scene.capturing() {
-                let hash = crate::scenario::object_reads::tiles_hash(tiles.iter().copied());
-                let result = AreaResult::Tiles { time: tick as i32, count: tiles.len(), hash };
-                area.capture(scene.capture_scope, result)
-            } else {
-                None
-            };
-            (tiles, record)
-        });
-        deliver_area(scene, record);
-        tiles
+    pub(crate) fn area_tiles(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        request: crate::scenario::host::AreaRequest,
+    ) -> Option<crate::scenario::host::AreaTarget> {
+        let scope = scene.capturing().then_some(scene.capture_scope);
+        let (target, record) = scene.edit(|edit| edit.area_target(index, request, scope))?;
+        scene.deliver_area(record);
+        Some(target)
     }
 }
 

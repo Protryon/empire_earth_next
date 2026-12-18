@@ -10,6 +10,7 @@ use crate::units::cu_body::CuHost;
 use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
+use super::dop_records::RecordUpdate;
 use super::step::UnitStep;
 use crate::units::rec::with_unit_in;
 
@@ -269,6 +270,29 @@ impl ModelSource {
         }
     }
 }
+/// The graphics catalog and collision model are resolved before publication.
+/// Recheck the handle after those operations release the previous model.
+struct ModelInstall {
+    id: crate::ids::UnitId,
+    placement: super::cu_small::ModelPlacement,
+    change: ModelChange,
+    parts: Option<super::cu_life::GraphicComponents>,
+}
+
+impl RecordUpdate for ModelInstall {
+    type Output = ();
+
+    fn apply(self, world: &mut crate::World, handle: u64) {
+        let mut step = UnitStep::for_tick(world, handle);
+        self.change.install(&mut step, self.id, self.placement);
+        if let Some(parts) = self.parts {
+            if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+                super::cu_life::LifeUpdate::LoadParts(parts).apply(&mut unit.complex);
+            }
+        }
+    }
+}
+
 impl ModelTarget {
     fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
         let handle = self.handle;
@@ -280,14 +304,7 @@ impl ModelTarget {
         };
         let (id, placement) = self.replace();
         let parts = animated.map(|(library, graphic)| library.components(graphic));
-        UnitStep::for_owner(owner, handle, |mut step| {
-            change.install(&mut step, id, placement);
-            if let Some(parts) = parts {
-                if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
-                    super::cu_life::LifeUpdate::LoadParts(parts).apply(&mut unit.complex);
-                }
-            }
-        });
+        ModelInstall { id, placement, change, parts }.commit_in(owner, handle);
     }
 
     /// Resolve graphics and release the previous model outside the arena.
@@ -369,22 +386,23 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
     PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
 }
 
+impl RecordUpdate<i64> for crate::units::uh_body::Creation {
+    type Output = ();
+
+    fn apply(self, world: &mut crate::World, player: i64) {
+        if let Self::Unit { handle, .. } = self {
+            crate::units::uc_body::ready_placed_unit(world, handle);
+        }
+        let cue = placement_upgrade(world, player, Placement::Finish(self)).creation_sound.expect("live player");
+        if cue.handle != 0 {
+            cue.queue(world, Playback::DefaultVolume);
+        }
+    }
+}
+
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
     fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
-        use crate::units::uh_body::Creation;
-        let unit = match source {
-            Creation::Unit { handle, .. } | Creation::Building(handle) => handle,
-        };
-        UnitStep::for_owner(self.0, unit, |step| {
-            let world = step.world;
-            if matches!(source, Creation::Unit { .. }) {
-                crate::units::uc_body::ready_placed_unit(world, unit);
-            }
-            let cue = placement_upgrade(world, player, Placement::Finish(source)).creation_sound.expect("live player");
-            if cue.handle != 0 {
-                cue.queue(world, Playback::DefaultVolume);
-            }
-        });
+        source.commit_in(self.0, player);
     }
 }
 
@@ -411,33 +429,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
-    fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
-    }
     fn try_create_remains(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         super::uc_create::RemainsSource::Dying(unit).spawn(owner);
-    }
-    fn ignore_target(&mut self, unit: u64, target: u64) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            crate::combat::world::ignore_target(step.world, step.handle, target)
-        });
-    }
-    fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            crate::combat::world::is_target_ignored(step.world, step.handle, target, check_location)
-        })
-    }
-    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
-        let (x, y) = tile;
-        crate::astar::cm_unit::can_get_to_unit(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            x as i32,
-            y as i32,
-        )
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);

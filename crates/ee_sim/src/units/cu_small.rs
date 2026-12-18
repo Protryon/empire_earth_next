@@ -448,12 +448,24 @@ pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
 pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    h.ignore_target(unit, target);
+    h.write_record(unit, super::cu_records::Change::IgnoreTarget(target));
+    #[cfg(test)]
+    h.record(super::cu_records::Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.; 4]);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
 pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, check_location: bool) -> bool {
-    h.target_ignored(unit, target, check_location)
+    let ignored = h.write_record(unit, super::cu_records::Change::CheckIgnored { target, check_location });
+    #[cfg(test)]
+    h.record(
+        super::cu_records::Trace::CaptureIgnored,
+        unit,
+        target,
+        i64::from(ignored),
+        i64::from(check_location),
+        &mut [0.; 4],
+    );
+    ignored
 }
 
 /// Record the reachability decision after the path and link queries.

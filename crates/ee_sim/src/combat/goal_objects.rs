@@ -476,8 +476,12 @@ pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goa
 
 /// `EEUGAttackGround::GetDestination(inUnit, outLocation)`: where the unit stands when it can reach the target's tile,
 /// else the target; the unit's group told. The caller copies the point before committing the observation.
-pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> ([u32; 3], GoalObservation) {
-    let target = ground_of_for(h.session(), goal).target;
+pub(super) fn reserve_ground<H: GoalHost>(
+    h: &mut H,
+    goal: u64,
+    unit: u64,
+    target: [u32; 3],
+) -> ([u32; 3], GoalObservation) {
     let y = ee_base::math::um::floor(f32::from_bits(target[1]));
     let x = ee_base::math::um::floor(f32::from_bits(target[0]));
     let reachable = h.can_reach(unit, [x as i32, y as i32]);
@@ -487,24 +491,35 @@ pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -
         h.tell_group(unit, point);
         point
     };
-    // Reachability may replace the attacker or its active group. Reserve the
-    // point and sample the capture in the same post-query generation.
-    crate::units::step::UnitStep::for_owner(h.session(), unit, |step| {
-        #[cfg(not(test))]
-        let out = if reachable {
-            rec::unit_in(step.world, unit)
+    #[cfg(test)]
+    let point = Some(out);
+    #[cfg(not(test))]
+    let point = (!reachable).then_some(target);
+    GroundReservation { goal, unit, point }.commit_for(h.session())
+}
+
+/// Reachability may replace the attacker or its active group. Reserve
+/// the point and sample the capture in the same post-query generation.
+struct GroundReservation {
+    goal: u64,
+    unit: u64,
+    point: Option<[u32; 3]>,
+}
+
+impl GoalMutation for GroundReservation {
+    type Pending = ([u32; 3], GoalObservation);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let Self { goal, unit, point } = self;
+        let out = point.unwrap_or_else(|| {
+            rec::unit_in(world, unit)
                 .map(|u| {
                     let at = &u.physical_model.location;
                     [at.x(), at.y(), at.z()].map(f32::to_bits)
                 })
                 .unwrap_or_default()
-        } else {
-            target
-        };
+        });
         #[cfg(not(test))]
-        let world = step.reserve_destination(out.map(f32::from_bits));
-        #[cfg(test)]
-        let world = step.world;
+        let world = crate::units::step::UnitStep::for_tick(world, unit).reserve_destination(out.map(f32::from_bits));
         let grouped =
             crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_handle() != 0);
         let capture = GoalRecord::in_world(world, goal).observe(
@@ -518,19 +533,17 @@ pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -
             },
         );
         (out, capture)
-    })
+    }
 }
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).
-pub fn ground_save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let target = ground_of_for(h.session(), goal).target;
+pub(super) fn save_ground<H: GoalHost>(h: &mut H, target: [u32; 3]) -> i32 {
     save_point(&mut h.file(), target)
 }
 
 /// `Load`'s own part after the base goal's: the target point (`GE3DPoint::Load`: each coordinate read in place, the
 /// first error stops; the ones read are kept).
-pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut t = ground_of_for(h.session(), goal).target;
+pub(super) fn load_ground<H: GoalHost>(h: &mut H, goal: u64, mut t: [u32; 3]) -> i32 {
     let result = load_point(&mut h.file(), &mut t);
     set_goal_kind_for(h.session(), goal, GoalKind::AttackGround(GroundGoal { target: t }));
     result

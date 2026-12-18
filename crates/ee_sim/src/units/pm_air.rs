@@ -102,23 +102,6 @@ pub(crate) fn airplane_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io
 
 // ---- EEPMHelicopter
 
-/// `EEPMHelicopter::ApplyBob`: the hover phase advanced (kept in -pi..pi), the helicopter lowered by the new bob.
-pub(crate) fn heli_apply_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
-    let mut p = position(&t);
-    let mut angle = c.t.tick_time * 0.001_570_796_5 + rd!(c, u, mF220);
-    while angle > PI {
-        angle -= TWO_PI;
-    }
-    if rd!(c, u, mF220) != angle {
-        wr!(c, u, mF220, angle);
-    }
-    let bob = (um_sin(angle) + 1.0) * 0.5;
-    p.z = p.z - c.h.class(u.obj).bob_height * bob;
-    set_position(&mut t, p);
-    c.h.set_transformation(u.obj, &t);
-}
-
 /// `EEPMHelicopter::RemoveBob`: raised by its class's bob height times (sin(phase) + 1) / 2.
 pub(crate) fn heli_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
@@ -136,8 +119,7 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let mut l = position(&t);
     let step = c.t.tick_seconds;
-    let height = rd!(c, u, mHeight);
-    let o = c.h.orientation(u.obj);
+    let (height, o) = read_cx(c, u, |cx| (cx.mHeight, cx.mOrientation));
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let mut target;
     let distance;
@@ -160,7 +142,7 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         climb = 0.0;
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
-    let current = c.h.orientation(u.obj).pitch;
+    let current = rd!(c, u, mOrientation).pitch;
     let (pitch_rate, pitch) = approach_pitch(c, k, u, current, climb);
     c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch);
     ypr(&mut t, yaw, pitch, 0.0);
@@ -188,14 +170,13 @@ pub(crate) fn heli_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let speed = sample.speed;
     let brake = sample.linear.accel;
     let step = c.t.tick_seconds;
-    let height = rd!(c, u, mHeight);
-    let o = c.h.orientation(u.obj);
+    let (height, o) = read_cx(c, u, |cx| (cx.mHeight, cx.mOrientation));
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let (mut target, _) = step1_target(c, u, true, true);
     target.z = height;
     let distance = l.distance_to(target);
     let (_, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
-    let current = c.h.orientation(u.obj).pitch;
+    let current = rd!(c, u, mOrientation).pitch;
     let (pitch_rate, pitch) = approach_pitch(c, k, u, current, 0.0);
     c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch);
     ypr(&mut t, yaw, pitch, 0.0);
@@ -217,8 +198,7 @@ pub(crate) fn heli_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 }
 
 /// `EEPMHelicopter::Move`: the push (capped at its speed) applied onto a tile it can stand on; the push cleared.
-pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let p = push_step(c, u, PushLimit::Current);
+pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit, p: crate::units::motion::EeUnitsPush) {
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
@@ -226,7 +206,6 @@ pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit) {
             c.h.push_to(u.obj, PushMove { xy: [p.x, p.y], elapsed: c.t.tick_time, kind: PushKind::Helicopter });
         }
     }
-    clear_push(c, u);
 }
 
 /// `EEPMHelicopter::Step2`: the shot-down helicopter spun and pitched down, a splash on reaching water, stopped
@@ -242,7 +221,7 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let sample = c.h.motion(u.obj);
     let brake = sample.linear.accel;
     let mut speed = sample.speed;
-    let rate = c.h.angular_velocity(u.obj);
+    let rate = sample.angular_velocity;
     let mut yaw_rate = rate.yaw;
     let mut pitch_rate = rate.pitch;
     let landed = l.z <= 0.0;
@@ -330,7 +309,8 @@ pub(crate) fn heli_collide(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
 pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     remove_bob(c, k, u);
     let mut t = c.h.location(u.obj);
-    if rd!(c, u, mVelocity) == 0.0 && c.h.angular_velocity(u.obj).yaw == 0.0 {
+    let (speed, yaw_rate) = read_cx(c, u, |cx| (cx.mVelocity, cx.mAngularVelocity.yaw));
+    if speed == 0.0 && yaw_rate == 0.0 {
         let yaw = heading(&t);
         ypr(&mut t, yaw, 0.0, 0.0);
     } else {
@@ -340,7 +320,7 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         let mut speed = sample.speed;
         let step = c.t.tick_seconds;
         let (yaw_rate, yaw) = spin_down(c, u);
-        let current = c.h.orientation(u.obj).pitch;
+        let current = rd!(c, u, mOrientation).pitch;
         let (pitch_rate, pitch) = approach_pitch(c, k, u, current, 0.0);
         c.set_angular(u, yaw_rate, pitch_rate, 0.0);
         ypr(&mut t, yaw, pitch, 0.0);
@@ -374,7 +354,7 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
     remove_bob(c, k, u);
     let mut t = c.h.location(u.obj);
-    let o = c.h.orientation(u.obj);
+    let o = rd!(c, u, mOrientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let (pitch_rate, pitch) = approach_pitch(c, k, u, o.pitch, 0.0);
     let current = heading(&t);
@@ -392,13 +372,16 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// The carrier aircraft's size by height (`mAirTrafficType` 2 or 4; the air animal's 2 alone, with no floor at 0):
 /// full at cruise altitude, shrinking to half below it.
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn scale_on_carrier(self, z: f32, animal: bool) {
-        let Some(id) = self.key else { return };
-        let Some(class) = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)) else { return };
+    pub(super) fn carrier_pose(self, animal: bool) -> GeTransformation {
+        let Some(id) = self.key else { return GeTransformation::default() };
+        let Some(unit) = self.world.units().get(id) else { return GeTransformation::default() };
+        let pose = unit.physical_model.location;
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return pose };
         let traffic = class.fields.mAirTrafficType;
         if traffic != 2 && (animal || traffic != 4) {
-            return;
+            return pose;
         }
+        let z = pose.z();
         let altitude = class.fields.mCruiseAltitude;
         let scale = crate::world::UnitView::from_world_handle(self.world, self.handle)
             .and_then(|u| u.stats())
@@ -415,20 +398,34 @@ impl crate::units::step::UnitStep<'_> {
         if let Some(u) = self.world.units_mut().get_mut(id) {
             u.physical_model.scale = adjusted;
         }
+        pose
     }
 }
 
 // ---- the carrier planes' deck walk (EEPMAirplane's; the carrier model's tag points through the host)
 
+impl AirRoute {
+    pub(super) fn may_dock(&self) -> bool {
+        matches!(self.traffic, 2 | 4)
+            && self.carrier != 0
+            && matches!(self.command, ACTION_TAXI | ACTION_BRAKE)
+            && self.clearance
+    }
+}
+
+pub(super) fn follow_route(c: &mut Ctx, u: EeUnitsPmUnit) -> AircraftStart {
+    let route = c.h.air_route(u.obj);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
+    }
+    AircraftStart::from_route(&route)
+}
+
 /// `EEPMAirplane::IsDocked` (0x5581a0): a carrier plane (air traffic 2 or 4) with a carrier, taxiing or braking with
 /// clearance, whose path does not start at the deck tag point (2) yet; without a tag list the deck point is the
 /// carrier's position at height 1.
 pub(crate) fn docked(c: &mut Ctx, route: &AirRoute) -> Option<CarrierDeck> {
-    if !matches!(route.traffic, 2 | 4)
-        || route.carrier == 0
-        || !matches!(route.command, ACTION_TAXI | ACTION_BRAKE)
-        || !route.clearance
-    {
+    if !route.may_dock() {
         return None;
     }
     let t = route.carrier_pose;
@@ -471,17 +468,10 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
 /// `EEPMAirplane::Step0` (`EEPMAirAnimal::Step0` with `animal`: no descent floor, no roll kept): toward its next
 /// waypoint at its height (straight on without one), following its carrier while docked; arrived when close.
 fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
-    let route = c.h.air_route(u.obj);
-    let mut t = route.location;
-    let command = route.command;
+    let AircraftStart { command, pose: mut t, .. } = c.h.aircraft_start(u.obj, true);
     let step = c.t.tick_seconds;
-    if let Some(tags) = docked(c, &route) {
-        follow_carrier(c, u, &route, tags);
-        t = c.h.location(u.obj);
-    }
     let mut l = position(&t);
-    c.h.carrier_scale(u.obj, l.z, animal);
-    let o = c.h.orientation(u.obj);
+    let o = rd!(c, u, mOrientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t);
     let mut target;
@@ -540,10 +530,9 @@ pub(crate) fn air_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMAirplane::Step1` (the air animal's too): toward the unit it attacks (or five tiles straight on without one),
 /// turning with its facing offset.
 pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
+    let mut t = c.h.aircraft_start(u.obj, false).pose;
     let mut l = position(&t);
     let step = c.t.tick_seconds;
-    c.h.carrier_scale(u.obj, l.z, false);
     let attack = c.h.motion_goal(u.obj).attack;
     let mut target = Ge3DPoint::default();
     if attack.unit != 0 {
@@ -601,8 +590,6 @@ pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distan
 /// `EEPMAirplane::Step2` (the air animal's too): the shot-down plane pitched down and rolled, accelerating, a
 /// splash on reaching water, stopped with its death effect and impact decal on hitting the ground.
 pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
-    let l = position(&t);
     let mut new = Ge3DPoint::default();
     let step = c.t.tick_seconds;
     let stats = c.h.stats(u.obj);
@@ -611,14 +598,15 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let sample = c.h.motion(u.obj);
     let brake = sample.linear.accel;
     let mut speed = sample.speed;
-    let rate = c.h.angular_velocity(u.obj);
+    let rate = sample.angular_velocity;
     let mut roll_rate = rate.roll;
     let mut pitch_rate = rate.pitch;
     let yaw_rate = rate.yaw;
-    let airborne = l.z > 0.0;
     let landing = c.h.command_type(u.obj) == ACTION_FADING_OUT_IN_SPACE;
     let class = c.h.class(u.obj);
-    c.h.carrier_scale(u.obj, l.z, false);
+    let mut t = c.h.aircraft_start(u.obj, false).pose;
+    let l = position(&t);
+    let airborne = l.z > 0.0;
     let mut splash = false;
     let r = forward(&t);
     let heading = um_arctan2(-r.x, r.y);
@@ -689,16 +677,9 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMAirplane::Step4` (the air animal's too): speed and turn slowed to a stop, moved and turned by what is left.
 pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let route = c.h.air_route(u.obj);
-    let mut t = route.location;
+    let AircraftStart { mut yaw_rate, pose: t, .. } = c.h.aircraft_start(u.obj, true);
     let step = c.t.tick_seconds;
-    let mut yaw_rate = c.h.angular_velocity(u.obj).yaw;
-    if let Some(tags) = docked(c, &route) {
-        follow_carrier(c, u, &route, tags);
-        t = c.h.location(u.obj);
-    }
     let mut l = position(&t);
-    c.h.carrier_scale(u.obj, l.z, false);
     let current = heading(&t);
     let angular = c.h.stats(u.obj).angular_acceleration;
     if yaw_rate < 0.0 {

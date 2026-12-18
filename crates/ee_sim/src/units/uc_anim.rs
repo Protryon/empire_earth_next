@@ -286,7 +286,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     }
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
         #[cfg(test)]
         assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
     }
@@ -308,7 +308,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     let Some((sound, audio)) = h.finish_animation(unit, &i, &o) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit);
@@ -586,15 +586,47 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
     unit: u64,
     RippleSource { model, tags }: RippleSource,
 ) {
-    let mut effect = GeTransformation::IDENTITY;
+    let ripple = |location: ee_base::math::types::Ge3DPoint, ground: f32| {
+        if !(ground < 0. && location.z < 0.) {
+            return None;
+        }
+        let mut effect = GeTransformation::IDENTITY;
+        effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
+        effect.m[0][3] = location.x;
+        effect.m[1][3] = location.y;
+        effect.m[2][3] = location.z;
+        Some(effect)
+    };
+    #[cfg(test)]
     for tag in tags {
         let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
-        if ground < 0. && location.z < 0. {
-            effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
-            effect.m[0][3] = location.x;
-            effect.m[1][3] = location.y;
-            effect.m[2][3] = location.z;
-            h.emit_ripple(graphic, &effect);
+        if let Some(at) = ripple(location, ground) {
+            h.emit_ripple(graphic, &at);
+        }
+    }
+    #[cfg(not(test))]
+    {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use ee_base::math::um::floor;
+        let mut remaining = tags.into_iter();
+        // Only an emitted effect can change the live frame. Batch dry tags
+        // and queue one effect per borrow, then let its consumer run.
+        while !remaining.as_slice().is_empty() {
+            h.action_owner().update(|world| {
+                let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+                for tag in remaining.by_ref() {
+                    let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+                    let xy = [floor(location.x) as i32, floor(location.y) as i32];
+                    let ground = super::uc_body::placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
+                    let Some(at) = ripple(location, ground) else { continue };
+                    let Some(row) = world.unit_classes().by_handle(class) else { continue };
+                    world.emit_effect(EffectRequest {
+                        graphic_effect: row.links.mRippleEffect.raw() as u64,
+                        place: EffectPlace::Transformation(at),
+                    });
+                    break;
+                }
+            });
         }
     }
 }
@@ -629,37 +661,200 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
-pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some((state, trace)) = h.regeneration_input(unit, true) else { return };
-    let timer = trace.timer(&crate::combat::EeCombatTimerIn {
-        timer: state.timer,
-        tick_ms: state.tick_ms,
-        interval: state.interval,
-    });
-    let mut healed = false;
-    if timer.due != 0 && state.hit_points > 0 {
-        let mut scan = GarrisonScan::new(unit);
-        while !scan.finished() {
-            let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
-            let change = trace.heal(&input);
-            if change.set != 0 {
-                h.set_unit_hit_points(cargo, change.hit_points);
-                healed = true;
+/// A temple performs its medic work before checking its own regeneration.
+pub enum Healing {
+    Body,
+    Garrison,
+    #[cfg(not(test))]
+    Priest(u64),
+}
+
+enum HealingStage {
+    Begin(Healing),
+    #[cfg(not(test))]
+    AfterWork(u64),
+    Passengers(GarrisonScan),
+    Finish,
+}
+
+pub(super) enum HealingFormula {
+    Body(crate::combat::EeCombatRegenerateIn),
+    Garrison(crate::combat::EeCombatRegenerateIn),
+    Passenger(u64, crate::combat::EeCombatHealIn),
+}
+
+pub(super) enum HealingPause {
+    #[cfg(not(test))]
+    Work(super::goal_obj::GoalCall),
+    Record(HealingFormula),
+    Refresh(crate::world::ui_posts::IconRefresh),
+}
+
+/// A capture or selected-unit notification may change the next passenger.
+/// Keep the slot range and the original timer, never the passenger list.
+pub(super) struct HealingPass {
+    stage: HealingStage,
+    trace: Option<crate::combat::captured::FormulaTrace>,
+    timer: i32,
+    pending: Option<(u64, i32)>,
+    healed: bool,
+}
+
+impl HealingPass {
+    pub(super) fn new(kind: Healing) -> Self {
+        Self { stage: HealingStage::Begin(kind), trace: None, timer: 0, pending: None, healed: false }
+    }
+
+    pub(super) fn calculate(&mut self, unit: u64, formula: HealingFormula) {
+        let silent = crate::combat::captured::FormulaTrace::default();
+        let trace = self.trace.as_ref().unwrap_or(&silent);
+        match formula {
+            HealingFormula::Body(input) => {
+                let change = trace.regenerate(&input);
+                self.timer = change.timer;
+                self.pending = (change.set != 0).then_some((unit, change.hit_points));
+                self.stage = HealingStage::Finish;
+            }
+            HealingFormula::Garrison(input) => {
+                let timer = trace.timer(&crate::combat::EeCombatTimerIn {
+                    timer: input.timer,
+                    tick_ms: input.tick_ms,
+                    interval: input.interval,
+                });
+                self.timer = timer.timer;
+                self.stage = if timer.due != 0 && input.hit_points > 0 {
+                    HealingStage::Passengers(GarrisonScan::new(unit))
+                } else {
+                    HealingStage::Finish
+                };
+            }
+            HealingFormula::Passenger(target, input) => {
+                let change = trace.heal(&input);
+                self.pending = (change.set != 0).then_some((target, change.hit_points));
             }
         }
     }
-    h.finish_regeneration(unit, timer.timer, healed);
+
+    pub(super) fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<HealingPause> {
+        loop {
+            if let Some((target, hp)) = self.pending.take() {
+                self.healed = true;
+                if let Some(panel) = super::eu_body::set_points_in(world, target, i64::from(hp)) {
+                    return Some(HealingPause::Refresh(panel));
+                }
+            }
+            let formula = match &mut self.stage {
+                #[cfg(not(test))]
+                HealingStage::Begin(Healing::Priest(class)) => {
+                    let class = *class;
+                    self.stage = HealingStage::AfterWork(class);
+                    if crate::world::ClassView::from_world_handle(world, class)
+                        .is_some_and(|c| c.unit_class().fields.mIsMedic)
+                    {
+                        super::ucp_people::game::heal_search(world, unit);
+                        let goal = super::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
+                        if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit) {
+                            return Some(HealingPause::Work(goal.prepare(super::rust_goal::GoalAction::Work)));
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(not(test))]
+                HealingStage::AfterWork(class) => {
+                    let query = super::unit_queries::UnitQueries { class: *class, unit };
+                    if query.resolve(world).stats().is_none_or(|stats| stats.mRegeneration <= 0) {
+                        return None;
+                    }
+                    self.stage = HealingStage::Begin(Healing::Body);
+                    continue;
+                }
+                HealingStage::Begin(kind) => {
+                    if world.in_cinematic() {
+                        return None;
+                    }
+                    let garrison = matches!(kind, Healing::Garrison);
+                    let tick = world.unit_clock().map(|p| p.mTickTimeMs);
+                    let mut input = super::step::UnitStep::for_tick(world, unit).regeneration(garrison, tick)?;
+                    input.interval = world.data.rules.combat.regeneration_interval;
+                    self.trace = world
+                        .shared
+                        .recording
+                        .active()
+                        .then(|| crate::combat::captured::FormulaTrace::for_session(&world.shared));
+                    if garrison {
+                        HealingFormula::Garrison(input)
+                    } else {
+                        HealingFormula::Body(input)
+                    }
+                }
+                HealingStage::Passengers(scan) => {
+                    let next = if scan.finished() { None } else { scan.next_in(world, scan.carrier) };
+                    let Some((target, input)) = next else {
+                        self.stage = HealingStage::Finish;
+                        continue;
+                    };
+                    HealingFormula::Passenger(target, input)
+                }
+                HealingStage::Finish => {
+                    // Recheck selection after the last hit-point notification.
+                    if self.healed {
+                        if let Some(panel) = super::player_units::selected_panel_in(world, unit, 0) {
+                            panel.reset_panel();
+                        }
+                    }
+                    UnitEdit::RegenerationTimer(self.timer).apply_in(world, unit);
+                    return None;
+                }
+            };
+            if self.trace.is_some() {
+                return Some(HealingPause::Record(formula));
+            }
+            self.calculate(unit, formula);
+        }
+    }
+}
+
+/// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
+pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    #[cfg(not(test))]
+    h.heal(unit, Healing::Garrison);
+    #[cfg(test)]
+    {
+        let Some((state, trace)) = h.regeneration_input(unit, true) else { return };
+        let timer = trace.timer(&crate::combat::EeCombatTimerIn {
+            timer: state.timer,
+            tick_ms: state.tick_ms,
+            interval: state.interval,
+        });
+        let mut healed = false;
+        if timer.due != 0 && state.hit_points > 0 {
+            let mut scan = GarrisonScan::new(unit);
+            while !scan.finished() {
+                let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
+                let change = trace.heal(&input);
+                if change.set != 0 {
+                    h.set_unit_hit_points(cargo, change.hit_points);
+                    healed = true;
+                }
+            }
+        }
+        h.finish_regeneration(unit, timer.timer, healed);
+    }
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
 pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some((state, trace)) = h.regeneration_input(unit, false) else { return };
-    let change = trace.regenerate(&state);
-    if change.set != 0 {
-        h.set_unit_hit_points(unit, change.hit_points);
+    #[cfg(not(test))]
+    h.heal(unit, Healing::Body);
+    #[cfg(test)]
+    {
+        let Some((state, trace)) = h.regeneration_input(unit, false) else { return };
+        let change = trace.regenerate(&state);
+        if change.set != 0 {
+            h.set_unit_hit_points(unit, change.hit_points);
+        }
+        h.finish_regeneration(unit, change.timer, change.set != 0);
     }
-    h.finish_regeneration(unit, change.timer, change.set != 0);
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or

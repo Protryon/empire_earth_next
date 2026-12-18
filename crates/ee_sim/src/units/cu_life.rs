@@ -355,6 +355,33 @@ impl CopyPair<'_> {
         Some((goal, unload))
     }
 
+    /// Copy the links once. A last release can replace the source or the
+    /// destination before the final goal refresh and base-unit copy.
+    fn finish_copy(
+        &mut self,
+        rts: u64,
+        pending: Option<super::cu_cargo::PassengerReplacement>,
+    ) -> Option<(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease)> {
+        let passenger = pending.or_else(|| {
+            self.copy(CopyStep::Production);
+            self.retain(Query::HomeBase);
+            self.copy(CopyStep::Container);
+            let carrier = self.retain(Query::Container);
+            (carrier != 0).then(|| {
+                let transfer =
+                    super::cu_cargo::CargoTransfer::Replace { old: self.source, new: self.destination.handle };
+                super::cu_cargo::PassengerReplacement::new(carrier, transfer)
+            })
+        });
+        let step = &mut self.destination;
+        if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
+            return Some(release);
+        }
+        super::goals::refresh_both_in(step.world, step.handle);
+        super::eu_more::copy_from(step.world, step.handle, rts);
+        None
+    }
+
     /// The base is retained before copying the container, even when they
     /// point to the same unit. Never dereference a recycled arena slot.
     fn retain(&mut self, link: Query) -> u64 {
@@ -367,15 +394,183 @@ impl CopyPair<'_> {
     }
 }
 
+/// A replacement has to release World for media, transfer and goal callbacks.
+/// On resume only the identities and queue cursors survive, never unit records.
 #[cfg(not(test))]
-fn copy_records<H: CuHost + ?Sized, R>(
-    host: &mut H,
-    [unit, source]: [u64; 2],
-    edit: impl FnOnce(&mut CopyPair<'_>) -> R,
-) -> R {
-    super::step::UnitStep::for_owner(host.world_owner(), unit, |destination| {
-        edit(&mut CopyPair { destination, source })
-    })
+enum CopyPhase {
+    Frame,
+    Install { frame: u32, id: crate::ids::UnitId, model: super::cu_small::ModelPlacement },
+    State,
+    Angles,
+    Scaled,
+    Movement,
+    Garrison,
+    Queue(usize),
+    Goal { queue: usize, index: usize },
+    Links(Option<super::cu_cargo::PassengerReplacement>),
+}
+
+#[cfg(not(test))]
+enum CopyCall {
+    Replace { source: u64, frame: u32, model: super::host_fwd::ModelTarget },
+    Animation(i64),
+    Owner(u64),
+    Voice,
+    Camouflage(crate::app::minimap::live::UnitDot),
+    Passengers(PassengerTransfer),
+    Clear(usize),
+    Clone { queue: usize, index: usize, goal: u64, unload: Option<super::goal_obj::GoalCall> },
+    Research(i64),
+    Release(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease),
+    Done(bool),
+}
+
+#[cfg(not(test))]
+impl CopyPhase {
+    fn advance(mut self, world: &mut crate::World, [unit, other]: [u64; 2], rts: u64) -> CopyCall {
+        use super::{cu_records::RecordQuery, host_fwd::ModelSource, step::UnitStep};
+        let mut pair = CopyPair { destination: UnitStep::for_tick(world, unit), source: other };
+        loop {
+            match self {
+                Self::Frame => {
+                    let Some((source, frame)) = pair.begin_frame() else { return CopyCall::Done(false) };
+                    let Some(model) = ModelSource::Animation.resolve(pair.destination.world, unit) else {
+                        return CopyCall::Done(false);
+                    };
+                    return CopyCall::Replace { source, frame, model };
+                }
+                Self::Install { frame, id, model } => return CopyCall::Animation(pair.install_frame(frame, id, model)),
+                Self::State => {
+                    let same_size = pair.read(Query::SameTileSize(other)) != 0;
+                    if same_size {
+                        pair.transform();
+                    }
+                    pair.copy(CopyStep::State { same_size });
+                    pair.restore_behavior();
+                    pair.copy(CopyStep::Height);
+                    let owner = pair.source(Query::Owner) as u64;
+                    if owner != 0 || pair.destination.world.has_outputs() {
+                        return CopyCall::Owner(owner);
+                    }
+                    self = Self::Angles;
+                }
+                Self::Angles => {
+                    if pair.read(Query::SameType(other)) != 0 {
+                        let source = pair.parts(other);
+                        let turrets = if source > 0 { source.min(pair.parts(unit)) } else { 0 };
+                        pair.copy(CopyStep::Angles { turrets });
+                    }
+                    pair.destination.stop_sound(false);
+                    return CopyCall::Voice;
+                }
+                Self::Scaled => {
+                    let [stats, other_stats] = pair.upgrades();
+                    let camouflage = pair.camouflage();
+                    let copy_cloakable = camouflage != 0
+                        && pair.source(Query::SetHasType(camouflage)) != 0
+                        && pair.read(Query::SetHasType(camouflage)) != 0;
+                    pair.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+                    if let Some(dot) = pair.destination.adjust_camouflage(super::cu_misc::CamouflageCommand::Current) {
+                        return CopyCall::Camouflage(dot);
+                    }
+                    return CopyCall::Passengers(pair.destination.copy_movement(other));
+                }
+                Self::Movement => {
+                    pair.destination.clear_camouflage();
+                    return CopyCall::Passengers(pair.destination.copy_movement(other));
+                }
+                Self::Garrison => {
+                    pair.take_over_load();
+                    self = Self::Queue(0);
+                }
+                Self::Queue(queue) => {
+                    if pair.shared_queue(queue) {
+                        return CopyCall::Clear(queue);
+                    }
+                    pair.copy(CopyStep::WaypointsAndBuildQueue);
+                    return CopyCall::Research(pair.source(Query::Research));
+                }
+                Self::Goal { queue, index } => {
+                    if let Some((goal, unload)) = pair.goal(queue, index) {
+                        return CopyCall::Clone { queue, index, goal, unload };
+                    }
+                    self = Self::Queue(queue + 1);
+                }
+                Self::Links(pending) => {
+                    return match pair.finish_copy(rts, pending) {
+                        Some((next, last)) => CopyCall::Release(next, last),
+                        None => CopyCall::Done(true),
+                    };
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub fn copy_from<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    rts: u64,
+    transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
+) -> bool {
+    let mut transfer = Some(transfer_passengers);
+    let mut other = rts;
+    let mut phase = CopyPhase::Frame;
+    loop {
+        let call = h.world_owner().update(|world| phase.advance(world, [unit, other], rts));
+        phase = match call {
+            CopyCall::Replace { source, frame, model } => {
+                other = source;
+                let (id, model) = model.replace();
+                CopyPhase::Install { frame, id, model }
+            }
+            CopyCall::Animation(part) => {
+                set_animation(h, unit, part, -1, false);
+                CopyPhase::State
+            }
+            CopyCall::Owner(owner) => {
+                if owner != 0 {
+                    h.set_owner(unit, owner);
+                }
+                CopyPhase::Angles
+            }
+            CopyCall::Voice => {
+                h.copy_sound(unit, other);
+                CopyPhase::Scaled
+            }
+            CopyCall::Camouflage(dot) => {
+                dot.apply(crate::app::minimap::live::Movement::Show);
+                CopyPhase::Movement
+            }
+            CopyCall::Passengers(owners) => {
+                transfer.take().expect("single passenger transfer")(h, other, owners);
+                CopyPhase::Garrison
+            }
+            CopyCall::Clear(queue) => {
+                h.goal_queue_clear(unit, queue);
+                CopyPhase::Goal { queue, index: 0 }
+            }
+            CopyCall::Clone { queue, index, goal, unload } => {
+                if let Some(call) = unload {
+                    call.invoke_in(h.world_owner(), (unit, 0));
+                }
+                let goal = h.goal_clone(unit, goal);
+                h.append_goal_copy(unit, crate::units::goals::QueueEntry { goal, index: queue });
+                CopyPhase::Goal { queue, index: index + 1 }
+            }
+            CopyCall::Research(research) => {
+                h.play_effect(unit, research);
+                super::cu_world::UnitEffects::copy_source(other).run(h.world_owner());
+                CopyPhase::Links(None)
+            }
+            CopyCall::Release(next, last) => {
+                last.finish(h.world_owner());
+                CopyPhase::Links(Some(next))
+            }
+            CopyCall::Done(result) => return result,
+        };
+    }
 }
 
 /// Preserve the individual statements in the test recorder.
@@ -447,6 +642,7 @@ fn copy_records<H: CuHost + ?Sized, R>(
     edit(&mut RecordedPair { host, pair })
 }
 
+#[cfg(test)]
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links). A base-only destination is copied in the first edit and returns false.
 pub fn copy_from<H: CuHost + ?Sized>(
@@ -455,22 +651,6 @@ pub fn copy_from<H: CuHost + ?Sized>(
     rts: u64,
     transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
 ) -> bool {
-    #[cfg(not(test))]
-    let other = {
-        use super::{cu_records::RecordQuery, host_fwd::ModelSource};
-        let Some((other, frame, model)) = copy_records(h, [unit, rts], |records| {
-            let (other, frame) = records.begin_frame()?;
-            let model = ModelSource::Animation.resolve(records.destination.world, unit)?;
-            Some((other, frame, model))
-        }) else {
-            return false;
-        };
-        let (id, placement) = model.replace();
-        let part = copy_records(h, [unit, other], |records| records.install_frame(frame, id, placement));
-        set_animation(h, unit, part, -1, false);
-        other
-    };
-    #[cfg(test)]
     let other = {
         let Some(other) = h.begin_copy(unit, rts) else { return false };
         h.copy_animation_frame(unit, other);
@@ -492,17 +672,18 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    let playing = copy_records(s.h, pair, |records| {
+    copy_records(s.h, pair, |records| {
         if records.read(Query::SameType(other)) != 0 {
             let source = records.parts(other);
             let turrets = if source > 0 { source.min(records.parts(unit)) } else { 0 };
             records.copy(CopyStep::Angles { turrets });
         }
-        records.read(Query::Sound) != 0
+        // Stop before taking the source voice snapshot. The stop callback
+        // may change either unit, including the source in a self-copy.
+        if records.read(Query::Sound) != 0 {
+            records.host.stop_sound(unit, false);
+        }
     });
-    if playing {
-        s.h.stop_sound(s.unit, false);
-    }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
     let movement = copy_records(s.h, pair, |records| {
@@ -512,32 +693,13 @@ pub fn copy_from<H: CuHost + ?Sized>(
             && records.source(Query::SetHasType(camouflage)) != 0
             && records.read(Query::SetHasType(camouflage)) != 0;
         records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
-        #[cfg(not(test))]
-        {
-            let step = &mut records.destination;
-            match step.adjust_camouflage(super::cu_misc::CamouflageCommand::Current) {
-                Some(dot) => Err(dot),
-                None => Ok(step.copy_movement(other)),
-            }
-        }
-        #[cfg(test)]
         {
             records.host.update_camouflage_command(unit);
             records.copy(CopyStep::Movement);
             PassengerTransfer::default()
         }
     });
-    #[cfg(test)]
     let owners = movement;
-    #[cfg(not(test))]
-    let owners = movement.unwrap_or_else(|dot| {
-        dot.apply(crate::app::minimap::live::Movement::Show);
-        // The minimap callback can replace either unit or change its player.
-        copy_records(s.h, pair, |records| {
-            records.destination.clear_camouflage();
-            records.destination.copy_movement(other)
-        })
-    });
     transfer_passengers(s.h, other, owners);
     let mut i = 0;
     while copy_records(s.h, pair, |records| {
@@ -551,11 +713,6 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
         while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {
-            #[cfg(not(test))]
-            if let Some(call) = unload {
-                call.invoke_in(s.h.world_owner(), (s.unit, 0));
-            }
-            #[cfg(test)]
             if unload {
                 s.h.set_unload_transport(s.unit, goal);
             }
@@ -571,29 +728,20 @@ pub fn copy_from<H: CuHost + ?Sized>(
     });
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
-    #[cfg(not(test))]
-    super::cu_world::UnitEffects::copy_source(other).run(s.h.world_owner());
-    #[cfg(test)]
     {
         s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
         s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
     }
-    let container = copy_records(s.h, pair, |records| {
-        records.copy(CopyStep::Production);
-        records.retain(Query::HomeBase);
-        records.copy(CopyStep::Container);
-        records.retain(Query::Container)
-    });
-    if container != 0 {
-        s.h.replace_cargo_with_this(s.unit, (container, other));
-    }
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), s.unit, |step| {
-        super::goals::refresh_both_in(step.world, step.handle);
-        super::eu_more::copy_from(step.world, step.handle, rts);
-    });
-    #[cfg(test)]
     {
+        let container = copy_records(s.h, pair, |records| {
+            records.copy(CopyStep::Production);
+            records.retain(Query::HomeBase);
+            records.copy(CopyStep::Container);
+            records.retain(Query::Container)
+        });
+        if container != 0 {
+            s.h.replace_cargo_with_this(s.unit, (container, other));
+        }
         s.h.refresh_goals(s.unit);
         s.h.unit_copy_from(s.unit, rts);
     }
@@ -1146,10 +1294,41 @@ impl AnimationProgress {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) struct GraphicSwap {
+    replacement: Option<((crate::ids::UnitId, super::cu_small::ModelPlacement), u32)>,
+    frame: i32,
+    changes: [LifeUpdate; 3],
+}
+
+#[cfg(not(test))]
+impl GraphicSwap {
+    pub(crate) fn install(self, world: &mut crate::World, unit: u64) {
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        if let Some(((id, placement), current)) = self.replacement {
+            super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
+        }
+        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            u.complex.mNextFrame = self.frame;
+            for change in self.changes {
+                change.apply(&mut u.complex);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+type GraphicSwap = ();
+
 /// `SwapGraphic(old, new)`: the unit on another graphic, keeping its animation progress and turret, orbital and
 /// wheel angles.
 #[allow(clippy::manual_clamp)] // the original's tests, in its order
-pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, old: u64, new: u64) {
+pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
+    h: &mut H,
+    progress: AnimationProgress,
+    old: u64,
+    new: u64,
+) -> GraphicSwap {
     let unit = progress.unit;
     let s = &mut S { h, unit };
     let (state, frame) = (i64::from(progress.state), progress.frame);
@@ -1191,17 +1370,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
         s.h.update_life(unit, change);
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |mut step| {
-        if let Some(((id, placement), current)) = replacement {
-            super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
-        }
-        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-            u.complex.mNextFrame = frame as i32;
-            for change in changes {
-                change.apply(&mut u.complex);
-            }
-        }
-    });
+    GraphicSwap { replacement, frame: frame as i32, changes }
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
@@ -1212,8 +1381,7 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
 
 #[cfg(not(test))]
 pub(crate) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
-    let unit = super::cu_misc::replace_resource(h, source, 0);
-    super::goals::QueuePass::cancel(h.world_owner(), unit, index);
+    super::cu_misc::cancel_goals(h.world_owner(), source, index, false);
 }
 
 #[cfg(test)]

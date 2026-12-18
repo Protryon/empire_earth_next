@@ -1412,18 +1412,6 @@ pub(crate) fn mg_remove_hot_keys(group: usize) {
     }
 }
 
-pub(crate) fn mg_complex_rally(complex: usize) -> bool {
-    use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
-    let uc = r::unit_class(complex);
-    let f = r::with_class(uc, |c| c.fields);
-    let is_land = crate::gamecpp::gameops_direct::uc_is_land_building(uc, &[], &[]) != 0;
-    (is_land && f.mCanSetRallyPoint)
-        || ((f.mCategory == kUnitCategoryNavalBuilding as u32 || f.mCategory == kUnitCategorySpaceBuilding as u32)
-            && f.mAirTrafficType != 0)
-        || f.mUnitType == kUnitTypeCpMissileBase as u32
-}
-
 pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
     let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mID;
     crate::gamecpp::records::with_unit(complex, |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id))

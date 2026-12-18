@@ -115,9 +115,16 @@ impl Production for Mock {
         self.buildings.push((created, goal));
         self.orders.push(72);
     }
-    fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance> {
-        let goal = self.queued_goal_at(producer, slot)?;
-        Some(if self.goal_suits(goal, created) {
+    fn next_order(&mut self, producer: u64, queue: usize, index: &mut usize, created: u64) -> Inheritance {
+        let Some(goal) = self.queued_goal_at(producer, (queue, *index)) else {
+            let goal = self.current_goal(created);
+            return Inheritance::Finished((goal != 0).then(|| {
+                assert_eq!(goal, 1);
+                11
+            }));
+        };
+        *index += 1;
+        if self.goal_suits(goal, created) {
             match self.goal_type(goal) {
                 GOAL_BUILD_REPAIR => Inheritance::Build(41),
                 GOAL_LOAD_GARRISON => Inheritance::Board(goal),
@@ -125,16 +132,16 @@ impl Production for Mock {
             }
         } else {
             Inheritance::Move(goal)
-        })
+        }
     }
-    fn add_to_load(&mut self, queued: u64, created: u64) {
-        assert_eq!(queued, 71);
-        self.garrison.push((42, created))
-    }
-    fn copy_order(&mut self, queued: u64, created: u64) -> u64 {
+    fn copy_order(&mut self, queued: u64, created: u64, board: bool) -> u64 {
         let goal = self.clone_goal(queued);
         if matches!(self.goal_type(goal), crate::units::load::GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) {
             self.garrison.push((goal, created));
+        }
+        if board {
+            assert_eq!(queued, 71);
+            self.garrison.push((42, created));
         }
         goal
     }
@@ -151,13 +158,6 @@ impl Production for Mock {
             }
             _ => Adjustment::Keep,
         }
-    }
-    fn initial_action(&mut self, created: u64) -> Option<u32> {
-        let goal = self.current_goal(created);
-        (goal != 0).then(|| {
-            assert_eq!(goal, 1);
-            11
-        })
     }
     fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
         let (population, limit) = (self.population, self.limit.wrapping_add(1));
@@ -429,6 +429,28 @@ fn garrison_notifies_the_cloned_goal_and_the_active_load() {
     assert_eq!(h.garrison, [(81, 9), (42, 9)]);
     assert_eq!(h.handed, [(9, 81)]);
     assert!(h.starts.is_empty());
+}
+
+#[test]
+fn a_skipped_garrison_resumes_the_live_queue_before_starting_the_product() {
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    let first = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0).to_raw();
+    world.goals_mut().set_kind_state(first, GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_GARRISON).into()));
+    let second = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let mut source = Box::new(Unit::new(true));
+    source.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+        goals: vec![first, second.to_raw()],
+        ..Default::default()
+    }));
+    let (id, producer) = world.units_mut().insert(source, true);
+    let (product, created) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let next = |w: &crate::World| QueueStep::read(w, producer, 0, 1, created, Some(first));
+    assert!(matches!(next(&world),QueueStep::Test(goal,_call) if goal==second.to_raw()));
+    world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
+    assert!(matches!(next(&world), QueueStep::Assign(Inheritance::Finished(None))));
+    world.units_mut().get_mut(product).unwrap().complex.mGoalState = Some(second);
+    assert!(matches!(next(&world), QueueStep::Start(_call)));
 }
 
 #[test]

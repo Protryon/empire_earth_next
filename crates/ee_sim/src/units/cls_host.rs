@@ -10,7 +10,6 @@ use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::uu::EeUnitsUuUnit;
-use crate::units::uu::SearchHost;
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
@@ -24,12 +23,6 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 
 pub(super) fn current_goal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     rec::with_unit_in(owner, unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
-}
-pub(super) fn movement_goal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(u64, Ge3DPoint)> {
-    UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        Some((goal.handle, point(goal.movement()?.location)))
-    })
 }
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -87,6 +80,9 @@ impl tr::TransportMap for TransportView<'_> {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self.world, (class, unit), &mut tiles, 0, false);
         tiles
+    }
+    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
+        super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2)
     }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
@@ -234,23 +230,13 @@ impl tr::TransportMap for TransportView<'_> {
 }
 
 impl TrHost for ClsGame<'_> {
-    fn retry_load(&mut self, plan: &tr::Boarding) -> tr::LoadCheck {
+    fn retry_load(&mut self, plan: &tr::Boarding) -> bool {
         super::uu_cases::read_records_in(self.owner, |v| plan.recheck(&mut TransportView::from_records(v)))
-    }
-    fn next_open(&mut self, ring: &mut tr::LandingRing) -> Option<Tile> {
-        super::uu_cases::read_records_in(self.owner, |v| ring.next(&mut TransportView::from_records(v)))
-    }
-    fn finish_meeting(&mut self, cls: Cls, (transport, first): (u64, u64), a: &mut Tile, b: &mut Tile) {
-        super::uu_cases::read_records_in(self.owner, |v| {
-            tr::meeting_tiles(&mut TransportView::from_records(v), cls, transport, first, a, b)
-        })
     }
     fn cargo_trial(&mut self, route: &mut tr::Route, line: bool) -> Option<tr::Trial> {
         super::uu_cases::read_records_in(self.owner, |v| route.trial(&mut TransportView::from_records(v), line))
     }
-    fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
-        self.queries.line_blocked(x1, y1, x2, y2)
-    }
+
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
         let mut at = [tile[0], tile[1]];
@@ -419,6 +405,47 @@ pub fn ee_units_cls_next_flight_state(owner: &dyn crate::world::game_hooks::Game
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Member, WaypointCheck};
 use crate::units::uai_cond;
 
+pub(super) enum ConditionAction {
+    Attack(cond::NearbyRequest),
+    Launch(bool),
+    Select(u64),
+}
+type AttackSearch = (u8, Option<super::uu_search::game::PreparedSearch>);
+enum ConditionEffect {
+    Attack(u64, Option<Box<AttackSearch>>),
+    Launch(uai_cond::Departure),
+    Select(super::ucn_noted::Selection),
+}
+impl ConditionAction {
+    fn advance(self, world: &mut crate::World, unit: u64) -> ConditionEffect {
+        let step = super::step::UnitStep::for_tick(world, unit);
+        match self {
+            Self::Attack(request) => {
+                let source = step.key.and_then(|key| step.world.units().get(key));
+                let plan = request.plan(step.world, source);
+                ConditionEffect::Attack(request.goal, plan.map(|plan| Box::new(plan.prepare(step))))
+            }
+            Self::Launch(clearance) => ConditionEffect::Launch(step.departure(clearance)),
+            Self::Select(class) => {
+                ConditionEffect::Select(super::ucn_noted::Selection::prepare(step.world, class, unit))
+            }
+        }
+    }
+    pub(super) fn run(self, h: &mut ClsGame<'_>, unit: u64) -> bool {
+        match h.owner.update(|world| self.advance(world, unit)) {
+            ConditionEffect::Attack(goal, search) => {
+                let result = search.map(|plan| {
+                    let (kind, search) = *plan;
+                    (kind, search.map_or(0, |plan| plan.run(h.owner, unit)))
+                });
+                uai_cond::attack_nearby(h, unit, goal, result)
+            }
+            ConditionEffect::Launch(next) => next.finish(h.owner, unit),
+            ConditionEffect::Select(next) => next.finish(h.owner, unit),
+        }
+    }
+}
+
 impl CondHost for ClsGame<'_> {
     type TriggerRecords<'w> = &'w crate::World;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
@@ -474,13 +501,7 @@ impl CondHost for ClsGame<'_> {
     fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
         // The timer and target profile refer to the same unit generation.
         // Only a search that ran resets the timer, even if it found no one.
-        let search = super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let source = step.key.and_then(|key| step.world.units().get(key));
-            let plan = request.plan(step.world, source)?;
-            Some(plan.prepare(step))
-        });
-        let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(self.owner, unit))));
-        uai_cond::attack_nearby(self, unit, request.goal, result)
+        ConditionAction::Attack(request).run(self, unit)
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         uai_cond::start_next_build(self, unit)
@@ -489,7 +510,7 @@ impl CondHost for ClsGame<'_> {
         uai_cond::member(self, unit, class, member)
     }
     fn launch(&mut self, unit: u64, clearance: bool) -> bool {
-        uai_cond::launch(self, unit, clearance)
+        ConditionAction::Launch(clearance).run(self, unit)
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
         super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)

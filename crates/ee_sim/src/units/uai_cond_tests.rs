@@ -29,8 +29,6 @@ enum Step {
     SelectToRelease,
     EruptVolcano,
     HasSunk,
-    EnemiesNear,
-    PasserNear,
 }
 #[derive(Default)]
 struct Mock {
@@ -174,7 +172,11 @@ impl UaiHost for Mock {
         self.conversion
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
-        self.decide(unit, target)
+        let decision = self.decide(unit, target);
+        if matches!(decision, TargetDecision::Ignore) {
+            self.finish_search(unit, None);
+        }
+        decision
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -227,16 +229,6 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::HasSunk, class, 0, 0));
         self.answers.get(&(Step::HasSunk, class)).copied().unwrap_or(0) != 0
-    }
-    fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::EnemiesNear, class, 0, 0));
-        self.answers.get(&(Step::EnemiesNear, class)).copied().unwrap_or(0) != 0
-    }
-    fn passer_near(&mut self, unit: u64, class: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::PasserNear, class, 0, 0));
-        self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0) != 0
     }
 }
 
@@ -415,8 +407,8 @@ fn owner_and_ranges() {
     assert_eq!(human.response(|| 12.), 12.);
     let computer = OwnerState { flags: Owner { human: false, computer: true }, range: 0. };
     assert_eq!(computer.response(|| panic!("computer without a brain uses zero")), 0.);
-    let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
-    assert!(member(&mut h, 7, 4, Member::EnemiesNear));
+    let mut h = Mock::default().answer(Step::HasSunk, 4, 1);
+    assert!(member(&mut h, 7, 4, Member::HasSunk));
 }
 
 #[test]

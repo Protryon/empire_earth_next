@@ -201,7 +201,8 @@ impl AgHost for Mock {
     }
     fn advance_plan(&mut self, plan: &mut Plan) {
         self.plan_reads.set(self.plan_reads.get() + 1);
-        if let Some((goal, unload)) = plan.advance(self) {
+        let location = plan.prepare(self, false, |m, _, _| m.can_get_to);
+        if let Some((goal, unload)) = location {
             if unload {
                 self.groups.get_mut(&plan.group).unwrap().moves_together = true;
             }
@@ -329,13 +330,17 @@ impl AgHost for Mock {
     fn set_special_attack(&mut self, u: u64, v: bool) {
         self.say(format!("special {u} {v}"));
     }
-    fn place_member(&mut self, u: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> FormationPlace {
+    fn place_member(
+        &mut self,
+        slot: Slot,
+        group: &EeUnitsAgGroup,
+        (index, rank): (u32, i32),
+    ) -> (FormationPlace, Option<u64>) {
+        let u = slot.unit;
         let place = FormationPlace::read(self, u, group, index);
         self.say(format!("place {u} {:?} {rank}", place.slot));
-        place
-    }
-    fn can_get_to(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
-        self.can_get_to
+        let goal = place.location(slot).map(|l| self.new_location(l));
+        (place, goal)
     }
     fn can_convert(&mut self, _u: u64, _t: u64, flag: &mut bool) -> bool {
         *flag = true;
@@ -498,6 +503,40 @@ fn plan_dropoff_queues_takes_or_moves_beside_the_storage() {
     assert!(m.has(&format!("ungather {carrying}")));
     assert!(m.has(&format!("storage {current} {storage}")));
     assert!(m.has(&format!("act {carrying} {ACTION_MOVE_TO_STORAGE}")));
+}
+
+#[test]
+fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
+    let mut m = Mock::new();
+    let resource = m.soldier(7., 8.);
+    let worker = m.soldier(1., 0.);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
+    let mut cursor = Plan::new(group);
+    assert_eq!(cursor.advance(&m), None);
+    // Delivery changes the resource before the continent test can run.
+    m.set(resource, |s| s.tile_x = 90);
+    m.can_get_to = false;
+    plan_from(&mut m, cursor);
+    assert_eq!(m.plan_reads.get(), 1);
+    assert!(m.has(&format!("act {worker} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(m.log.iter().any(|line| line.starts_with("new location") && line.contains("[7.0, 8.0, 0.0]")));
+}
+
+#[test]
+fn deferred_gather_resumes_even_when_the_runner_retains_outputs() {
+    let mut m = Mock::new();
+    let resource = m.soldier(7., 8.);
+    let worker = m.soldier(1., 0.);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
+    let mut cursor = Plan::new(group);
+    cursor.prepare(&mut m, true, |_, _, _| panic!("must defer once"));
+    cursor.prepare(&mut m, true, |_, unit, tile| {
+        assert_eq!((unit, tile), (worker, (7, 8)));
+        false
+    });
+    assert!(matches!(cursor.pending, Some((_, MemberOrder::Gather { reachable: Some(false), .. }))));
 }
 
 #[test]

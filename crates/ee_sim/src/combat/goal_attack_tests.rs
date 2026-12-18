@@ -393,3 +393,12 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
         assert_eq!((state.target, state.sidestep), (77, expected));
     }
 }
+
+fn save(h: &mut impl GoalHost, goal: u64, live: bool, ghosts: bool) -> i32 {
+    let snapshot = read_goal(h.session(), goal, AttackSnapshot::from_record);
+    save_snapshot(h, snapshot, live, ghosts)
+}
+fn load(h: &mut impl GoalHost, goal: u64, major: u32, minor: u32, live: bool) -> i32 {
+    let state = attack_of_for(h.session(), goal);
+    load_snapshot(h, goal, state, (major, minor), live)
+}

@@ -6,11 +6,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::cu_transition::{Pause, UnitTransition};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
+use std::ops::ControlFlow;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -157,6 +159,54 @@ impl ReplacementWalk {
     }
 }
 
+/// Advance from each player-owned complex unit directly to its first
+/// replacement. A goal callback can rewrite the queue and cargo edits may
+/// remove the unit, so only keep the handles and walk positions between them.
+#[cfg(not(test))]
+pub(super) fn replace_player_units(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    pairs: &[(u64, u64)],
+) -> u64 {
+    use super::group_obj::GroupRecords;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut selection = None;
+    let mut previous = 0;
+    let mut current = None;
+    let mut walk = ReplacementWalk::default();
+    let mut host = super::cu_body::game::Game::for_owner(owner);
+    while let Some(next) = owner.inspect(|world| {
+        selection.get_or_insert_with(|| world.selection_pair(player).active);
+        if pairs.is_empty() {
+            return None;
+        }
+        let unit = *current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous));
+        if unit == 0 {
+            return None;
+        }
+        let source = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
+            let cargo = Query::CargoCount.get(world, unit) > 0 || Query::Container.get(world, unit) != 0;
+            return Some(Break((unit, cargo)));
+        };
+        let record = super::goal_obj::GoalRecord::in_world(world, goal);
+        let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
+        Some(Continue((unit, call, pair)))
+    }) {
+        match next {
+            Continue((unit, call, pair)) => call.replace_for(owner, unit, pair),
+            Break((unit, cargo)) => {
+                finish_replacement(&mut host, unit, pairs, cargo);
+                previous = unit;
+                current = None;
+                walk = ReplacementWalk::default();
+            }
+        }
+    }
+    selection.expect("player selection sampled before replacement")
+}
+
+#[cfg(test)]
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
 /// queue. Each build target uses the first matching pair.
 pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
@@ -164,31 +214,17 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
         return;
     }
     let mut walk = ReplacementWalk::default();
-    #[cfg(not(test))]
-    let cargo = loop {
-        use std::ops::ControlFlow::{Break, Continue};
-        let owner = h.world_owner();
-        let source = super::unit_queries::UnitQueries { unit, class: 0 };
-        let next = source.inspect_target_for(owner, |t| {
-            let Some((goal, pair)) = walk.next(t.unit(), pairs) else {
-                return Break(Query::CargoCount.get(t.world, unit) > 0 || Query::Container.get(t.world, unit) != 0);
-            };
-            let record = super::goal_obj::GoalRecord::in_world(t.world, goal);
-            let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
-            Continue((call, pair))
-        });
-        match next {
-            Break(cargo) => break cargo,
-            Continue((call, pair)) => call.replace_for(owner, unit, pair),
-        }
-    };
-    #[cfg(test)]
     let cargo = {
         while let Some((goal, pair)) = walk.next((&mut *h, unit), pairs) {
             h.goal_replace(unit, goal, pair);
         }
         h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0
     };
+
+    finish_replacement(h, unit, pairs, cargo);
+}
+
+fn finish_replacement<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)], cargo: bool) {
     if cargo {
         for &(old, new) in pairs {
             #[cfg(not(test))]
@@ -379,15 +415,7 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
 /// planet).
 #[cfg(not(test))]
 pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    let actor = super::unit_queries::UnitQueries { unit, class: 0 };
-    match actor.inspect_target_for(h.world_owner(), |t| Continent::target(t.world, unit, other)) {
-        Continent::Different(result) => result,
-        Continent::Flight(tile) => {
-            // The reachability callback can change the destination's class.
-            !h.can_get_to(unit, tile)
-                && actor.inspect_target_for(h.world_owner(), |t| different_planet(t.world, unit, other))
-        }
-    }
+    ReachDestination::Unit(other).evaluate(h.world_owner(), unit).1
 }
 
 #[cfg(test)]
@@ -474,20 +502,60 @@ impl TileReach {
     }
 }
 
+#[cfg(not(test))]
+enum ReachDestination {
+    Unit(u64),
+    Tile([i64; 2]),
+}
+
+#[cfg(not(test))]
+impl ReachDestination {
+    /// Classify under a read and promote only flight to a write. Continent
+    /// queries can assign a planet, so compare the destination afterward.
+    fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (Option<TileReach>, bool) {
+        use std::ops::ControlFlow::{Break, Continue};
+        owner.prepare_update(|world| {
+            let (reach, continent) = match self {
+                Self::Unit(other) => (None, Continent::target(world, unit, other)),
+                Self::Tile(tile) => {
+                    let actor = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                    let (reach, continent) =
+                        TileReach::read(&actor, tile).plan(|| Continent::read(world, unit, tile.into()));
+                    (Some(reach), continent)
+                }
+            };
+            match continent {
+                Continent::Different(result) => Break((reach, result)),
+                Continent::Flight((x, y)) => Continue(move |world: &mut crate::World| {
+                    let reachable = crate::astar::cm_unit::can_get_to_in(world, unit, (x as i32, y as i32));
+                    let different = !reachable
+                        && match self {
+                            Self::Unit(other) => different_planet(world, unit, other),
+                            Self::Tile(_) => true,
+                        };
+                    (reach, different)
+                }),
+            }
+        })
+    }
+}
+
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let (reach, continent) =
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
-            let reach = TileReach::read(&source, [x, y]);
-            reach.plan(|| Continent::read(source.world, unit, (x, y)))
-        });
+    let (reach, different) = {
+        let (reach, different) = ReachDestination::Tile([x, y]).evaluate(h.world_owner(), unit);
+        (reach.expect("tile reach was sampled"), different)
+    };
     #[cfg(test)]
-    let (reach, continent) =
-        TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
-    let different = match continent {
-        Continent::Different(result) => result,
-        Continent::Flight(tile) => !h.can_get_to(unit, tile),
+    let (reach, different) = {
+        let (reach, continent) =
+            TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
+        let different = match continent {
+            Continent::Different(result) => result,
+            Continent::Flight(tile) => !h.can_get_to(unit, tile),
+        };
+        (reach, different)
     };
     if different {
         return false;
@@ -796,7 +864,7 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
 /// Leave the unit's complete list visible during its release callbacks.
 /// Resume on the live unit before clearing it or resolving another template.
 pub(super) struct UnitEffects {
-    unit: u64,
+    pub(super) unit: u64,
     lists: &'static [UnitEffectList],
     released: Option<UnitEffectList>,
     phase: EffectPhase,
@@ -877,14 +945,9 @@ impl UnitEffects {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(work) = owner.update(|world| self.advance(world)) {
-            work.deliver(owner);
-            // Initial placement has no final count increment.
-            if matches!(&self.phase, EffectPhase::Place(_, slots) if slots.is_empty()) {
-                break;
-            }
-        }
+    pub(super) fn final_placement(&self) -> bool {
+        // Initial placement has no final count increment.
+        matches!(&self.phase, EffectPhase::Place(_, slots) if slots.is_empty())
     }
 }
 
@@ -1173,7 +1236,8 @@ impl HeldRelease {
     pub(super) fn finish_reset(self, session: &dyn crate::world::game_hooks::GameWorld) {
         let (owner, phase, release) = self.into_parts();
         release.finish(session);
-        HolderCleanup::Reset.run(session, super::step::StepUnit::Retained(owner), phase);
+        UnitRelease::Holders(HolderCleanup::Reset, phase)
+            .run_release(&mut super::cu_body::game::Game::for_owner(session), super::step::StepUnit::Retained(owner));
     }
 
     fn into_parts(self) -> (crate::ids::UnitId, HolderPhase, FinalRelease) {
@@ -1188,7 +1252,7 @@ pub(super) enum HolderCleanup {
     Reset,
 }
 
-enum HolderPhase {
+pub(super) enum HolderPhase {
     Start,
     ReleaseParent(LinkDrain),
     Children { before: usize, reciprocal: Option<crate::ids::UnitId> },
@@ -1243,31 +1307,133 @@ impl HolderCleanup {
         }
         Break(false)
     }
+}
 
-    #[cfg(not(test))]
-    pub(super) fn start(self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        self.run(session, super::step::StepUnit::Handle(unit), HolderPhase::Start)
-    }
+/// Invalidation clears the ordinary links, detached contacts and both
+/// sides of the holder relationship in order. Resume detached contacts
+/// even if the owner disappears. Once holder cleanup starts, only the
+/// retained generation may receive subsequent writes. Death clears contacts
+/// before killing passengers and leaves the garrison visible during kills.
+pub(super) enum UnitRelease {
+    Links(LinkDrain),
+    Invalidate(LinkDrain),
+    Death,
+    Contacts(Option<ContactDrain>, HolderCleanup),
+    Cargo { loss: super::cu_cargo::CargoLoss, dying: bool },
+    Holders(HolderCleanup, HolderPhase),
+}
 
-    #[cfg(not(test))]
-    fn run(
-        self,
-        session: &dyn crate::world::game_hooks::GameWorld,
-        mut source: super::step::StepUnit,
-        mut phase: HolderPhase,
-    ) -> bool {
+pub(super) enum ReleasePause {
+    Last(super::step::StepUnit, FinalRelease),
+    Kill(u64),
+    Commit,
+}
+
+impl UnitRelease {
+    pub(super) fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+        slots: &[LinkSlot],
+    ) -> std::ops::ControlFlow<bool, ReleasePause> {
+        use super::cu_cargo::CargoLoss;
+        use super::step::{StepUnit, UnitStep};
+        use std::ops::ControlFlow::{Break, Continue};
+        let unit = step.handle;
         loop {
-            let next = super::step::UnitStep::for_owner(session, source, |step| self.advance(step, phase));
-            match next {
-                std::ops::ControlFlow::Break(sound) => return sound,
-                std::ops::ControlFlow::Continue((owner, next, last)) => {
-                    last.finish(session);
-                    source = super::step::StepUnit::Retained(owner);
-                    phase = next;
+            match self {
+                Self::Links(links) => {
+                    return match links.advance(step, slots) {
+                        Some(last) => Continue(ReleasePause::Last(StepUnit::Handle(unit), last)),
+                        None => Break(false),
+                    }
+                }
+                Self::Invalidate(links) => {
+                    if let Some(last) = links.advance(UnitStep::for_tick(step.world, unit), slots) {
+                        return Continue(ReleasePause::Last(StepUnit::Handle(unit), last));
+                    }
+                    *self = Self::Contacts(step.detach_contacts(), HolderCleanup::Invalidate);
+                }
+                Self::Death => {
+                    *self = Self::Contacts(step.detach_contacts(), HolderCleanup::Death);
+                }
+                Self::Contacts(contacts, kind) => {
+                    if let Some(last) = contacts.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+                        return Continue(ReleasePause::Last(StepUnit::Handle(unit), last));
+                    }
+                    if matches!(kind, HolderCleanup::Death) {
+                        *self = Self::Cargo { loss: CargoLoss::Passengers { killed: None }, dying: true };
+                        if step.world.has_outputs() {
+                            return Continue(ReleasePause::Commit);
+                        }
+                    } else {
+                        *self = Self::Holders(*kind, HolderPhase::Start);
+                    }
+                }
+                Self::Cargo { loss, dying } => {
+                    // Count the previous death and consult the live tail only
+                    // after its kill callback. A surviving carrier keeps its
+                    // garrison and held links, even if it just lost all cargo.
+                    if let Some(cargo) = loss.advance(UnitStep::for_tick(step.world, unit)) {
+                        *loss = CargoLoss::Passengers { killed: Some(cargo) };
+                        return Continue(ReleasePause::Kill(cargo));
+                    }
+                    if !*dying {
+                        return Break(false);
+                    }
+                    *self = Self::Holders(HolderCleanup::Death, HolderPhase::Start);
+                    if step.world.has_outputs() {
+                        return Continue(ReleasePause::Commit);
+                    }
+                }
+                Self::Holders(kind, phase) => {
+                    return match kind.advance(step, std::mem::replace(phase, HolderPhase::Start)) {
+                        Break(sound) => Break(sound),
+                        Continue((key, next, last)) => {
+                            *phase = next;
+                            Continue(ReleasePause::Last(StepUnit::Retained(key), last))
+                        }
+                    };
                 }
             }
         }
     }
+}
+
+#[test]
+fn invalidation_drains_contacts_before_removing_live_holder_links() {
+    use super::step::{StepUnit, UnitStep};
+    use crate::world::Unit;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (holder, parent) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().add_contact_head(peer);
+    let mut plain = UnitRelease::Links(LinkDrain::default());
+    assert!(matches!(plain.advance(UnitStep::for_tick(&mut world, unit), &[LinkSlot::Owner]), Break(false)));
+    assert_eq!(world.units().get(key).unwrap().contacts(), &[peer]);
+    let mut pass = UnitRelease::Invalidate(LinkDrain::default());
+    let Continue(ReleasePause::Last(StepUnit::Handle(original), last)) =
+        pass.advance(UnitStep::for_tick(&mut world, unit), &[])
+    else {
+        panic!("expected contact destruction");
+    };
+    assert_eq!((original, last.unit), (unit, peer));
+    assert!(world.units().get(key).unwrap().contacts().is_empty());
+    // The contact destructor installs a holder. The resumed edit must
+    // account for that link before clearing ignored units and sound.
+    world.units_mut().get_mut(key).unwrap().complex.mHolder = Some(holder);
+    world.units_mut().get_mut(holder).unwrap().complex.mHeldUnits.push(Some(key));
+    world.units_mut().set_holders(key, 2);
+    let Continue(ReleasePause::Last(StepUnit::Retained(original), last)) =
+        pass.advance(UnitStep::for_tick(&mut world, unit), &[])
+    else {
+        panic!("expected parent destruction");
+    };
+    assert_eq!((original, last.unit), (key, parent));
+    assert!(world.units().get(holder).unwrap().complex.mHeldUnits.is_empty());
+    assert!(matches!(pass.advance(UnitStep::retained(&mut world, key), &[]), Break(false)));
+    assert!(world.units().get(key).unwrap().complex.mHolder.is_none());
 }
 
 #[cfg(test)]
@@ -1337,7 +1503,6 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(super) enum TargetDrain {
     Clear(BuildQueueStep),
@@ -1356,36 +1521,48 @@ impl From<BuildQueueStep> for TargetDrain {
 #[cfg(not(test))]
 pub(super) fn drain_build_targets(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    mut builder: super::step::StepUnit,
+    builder: super::step::StepUnit,
     action: impl Into<TargetDrain>,
 ) -> u64 {
-    use super::step::{StepUnit, UnitStep};
-    let mut action = action.into();
-    let mut original = None;
-    loop {
-        let (key, (result, pending)) = UnitStep::for_owner(owner, builder, |step| {
-            let unit = *original.get_or_insert(step.handle);
+    BuildDrain { builder: Some(builder), action: action.into(), original: None }.run(owner)
+}
+
+struct BuildDrain {
+    builder: Option<super::step::StepUnit>,
+    action: TargetDrain,
+    original: Option<u64>,
+}
+
+impl UnitTransition for BuildDrain {
+    type Output = u64;
+    type Call = std::convert::Infallible;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::step::{StepUnit, UnitStep};
+        let (key, (result, pending)) = {
+            let step = UnitStep::resolve(world, self.builder.take().unwrap());
+
+            let unit = *self.original.get_or_insert(step.handle);
             (
                 step.key,
-                match action {
+                match self.action {
                     TargetDrain::Pop => step.pop_valid_target(),
-                    TargetDrain::Clear(phase) => {
-                        let release = step.drain_targets(phase);
-                        (unit, release)
-                    }
+                    TargetDrain::Clear(phase) => (unit, step.drain_targets(phase)),
                 },
             )
-        });
-        let Some(last) = pending else { return result };
-        last.finish(owner);
-        match action {
-            TargetDrain::Pop if result != 0 => return result,
-            TargetDrain::Pop => builder = StepUnit::Handle(original.unwrap()),
+        };
+        let Some(last) = pending else { return ControlFlow::Break(result) };
+        match self.action {
+            TargetDrain::Pop if result != 0 => return ControlFlow::Continue(Pause::ReleaseLast(last, result)),
+            TargetDrain::Pop => self.builder = Some(StepUnit::Handle(self.original.unwrap())),
             TargetDrain::Clear(_) => {
-                builder = StepUnit::Retained(key.expect("released target of a live builder"));
-                action = TargetDrain::Clear(BuildQueueStep::RemoveFront);
+                self.builder = Some(StepUnit::Retained(key.expect("released target of a live builder")));
+                self.action = TargetDrain::Clear(BuildQueueStep::RemoveFront);
             }
         }
+        ControlFlow::Continue(Pause::Release(last))
+    }
+    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+        match never {}
     }
 }
 
@@ -1471,6 +1648,7 @@ impl ContactDrain {
 }
 
 #[cfg(not(test))]
+#[derive(Clone, Copy)]
 pub(super) enum ContactChange {
     Clear,
     Load(u32),
@@ -1484,60 +1662,70 @@ impl ContactChange {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        mut drain: Option<ContactDrain>,
+        drain: Option<ContactDrain>,
     ) -> Option<(bool, i64)> {
-        use std::ops::ControlFlow;
-        enum Boundary {
-            Move(super::eu_body::MoveOrigin, (i64, i64)),
-            Release(FinalRelease),
-        }
-        let mut movement = None;
-        loop {
-            let result = super::step::UnitStep::for_owner(owner, unit, |mut step| {
-                // A same-tile or position-only move needs no collision callback.
-                // Keep the old tile across visibility and final-release callbacks.
-                if let Self::Move { to, update } = self {
-                    if movement.is_none() {
-                        let (change, origin) = ContactMove::start(&mut step, to, update);
-                        movement = Some(change);
-                        if let Some(origin) = origin {
-                            return ControlFlow::Continue(Boundary::Move(origin, to));
-                        }
-                    }
+        Contacts { change: self, unit, drain, movement: None }.run(owner)
+    }
+}
+
+#[cfg(not(test))]
+struct Contacts {
+    change: ContactChange,
+    unit: u64,
+    drain: Option<ContactDrain>,
+    movement: Option<ContactMove>,
+}
+
+#[cfg(not(test))]
+impl UnitTransition for Contacts {
+    type Output = Option<(bool, i64)>;
+    type Call = (super::eu_body::MoveOrigin, (i64, i64));
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        let unit = self.unit;
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        // A same-tile or position-only move needs no collision callback.
+        // Keep the old tile across visibility and final-release callbacks.
+        if let ContactChange::Move { to, update } = self.change {
+            if self.movement.is_none() {
+                let (change, origin) = ContactMove::start(&mut step, to, update);
+                self.movement = Some(change);
+                if let Some(origin) = origin {
+                    return ControlFlow::Continue(Pause::Call((origin, to)));
                 }
-                if drain.is_none() {
-                    if let Some(change) = movement.filter(|change| !change.moved) {
-                        return ControlFlow::Break(change.after_contacts(step));
-                    }
-                    match self {
-                        Self::Load(id) => {
-                            drain = step.detach_loaded_contacts(id);
-                        }
-                        Self::Place => return ControlFlow::Break(None),
-                        _ => drain = step.detach_contacts(),
-                    }
-                }
-                if let Some(last) = drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
-                    return ControlFlow::Continue(Boundary::Release(last));
-                }
-                let animation = match self {
-                    Self::Move { .. } => movement.expect("started movement").after_contacts(step),
-                    Self::Place => {
-                        super::cu_body::find_contacts_in(step.world, unit);
-                        None
-                    }
-                    _ => None,
-                };
-                ControlFlow::Break(animation)
-            });
-            match result {
-                ControlFlow::Continue(Boundary::Move(origin, to)) => {
-                    super::eu_body::game::finish_move(owner, unit, origin, to)
-                }
-                ControlFlow::Continue(Boundary::Release(last)) => last.finish(owner),
-                ControlFlow::Break(animation) => return animation,
             }
         }
+        if self.drain.is_none() {
+            if let Some(change) = self.movement.filter(|change| !change.moved) {
+                return ControlFlow::Break(change.after_contacts(step));
+            }
+            match self.change {
+                ContactChange::Load(id) => {
+                    self.drain = step.detach_loaded_contacts(id);
+                }
+                ContactChange::Place => return ControlFlow::Break(None),
+                _ => self.drain = step.detach_contacts(),
+            }
+        }
+        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+            return ControlFlow::Continue(Pause::Release(last));
+        }
+        let animation = match self.change {
+            ContactChange::Move { .. } => self.movement.expect("started movement").after_contacts(step),
+            ContactChange::Place => {
+                super::cu_body::find_contacts_in(step.world, unit);
+                None
+            }
+            _ => None,
+        };
+        ControlFlow::Break(animation)
+    }
+    fn deliver(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        (origin, to): Self::Call,
+    ) -> Option<Self::Output> {
+        super::eu_body::game::finish_move(owner, self.unit, origin, to);
+        None
     }
 }
 
@@ -1774,29 +1962,44 @@ impl PendingLink {
         unit: impl Into<super::step::StepUnit>,
         begin: impl FnOnce(super::step::UnitStep<'_>) -> Option<(Self, FinalRelease)>,
     ) {
-        use super::step::{StepUnit, UnitStep};
-        enum Transfer<F> {
-            Begin(F),
-            Publish(PendingLink),
+        LinkTransfer::Begin(unit.into(), begin).run(owner)
+    }
+}
+
+#[cfg(not(test))]
+enum LinkTransfer<F> {
+    Begin(super::step::StepUnit, F),
+    Publish(u64, PendingLink),
+    Done,
+}
+
+#[cfg(not(test))]
+impl<F> UnitTransition for LinkTransfer<F>
+where
+    F: FnOnce(super::step::UnitStep<'_>) -> Option<(PendingLink, FinalRelease)>,
+{
+    type Output = ();
+    type Call = std::convert::Infallible;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
+        use super::step::UnitStep;
+        match std::mem::replace(self, Self::Done) {
+            Self::Begin(source, begin) => {
+                let step = UnitStep::resolve(world, source);
+
+                let handle = step.handle;
+                let Some((link, last)) = begin(step) else { return ControlFlow::Break(()) };
+                *self = Self::Publish(handle, link);
+                ControlFlow::Continue(Pause::Release(last))
+            }
+            Self::Publish(handle, link) => {
+                link.finish(UnitStep::for_tick(world, handle));
+                ControlFlow::Break(())
+            }
+            Self::Done => unreachable!(),
         }
-        let mut source = unit.into();
-        let mut transfer = Transfer::Begin(begin);
-        loop {
-            let pending = UnitStep::for_owner(owner, source, |step| match transfer {
-                Transfer::Begin(begin) => {
-                    let handle = step.handle;
-                    begin(step).map(|(link, last)| (handle, link, last))
-                }
-                Transfer::Publish(link) => {
-                    link.finish(step);
-                    None
-                }
-            });
-            let Some((unit, link, last)) = pending else { return };
-            last.finish(owner);
-            source = StepUnit::Handle(unit);
-            transfer = Transfer::Publish(link);
-        }
+    }
+    fn deliver(&mut self, _: &dyn crate::world::game_hooks::GameWorld, never: Self::Call) -> Option<Self::Output> {
+        match never {}
     }
 }
 

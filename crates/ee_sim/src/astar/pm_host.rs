@@ -144,9 +144,6 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, b
 }
 
 impl TileWorld for PathServices<'_> {
-    fn map_info(&self) -> (u64, i32) {
-        rec::MapSource::Active(0).read(self.owner, |_, m| (m.as_handle(), m.size() as i32)).unwrap_or_default()
-    }
     fn new_view(&mut self, map: u64) -> crate::astar::world_view::EeAStarWorldView {
         crate::astar::world_view::EeAStarWorldView {
             map,
@@ -257,25 +254,21 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
-fn unit_id(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+pub(super) fn bind_unit(
+    world: &mut crate::World,
     h: u64,
     binding: Option<super::request::NodeRequests>,
-) -> u32 {
-    let (id, missing) = UnitStep::for_owner(owner, h, |step| {
-        if let Some(requests) = binding {
-            requests.apply(step.world);
-        }
-        let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
-        let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
-        if binding.is_some() && h != 0 {
-            let mut step = step;
-            step.retain();
-        }
-        (id, missing)
-    });
-    missing.emit();
-    id
+) -> (u32, MissingUnit) {
+    if let Some(requests) = binding {
+        requests.apply(world);
+    }
+    let mut step = UnitStep::for_tick(world, h);
+    let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
+    let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
+    if binding.is_some() && h != 0 {
+        step.retain();
+    }
+    (id, missing)
 }
 
 pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
@@ -356,6 +349,7 @@ type Tile = (i32, i32);
 /// after callbacks that can move the unit or change its waypoint list.
 #[derive(Default, Debug, PartialEq)]
 pub struct PathPosition {
+    pub extent: i32,
     pub tile: Tile,
     pub location: (f32, f32),
     pub count: usize,
@@ -364,18 +358,21 @@ pub struct PathPosition {
 
 impl PathPosition {
     pub(super) fn complete(world: &mut crate::World, unit: u64) -> Self {
+        let extent = world.map().map_or(0, |map| map.size() as i32);
         let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return Self::default() };
         crate::astar::pm_apply::complete_path(row);
-        Self::read(row, None)
+        Self::read(extent, Some(row), None)
     }
 
-    fn read(unit: &crate::world::Unit, points: Option<&mut Vec<EePathPoint>>) -> Self {
+    fn read(extent: i32, unit: Option<&crate::world::Unit>, points: Option<&mut Vec<EePathPoint>>) -> Self {
+        let Some(unit) = unit else { return Self { extent, ..Self::default() } };
         let path = unit.waypoints.as_deref();
         if let Some((out, list)) = points.zip(path) {
             out.extend(list.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }));
         }
         let m = &unit.physical_model.location.m;
         Self {
+            extent,
             tile: (unit.rts.mTileX, unit.rts.mTileY),
             location: (m[0][3], m[1][3]),
             count: path.map_or(0, |p| p.len()),
@@ -530,6 +527,7 @@ impl UnitStart {
 /// installs its points first and resolves the current goal only after reset.
 #[derive(Clone, Copy)]
 pub enum PathDelivery<'a> {
+    Discard,
     Found(&'a [EePathPoint]),
     Failed(&'a [EePathPoint]),
     Detour { points: &'a [EePathPoint], replace: bool },
@@ -539,22 +537,22 @@ pub enum PathDelivery<'a> {
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
+    #[cfg(test)]
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn current_map(&mut self) -> u64;
-    fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
-    fn drop_path(&mut self, unit: u64);
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
+    #[cfg(test)]
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
 }
 impl PathUnits for PathServices<'_> {
+    #[cfg(test)]
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
-        unit_id(self.owner, unit, binding)
+        super::pm::PathManager::default().path_unit_id(self, unit, binding)
     }
     #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64 {
@@ -563,12 +561,6 @@ impl PathUnits for PathServices<'_> {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
-    fn current_map(&mut self) -> u64 {
-        self.map_info().0
-    }
-    fn map_extent(&mut self, map: u64) -> i32 {
-        self.map_size(map)
-    }
     fn recording(&mut self) -> bool {
         self.recording.active()
     }
@@ -576,17 +568,9 @@ impl PathUnits for PathServices<'_> {
         self.recording.commit(tag, bytes);
     }
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
-        rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
-    }
-    fn drop_path(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::waypoints::drop_path(self.owner, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, row| {
+            PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points)
+        })
     }
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>) {
         #[cfg(not(test))]
@@ -596,19 +580,27 @@ impl PathUnits for PathServices<'_> {
             self.owner.update(|world| PathPosition::complete(world, unit));
         }
     }
+    #[cfg(test)]
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
+        super::pm::PathManager::default().begin_unit_path(self, walker, origin)
+    }
+}
+
+impl UnitStart {
+    pub(super) fn admit(
+        world: &mut crate::World,
+        walker: PathWalker,
+        origin: PathOrigin,
+    ) -> Option<(Self, MissingUnit)> {
         let source = match walker {
             PathWalker::Handle(h) => StepUnit::Handle(h),
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
-        let (start, missing) = UnitStep::for_owner(self.owner, source, |step| {
-            if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
-                return None;
-            }
-            UnitStart::prepare(step, origin)
-        })?;
-        missing.emit();
-        Some(start)
+        let step = UnitStep::resolve(world, source);
+        if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
+            return None;
+        }
+        Self::prepare(step, origin)
     }
 }
 struct PathRoute {
@@ -663,7 +655,7 @@ mod tests {
         unit.waypoints = Some(path);
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut points = Vec::new();
-        let pos = PathPosition::read(world.units().get_by_handle(handle).unwrap(), Some(&mut points));
+        let pos = PathPosition::read(0, world.units().get_by_handle(handle), Some(&mut points));
         assert_eq!(points.len(), 1);
         assert_eq!((points[0].x, points[0].y, points[0].z), (3.5, 6., 0.));
         assert_eq!(pos.tile, (1, 4));

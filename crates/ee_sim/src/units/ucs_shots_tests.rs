@@ -38,6 +38,17 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
 }
 
 #[test]
+fn a_projectile_without_an_arc_still_moves_after_resetting_flight_state() {
+    let mut h = Mock::default();
+    let launch = Launch::Projectile { transform: GeTransformation::IDENTITY, arc: None };
+    assert!(!launch.apply(&mut h, 2));
+    assert!(h.shots.events.is_empty());
+    assert!(h.edited(2, UnitEdit::FlightTime(0)));
+    assert!(h.edited(2, UnitEdit::Velocity(0.)));
+    assert_eq!(h.tile_updates, [(2, 4, [0.; 3])]);
+}
+
+#[test]
 fn a_bomb_drops_pitched_down_by_its_tilt() {
     let mut h = Mock::default();
     let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: 0 };

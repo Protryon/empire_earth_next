@@ -960,14 +960,16 @@ impl Projectile {
         shot: u64,
         point: [f32; 3],
     ) -> u64 {
-        use super::step::{StepUnit, UnitStep};
         let mut arming = Arming { projectile: self, source, shot, point, ground: None };
         let mut stage = ArmStage::Launcher;
-        let mut recipient = StepUnit::ComplexOf(shot);
+        let mut recipient = None;
         loop {
-            let (complex, next) =
-                UnitStep::for_owner(owner, recipient, |step| (step.handle, arming.advance(step, stage)));
-            recipient = StepUnit::Handle(complex);
+            // Resolve the launcher's complex link only at entry. Keep the
+            // original recipient across order and final-release callbacks.
+            let (complex, next) = owner.update(|world| {
+                let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
+                (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
+            });
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]
@@ -1302,17 +1304,25 @@ pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
+#[cfg(test)]
 pub trait EscapeHost: PlacementHost {
     fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
 }
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
+#[cfg(test)]
 pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     let Some(point) = h.escape_point(unit) else {
         return;
     };
     h.drop_unit_path(unit);
     let goal = h.new_location_2d(point);
+    start_escape(h, unit, goal);
+}
+
+/// The path and escape goal were prepared together. Assignment and action
+/// changes can invoke other systems and run after releasing the world.
+pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64) {
     h.assign_unit_goal(unit, goal);
     h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
     h.unit_action_changed(unit);
@@ -1387,6 +1397,9 @@ impl super::goal_obj::GoalMutation for TileCentre {
 
 /// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit);
+    #[cfg(test)]
     match h.centre_move(unit) {
         CentreMove::Step(t) => h.update_unit_tile(unit, &t.m),
         CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal),
@@ -1460,12 +1473,6 @@ pub mod game {
                 let chain = mounts.chain(model.weapon_tag, model.frame);
                 Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&world.shared) })
             })
-        }
-    }
-
-    impl EscapeHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
-            crate::units::uu_ffi::computer_escape_point(self.records.owner, unit)
         }
     }
 

@@ -49,7 +49,7 @@ impl Order {
     }
 }
 
-pub(super) struct Progress(pub Order);
+pub(in crate::units) struct Progress(pub Order);
 impl PlayerQuery for Progress {
     type Output = Option<(i32, i32)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {

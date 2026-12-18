@@ -708,8 +708,7 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
     [x, y]
 }
 
-/// Capture the physical frame with the active voice. Camera and model
-/// lookups run after the unit borrow and only on ticks requiring visibility.
+/// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
     camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     models: crate::geom::model_library::ModelReader,
@@ -746,15 +745,43 @@ impl SoundView {
     }
 }
 
-/// The current animation and voice for a scheduled spatial sound refresh.
+/// Off-screen voices only need the slower update. Do not query the camera
+/// on a full refresh tick or when this unit has no work.
+fn refresh_due(id: u32, tick: u32, visible: impl FnOnce() -> bool) -> bool {
+    id % 3 == tick % 3 && (id % 21 == tick % 21 || visible())
+}
+
+fn scheduled_sound(world: &crate::World, unit: u64) -> Option<u64> {
+    let u = world.units().get_by_handle(unit)?;
+    u.complex.mSound?;
+    let audio = super::audio::UnitAudio::read(world, unit);
+    let sample = audio.sample()?;
+    let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
+    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible()) {
+        return None;
+    }
+    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+    let graphic = super::uu_body::linked_graphic(world, u, class);
+    let sounds = world
+        .shared
+        .graphics
+        .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
+        .sounds;
+    sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
+}
+
+fn refresh_voice(world: &mut crate::World, unit: u64, class: u64) -> bool {
+    let Some(sound) = scheduled_sound(world, unit) else { return false };
+    let params = super::uck_dispatch::SpatialSound::read(world, unit, Some(class)).parameters(world, sound);
+    super::step::UnitStep::for_tick(world, unit).adjust_sound(params);
+    true
+}
+
+#[cfg(test)]
 pub struct SoundSchedule {
     pub tick: u32,
     pub id: u32,
     pub audio: crate::units::audio::UnitAudio,
-    #[cfg(not(test))]
-    model: super::host_fwd::UnitModel,
-    #[cfg(not(test))]
-    view: SoundView,
 }
 
 /// Data and operations consumed by unit-class behavior.
@@ -837,12 +864,26 @@ pub trait UcHost {
         panic!("unexpected advance_orbitals for {unit}")
     }
 
-    /// After callbacks, regenerate priest power and sample the command
-    /// alongside any decay timer. Firing and conversion run after release.
+    /// A standalone sound refresh stops before command work. Animal and
+    /// armed ticks can continue directly unless they emit a voice adjustment.
     #[cfg(not(test))]
-    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32;
+    fn finish_tick(&mut self, unit: u64, sound_class: Option<u64>, command: Option<CommandTick>) -> u32;
     #[cfg(test)]
-    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
+    fn finish_tick(&mut self, unit: u64, sound_class: Option<u64>, command: Option<CommandTick>) -> u32 {
+        if let Some(class) = sound_class {
+            if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
+                if refresh_due(id, tick, || self.sound_in_view(unit)) {
+                    let sample = self.playing_sample(&audio);
+                    let sounds = self.model_sounds(unit, None);
+                    if let Some(sound) =
+                        sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
+                    {
+                        self.adjust_sound(UnitSound { class, unit, sound });
+                    }
+                }
+            }
+        }
+        let Some(policy) = command else { return 0 };
         if let CommandTick::Priest { class } = policy {
             self.regenerate_power(class, unit);
         }
@@ -898,8 +939,9 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
+    #[cfg(test)]
     fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
+        panic!("unexpected centre movement for {unit}")
     }
     #[cfg(test)]
     fn initialize_health(&mut self, class: u64, unit: u64) {
@@ -970,14 +1012,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
     }
+    #[cfg(test)]
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
-        #[cfg(not(test))]
-        crate::world::outputs::MediaRequest::effect(EffectRequest {
-            graphic_effect,
-            place: EffectPlace::Transformation(*at),
-        })
-        .submit(self.action_owner());
-        #[cfg(test)]
         panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
     #[cfg(test)]
@@ -1280,27 +1316,9 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
+    #[cfg(test)]
     fn sound_schedule(&self, unit: u64) -> Option<SoundSchedule> {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            let u = target.unit()?;
-            u.complex.mSound?;
-            let audio = crate::units::audio::UnitAudio::read(target.world, unit);
-            audio.sample()?;
-            let tick = target.world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
-            let id = u.rts.mUnitID;
-            if id % 3 != tick % 3 {
-                return None;
-            }
-            Some(SoundSchedule {
-                tick,
-                id,
-                audio,
-                #[cfg(not(test))]
-                model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
-                #[cfg(not(test))]
-                view: SoundView::read(target.world, &u.physical_model),
-            })
-        })
+        panic!("unexpected sound refresh on {unit}")
     }
 
     #[cfg(test)]
@@ -1367,21 +1385,16 @@ pub trait UcHost {
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
         audio.sample().unwrap_or(u32::MAX)
     }
-    fn adjust_sound(&mut self, UnitSound { class, unit, sound }: UnitSound) {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            let params =
-                super::uck_dispatch::SpatialSound::read(step.world, unit, Some(class)).parameters(step.world, sound);
-            step.adjust_sound(params);
-        });
+    #[cfg(test)]
+    fn adjust_sound(&mut self, source: UnitSound) {
+        panic!("unexpected sound adjustment on {}", source.unit)
     }
     #[cfg(test)]
     fn sound_in_view(&mut self, unit: u64) -> bool {
         panic!("unexpected visibility check on {unit}")
     }
+    #[cfg(test)]
     fn drop_unit_path(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        crate::units::waypoints::drop_path(self.action_owner(), unit);
-        #[cfg(test)]
         panic!("unexpected path drop on unit {unit}");
     }
 
@@ -1396,19 +1409,13 @@ pub trait UcHost {
     }
 
     #[cfg(not(test))]
-    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool);
+    fn heal(&mut self, unit: u64, kind: super::uc_anim::Healing);
     #[cfg(test)]
     fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
         assert!(!healed, "unexpected panel check on {unit}");
         self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
 
-    #[cfg(not(test))]
-    fn regeneration_input(
-        &mut self,
-        unit: u64,
-        garrison: bool,
-    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)>;
     #[cfg(test)]
     fn regeneration_input(
         &mut self,
@@ -1419,8 +1426,6 @@ pub trait UcHost {
     }
 
     /// Skip empty slots together, returning one capture before any hit-point update.
-    #[cfg(not(test))]
-    fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)>;
     #[cfg(test)]
     fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
@@ -1475,22 +1480,15 @@ pub trait UnitActionHost: UcHost {
     fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
         panic!("unexpected ripple points for {unit}")
     }
+    #[cfg(test)]
     fn ripple_sample(
         &mut self,
-        class: u64,
+        _class: u64,
         unit: u64,
-        model: &ee_base::math::types::GeTransformation,
-        tag: crate::geom::graphic::Tag,
+        _model: &ee_base::math::types::GeTransformation,
+        _tag: crate::geom::graphic::Tag,
     ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
-        use ee_base::math::um::floor;
-        self.map_records(|world| {
-            let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
-            let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
-            let xy = [floor(location.x) as i32, floor(location.y) as i32];
-            let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
-            let graphic = world.unit_classes().by_handle(class)?.links.mRippleEffect.raw() as u64;
-            Some((location, ground, graphic))
-        })
+        panic!("unexpected ripple sample for {unit}")
     }
     #[cfg(test)]
     fn start_heal_effect(&mut self, unit: u64, goal: u64) {
@@ -1805,9 +1803,8 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.advance_effects(class, unit);
     h.advance_combat_timers(unit);
     let result = crate::units::uc_anim::animate(h, class, unit);
-    refresh_sound(h, class, unit);
     if matches!(
-        h.advance_command(unit, CommandTick::BodyOrResources),
+        h.finish_tick(unit, Some(class), Some(CommandTick::BodyOrResources)),
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
@@ -1817,38 +1814,7 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
 pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(SoundSchedule {
-        tick,
-        id,
-        audio,
-        #[cfg(not(test))]
-        model,
-        #[cfg(not(test))]
-        view,
-    }) = h.sound_schedule(unit)
-    else {
-        return;
-    };
-    if id % 3 != tick % 3 {
-        return;
-    }
-    if id % 21 != tick % 21 {
-        #[cfg(not(test))]
-        let visible = view.visible();
-        #[cfg(test)]
-        let visible = h.sound_in_view(unit);
-        if !visible {
-            return;
-        }
-    }
-    let sample = h.playing_sample(&audio);
-    #[cfg(not(test))]
-    let sounds = model.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
-    #[cfg(test)]
-    let sounds = h.model_sounds(unit, None);
-    if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
-        h.adjust_sound(UnitSound { class, unit, sound });
-    }
+    h.finish_tick(unit, Some(class), None);
 }
 
 /// `CreateDeathUnit(unit)`: the class's death unit spawned on the unit's (or its container's) tile, launched at
@@ -1897,14 +1863,7 @@ pub(crate) mod game {
         /// Only goals with dynamic locations need a callback. Re-resolve
         /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: u64) {
-            let mut point = None;
-            while let Some(goal) =
-                crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.aim_turrets(point))
-            {
-                let mut target = [0.; 3];
-                self.read_goal_location(goal, &mut target);
-                point = Some([target[0], target[1]]);
-            }
+            crate::units::cls_status_host::turn_turrets(self.records.owner, unit);
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
@@ -2101,24 +2060,36 @@ pub(crate) mod game {
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
-        fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
+        fn finish_tick(&mut self, unit: u64, mut sound_class: Option<u64>, command: Option<CommandTick>) -> u32 {
             use crate::units::ucp_people::game::{resources_rotting, rotting_time};
-            self.records.records(|world| {
-                if let CommandTick::Priest { class } = policy {
-                    crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
-                }
-                let command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-                match command {
-                    ACTION_UNIT_ROTTING => {
-                        rotting_time(world, unit);
+            loop {
+                let result = self.records.records(|world| {
+                    // Release before reading the command. The audio observer
+                    // may replace the goal or remove the unit.
+                    if sound_class.take().is_some_and(|class| refresh_voice(world, unit, class)) && command.is_some() {
+                        return None;
                     }
-                    ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
-                        resources_rotting(world, unit)
+                    let Some(policy) = command else { return Some(0) };
+                    if let CommandTick::Priest { class } = policy {
+                        crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
                     }
-                    _ => {}
+                    let command =
+                        crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                    match command {
+                        ACTION_UNIT_ROTTING => {
+                            rotting_time(world, unit);
+                        }
+                        ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
+                            resources_rotting(world, unit)
+                        }
+                        _ => {}
+                    }
+                    Some(command)
+                });
+                if let Some(command) = result {
+                    return command;
                 }
-                command
-            })
+            }
         }
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
@@ -2136,39 +2107,18 @@ pub(crate) mod game {
                 (tile, special)
             })
         }
-        fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
-            self.records.records(|world| {
-                // Recheck selection after the hit point setter. Reset only
-                // sets an atomic flag and never invokes a UI callback.
-                if healed {
-                    if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
-                        panel.reset_panel();
+        fn heal(&mut self, unit: u64, kind: crate::units::uc_anim::Healing) {
+            use crate::units::uc_anim::{HealingPass, HealingPause};
+            let mut pass = HealingPass::new(kind);
+            while let Some(pause) = self.records.records(|world| pass.advance(world, unit)) {
+                match pause {
+                    HealingPause::Work(call) => {
+                        call.invoke_in(self.records.owner, (unit, 0));
                     }
+                    HealingPause::Record(formula) => pass.calculate(unit, formula),
+                    HealingPause::Refresh(panel) => panel.deliver(),
                 }
-                UnitEdit::RegenerationTimer(timer).apply_in(world, unit);
-            });
-        }
-
-        fn regeneration_input(
-            &mut self,
-            unit: u64,
-            garrison: bool,
-        ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
-            self.records.records(|world| {
-                let step = crate::units::step::UnitStep::for_tick(world, unit);
-                if step.world.in_cinematic() {
-                    return None;
-                }
-                let tick_ms = step.world.unit_clock().map(|p| p.mTickTimeMs);
-                let trace = FormulaTrace::for_session(&step.world.shared);
-                let interval = step.world.data.rules.combat.regeneration_interval;
-                let mut input = step.regeneration(garrison, tick_ms)?;
-                input.interval = interval;
-                Some((input, trace))
-            })
-        }
-        fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-            self.records.records(|world| scan.next_in(world, scan.carrier))
+            }
         }
         fn finish_animation(
             &mut self,

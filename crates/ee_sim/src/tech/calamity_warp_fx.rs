@@ -10,7 +10,6 @@ use crate::{
     units::{
         cu_more::EffectHeight,
         rec::{self, UnitKey},
-        step::{StepUnit, UnitStep},
         unit_geom,
     },
     world::{
@@ -70,21 +69,69 @@ impl Target {
             MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } }).submit(owner);
         }
     }
+}
 
-    /// An absent graphic preserves the previous handle. A rejected request
-    /// replaces it with zero. Tinting still happens without a graphic.
-    fn warp_effect(&self, owner: &dyn GameWorld, graphic_effect: u64, departing: bool) -> Option<u32> {
-        UnitStep::for_owner(owner, StepUnit::Retained(self.id), |step| {
-            let key = step.key?;
-            if departing {
-                step.world.units_mut().get_mut(key)?.complex.mIsTinted = true;
+/// Launch samples the current target after the halt. The return flash may
+/// change its height, but keeps the original position and generation.
+enum Visual {
+    Launch { caster: u64, target: u64 },
+    Refresh(Target),
+    Reserve { caster: Option<u64>, target: Target, tint: bool },
+}
+
+enum Effect {
+    Resolve(Option<u64>, Pose),
+    Complete(u32),
+}
+
+impl Visual {
+    fn advance(self, world: &mut crate::World, graphic_effect: u64) -> Option<Effect> {
+        match self {
+            Self::Launch { caster, target } => {
+                rec::unit_in(world, caster)?;
+                let Some((id, unit)) = UnitKey::ComplexOf(target).resolve(world) else {
+                    return Some(Effect::Complete(0));
+                };
+                Some(Effect::Resolve(Some(caster), Pose::read(world, id, unit, None)))
             }
-            if graphic_effect == 0 {
-                return None;
+            Self::Refresh(target) => {
+                let unit = world.units().get(target.id)?;
+                Some(Effect::Resolve(None, Pose::read(world, target.id, unit, Some(target.at))))
             }
-            let place = EffectPlace::Placed { at: self.above() };
-            Some(step.world.create_effect(EffectRequest { graphic_effect, place }).handle.0)
-        })
+            Self::Reserve { caster, target, tint } => {
+                let at = target.above();
+                let place = if let Some(unit) = caster {
+                    EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+                } else {
+                    let unit = world.units_mut().get_mut(target.id)?;
+                    if tint {
+                        unit.complex.mIsTinted = true;
+                    }
+                    EffectPlace::Placed { at }
+                };
+                // An absent graphic preserves the previous handle. A rejected
+                // request replaces it with zero. Tint still applies either way.
+                if graphic_effect == 0 {
+                    return None;
+                }
+                Some(Effect::Complete(world.create_effect(EffectRequest { graphic_effect, place }).handle.0))
+            }
+        }
+    }
+
+    fn run(mut self, owner: &dyn GameWorld, graphic_effect: u64) -> Option<u32> {
+        loop {
+            match owner.update(|world| self.advance(world, graphic_effect))? {
+                Effect::Resolve(caster, pose) => {
+                    let target = pose.resolve();
+                    if caster.is_some() && target.capture {
+                        OrderObservation::StartPoint(target.above()).emit(owner);
+                    }
+                    self = Self::Reserve { caster, target, tint: false };
+                }
+                Effect::Complete(handle) => return Some(handle),
+            }
+        }
     }
 }
 
@@ -92,24 +139,10 @@ impl Target {
 /// target after the halt replaces it with the empty handle.
 pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
     let graphic_effect = class.effects[0];
-    let unit = links.mCasterUnit as u64;
     if graphic_effect == 0 {
         return None;
     }
-    let pose = rec::with_world_unit_in(owner, unit, |world, _, _| {
-        let (id, target) = UnitKey::ComplexOf(links.mTargetUnit as u64).resolve(world)?;
-        Some(Pose::read(world, id, target, None))
-    })?;
-    let Some(target) = pose.map(Pose::resolve) else { return Some(0) };
-    let at = target.above();
-    if target.capture {
-        OrderObservation::StartPoint(at).emit(owner);
-    }
-    let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
-    let handle = UnitStep::for_owner(owner, unit, |step| {
-        step.world.create_effect(EffectRequest { graphic_effect, place }).handle.0
-    });
-    Some(handle)
+    Visual::Launch { caster: links.mCasterUnit as u64, target: links.mTargetUnit as u64 }.run(owner, graphic_effect)
 }
 
 pub(super) enum Status {
@@ -134,7 +167,7 @@ pub(super) fn tint(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> 
     if target.capture {
         OrderObservation::WarpTint.emit(owner);
     }
-    target.warp_effect(owner, class.effects[1], true)
+    Visual::Reserve { caster: None, target, tint: true }.run(owner, class.effects[1])
 }
 
 pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &ClassSnapshot) -> Option<Pose> {
@@ -151,13 +184,13 @@ pub(super) fn away(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) {
 
 pub(super) fn arrival(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> Option<u32> {
     let target = pose.resolve();
-    if class.effects[3] == 0 {
-        return target.warp_effect(owner, class.effects[2], false);
-    }
-    target.flash(owner, class.effects[3]);
-    let current =
-        rec::with_world_unit_in(owner, target.id, |world, id, unit| Pose::read(world, id, unit, Some(target.at)))?;
-    current.resolve().warp_effect(owner, class.effects[2], false)
+    let visual = if class.effects[3] == 0 {
+        Visual::Reserve { caster: None, target, tint: false }
+    } else {
+        target.flash(owner, class.effects[3]);
+        Visual::Refresh(target)
+    };
+    visual.run(owner, class.effects[2])
 }
 
 pub(super) fn blink(world: &mut crate::World, id: UnitId) {

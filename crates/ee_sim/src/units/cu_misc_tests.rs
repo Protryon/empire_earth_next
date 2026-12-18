@@ -659,3 +659,27 @@ fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
         }
     }
 }
+
+#[test]
+fn claim_refresh_waits_for_airport_queues_and_preserves_classless_units() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut airport = UnitClass::new();
+    airport.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    airport.fields.mAirTrafficType = 1;
+    world.unit_classes_mut().insert(class, airport);
+    let goal = world.goals_mut().alloc(2, false, 0);
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mGoalState = Some(goal);
+    let (key, _) = world.units_mut().insert(piece, false);
+    assert!(!UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(goal));
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+    assert!(UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(goal));
+    world.unit_classes_mut().get_mut(class).unwrap().fields.mAirTrafficType = 0;
+    assert!(!UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert!(world.units().get(key).unwrap().complex.mGoalState.is_none());
+}

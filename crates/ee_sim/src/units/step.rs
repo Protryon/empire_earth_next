@@ -232,25 +232,20 @@ impl<'w> UnitStep<'w> {
         Self { world, handle, key, id, capture }
     }
 
-    pub(crate) fn for_owner<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: impl Into<StepUnit>,
-        apply: impl FnOnce(UnitStep<'_>) -> R,
-    ) -> R {
-        owner.update(|world| {
-            let handle = match unit.into() {
-                StepUnit::Retained(key) => return apply(UnitStep::retained(world, key)),
-                StepUnit::Handle(handle) => handle,
-                StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
-                StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
-                StepUnit::SavedComplex(id) => {
-                    use super::unit_queries::{SavedComplex, UnitAddress};
-                    SavedComplex(id).handle(world)
-                }
-                StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
-            };
-            apply(UnitStep::for_tick(world, handle))
-        })
+    /// Resolve a live, saved or retained identity in the caller's current edit.
+    pub(crate) fn resolve(world: &'w mut crate::World, unit: impl Into<StepUnit>) -> Self {
+        let handle = match unit.into() {
+            StepUnit::Retained(key) => return Self::retained(world, key),
+            StepUnit::Handle(handle) => handle,
+            StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
+            StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
+            StepUnit::SavedComplex(id) => {
+                use super::unit_queries::{SavedComplex, UnitAddress};
+                SavedComplex(id).handle(world)
+            }
+            StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+        };
+        Self::for_tick(world, handle)
     }
 
     #[cfg(test)]
@@ -726,21 +721,26 @@ mod tests {
         seat.buckets[slot].first = handle as usize;
         seat.buckets[slot].count = 1;
         world.set_player(player, seat);
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let walker = || StepUnit::Saved(saved);
-        UnitStep::for_owner(&owner, walker(), |step| {
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
             assert!(step.key.is_none());
             step.world.set_standalone_rate(16, 1.);
-        });
-        UnitStep::for_owner(&owner, walker(), |step| {
+        }
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
             assert!(step.key.is_none());
             step.world.install_map(Box::new(crate::world::Map::new(1.)));
-        });
-        UnitStep::for_owner(&owner, walker(), |step| {
+        }
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
             assert_eq!(step.key, Some(key));
             step.world.player_mut(player).unwrap().buckets[slot].count = 0;
-        });
-        UnitStep::for_owner(&owner, walker(), |step| assert!(step.key.is_none()));
+        }
+        assert!(UnitStep::resolve(&mut world, walker()).key.is_none());
     }
 
     #[test]
@@ -749,14 +749,15 @@ mod tests {
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         world.unit_ids.register(10, handle as usize);
         let holders = world.units().holders(key);
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        UnitStep::for_owner(&owner, StepUnit::Saved(10), |mut step| {
+        {
+            let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));
+
             assert_eq!(step.handle, 0);
             assert_eq!(step.retain(), None);
             assert_eq!(step.world.units().holders(key), holders);
-        });
-        UnitStep::for_owner(&owner, StepUnit::SavedComplex(10), |step| assert_eq!(step.handle, 0));
-        UnitStep::for_owner(&owner, StepUnit::Live(10), |step| assert_eq!(step.key, Some(key)));
+        }
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::SavedComplex(10)).handle, 0);
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::Live(10)).key, Some(key));
     }
 
     #[test]
@@ -766,80 +767,72 @@ mod tests {
         let mut site = Box::new(crate::world::Unit::new(false));
         site.unit.mComplexUnit = Some(key);
         let (_, mine) = world.units_mut().insert(site, false);
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        UnitStep::for_owner(&owner, StepUnit::ComplexOf(mine), |step| {
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine));
+
             assert_eq!((step.key, step.handle), (Some(key), handle));
             step.world.units_mut().remove(key).unwrap();
-        });
-        UnitStep::for_owner(&owner, StepUnit::ComplexOf(mine), |step| assert_eq!(step.handle, 0));
+        }
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine)).handle, 0);
     }
 
     #[test]
     fn a_retained_generation_never_rebinds_to_a_reused_slot() {
-        let owner = crate::world::game_hooks::TestOwner::default();
-        let world: &dyn crate::world::game_hooks::GameWorld = &owner;
-        let key = world.update(|w| {
-            let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mUnitID = 71;
-            w.units_mut().insert(unit, false).0
-        });
-        UnitStep::for_owner(world, StepUnit::Retained(key), |step| {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 71;
+        let key = world.units_mut().insert(unit, false).0;
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
+
             assert_eq!((step.key, step.id), (Some(key), 71));
             step.world.units_mut().remove(key).unwrap();
             step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        });
-        UnitStep::for_owner(world, StepUnit::Retained(key), |step| {
+        }
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
+
             assert_eq!((step.key, step.handle, step.id), (None, 0, 0));
-        });
+        }
     }
 
     #[test]
-    fn unit_step_for_owner_isolates_two_worlds_with_identical_unit_slots() {
-        use crate::world::game_hooks::{GameWorld, WorldAccess};
-        use std::panic::Location;
-        use std::sync::Mutex;
-
-        struct LocalOwner(Mutex<WorldAccess>);
-        impl GameWorld for LocalOwner {
-            fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-                self.0.try_lock().expect("non-reentrant read").read(caller, f);
-            }
-            fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-                self.0.try_lock().expect("non-reentrant write").write(caller, f);
-            }
-        }
-
-        let make_owner = |unit_id: u32, initial_power: i32| {
+    fn borrowed_unit_step_isolates_two_worlds_with_identical_unit_slots() {
+        let make_world = |unit_id: u32, initial_power: i32| {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.rts.mUnitID = unit_id;
             u.complex.mPower = initial_power;
             let (uid, handle) = world.units_mut().insert(u, true);
-            (LocalOwner(Mutex::new(WorldAccess::new(world))), uid, handle)
+            (world, uid, handle)
         };
 
         let global_units_before = crate::world::game_hooks::with_world(|w| w.units().len());
-        let (owner_a, uid_a, handle_a) = make_owner(0x1001, 10);
-        let (owner_b, uid_b, handle_b) = make_owner(0x2002, 20);
+        let (mut world_a, uid_a, handle_a) = make_world(0x1001, 10);
+        let (mut world_b, uid_b, handle_b) = make_world(0x2002, 20);
         assert_eq!(uid_a, uid_b);
 
-        let seen_a = UnitStep::for_owner(&owner_a, handle_a, |step| {
+        let seen_a = {
+            let step = UnitStep::resolve(&mut world_a, handle_a);
+
             assert_eq!(step.key, Some(uid_a));
             assert_eq!(step.id, 0x1001);
             step.world.units_mut().get_mut(uid_a).unwrap().complex.mPower = 111;
             step.id
-        });
-        let seen_b = UnitStep::for_owner(&owner_b, handle_b, |step| {
+        };
+        let seen_b = {
+            let step = UnitStep::resolve(&mut world_b, handle_b);
+
             assert_eq!(step.key, Some(uid_b));
             assert_eq!(step.id, 0x2002);
             step.world.units_mut().get_mut(uid_b).unwrap().complex.mPower = 222;
             step.id
-        });
+        };
         assert_eq!((seen_a, seen_b), (0x1001, 0x2002));
 
-        let power_a = (&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mPower);
-        let power_b = (&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mPower);
+        let power_a = world_a.units().get(uid_a).unwrap().complex.mPower;
+        let power_b = world_b.units().get(uid_b).unwrap().complex.mPower;
         assert_eq!(power_a, 111);
         assert_eq!(power_b, 222);
 

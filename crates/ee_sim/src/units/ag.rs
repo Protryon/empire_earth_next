@@ -324,6 +324,18 @@ pub struct FormationPlace {
 }
 
 impl FormationPlace {
+    pub(super) fn location(&self, slot: Slot) -> Option<NewLocation> {
+        let f = self.fields?;
+        Some(NewLocation {
+            point: slot.position,
+            b1c: f.b1c,
+            forced: f.forced,
+            face: f.should_face,
+            yaw: slot.heading,
+            auto_waypoint: false,
+            group_state: 1,
+        })
+    }
     pub(super) fn read(records: &impl AgRecords, unit: u64, group: &EeUnitsAgGroup, index: u32) -> Self {
         let member = records.unit(unit);
         let fields = (group.goal_kind == GOAL_LOCATION).then(|| records.location_fields(group.goal));
@@ -382,9 +394,7 @@ pub trait AgHost {
     fn clear_gathered(&mut self, u: u64);
     /// `mIsSpecialAttack = v`
     fn set_special_attack(&mut self, u: u64, v: bool);
-    fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, place: (u32, i32)) -> FormationPlace;
-    /// `gContinentManager.CanGetTo(u, x, y)`
-    fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool;
+    fn place_member(&mut self, slot: Slot, group: &EeUnitsAgGroup, place: (u32, i32)) -> (FormationPlace, Option<u64>);
     /// `EECanConvert(u, target, flag)`
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool;
     /// `EEIsSeenBy(target, player, true)`
@@ -939,7 +949,7 @@ enum GroupTask {
 
 enum MemberOrder {
     DropOff { storage: u64, order: DropOff },
-    Gather { resource: u64, tile: (i32, i32), current_goal: u64 },
+    Gather { resource: u64, tile: (i32, i32), current_goal: u64, reachable: Option<bool> },
     GatherOrder { clear: bool, behind: bool },
     Ground { behind: bool },
     Attack { behind: bool, plan: AttackPlan },
@@ -1046,7 +1056,12 @@ impl Orders {
                 }
                 GroupTask::Gather(resource) => {
                     let t = r.unit(resource);
-                    MemberOrder::Gather { resource, tile: (t.tile_x, t.tile_y), current_goal: s.goal_state }
+                    MemberOrder::Gather {
+                        resource,
+                        tile: (t.tile_x, t.tile_y),
+                        current_goal: s.goal_state,
+                        reachable: None,
+                    }
                 }
                 GroupTask::AttackLocation if s.can_attack_ground == 0 => continue,
                 GroupTask::AttackLocation if held => MemberOrder::HeldGoal { behind },
@@ -1103,9 +1118,35 @@ impl Plan {
         Self { group, orders: None, resume: None, pending: None, location: None }
     }
 
+    /// A previous assignment may still owe an output callback. Keep its
+    /// selected member and tile stable until reachability can be tested.
+    /// A standalone runner can retain outputs through the entire tick.
+    /// Crossing the edit boundary once is sufficient even if they remain.
+    pub(super) fn prepare<R: AgRecords>(
+        &mut self,
+        records: &mut R,
+        outputs_pending: bool,
+        check: impl FnOnce(&mut R, u64, (i32, i32)) -> bool,
+    ) -> Option<(u64, bool)> {
+        let resuming = self.pending.is_some();
+        let location = self.advance(records);
+        if resuming || !outputs_pending {
+            self.check_target(|unit, tile| check(records, unit, tile));
+        }
+        location
+    }
+
+    fn check_target(&mut self, check: impl FnOnce(u64, (i32, i32)) -> bool) {
+        if let Some((unit, MemberOrder::Gather { tile, reachable, .. })) = &mut self.pending {
+            *reachable = Some(check(*unit, *tile));
+        }
+    }
     /// Prepare the next command or request a formation goal location. The
     /// caller publishes the unload flag before resolving the location.
-    pub(super) fn advance(&mut self, r: &impl AgRecords) -> Option<(u64, bool)> {
+    fn advance(&mut self, r: &impl AgRecords) -> Option<(u64, bool)> {
+        if matches!(self.pending, Some((_, MemberOrder::Gather { reachable: None, .. }))) {
+            return None;
+        }
         let orders = self.orders.get_or_insert_with(|| Orders::begin(r, self.group));
         if let GroupTask::Formation { unload } = orders.task {
             if unload {
@@ -1157,8 +1198,13 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan) {
                     h.act(u, ACTION_PREPARE_TO_MOVE);
                 }
             },
-            MemberOrder::Gather { resource, tile: (x, y), current_goal } => {
-                if h.can_get_to(u, x, y) {
+            MemberOrder::Gather { resource, tile: (x, y), current_goal, reachable } => {
+                let Some(reachable) = reachable else {
+                    cursor.pending = Some((u, order));
+                    h.advance_plan(&mut cursor);
+                    continue;
+                };
+                if reachable {
                     cursor.resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal });
                 } else {
                     let point = [x as f32, y as f32, 0.0];
@@ -1545,23 +1591,14 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         }
         let index = i as u32;
         let rank = (index as f32 / slot_count * 4.0) as i32;
-        let FormationPlace { member: s, fields, unload, .. } = h.place_member(u, gs, (index, rank));
+        let (FormationPlace { member: s, unload, .. }, location) = h.place_member(*slot, gs, (index, rank));
         if s.goal_state == 0 {
             free += 1;
         }
         let at_slot = NewLocation::plain(slot.position, false);
         match kind {
             GOAL_LOCATION => {
-                let f = fields.expect("location goal fields");
-                goal = h.new_location(NewLocation {
-                    point: slot.position,
-                    b1c: f.b1c,
-                    forced: f.forced,
-                    face: f.should_face,
-                    yaw: slot.heading,
-                    auto_waypoint: false,
-                    group_state: 1,
-                });
+                goal = location.expect("location goal");
             }
             GOAL_UNLOAD_TRANSPORT => {
                 if unload {

@@ -57,6 +57,50 @@ impl UnitStep<'_> {
         self.drop_path();
     }
 }
+/// A notice emitted before the idle transition may change the active class.
+/// Continue from the first uncommitted decision after delivery.
+enum IdleTail {
+    Path(Option<u32>),
+    Water,
+    Goal,
+    Computer,
+}
+
+impl IdleTail {
+    fn prepare(
+        &mut self,
+        step: &mut UnitStep<'_>,
+        original_id: u32,
+        class: u64,
+        mut note: impl FnMut(ActionNote),
+    ) -> bool {
+        if let Self::Path(hold) = *self {
+            step.finish_path(hold);
+            *self = Self::Water;
+            if step.world.has_outputs() {
+                return false;
+            }
+        }
+        if let Self::Water = self {
+            *self = Self::Goal;
+            let actor = crate::units::unit_queries::UnitQueries { unit: step.handle, class }.resolve(step.world);
+            let input = super::ActionInput::new(actor, original_id, step.handle);
+            if input.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
+                note(ActionNote::UpdateWaterState);
+                step.update_water_state(false);
+                if step.world.has_outputs() {
+                    return false;
+                }
+            }
+        }
+        if let Self::Goal = self {
+            note(ActionNote::UnitGoalDone);
+            *self = Self::Computer;
+        }
+        true
+    }
+}
+
 impl ActionReads<'_> {
     pub(super) fn note(&mut self, tag: ActionNote, a: i64, b: i64) {
         #[cfg(test)]
@@ -82,13 +126,7 @@ impl ActionReads<'_> {
     pub(super) fn find_safe_location(&mut self) {
         self.note(ActionNote::FindSafeLocation, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            crate::units::uc_create::find_safe_location(
-                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                unit,
-            );
-        }
+        crate::units::cls_move_host::RoutePlan::Escape.apply(self.owner, self.host.unit);
     }
     pub(super) fn release_unit(&mut self) {
         self.note(ActionNote::ReleaseUnit, 0, 0);
@@ -164,13 +202,31 @@ impl ActionReads<'_> {
             crate::units::cls_carrier_host::ee_units_cr_circle_side(self.owner, unit);
         }
     }
-    pub(super) fn unit_goal_done(&mut self) {
-        self.note(ActionNote::UnitGoalDone, 0, 0);
+    pub(super) fn finish_idle(&mut self, hold: Option<u32>) {
+        #[cfg(test)]
+        {
+            self.drop_path_after(hold);
+            if self.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
+                self.note(ActionNote::UpdateWaterState, 0, 0);
+            }
+            self.note(ActionNote::UnitGoalDone, 0, 0);
+        }
         #[cfg(not(test))]
         {
+            use std::ops::ControlFlow::{Break, Continue};
+            let actor = self.host;
+            let mut phase = IdleTail::Path(hold);
             let mut computer = None;
-            while let Some(callback) = self.host.step(|step| step.advance_goal(&mut computer)) {
-                callback.run(self.owner, self.host.unit, computer.as_mut());
+            loop {
+                let callback = actor.step(|mut step| {
+                    if !phase.prepare(&mut step, self.original_id, actor.class, |tag| self.note(tag, 0, 0)) {
+                        return Continue(());
+                    }
+                    Break(step.advance_goal(&mut computer))
+                });
+                let Break(callback) = callback else { continue };
+                let Some(callback) = callback else { break };
+                callback.run(self.owner, actor.unit, computer.as_mut());
                 if computer.is_none() {
                     break;
                 }
@@ -413,11 +469,6 @@ impl ActionReads<'_> {
             );
         }
     }
-    pub(super) fn update_water_state(&mut self) {
-        self.note(ActionNote::UpdateWaterState, 0, 0);
-        #[cfg(not(test))]
-        self.host.step(|mut step| step.update_water_state(false));
-    }
     pub(super) fn flee_after_calamity(&mut self) {
         self.note(ActionNote::FleeAfterCalamity, 0, 0);
         #[cfg(not(test))]
@@ -501,4 +552,27 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     expected.action_end();
     world.shared.recording.unit_notes().action_end();
     assert_eq!(world.shared.recording.unit_notes().commit(99), expected.commit(99));
+}
+
+#[test]
+fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
+    use crate::units::store::EeUnitRecord;
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let record = EeUnitRecord { id: 7, object: handle, domains: 2, ..Default::default() };
+    world.unit_store.insert(record);
+    world.announce_result(false, vec![]);
+    let mut phase = IdleTail::Path(Some(41));
+    let mut notes = Vec::new();
+    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+    assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
+    assert!(notes.is_empty());
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+    world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
+    world.unit_store.insert(EeUnitRecord { domains: 4, ..record });
+    for _ in 0..2 {
+        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+    }
+    assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
+    assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);
 }

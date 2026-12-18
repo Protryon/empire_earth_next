@@ -118,10 +118,12 @@ impl SightHost for OwnedGame<'_> {
     }
     fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
         let current = self.current_player();
-        let Some(player) = building.records_for(current).and_then(|p| super::player::refs_of(self.owner, p)) else {
+        let Some(player) = building.records_for(current).filter(|&p| p != 0) else {
             return building.next_remote();
         };
-        player.read(NextSharer { building, current })
+        // A footprint callback may update the remaining alliances.
+        use super::player::PlayerQuery;
+        self.owner.inspect(|world| NextSharer { building, current }.read(world, player))
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's

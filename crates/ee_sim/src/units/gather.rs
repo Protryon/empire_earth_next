@@ -371,7 +371,7 @@ pub trait GatherHost: BuildHost {
     /// `Work`: one gathering tick
     fn gather_work(&mut self, unit: u64, resource: u64);
     /// `SearchNavalResource`'s world part: 0 idle, 1 another fish (the result), 2 nothing, 3 waits facing it
-    fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64);
+    fn naval_search(&mut self, unit: u64, goal: u64) -> (i64, u64);
     /// the unit's active goal's `SetPathAttempts(0)`
     fn reset_active_path(&mut self, unit: u64, finished: Option<u64>);
 }
@@ -557,13 +557,48 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
 
 /// `FindGatherSpot`: a waiting area by the resource (true when found).
 pub fn find_gather_spot(goal: u64, unit: u64, host: &mut dyn GatherHost) -> bool {
-    let r = state(host, goal).resource.object();
+    let resource = state(host, goal).resource.object();
+    find_spot_at(goal, unit, resource, host)
+}
+
+fn find_spot_at(goal: u64, unit: u64, r: u64, host: &mut dyn GatherHost) -> bool {
     match host.gather_spot(unit, r) {
         Some(p) => {
             Edit::WaitingArea(p).apply_for(host, goal);
             true
         }
         None => false,
+    }
+}
+
+/// Stop and take the next goal decision together. The following search
+/// can change the resource, so do not reuse this handle after that call.
+enum Stop {
+    ReadResource,
+    Resume,
+}
+
+impl super::goal_obj::GoalMutation for (Stop, u64, u64) {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        let (transition, goal, unit) = self;
+        super::uc_body::UnitEdit::PhysicsAction(0).apply_in(world, unit);
+        match transition {
+            Stop::ReadResource => state_in(world, goal).resource.object(),
+            Stop::Resume => {
+                Edit::Resume.apply_in(world.goals_mut(), goal);
+                0
+            }
+        }
+    }
+}
+
+impl Stop {
+    fn apply(self, goal: u64, unit: u64, host: &mut dyn GatherHost) -> u64 {
+        use super::goal_obj::GoalMutation;
+        #[cfg(test)]
+        host.set_physics_action(unit, 0);
+        (self, goal, unit).commit_for(host.world_owner())
     }
 }
 
@@ -582,8 +617,8 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost) {
         }
         return;
     }
-    host.set_physics_action(unit, 0);
-    if !find_gather_spot(goal, unit, host) {
+    let resource = Stop::ReadResource.apply(goal, unit, host);
+    if !find_spot_at(goal, unit, resource, host) {
         host.start_action(unit, ACTION_IDLE);
         return;
     }
@@ -670,8 +705,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
         ACTION_MOVE_TO_WAITING_AREA => arrive(goal, unit, host),
         ACTION_MOVE_TO_STORAGE => {
             // BuildFarms
-            host.set_physics_action(unit, 0);
-            let r = state(host, goal).resource.object();
+            let r = Stop::ReadResource.apply(goal, unit, host);
             if r == 0 || host.build_unit(r).unit_type != UNIT_TYPE_FARM {
                 host.build_farms(unit, goal);
             }
@@ -684,8 +718,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
             if found != 0 {
                 set_resource(goal, found, host);
             }
-            host.set_physics_action(unit, 0);
-            Edit::Resume.apply_for(host, goal);
+            Stop::Resume.apply(goal, unit, host);
         }
         ACTION_FIND_FARM => {
             let r = state(host, goal).resource.object();
@@ -693,8 +726,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
         }
         ACTION_WAIT_FOR_OPEN_POSITION => {
             // SearchNavalResource
-            let r = state(host, goal).resource.object();
-            let (code, found) = host.naval_search(unit, r);
+            let (code, found) = host.naval_search(unit, goal);
             match code {
                 0 => host.start_action(unit, ACTION_IDLE),
                 1 => {
@@ -1173,6 +1205,45 @@ mod tests {
     const S2: u64 = 0x500;
 
     #[test]
+    fn stopping_reads_the_current_resource_and_resuming_preserves_its_replacement() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let gather = Gather { resource: Held::Object(R), waiting: true, ..Gather::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 6;
+        assert_eq!((Stop::ReadResource, goal, unit).prepare_in(&mut world), R);
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        assert_eq!(state_in(&world, goal), gather);
+        let replacement = Gather { resource: Held::Object(R2), ..gather };
+        world.goals_mut().set_kind_state(goal, GoalKind::Gather(replacement));
+        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 4;
+        (Stop::Resume, goal, unit).prepare_in(&mut world);
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        assert_eq!(state_in(&world, goal), Gather { waiting: false, gathering: true, ..replacement });
+    }
+
+    #[test]
+    fn path_activation_uses_the_last_waypoint_on_the_worker() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let gather = Gather { waiting: true, waiting_area: [3., 4., 2.], ..Gather::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.waypoints = Some(Box::<crate::units::waypoints::EeUnitsWaypoints>::default());
+        let (key, unit) = world.units_mut().insert(worker, true);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        for (point, reached) in [([3., 4., 0.], true), ([3., 6., 0.], false)] {
+            session.0.lock().unwrap().units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap().add(point, [0.; 3]);
+            host.path_taken(goal, unit);
+            assert_eq!(session.0.lock().unwrap().goals().get_raw(goal).unwrap().is_active, reached);
+        }
+    }
+
+    #[test]
     fn reservation_updates_the_original_gather_goal_even_if_the_unit_has_left_its_group() {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
@@ -1407,7 +1478,7 @@ mod tests {
         fn gather_work(&mut self, u: u64, r: u64) {
             self.log.push(format!("work {u:x} {r:x}"));
         }
-        fn naval_search(&mut self, _u: u64, _r: u64) -> (i64, u64) {
+        fn naval_search(&mut self, _u: u64, _goal: u64) -> (i64, u64) {
             (knob(self, "naval"), R2)
         }
         fn reset_active_path(&mut self, u: u64, finished: Option<u64>) {

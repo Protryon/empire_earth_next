@@ -394,6 +394,7 @@ pub enum Append {
 pub enum MemberSource {
     Unit(u64),
     Fill(u64),
+    JoinAfterRelease(u64),
     Selected { source: G, index: usize },
     Restore(u32),
     Copy { source: G, index: usize },
@@ -410,7 +411,7 @@ pub enum CopyEnd {
 
 pub enum MemberBatch {
     One(MemberSource),
-    Copy { source: G, count: usize, end: CopyEnd },
+    Copy { source: G, end: CopyEnd },
     Restore,
     Fill { selection: G, indices: Vec<u32> },
 }
@@ -418,13 +419,19 @@ pub enum MemberBatch {
 impl MemberBatch {
     /// Freeze only the count or saved IDs. Never cache membership or
     /// eligibility across a button post, a selection notice or a departure.
-    pub(super) fn begin(&self, world: &mut World, group: G) -> impl ExactSizeIterator<Item = MemberSource> + '_ {
+    pub(super) fn begin(
+        &self,
+        world: &mut World,
+        group: G,
+        copy_count: Option<usize>,
+    ) -> impl ExactSizeIterator<Item = MemberSource> + '_ {
         let mut ids = Vec::new();
         let count = match self {
             Self::One(_) => 1,
-            Self::Copy { source, count, .. } => {
-                GroupSetup::Copy { group: raw_of(group), other: raw_of(*source), count: *count }.apply_in(world);
-                *count
+            Self::Copy { source, .. } => {
+                let count = copy_count.expect("source count before target clear");
+                GroupSetup::Copy { group: raw_of(group), other: raw_of(*source), count }.apply_in(world);
+                count
             }
             Self::Restore => {
                 ids = std::mem::take(&mut live_group(world, group).units);
@@ -489,8 +496,7 @@ impl AddedMember {
                 if old != 0 {
                     dereference(h, old as G);
                 }
-                h.change_membership(unit, Membership::Join(raw_of(g)));
-                add(h, g, unit);
+                h.add_members(GroupSource::Known(g), MemberBatch::One(MemberSource::JoinAfterRelease(unit)));
             }
         }
     }
@@ -506,6 +512,10 @@ pub(super) struct Addition {
 
 impl MemberSource {
     pub(crate) fn publish_in(self, world: &mut World, g: G) -> AddedMember {
+        if let Self::JoinAfterRelease(unit) = self {
+            // Fill assigns the link even if the release made Add ineligible.
+            super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Join(raw_of(g)));
+        }
         match self.prepare(world, world, g) {
             Ok(add) => add.publish(world, g),
             Err(after) => after,
@@ -515,7 +525,7 @@ impl MemberSource {
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Result<Addition, AddedMember> {
         use AddedMember::Done;
         let unit = match self {
-            Self::Unit(u) | Self::Fill(u) => u,
+            Self::Unit(u) | Self::Fill(u) | Self::JoinAfterRelease(u) => u,
             Self::Copy { source, index } | Self::Selected { source, index } => unit_at(world, source, index),
             Self::Restore(id) => {
                 let unit = records.member_by_id(id);
@@ -625,9 +635,9 @@ impl super::step::UnitStep<'_> {
 }
 
 /// Host operations used by the group bodies.
-pub trait GroupHost {
+pub trait GroupHost: super::group_host::GroupWorld {
     type Records: GroupRecords;
-    fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
+    fn records<'a>(&'a self, world: &'a World) -> &'a Self::Records;
     fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
     /// Drop each active link before releasing the member list. Only the
     /// final reference to a group can invoke its destructor.
@@ -636,59 +646,66 @@ pub trait GroupHost {
         Self: Sized,
     {
         let mut indices = 0..count;
+        let mut released = None;
         loop {
-            match self.update_world(|world| unlink_active_in(world, group, &mut indices)) {
+            match self.update_world(|world| {
+                if let Some(unit) = released.take() {
+                    super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
+                }
+                unlink_active_in(world, group, &mut indices)
+            }) {
                 Ok(next) => return next,
                 Err((unit, clear)) => {
                     destroy(self, clear);
-                    self.change_membership(unit, Membership::Clear);
+                    released = Some(unit);
                 }
             }
         }
     }
-    fn plan_removal(&mut self, group: G, source: RemovalSource<'_>) -> Option<(usize, Removal)> {
-        self.update_world(|world| {
-            let plan = source.prepare(world, world, group)?;
-            if let Some(unit) = plan.1.hold() {
-                super::step::UnitStep::for_tick(world, unit).retain();
-            }
-            Some(plan)
-        })
-    }
-    /// The released unit may have run callbacks. Count the remaining
-    /// members and resolve the current active link in the same edit.
-    fn finish_removal(&self, removal: RemoveMember) -> u64 {
-        self.update_world(|world| {
-            if removal.erase(world) {
-                let flags = removal.remaining_flags(world, world);
-                removal.publish_flags(world, flags);
-            }
-            removal.previous(world)
-        })
-    }
+    /// Return the removed slot so a filter can resume on the live list.
+    fn remove_member(&mut self, group: G, source: RemovalSource<'_>) -> Option<usize>;
     fn add_members(&mut self, target: GroupSource, batch: MemberBatch)
     where
         Self: Sized,
     {
+        let mut setup = None;
         let mut pending = None;
         loop {
-            let (group, after, done) = self.update_world(|world| {
-                let (group, members) = pending.get_or_insert_with(|| {
+            let step = self.update_world(|world| {
+                if setup.is_none() {
                     let group = self.resolve_group(world, target);
-                    (group, batch.begin(world, group))
-                });
-                let pause = members.find_map(|source| match source.publish_in(world, *group) {
+                    if let MemberBatch::Copy { source, .. } = batch {
+                        // A release can change the source. Freeze only its length.
+                        setup = Some((group, Some(len(world, source))));
+                        let clear = ClearGroup::begin(world, group);
+                        if clear.needs_callback() || world.has_outputs() {
+                            return Err(clear);
+                        }
+                    } else {
+                        setup = Some((group, None));
+                    }
+                }
+                let (group, count) = setup.expect("resolved group");
+                let members = pending.get_or_insert_with(|| batch.begin(world, group, count));
+                let pause = members.find_map(|source| match source.publish_in(world, group) {
                     AddedMember::Done => None,
                     after => Some(after),
                 });
                 if let Some(after) = pause {
-                    return (*group, after, members.len() == 0 && !batch.needs_finish());
+                    return Ok((group, after, members.len() == 0 && !batch.needs_finish()));
                 }
                 if matches!(batch, MemberBatch::Restore) {
-                    let _ = SelectionRefresh::Restore.apply_in(world, *group);
+                    let _ = SelectionRefresh::Restore.apply_in(world, group);
                 }
-                (*group, batch.finish_copy(world, *group), true)
+                Ok((group, batch.finish_copy(world, group), true))
             });
+            let (group, after, done) = match step {
+                Ok(step) => step,
+                Err(clear) => {
+                    clear.finish(self);
+                    continue;
+                }
+            };
             after.finish(self, group);
             if done {
                 break;
@@ -718,11 +735,6 @@ pub trait GroupHost {
     fn transfer_selection(&mut self, source: SelectionSource) -> u64;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// On removal, recalculate speeds and detach the member from its pending path.
-    /// Return any emptied path for cancellation outside the world borrow.
-    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
-        self.update_world(|world| super::step::UnitStep::for_tick(world, unit).change_membership(change))
-    }
     /// Install the reply or prepare its immediate delivery after the
     /// manager returns its queue and releases its recording references.
     fn request_cluster(
@@ -1250,10 +1262,10 @@ pub(super) fn clear_saved_button(h: &mut impl GroupHost, player: u64, index: i32
 }
 
 pub struct RemoveMember {
-    group: G,
-    unit: u64,
-    slot: Option<(usize, i64)>,
-    active: bool,
+    pub(super) group: G,
+    pub(super) unit: u64,
+    pub(super) slot: Option<(usize, i64)>,
+    pub(super) active: bool,
 }
 
 impl RemoveMember {
@@ -1296,35 +1308,6 @@ impl RemoveMember {
             .position(|&u| u == unit)
             .map(|index| (index, records.snapshot(unit).unit_type));
         Self { group, unit, slot, active }
-    }
-
-    /// The planner can hold an active member and resolve its slot during
-    /// filtering. Saved groups may refresh a button before the slot lookup.
-    pub(super) fn hold_active(world: &mut World, group: G, unit: u64) -> Option<Self> {
-        if group_in(world, group).kind != GroupKind::Active {
-            return None;
-        }
-        super::step::UnitStep::for_tick(world, unit).retain();
-        Some(Self::prepare(world, world, group, unit, true))
-    }
-
-    pub(super) fn finish(self, h: &mut impl GroupHost) {
-        let Self { group: g, unit, active, .. } = self;
-        if self.slot.is_some() {
-            h.dereference_unit(unit);
-        } else if !active {
-            return;
-        }
-        let old = h.finish_removal(self);
-        if active {
-            if old != 0 {
-                dereference(h, old as G);
-            }
-            if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
-                h.cancel_and_release(path);
-            }
-            h.dereference_unit(unit);
-        }
     }
 }
 
@@ -1372,9 +1355,8 @@ pub(super) fn swap_selection(
     (old, new): (u64, u64),
 ) {
     let mut swap = GroupSwap { player, old, new, replace: None, hotkeys: 0..20, current: (active, true), notice: None };
-    while let Some((_, removal)) = h.plan_removal(active, RemovalSource::Swap(&mut swap)) {
+    while h.remove_member(active, RemovalSource::Swap(&mut swap)).is_some() {
         let (group, selected) = swap.current;
-        removal.finish(h, group);
         if swap.replace == Some(true) {
             add(h, group, new);
         }
@@ -1395,7 +1377,7 @@ pub enum RemovalSource<'a> {
 }
 
 pub enum Removal {
-    Notify { owner: UiTarget, index: i32, unit: u64 },
+    Notify { group: G, owner: UiTarget, index: i32, unit: u64 },
     Member { removal: RemoveMember, selection: Option<u64> },
 }
 
@@ -1417,7 +1399,7 @@ impl RemovalSource<'_> {
         };
         let gr = group_in(world, group);
         let plan = if gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0) {
-            Removal::Notify { owner: world.shared.ui.target(), index: gr.index, unit }
+            Removal::Notify { group, owner: world.shared.ui.target(), index: gr.index, unit }
         } else {
             Removal::Member {
                 removal: RemoveMember::prepare(world, records, group, unit, gr.kind == GroupKind::Active),
@@ -1428,34 +1410,228 @@ impl RemovalSource<'_> {
     }
 }
 
-impl Removal {
-    pub(super) fn hold(&self) -> Option<u64> {
-        match self {
-            Self::Member { removal, .. } if removal.active => Some(removal.unit),
-            _ => None,
-        }
+/// The first release must see the original slot. After a destructor
+/// returns, recalculate flags and active links from the surviving records.
+enum RemovePhase<'a> {
+    #[cfg(not(test))]
+    Scan {
+        walk: &'a mut super::ag::FilterWalk,
+        groups: &'a mut super::ag::SplitGroups,
+        result: &'a mut Option<(u64, super::ag::Departure)>,
+    },
+    Locate(RemovalSource<'a>),
+    Release(RemoveMember),
+    Erase(RemoveMember),
+    DropGroup(u64, G),
+    Unlink(u64),
+    DropHold(u64),
+    Refresh(u64, u64),
+    Stamp,
+    Done,
+}
+
+enum RemoveCall {
+    Saved(UiTarget, i32),
+    Release(super::cu_records::FinalRelease),
+    Destroy(ClearGroup),
+    Cancel(u64),
+    Selection(UiTarget),
+    Publish,
+}
+
+pub(super) struct RemovePass<'a> {
+    phase: RemovePhase<'a>,
+    group: G,
+    index: Option<usize>,
+    selection: Option<u64>,
+}
+
+impl<'a> RemovePass<'a> {
+    pub(super) fn new(group: G, source: RemovalSource<'a>) -> Self {
+        Self { phase: RemovePhase::Locate(source), group, index: None, selection: None }
     }
 
-    fn finish(self, h: &mut impl GroupHost, g: G) {
-        match self {
-            Self::Notify { owner, index, unit } => {
-                h.post_saved_group(&owner, index);
-                // The button callback may have changed the slot.
-                let (_, removal) = h.plan_removal(g, RemovalSource::Notified(unit)).expect("explicit member");
-                removal.finish(h, g);
-            }
-            Self::Member { removal, selection } => {
-                let unit = removal.unit;
-                removal.finish(h);
-                if let Some(player) = selection {
-                    if let Some(owner) = h.refresh_outlines(g, SelectionRefresh::Removed { unit, player }) {
-                        h.post_selection(&owner);
+    fn advance(&mut self, world: &mut World) -> Option<RemoveCall> {
+        use super::cu_records::FinalRelease;
+        use super::step::UnitStep;
+        use RemovePhase::*;
+        loop {
+            match std::mem::replace(&mut self.phase, Done) {
+                #[cfg(not(test))]
+                Scan { walk, groups, result } => {
+                    use super::ag::Departure;
+                    let (unit, call) = walk.next(world, groups)?;
+                    // The walk can switch to the split group while scanning.
+                    self.group = walk.group as G;
+                    match call {
+                        Departure::CheckRange { .. } => {
+                            *result = Some((unit, call));
+                            return None;
+                        }
+                        // The caller keeps a separate hold through split admission.
+                        Departure::HoldAttacker => {
+                            UnitStep::for_tick(world, unit).retain();
+                        }
+                        _ => {}
                     }
-                    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
+                    *result = Some((unit, call));
+                    self.phase = Locate(RemovalSource::Unit(unit));
                 }
+                Locate(source) => {
+                    let (index, plan) = source.prepare(world, world, self.group)?;
+                    self.index.get_or_insert(index);
+                    match plan {
+                        Removal::Notify { group, owner, index, unit } => {
+                            self.group = group;
+                            self.phase = Locate(RemovalSource::Notified(unit));
+                            return Some(RemoveCall::Saved(owner, index));
+                        }
+                        Removal::Member { removal, selection } => {
+                            self.group = removal.group;
+                            self.selection = selection;
+                            if removal.active {
+                                UnitStep::for_tick(world, removal.unit).retain();
+                            }
+                            self.phase = Release(removal);
+                        }
+                    }
+                }
+                Release(removal) => {
+                    let last = removal.slot.and_then(|_| FinalRelease::take(world, removal.unit));
+                    self.phase = Erase(removal);
+                    if let Some(last) = last {
+                        return Some(RemoveCall::Release(last));
+                    }
+                }
+                Erase(removal) => {
+                    if removal.erase(world) {
+                        let flags = removal.remaining_flags(world, world);
+                        removal.publish_flags(world, flags);
+                    }
+                    if removal.active {
+                        let old = removal.previous(world);
+                        self.phase = if old == 0 { Unlink(removal.unit) } else { DropGroup(removal.unit, old as G) };
+                    } else if let Some(player) = self.selection {
+                        self.phase = Refresh(removal.unit, player);
+                    }
+                }
+                DropGroup(unit, old) => {
+                    self.phase = Unlink(unit);
+                    if let Some(clear) = ReleaseGroup(old).apply_in(world) {
+                        return Some(RemoveCall::Destroy(clear));
+                    }
+                }
+                Unlink(unit) => {
+                    self.phase = DropHold(unit);
+                    let mut step = UnitStep::for_tick(world, unit);
+                    if let Some(path) =
+                        step.change_membership(Membership::Remove(raw_of(self.group))).filter(|&p| p != 0)
+                    {
+                        return Some(RemoveCall::Cancel(path));
+                    }
+                }
+                DropHold(unit) => return FinalRelease::take(world, unit).map(RemoveCall::Release),
+                Refresh(unit, player) => {
+                    self.phase = Stamp;
+                    if let Some(owner) = (SelectionRefresh::Removed { unit, player }).apply_in(world, self.group) {
+                        return Some(RemoveCall::Selection(owner));
+                    }
+                }
+                Stamp => {
+                    stamp_membership_change(world, self.group);
+                    return None;
+                }
+                Done => return None,
+            }
+            if world.has_outputs() {
+                return Some(RemoveCall::Publish);
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn next_departure(
+    h: &mut super::group_host::GameGroups<'_>,
+    walk: &mut super::ag::FilterWalk,
+    groups: &mut super::ag::SplitGroups,
+) -> Option<(u64, super::ag::Departure)> {
+    let mut result = None;
+    RemovePass {
+        group: walk.group as G,
+        phase: RemovePhase::Scan { walk, groups, result: &mut result },
+        index: None,
+        selection: None,
+    }
+    .run(h);
+    result
+}
+
+impl RemovePass<'_> {
+    pub(super) fn run(mut self, h: &mut super::group_host::GameGroups<'_>) -> Option<usize> {
+        while let Some(call) = h.update_world(|world| self.advance(world)) {
+            match call {
+                RemoveCall::Saved(owner, index) => h.post_saved_group(&owner, index),
+                RemoveCall::Release(last) => {
+                    #[cfg(not(test))]
+                    last.finish(super::group_host::GroupWorld::world_owner(h));
+                    #[cfg(test)]
+                    let _ = last;
+                }
+                RemoveCall::Destroy(clear) => destroy(h, clear),
+                RemoveCall::Cancel(path) => h.cancel_and_release(path),
+                RemoveCall::Selection(owner) => h.post_selection(&owner),
+                RemoveCall::Publish => {}
+            }
+            if matches!(self.phase, RemovePhase::Done) {
+                break;
+            }
+        }
+        self.index
+    }
+}
+
+#[test]
+fn active_removal_keeps_the_last_holder_until_the_link_is_cleared() {
+    let mut world = World::new();
+    let group = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    live_group(&mut world, group).units.push(unit);
+    super::step::UnitStep::for_tick(&mut world, unit).change_membership(Membership::Join(raw_of(group)));
+    let mut pass = RemovePass::new(group, RemovalSource::Unit(unit));
+    let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
+    assert_eq!(last.unit, unit);
+    assert!(group_in(&world, group).units.is_empty());
+    assert_eq!(world.units().get(key).unwrap().complex.mActiveGroup, None);
+    assert_eq!(references(&world, group), 1);
+    assert!(pass.advance(&mut world).is_none());
+}
+
+#[test]
+fn saved_removal_resolves_the_slot_after_notice_and_erases_after_final_release() {
+    let mut world = World::new();
+    let saved = new_in(&mut world, GroupKind::Saved, 0, 10);
+    let (key, victim) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (_, late) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    let kind = world.snapshot(victim).unit_type;
+    let gr = live_group(&mut world, saved);
+    gr.units = vec![victim, first];
+    gr.type_counts.insert(kind, 2);
+    let mut pass = RemovePass::new(saved, RemovalSource::Unit(victim));
+    assert!(matches!(pass.advance(&mut world), Some(RemoveCall::Saved(_, 10))));
+    assert_eq!(world.units().holders(key), Some(1));
+    live_group(&mut world, saved).units.swap(0, 1);
+    let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
+    assert_eq!(last.unit, victim);
+    assert_eq!(group_in(&world, saved).units, [first, victim]);
+    world.units_mut().remove(key).unwrap();
+    live_group(&mut world, saved).units.push(late);
+    assert!(pass.advance(&mut world).is_none());
+    assert_eq!(group_in(&world, saved).units, [first, late]);
+    assert_eq!(group_in(&world, saved).type_counts[&kind], 1);
 }
 
 /// `RemoveUnit(unit)` (virtual): a hot-key group refreshes its button first when the unit was its first; a selection
@@ -1463,8 +1639,7 @@ impl Removal {
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
 /// left empty). The unit is held across (the original's use after free of a dead unit's last reference).
 pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let (_, removal) = h.plan_removal(g, RemovalSource::Unit(unit)).expect("explicit member");
-    removal.finish(h, g);
+    h.remove_member(g, RemovalSource::Unit(unit)).expect("explicit member");
 }
 
 pub(super) fn remove_path_member(world: &mut World, group: G, member_id: u32) -> Option<u64> {
@@ -1839,9 +2014,7 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 }
 
 fn copy_members(h: &mut impl GroupHost, g: G, source: G, end: CopyEnd) {
-    let (count, clear) = h.update_world(|world| (len(world, source), ClearGroup::begin(world, g)));
-    clear.finish(h);
-    h.add_members(GroupSource::Known(g), MemberBatch::Copy { source, count, end });
+    h.add_members(GroupSource::Known(g), MemberBatch::Copy { source, end });
 }
 
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
@@ -1970,7 +2143,37 @@ pub struct ClusterBatch {
     next: Option<ClusterRequest>,
 }
 
+type PathStart = std::ops::ControlFlow<([f32; 3], ClusterBatch), (PathTarget, Option<Vec<u64>>)>;
+
 impl ClusterBatch {
+    /// Keep the original member order across a goal callback, then sample
+    /// the first cluster from the same records as the refreshed tiles.
+    fn start(
+        world: &World,
+        records: &impl GroupRecords,
+        g: G,
+        subset: Option<&[u64]>,
+        resolved: Option<&([f32; 3], Option<Vec<u64>>)>,
+    ) -> PathStart {
+        use std::ops::ControlFlow::{Break, Continue};
+        let (location, members) = if let Some((location, all)) = resolved {
+            (*location, subset.or(all.as_deref()).expect("path request members"))
+        } else {
+            let group = group_in(world, g);
+            let goal = super::goal_obj::GoalLink::read(world, crate::ids::GoalId::from_raw(group.goal));
+            let Some(location) = goal.stored_location() else {
+                // Only dispatched goals can change the group. Preserve
+                // the original order but sample tiles after dispatch.
+                let target = PathTarget(goal.prepare(super::rust_goal::GoalAction::Location));
+                return Continue((target, subset.is_none().then(|| group.units.clone())));
+            };
+            (location, subset.unwrap_or(&group.units))
+        };
+        let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
+        batch.advance(world, records, g);
+        Break((location, batch))
+    }
+
     fn advance(&mut self, world: &World, records: &impl GroupRecords, g: G) {
         self.next = self.remaining.pop().map(|cluster| ClusterRequest::prepare(world, records, g, &cluster));
     }
@@ -2516,6 +2719,10 @@ pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group:
     Some(if saved == usize::MAX { 0 } else { records.saved_group_at(gr.player, saved as u32 as i32 as i64) })
 }
 
+pub(super) fn stamp_membership_change(world: &mut World, group: G) {
+    SelectionChange { group: raw_of(group), saved: Some(0), stamp: true }.apply_in(world);
+}
+
 impl SelectionRefresh {
     fn apply_in(self, world: &mut World, group: G) -> Option<UiTarget> {
         if let Self::Restore = self {
@@ -2538,12 +2745,11 @@ impl SelectionRefresh {
     }
     // Removals still have to post to the interface before stamping.
     pub(super) fn stamp(self, world: &mut World, group: G) {
-        let saved = match self {
-            Self::Added(_) => Some(0),
-            Self::Cleared => None,
-            _ => return,
-        };
-        SelectionChange { group: raw_of(group), saved, stamp: true }.apply_in(world);
+        match self {
+            Self::Added(_) => stamp_membership_change(world, group),
+            Self::Cleared => SelectionChange { group: raw_of(group), saved: None, stamp: true }.apply_in(world),
+            _ => {}
+        }
     }
 }
 
@@ -2909,7 +3115,7 @@ impl Fill {
 /// sort 1 sorted slowest first.
 #[cfg(test)]
 pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    let (count, goal) = h.inspect(|world, _| (len(world, selection), group_in(world, g).goal));
+    let (count, goal) = h.world_owner().inspect(|world| (len(world, selection), group_in(world, g).goal));
     if goal != 0 {
         h.delete_goal(goal);
     }
@@ -2996,24 +3202,17 @@ pub(super) fn form_group(
 pub struct PathTarget(pub(super) super::goal_obj::GoalCall);
 
 fn start_paths(h: &mut impl GroupHost, g: G, subset: Option<&[u64]>) -> bool {
-    let (target, all) = h.inspect(|world, _| {
-        let group = group_in(world, g);
-        let goal = group.goal;
-        let (_, _, call) =
-            super::goal_obj::GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
-        (PathTarget(call), subset.is_none().then(|| group.units.clone()))
-    });
-    let location = h.goal_location(target);
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut resolved: Option<([f32; 3], Option<Vec<u64>>)> = None;
+    let (location, mut batch) = loop {
+        let request =
+            h.world_owner().inspect(|world| ClusterBatch::start(world, h.records(world), g, subset, resolved.as_ref()));
+        match request {
+            Continue((target, all)) => resolved = Some((h.goal_location(target), all)),
+            Break(ready) => break ready,
+        }
+    };
     let to = (um_floor(location[0]) as i64, um_floor(location[1]) as i64);
-    let members = subset.or(all.as_deref()).expect("path request members");
-    if members.is_empty() {
-        return false;
-    }
-    let mut batch = h.inspect(|world, records| {
-        let mut batch = ClusterBatch { remaining: clusters_in(records, members, 10, true), next: None };
-        batch.advance(world, records, g);
-        batch
-    });
     let started = batch.next.is_some();
     while let Some(next) = batch.next.take() {
         next.submit(h, g, to, &mut batch);
@@ -3037,8 +3236,7 @@ pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     // Scan each retained run together. Removing a unit can post events and
     // release references, so resume at that index in the resulting group.
     let mut start = 0;
-    while let Some((index, removal)) = h.plan_removal(g, RemovalSource::Filter { test, start }) {
-        removal.finish(h, g);
+    while let Some(index) = h.remove_member(g, RemovalSource::Filter { test, start }) {
         start = index;
     }
 }
@@ -3201,23 +3399,22 @@ fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
     result
 }
 
-/// One active group into the saved game (`EESaveActiveGroup`; every write's error ignored, as the original).
-pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
-    // Gather the group's members and their pending routes together. File operations
-    // run after releasing the World, including when the writer calls back into the game.
-    struct ActiveSave {
-        units: Vec<(i32, bool)>,
-        formation_kind: u32,
-        formation: Option<FormationState>,
-        counts: Vec<(i64, i64)>,
-        kind_flags: i32,
-        fields: EeUnitsActiveGroupFields,
-        u48: Vec<[f32; 3]>,
-        u58: Vec<[f32; 3]>,
-        destinations: Vec<(u32, [f32; 3])>,
-        requests: Vec<(i64, PathRequest, crate::astar::pm::RequestRecord)>,
-    }
-    let saved = h.inspect(|world, records| {
+/// A single group is frozen before any file or path callbacks.
+struct ActiveSave {
+    units: Vec<(i32, bool)>,
+    formation_kind: u32,
+    formation: Option<FormationState>,
+    counts: Vec<(i64, i64)>,
+    kind_flags: i32,
+    fields: EeUnitsActiveGroupFields,
+    u48: Vec<[f32; 3]>,
+    u58: Vec<[f32; 3]>,
+    destinations: Vec<(u32, [f32; 3])>,
+    requests: Vec<(i64, PathRequest, crate::astar::pm::RequestRecord)>,
+}
+
+impl ActiveSave {
+    fn read(world: &World, records: &impl GroupRecords, g: G) -> Self {
         let gr = group_in(world, g);
         let units = gr
             .units
@@ -3254,62 +3451,65 @@ pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: 
             destinations: destinations(world, g),
             requests,
         }
-    });
-    file.write_ulong(saved.units.len() as u32);
-    for (id, member) in saved.units {
-        file.write_long(id);
-        file.write_bool(member);
     }
-    file.write_ulong(saved.formation_kind);
-    if let Some(s) = saved.formation {
-        for &v in &s.orientation {
-            file.write_float(v);
+
+    fn write<F: SaveIo + SavedPaths + ?Sized>(self, file: &mut F) {
+        file.write_ulong(self.units.len() as u32);
+        for (id, member) in self.units {
+            file.write_long(id);
+            file.write_bool(member);
         }
-        write_point(file, &s.center);
-        file.write_float(s.heading);
-        file.write_bool(s.b5c);
-    }
-    let counts = saved.counts;
-    file.write_ulong(counts.len() as u32);
-    for (k, v) in counts {
-        file.write_long(k as i32);
-        file.write_long(v as i32);
-    }
-    let f = saved.fields;
-    file.write_long(saved.kind_flags);
-    file.write_long(f.mAction);
-    let destinations = saved.destinations;
-    file.write_ulong(destinations.len() as u32);
-    for (id, p) in &destinations {
-        file.write_ulong(*id);
-        write_point(file, p);
-    }
-    for list in [saved.u48, saved.u58] {
-        file.write_ulong(list.len() as u32);
-        for p in &list {
+        file.write_ulong(self.formation_kind);
+        if let Some(s) = self.formation {
+            for &v in &s.orientation {
+                file.write_float(v);
+            }
+            write_point(file, &s.center);
+            file.write_float(s.heading);
+            file.write_bool(s.b5c);
+        }
+        let counts = self.counts;
+        file.write_ulong(counts.len() as u32);
+        for (k, v) in counts {
+            file.write_long(k as i32);
+            file.write_long(v as i32);
+        }
+        let f = self.fields;
+        file.write_long(self.kind_flags);
+        file.write_long(f.mAction);
+        let destinations = self.destinations;
+        file.write_ulong(destinations.len() as u32);
+        for (id, p) in &destinations {
+            file.write_ulong(*id);
             write_point(file, p);
         }
-    }
-    for v in f.values() {
-        file.write_float(v);
-    }
-    file.write_bool(f.mIsFinished);
-    file.write_bool(f.mIsQueued);
-    file.write_bool(f.mMovesTogether);
-    file.write_bool(f.mIsSpecialAttack);
-    file.write_ulong(saved.requests.len() as u32);
-    for (key, r, path) in &saved.requests {
-        file.write_long(*key as i32);
-        file.write_ulong(r.unit_ids.len() as u32);
-        for &id in &r.unit_ids {
-            file.write_long(id);
+        for list in [self.u48, self.u58] {
+            file.write_ulong(list.len() as u32);
+            for p in &list {
+                write_point(file, p);
+            }
         }
-        file.write_long(r.flags_player);
-        for &b in &r.flags {
-            file.write_bool(b != 0);
+        for v in f.values() {
+            file.write_float(v);
         }
-        file.write_long(r.l30);
-        file.save_path(path);
+        file.write_bool(f.mIsFinished);
+        file.write_bool(f.mIsQueued);
+        file.write_bool(f.mMovesTogether);
+        file.write_bool(f.mIsSpecialAttack);
+        file.write_ulong(self.requests.len() as u32);
+        for (key, r, path) in &self.requests {
+            file.write_long(*key as i32);
+            file.write_ulong(r.unit_ids.len() as u32);
+            for &id in &r.unit_ids {
+                file.write_long(id);
+            }
+            file.write_long(r.flags_player);
+            for &b in &r.flags {
+                file.write_bool(b != 0);
+            }
+            file.write_long(r.l30);
+            file.save_path(path);
+        }
     }
 }
 
@@ -3573,29 +3773,52 @@ impl GroupRestore {
 }
 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
+/// A file callback may edit the next list or group, so visit only the next
+/// record while borrowed. Even an empty list has a count in the file.
 pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
-    // Freeze the slots in the file header, but visit each group list only
-    // when its turn arrives. File and saved path callbacks can reenter.
-    let players = h.inspect(|_, records| records.world_players());
-    file.write_ulong(players.len() as u32);
-    for &player in &players {
-        for list in SAVED_LISTS {
-            let groups: Vec<u64> = if player != 0 {
-                h.inspect(|world, records| {
-                    records
-                        .player_groups(player, list)
-                        .iter()
-                        .copied()
-                        .filter(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.kind == GroupKind::Active))
-                        .collect()
-                })
-            } else {
-                Vec::new()
-            };
-            file.write_ulong(groups.len() as u32);
-            for g in groups {
-                save_active(h, g as G, file);
+    enum Entry {
+        Count(usize),
+        Group(Box<ActiveSave>),
+    }
+    let mut slots: Option<std::vec::IntoIter<(u64, GroupList)>> = None;
+    let mut members = Vec::new().into_iter();
+    while let Some(entry) = h.world_owner().inspect(|world| {
+        let records = h.records(world);
+        if let Some(g) = members.next() {
+            return Some(Entry::Group(Box::new(ActiveSave::read(world, records, g))));
+        }
+        let Some(players) = &mut slots else {
+            let players = records.world_players();
+            let count = players.len();
+            slots = Some(
+                players
+                    .into_iter()
+                    .flat_map(|player| SAVED_LISTS.map(move |list| (player, list)))
+                    .collect::<Vec<_>>()
+                    .into_iter(),
+            );
+            return Some(Entry::Count(count));
+        };
+        let (player, list) = players.next()?;
+        let groups = if player == 0 {
+            Vec::new()
+        } else {
+            records
+                .player_groups(player, list)
+                .iter()
+                .copied()
+                .filter(|&g| world.groups().get_raw(g).is_some_and(|gr| gr.kind == GroupKind::Active))
+                .map(|g| g as G)
+                .collect()
+        };
+        members = groups.into_iter();
+        Some(Entry::Count(members.len()))
+    }) {
+        match entry {
+            Entry::Count(len) => {
+                file.write_ulong(len as u32);
             }
+            Entry::Group(group) => group.write(file),
         }
     }
 }

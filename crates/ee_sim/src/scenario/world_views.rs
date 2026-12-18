@@ -96,6 +96,10 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn snapshot(&self) -> ScenarioRecords<'_> {
+        ScenarioRecords { world: self.world, view: self.view, offline: self.offline }
+    }
+
     /// A retained scenario must still refer to the clock behind its
     /// publication. Do not mutate a replacement clock or its header.
     fn clock_view(&self, session: &crate::world::game_hooks::SharedWorld) -> Option<WorldView<'view>> {
@@ -245,7 +249,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         events: &mut Option<crate::units::player_events::EventBatch>,
     ) -> Option<crate::units::player_events::EventBoundary> {
         if events.is_none() {
-            let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+            let records = self.snapshot();
             let tile = target.resolve(&records)?;
             let local = self.offline.map(|_| viewer.is_some_and(|id| id.index() == slot));
             let handle = if self.offline.is_some() {
@@ -278,7 +282,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         zoom: f32,
     ) {
         use crate::world::outputs::{MediaRequest, ScenarioCamera};
-        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let records = self.snapshot();
         let units = records.endpoints(ids);
         MediaRequest::scenario_camera(ScenarioCamera::Move { units, points, tracking, duration, zoom })
             .queue(self.world);
@@ -317,6 +321,36 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
         let id = self.offline.map(|input| input.manager).or_else(|| super::entry::current_manager_in(self.world))?;
         Some((self.world.scenario_mut(), id))
+    }
+
+    pub(super) fn area_target(
+        self,
+        index: u32,
+        request: super::host::AreaRequest,
+        scope: Option<super::sm_capture::CaptureScope>,
+    ) -> Option<(super::host::AreaTarget, Option<crate::app::capture_record::Record>)> {
+        use super::host::{AreaRequest, AreaTarget};
+        if !matches!(request, AreaRequest::Placement) {
+            let records = self.snapshot();
+            let lists = records.current_lists();
+            let area = &lists.area(index as usize)?.mFields;
+            if let AreaRequest::Task(source) = request {
+                lists.object(source as usize)?;
+            }
+            if area.is_unset() {
+                return Some((AreaTarget::Unset, None));
+            }
+            if area.is_off_map() {
+                return Some((AreaTarget::OffMap, None));
+            }
+        }
+        let mut area = self.area(index)?;
+        let (tiles, tick) = area.refresh_tiles();
+        let record = scope.and_then(|scope| {
+            let hash = super::object_reads::tiles_hash(tiles.iter().copied());
+            area.capture(scope, super::sm_capture::AreaResult::Tiles { time: tick as i32, count: tiles.len(), hash })
+        });
+        Some((AreaTarget::Tiles(tiles), record))
     }
 
     pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
@@ -371,18 +405,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         edit.apply(self.world, self.view, id, self.offline.map(|o| o.manager));
     }
 
-    pub(super) fn start_indexed(
+    pub(super) fn start_scan<T>(
         self,
-        index: u32,
         include_dead: bool,
         seed: Option<u32>,
-    ) -> Option<(super::objeval::Start, super::objeval::Scan, super::objeval::Boundary)> {
-        use super::objeval::{Resume, Scan, Start};
-        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
-        let start = Start::at(&records.current_lists(), index, seed)?;
+        select: impl FnOnce(ScenarioRecords<'_>, Option<u32>) -> Option<(super::objeval::Start, T)>,
+    ) -> Option<super::objeval::Evaluation<T>> {
+        use super::objeval::{Evaluation, Resume, Scan};
+        let records = self.snapshot();
+        let (start, inputs) = select(records, seed)?;
         let mut scan = Scan::new(include_dead, &start.fields);
         let boundary = self.evaluate_object(start.id, &mut scan, Resume::Start(start.fields), seed.is_some());
-        Some((start, scan, boundary))
+        Some(Evaluation { start, scan, boundary, inputs })
     }
 
     /// Fixed rosters and area membership are pure until capture or a draw
@@ -402,7 +436,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             if capturing || edit.world.has_outputs() {
                 return boundary;
             }
-            let records = ScenarioRecords { world: edit.world, view: edit.view, offline: edit.offline };
+            let records = edit.snapshot();
             let fixed = |choice: u32| records.player_choice((choice as i32).into()).fixed();
             resume = match boundary {
                 Boundary::Shuffle(items) if items.len() < 2 => Resume::Shuffled(items),
@@ -431,16 +465,25 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
 
     /// Icons can retire a saved effect count. Resolve and admit one source
     /// under the same borrow, then let presentation run before the next one.
-    pub(super) fn place_next_icon(self, object: u32, graphic: usize, index: &mut usize) -> bool {
+    pub(super) fn place_graphic(
+        self,
+        placement: GraphicPlacement,
+        graphic: usize,
+        index: &mut usize,
+    ) -> Option<GraphicTarget> {
         use crate::world::effects::{EffectPlace, EffectRequest};
-        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
-        let placement = GraphicPlacement::Object { object, kind: GraphicKind::AreaIcon };
-        let Some(GraphicTarget::Unit(unit)) = placement.next(&records, index) else { return false };
-        self.world.emit_effect(EffectRequest {
-            graphic_effect: graphic as u64,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-        });
-        true
+        let target = placement.next(&self.snapshot(), index)?;
+        if let (GraphicPlacement::Object { kind: GraphicKind::AreaIcon, .. }, GraphicTarget::Unit(unit)) =
+            (placement, &target)
+        {
+            self.world.emit_effect(EffectRequest {
+                graphic_effect: graphic as u64,
+                place: EffectPlace::Unit { unit: *unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            });
+            Some(GraphicTarget::IconQueued)
+        } else {
+            Some(target)
+        }
     }
 
     pub(super) fn visibility(mut self, player: i32, enabled: bool, local: bool) {
@@ -752,8 +795,7 @@ struct ObjectMembers<'a, 'view> {
 
 impl super::objeval::Members for ObjectMembers<'_, '_> {
     fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
-        ScenarioRecords { world: self.edit.world, view: self.edit.view, offline: self.edit.offline }
-            .object_selection(self.id, member)
+        self.edit.snapshot().object_selection(self.id, member)
     }
     fn edit_object(&mut self, operation: super::objeval::ObjectEdit<'_>) {
         operation.apply(self.edit.world, self.edit.view, self.id, self.edit.offline.map(|o| o.manager));
@@ -1434,8 +1476,11 @@ pub(super) fn fixed_player_condition(
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
+    use super::area::AreaPoint;
     use ScenarioRead::*;
-    match op {
+    let point = match op {
+        AreaContainsUnit(index, unit) => Some((index as u32, AreaPoint::Unit(unit))),
+        AreaContainsTile(index, x, y) => Some((index as u32, AreaPoint::Tile(x, y))),
         ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => return Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => return None,
         ClassCount
@@ -1455,19 +1500,39 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | Population(_)
         | BlockTakes(..)
         | MapTileDry(..)
+        | AreaOffMap(_)
         | ObjectUnitCount(_)
-        | ObjectUnitAt(..) => {}
-        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => return None,
+        | ObjectUnitAt(..) => None,
+        Random(..) | CaptureSeed | EvaluateObject(..) | PopulationLimit(_) => return None,
         _ if scene.offline.is_none() => return published_field(scene.view, op),
-        _ => {}
-    }
-    scene.records(|records| records.scalar(op))
+        _ => None,
+    };
+    let (value, record) = scene.records(|records| {
+        let Some((index, point)) = point else { return (records.scalar(op), None) };
+        let mut geography = records.geography();
+        geography.continents = scene.inputs.continents;
+        let query = geography.query(&records.current_lists(), index, point);
+        let value = match op {
+            AreaContainsUnit(..) => super::object_reads::area_result(query.as_ref().map(|v| v.1)),
+            _ => i64::from(query.as_ref().expect("live area").1),
+        };
+        // Number the area against the retained lists before delivering capture.
+        let record = query
+            .filter(|_| scene.capturing())
+            .and_then(|(id, _, result)| super::sm_capture::area(scene.capture_scope, &records.lists(), id, result));
+        (Some(value), record)
+    });
+    scene.deliver_area(record);
+    value
 }
 
 impl ScenarioRecords<'_> {
     fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
+            AreaOffMap(index) => {
+                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.mFields.is_off_map()))
+            }
             ObjectUnitCount(index) => {
                 self.current_lists().object(index as usize).expect("live object").mUnits.items.len() as i64
             }
@@ -1837,6 +1902,12 @@ impl<'w> ScenarioContext<'w> {
 
     pub(super) fn for_object(self) -> Self {
         Self { capture_scope: super::sm_capture::CaptureScope::Object, ..self }
+    }
+
+    pub(super) fn deliver_area(self, record: Option<crate::app::capture_record::Record>) {
+        if let (Some(sink), Some(record)) = (self.recording, record) {
+            sink.commit(record.tag, &record.data);
+        }
     }
 
     pub fn capturing(self) -> bool {

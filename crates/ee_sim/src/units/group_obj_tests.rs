@@ -18,7 +18,7 @@ const OTHER_PLAYER: u64 = 0x5100;
 
 #[derive(Default)]
 struct World {
-    arena: std::cell::RefCell<Box<crate::World>>,
+    arena: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
@@ -29,6 +29,7 @@ struct World {
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     move_on_delivery: Option<(u64, i64)>,
+    move_on_goal: Option<(G, u64)>,
     next_path: i32,
     immediate: bool,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
@@ -50,7 +51,60 @@ struct World {
     body_lists: BTreeMap<PlayerList, Vec<u64>>,
 }
 
+impl Removal {
+    /// The recording fixture owns synthetic references and links outside the arena.
+    fn replay(self, h: &mut World) {
+        match self {
+            Self::Notify { group, owner, index, unit } => {
+                h.post_saved_group(&owner, index);
+                h.remove_member(group, RemovalSource::Notified(unit)).expect("explicit member");
+            }
+            Self::Member { removal, selection } => {
+                let RemoveMember { group, unit, active, .. } = removal;
+                if active {
+                    h.reference_unit(unit);
+                }
+                if removal.slot.is_some() {
+                    h.dereference_unit(unit);
+                }
+                let old = h.update_world(|world| {
+                    if removal.erase(world) {
+                        let flags = removal.remaining_flags(world, &*h);
+                        removal.publish_flags(world, flags);
+                    }
+                    removal.previous(&*h)
+                });
+                if active {
+                    if old != 0 {
+                        dereference(h, old as G);
+                    }
+                    if let Some(path) =
+                        h.change_membership(unit, Membership::Remove(raw_of(group))).filter(|&path| path != 0)
+                    {
+                        h.cancel_and_release(path);
+                    }
+                    h.dereference_unit(unit);
+                }
+                if let Some(player) = selection {
+                    if let Some(owner) = h.refresh_outlines(group, SelectionRefresh::Removed { unit, player }) {
+                        h.post_selection(&owner);
+                    }
+                    h.update_world(|world| stamp_membership_change(world, group));
+                }
+            }
+        }
+    }
+}
+
 impl World {
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
+        let id = self.units.get_mut(&unit).map_or(0, |u| {
+            u.active_group = change.link();
+            u.id
+        });
+        self.update_world(|world| change.apply(world, id))
+    }
+
     fn store_path(&self, id: i32, done: bool, path: Vec<[i32; 2]>) -> u64 {
         let record = RequestRecord { r: EePathRequestRecord { id, done, ..Default::default() }, path };
         self.update_world(|world| request::from_record_in(world, record))
@@ -178,13 +232,25 @@ impl GroupRecords for World {
     }
 }
 
+impl super::group_host::GroupWorld for World {
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.arena.as_ref()
+    }
+}
+
+impl World {
+    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self) -> R) -> R {
+        read(&self.arena.0.try_lock().unwrap(), self)
+    }
+}
+
 impl GroupHost for World {
     type Records = Self;
-    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-        read(&self.arena.borrow(), self)
+    fn records<'a>(&'a self, _world: &'a crate::World) -> &'a Self {
+        self
     }
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        f(&mut self.arena.borrow_mut())
+        f(&mut self.arena.0.try_lock().unwrap())
     }
     fn unlink_active(&mut self, group: G, count: usize) -> Option<u64> {
         for index in 0..count {
@@ -197,26 +263,25 @@ impl GroupHost for World {
         }
         self.update_world(|world| first_active_release(world, group))
     }
-    fn plan_removal(&mut self, group: G, source: RemovalSource<'_>) -> Option<(usize, Removal)> {
-        let plan = self.inspect(|world, records| source.prepare(world, records, group))?;
-        if let Some(unit) = plan.1.hold() {
-            self.reference_unit(unit);
-        }
-        Some(plan)
-    }
-    fn finish_removal(&self, removal: RemoveMember) -> u64 {
-        self.update_world(|world| {
-            if removal.erase(world) {
-                let flags = removal.remaining_flags(world, self);
-                removal.publish_flags(world, flags);
-            }
-            removal.previous(self)
-        })
+    fn remove_member(&mut self, group: G, source: RemovalSource<'_>) -> Option<usize> {
+        let (index, removal) = self.inspect(|world, records| source.prepare(world, records, group))?;
+        removal.replay(self);
+        Some(index)
     }
     fn add_members(&mut self, target: GroupSource, batch: MemberBatch) {
         let group = target.resolve(self);
-        let members = self.update_world(|world| batch.begin(world, group));
+        let count = if let MemberBatch::Copy { source, .. } = batch {
+            let count = self.inspect(|world, _| len(world, source));
+            clear(self, group);
+            Some(count)
+        } else {
+            None
+        };
+        let members = self.update_world(|world| batch.begin(world, group, count));
         for source in members {
+            if let MemberSource::JoinAfterRelease(unit) = source {
+                self.change_membership(unit, Membership::Join(raw_of(group)));
+            }
             let after = match self.inspect(|world, records| source.prepare(world, records, group)) {
                 Ok(add) => {
                     if add.join {
@@ -290,13 +355,6 @@ impl GroupHost for World {
             add(self, group, extra);
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
-    }
-    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
-        let id = self.units.get_mut(&unit).map_or(0, |u| {
-            u.active_group = change.link();
-            u.id
-        });
-        self.update_world(|world| change.apply(world, id))
     }
     fn request_cluster(
         &mut self,
@@ -385,6 +443,10 @@ impl GroupHost for World {
         })
     }
     fn goal_location(&mut self, _target: PathTarget) -> [f32; 3] {
+        if let Some((group, unit)) = self.move_on_goal.take() {
+            self.u(unit).tile_x = 31;
+            self.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear());
+        }
         [9.5, 3.25, 0.0]
     }
     fn delete_goal(&mut self, goal: u64) {
@@ -828,6 +890,31 @@ fn clusters_split_by_continent_air_and_distance() {
 }
 
 #[test]
+fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    let mut w = World { immediate: true, ..Default::default() };
+    let unit = w.unit(0x10, 1, 7, 0);
+    let group = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, group, unit);
+    w.move_on_goal = Some((group, unit));
+    let goal = w.update_world(|world| {
+        let goals = world.goals_mut();
+        let id = goals.alloc(GOAL_LOCATION, false, 0);
+        goals.get_mut(id).unwrap().state =
+            crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [12.75, 16.5, 1.], ..Default::default() });
+        id.to_raw()
+    });
+    set_goal_raw(&w, raw_of(group), goal);
+    request_all_paths(&mut w, group);
+    assert!(w.move_on_goal.is_some());
+    assert_eq!(w.log, ["request 80 (1, 1) (12, 16)"]);
+    set_goal_raw(&w, raw_of(group), 0);
+    request_all_paths(&mut w, group);
+    assert_eq!(w.log[1], "request 80 (31, 1) (9, 3)");
+    assert!(w.move_on_goal.is_none());
+}
+
+#[test]
 fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
     let mut w = World { immediate: true, ..Default::default() };
     let a = w.unit(0x10, 1, 7, 0);
@@ -859,8 +946,9 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     use crate::units::group_host::OwnedGroups;
     use crate::world::game_hooks::TestOwner;
     let owner = TestOwner::default();
-    let mut host = OwnedGroups::for_owner(&owner);
-    let (group, request, path) = host.update_world(|world| {
+    let arena: &dyn crate::world::game_hooks::GameWorld = &owner;
+    let mut host = OwnedGroups::for_owner(arena);
+    let (group, request, path) = arena.update(|world| {
         let mut member = Box::new(crate::world::Unit::new(true));
         member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(member, true);
@@ -873,12 +961,12 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     let crate::astar::pm::PathCall::RequestPath { flags, .. } = request.call((2, 1)) else { unreachable!() };
     assert_eq!(flags.flags, [true; 17]);
     assert!(host.request_cluster(group, request, (2, 1), &mut ClusterBatch::default()).is_none());
-    host.inspect(|world, _| {
+    arena.inspect(|world| {
         assert!(requests(world, group).is_empty());
         assert_eq!(request::get_in(world, path).unwrap().references(), 1);
     });
     host.cancel_and_release(path);
-    assert!(host.inspect(|world, _| request::get_in(world, path).is_none()));
+    assert!(arena.inspect(|world| request::get_in(world, path).is_none()));
 }
 
 #[test]
@@ -1076,6 +1164,44 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
         assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
+}
+
+#[test]
+fn active_group_writer_freezes_only_the_group_currently_being_written() {
+    struct Writer {
+        arena: std::sync::Arc<crate::world::game_hooks::TestOwner>,
+        groups: [u64; 2],
+        file: File,
+    }
+    impl SaveIo for Writer {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            // The file header and running count have been written. Change
+            // both groups while writing the first group's member count.
+            if self.file.values.len() == 2 {
+                let mut world = self.arena.0.try_lock().expect("writer runs outside the world borrow");
+                for group in self.groups {
+                    world.groups_mut().get_raw_mut(group).unwrap().fields.mAction = 72;
+                }
+            }
+            self.file.transfer(field)
+        }
+    }
+    impl SavedPaths for Writer {
+        fn save_path(&mut self, path: &RequestRecord) {
+            self.file.save_path(path);
+        }
+        fn load_path(&mut self) -> Result<RequestRecord, i32> {
+            self.file.load_path()
+        }
+    }
+    let mut w = World::default();
+    let groups = [0, 1].map(|index| new(&mut w, GroupKind::Active, PLAYER, index) as u64);
+    w.lists.insert((PLAYER, GroupList::Running), groups.to_vec());
+    w.update_world(|world| world.groups_mut().get_raw_mut(groups[0]).unwrap().fields.mAction = 71);
+    let mut writer = Writer { arena: w.arena.clone(), groups, file: File::default() };
+    save_all(&mut w, &mut writer);
+    let lists = load_all(&mut writer.file).unwrap();
+    assert_eq!((lists[0][0].action, lists[0][1].action), (71, 72));
 }
 
 #[test]
@@ -1345,9 +1471,7 @@ fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
 #[test]
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     fn acknowledge(w: &mut World, group: u64) {
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(*w.arena.take()));
-        let speaker = sel::acknowledgement_member(&owner, group);
-        w.arena.replace(Box::new(owner.0.into_inner().unwrap()));
+        let speaker = sel::acknowledgement_member(w.arena.as_ref(), group, |_, speaker| speaker);
         if let Some(speaker) = speaker {
             speaker.play(w, PLAYER);
         }
@@ -1373,6 +1497,22 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
+}
+
+#[test]
+fn group_acknowledgement_cancels_when_a_draw_observer_replaces_the_world() {
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    add(&mut w, group, unit);
+    let owner = w.arena;
+    let session = owner.0.lock().unwrap().shared.clone();
+    let observer = owner.clone();
+    session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        *observer.0.try_lock().expect("observer runs after release") = crate::World::new();
+    })));
+    assert!(crate::units::selection::acknowledgement_member(owner.as_ref(), group as u64, |_, _| ()).is_none());
 }
 
 #[test]
@@ -2364,24 +2504,6 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
 }
 
 #[test]
-fn planned_removal_holds_only_active_members_and_defers_erasure() {
-    let mut world = crate::World::new();
-    let saved = new_in(&mut world, GroupKind::Saved, 0, 0);
-    let active = new_in(&mut world, GroupKind::Active, 0, 0);
-    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    let initial = world.units().holders(key).unwrap();
-    assert!(RemoveMember::hold_active(&mut world, saved, unit).is_none());
-    assert_eq!(world.units().holders(key), Some(initial));
-    world.groups_mut().get_raw_mut(raw_of(active)).unwrap().units.push(unit);
-    let removal = RemoveMember::hold_active(&mut world, active, unit).unwrap();
-    assert_eq!(world.units().holders(key), Some(initial + 1));
-    assert_eq!(units(&world, active), [unit]);
-    removal.erase(&mut world);
-    assert!(units(&world, active).is_empty());
-}
-
-#[test]
 fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
     let mut w = World::default();
     let old = w.unit(0x10, 1, 7, 1);
@@ -2519,4 +2641,36 @@ fn copying_a_group_reads_each_index_after_the_previous_button_notice() {
     assert_eq!(w.inspect(|world, _| units(world, target)), [first, first]);
     assert_eq!(w.log, ["post saved 4", "post saved 4"]);
     assert_eq!((w.refs(first), w.refs(second)), (3, 1));
+}
+
+#[test]
+fn copying_freezes_the_source_count_before_target_release() {
+    let mut w = World::default();
+    let source = new(&mut w, GroupKind::Saved, PLAYER, 1);
+    let target = new(&mut w, GroupKind::Saved, PLAYER, 2);
+    let shared = w.unit(0x10, 1, 7, 1);
+    let late = w.unit(0x20, 2, 8, 2);
+    add(&mut w, source, shared);
+    add(&mut w, target, shared);
+    w.append_on_release = Some((source, late));
+    copy_units(&mut w, target, source);
+    w.inspect(|world, _| {
+        assert_eq!(units(world, source), [shared, late]);
+        assert_eq!(units(world, target), [shared]);
+    });
+    assert_eq!((w.refs(shared), w.refs(late)), (2, 1));
+}
+
+#[test]
+fn fill_after_release_links_even_an_ineligible_member_without_appending() {
+    let mut world = crate::World::new();
+    let active = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let holders = world.units().holders(id);
+    assert!(matches!(MemberSource::JoinAfterRelease(unit).publish_in(&mut world, active), AddedMember::Done));
+    assert!(units(&world, active).is_empty());
+    assert_eq!(world.units().holders(id), holders);
+    assert_eq!(references(&world, active), 2);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, crate::ids::GroupId::from_raw(raw_of(active)));
 }

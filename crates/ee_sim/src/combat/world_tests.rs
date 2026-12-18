@@ -550,34 +550,43 @@ impl ShotHost for World {
         )
     }
 
-    fn show(&mut self, unit: u64, effect: ShotVisual) {
+    fn emit(&mut self, unit: u64, events: impl Iterator<Item = ShotEvent>) {
+        for event in events {
+            self.show(unit, event);
+        }
+    }
+}
+
+impl World {
+    fn show(&mut self, unit: u64, effect: ShotEvent) {
         use crate::combat::query_views::QueryReads;
-        if matches!(&effect, ShotVisual::Trail { .. })
+        if matches!(&effect, ShotEvent::Trail { .. })
             && self.category(unit) == W_CATEGORY_LAND_CITIZEN
             && !self.high_tech_tools(unit)
         {
             return;
         }
-        if let (ShotVisual::Trail { .. }, Some(tag)) = (&effect, self.tag_during_trail) {
+        if let (ShotEvent::Trail { .. }, Some(tag)) = (&effect, self.tag_during_trail) {
             assert!(self.acts.is_empty(), "trail must precede weapon tag advance");
             self.set(Field::WeaponTag, unit, tag);
         }
-        if matches!(&effect, ShotVisual::Special { .. }) {
+        if matches!(&effect, ShotEvent::Special { .. }) {
             let last = self.weapon_tag_count(unit).wrapping_sub(1);
             if self.weapon_tag(unit) != last {
                 self.set_weapon_tag(unit, last);
             }
         }
-        self.log.push(match effect {
-            ShotVisual::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
-            ShotVisual::Impact(Obstruction::Unit(_)) => return,
-            ShotVisual::Impact(Obstruction::Terrain(tile)) => Terrain(tile),
-            ShotVisual::Special { target } => {
+        let output = match effect {
+            ShotEvent::Finish(end) => return self.finish_shot(unit, end),
+            ShotEvent::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
+            ShotEvent::Impact(Obstruction::Unit(_)) => return,
+            ShotEvent::Impact(Obstruction::Terrain(tile)) => Terrain(tile),
+            ShotEvent::Special { target } => {
                 assert_eq!(target, self.drop_target);
                 Special
             }
-            ShotVisual::Muzzle => Flash,
-            ShotVisual::Trail { target, point } => {
+            ShotEvent::Muzzle => Flash,
+            ShotEvent::Trail { target, point } => {
                 assert_eq!(point, [1., 2., 3.]);
                 if target == 0 {
                     At
@@ -585,7 +594,8 @@ impl ShotHost for World {
                     Between
                 }
             }
-        });
+        };
+        self.log.push(output);
     }
 
     fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
@@ -692,6 +702,24 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     let _ = shot();
     assert_eq!(timer(), 2253);
     assert_eq!(random.seed(), seed);
+
+    // A new arena can reuse the exact key sampled by the shooter. Its
+    // timer and launch must be independent of the retired stream.
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0);
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let owner: &dyn GameWorld = observer.as_ref();
+        owner.update(|w| {
+            *w = crate::World::new();
+            let mut replacement = Box::new(crate::world::Unit::new(true));
+            replacement.complex.mReloadTimer = 47;
+            let (next, _) = w.units_mut().insert(replacement, false);
+            assert_eq!(next, key);
+        });
+    })));
+    assert_eq!(shot(), (0, None));
+    assert_eq!(timer(), 47);
 }
 
 #[test]
@@ -736,6 +764,36 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
     assert_eq!(weapon_tags(&world, unit), (0, 1));
     assert_eq!(world.shared.graphics.weapon_count(handle as u64, 3), None);
+}
+
+#[test]
+fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let class_handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mAmmunition = 4;
+    let (key, _) = world.units_mut().insert(unit, false);
+    let mut events = [
+        ShotEvent::Impact(Obstruction::Unit(0)),
+        ShotEvent::Muzzle,
+        ShotEvent::Trail { target: 0, point: [1., 2., 3.] },
+        ShotEvent::Finish(Some(ShotEnd { tags: 4, uses_ammunition: true })),
+    ]
+    .into_iter();
+    for tag in [1, 2] {
+        assert!(!ShotEvent::advance(&mut UnitStep::retained(&mut world, key), class_handle, &mut events));
+        assert_eq!(world.take_outputs().unwrap().len(), 1);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        assert_eq!(unit.complex.mAmmunition, 4);
+        unit.complex.mWeaponTagPoint = tag;
+    }
+    assert!(ShotEvent::advance(&mut UnitStep::retained(&mut world, key), class_handle, &mut events));
+    let unit = &world.units().get(key).unwrap().complex;
+    assert_eq!((unit.mAmmunition, unit.mWeaponTagPoint), (3, 3));
 }
 
 #[test]

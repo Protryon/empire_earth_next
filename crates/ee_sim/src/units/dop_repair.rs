@@ -14,9 +14,9 @@ const NODE_KIND_WONDER: i32 = 4;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
-struct Version {
-    major: u32,
-    minor: u32,
+pub(super) struct Version {
+    pub(super) major: u32,
+    pub(super) minor: u32,
 }
 
 pub(super) struct BeginRepair(pub (u32, u32));
@@ -334,6 +334,24 @@ impl GoalRepairs {
     fn new(version: Version, phase: RepairPhase) -> Self {
         Self { version, phase, queue: 0, index: 0, failed: false, status: 0, auto: false }
     }
+    fn repaired(
+        &mut self,
+        world: &mut crate::World,
+        unit: u64,
+        RepairResult { goal, status }: RepairResult,
+        classed: bool,
+    ) {
+        self.status = status;
+        self.failed |= status != 0;
+        self.auto = Repaired { goal, version: self.version, classed, primary: self.queue == 0, success: status == 0 }
+            .apply(world, unit);
+        self.index += 1;
+    }
+}
+
+struct RepairResult {
+    goal: u64,
+    status: i32,
 }
 
 enum Returned {
@@ -361,12 +379,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         let classed = matches!(walk.phase, RepairPhase::Goals);
         match returned {
             Returned::Goal { goal, status } => {
-                walk.status = status;
-                walk.failed |= status != 0;
-                walk.auto =
-                    Repaired { goal, version: walk.version, classed, primary: walk.queue == 0, success: status == 0 }
-                        .apply(world, unit);
-                walk.index += 1;
+                walk.repaired(world, unit, RepairResult { goal, status }, classed);
             }
             Returned::Cleared(0)
                 if classed
@@ -387,9 +400,16 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         }
         // A removed queue still needs its failure cleanup. Check the queue
         // count only at the boundary between queues, as in the save reader.
-        let record = super::rec::unit_in(world, unit);
-        while walk.index != 0 || record.is_some_and(|u| walk.queue < u.goal_queues().len()) {
+        loop {
+            let record = super::rec::unit_in(world, unit);
+            if walk.index == 0 && record.is_none_or(|u| walk.queue >= u.goal_queues().len()) {
+                break;
+            }
             if let Some(goal) = record.and_then(|u| u.owned_goal_queue(walk.queue)?.goal(walk.index)) {
+                if let Some(status) = super::goal_obj::GoalLinks::repair_queued(world, goal, walk.version) {
+                    walk.repaired(world, unit, RepairResult { goal, status }, classed);
+                    continue;
+                }
                 let call = super::goal_obj::GoalCall::from_record(
                     goal,
                     super::rust_goal::GoalAction::Repair,

@@ -2,7 +2,7 @@
 //! actions which can change the building, its class, or its player.
 #![cfg(not(test))]
 
-use super::{audio::Cue, cu_records::RecordQuery, rec, step::UnitStep};
+use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -10,39 +10,34 @@ const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
 const TECH_WALL_SPACE: i32 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
-pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    UnitStep::for_owner(owner, unit, |step| {
-        let world = step.world;
-        let sound = world.shared.sounds.handle(id as u32) as u64;
-        if sound != 0 {
-            let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
-            Cue::new(world, sound).queue_once(world, params);
-        }
-    });
+pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {
+    let sound = world.shared.sounds.handle(id as u32) as u64;
+    if sound != 0 {
+        let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
+        Cue::new(world, sound).queue_once(world, params);
+    }
 }
 
-pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64, u64), target_type: i32) {
-    super::cu_body::game::complete_researched(owner, (player, building), target_type);
-    // Wall creation can change the player and class. Audio can run the
-    // output sink, so refresh only after playback has returned.
-    #[derive(Clone, Copy)]
-    enum Phase {
-        Start,
-        AfterWall,
-        AfterAudio,
-    }
-    let mut phase = Phase::Start;
-    while let Some(next) = UnitStep::for_owner(owner, building, |step| {
-        let world = step.world;
-        if matches!(phase, Phase::Start)
+/// The original building remains the sound source after the last part
+/// has been paid. Wall creation and audio delivery can change the world.
+#[derive(Clone, Copy)]
+pub(super) enum SitePhase {
+    Start,
+    AfterWall,
+    AfterAudio,
+}
+
+impl SitePhase {
+    pub(super) fn advance(self, world: &mut crate::World, (player, building): (u64, u64)) -> Option<Self> {
+        if matches!(self, Self::Start)
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
             && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
         {
-            return Some(Phase::AfterWall);
+            return Some(Self::AfterWall);
         }
-        if !matches!(phase, Phase::AfterAudio) {
+        if !matches!(self, Self::AfterAudio) {
             let current = crate::world::WorldView::from_world(world)
                 .and_then(|view| view.current_player())
                 .map_or(0, |p| p.handle());
@@ -50,54 +45,12 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64,
                 let cue = super::audio::UnitCue::Creation.resolve(world, building);
                 if cue.handle != 0 {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
-                    return Some(Phase::AfterAudio);
+                    return Some(Self::AfterAudio);
                 }
             }
         }
         world.refresh_group();
         None
-    }) {
-        if matches!(next, Phase::AfterWall) {
-            super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
-        }
-        phase = next;
-    }
-}
-
-/// Keep pricing and the owner's optional computer modifier from the same
-/// world. Emit the cost trace outside the borrow, before applying the modifier.
-#[derive(Clone, Copy)]
-struct GoalCost(crate::ids::TechNodeId);
-
-impl RecordQuery for GoalCost {
-    type Value = (crate::tech::pricing::PreparedCost, Option<crate::cp::player::CostScale>);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let cost = crate::tech::pricing::PreparedCost::in_world(world, self.0, 0x20);
-        let scale = rec::unit_in(world, unit)
-            .and_then(|u| world.player_by_handle(rec::player_handle_in(world, u.rts.mPlayer)))
-            .and_then(|p| p.computer.as_deref())
-            .map(|cp| cp.fields.cost_scale());
-        (cost, scale)
-    }
-}
-
-pub(super) fn cancel_foundation(owner: &dyn GameWorld, (outer, worker): (u64, u64), node: u64) {
-    super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), outer, false, false, false);
-    // A TCST trace runs outside the edit. Apply that credit to the
-    // then-live owner before preparing the next resource's price.
-    let node = crate::tech::tree_objects::from_handle(node as i64).expect("a live tech node");
-    let mut resources = 2..7;
-    let mut credit = None;
-    while let Some((resource, (pricing, computer))) = UnitStep::for_owner(owner, worker, |step| {
-        let world = step.world;
-        if let Some((index, amount)) = credit {
-            let player = rec::player_handle_in(world, rec::unit_in(world, worker).and_then(|u| u.rts.mPlayer));
-            super::player_kind::add_resource_in(world, player, index, amount);
-        }
-        resources.next().map(|index| (index, GoalCost(node).resolve(world, worker)))
-    }) {
-        let cost = pricing.resource(resource, 1.0);
-        credit = Some((resource, computer.map_or(cost, |scale| scale.apply(cost))));
     }
 }
 

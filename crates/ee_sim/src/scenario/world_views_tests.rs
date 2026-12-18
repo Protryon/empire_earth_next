@@ -725,12 +725,72 @@ fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture()
     let start = |world: &mut crate::World, seed| {
         let mut phase = ScenarioEdit::new(world, None);
         phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
-        phase.start_indexed(0, false, seed).unwrap()
+        phase
+            .start_scan(false, seed, |records, seed| {
+                let lists = records.current_lists();
+                let selected = crate::scenario::objeval::Start::at(&lists, 0, seed)?;
+                Some((selected, lists.object(0)?.mUnits.items.len()))
+            })
+            .unwrap()
     };
-    let (snapshot, _, boundary) = start(&mut world, Some(51));
-    assert!(snapshot.before.is_some());
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(7);
+    let crate::scenario::objeval::Evaluation { start: snapshot, scan, boundary, inputs } = start(&mut world, Some(51));
+    assert_eq!(inputs, 1);
+    assert_eq!(scan.area, snapshot.fields.mArea);
+    assert_eq!(snapshot.before.unwrap().mCount, 1);
+    assert!(world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.is_empty());
     assert!(matches!(boundary, Boundary::Owners { from_parent: false, choice: 7 }));
-    assert!(matches!(start(&mut world, None).2, Boundary::Complete(false)));
+    assert!(matches!(start(&mut world, None).boundary, Boundary::Complete(false)));
     world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
-    assert!(matches!(start(&mut world, None).2, Boundary::Owners { from_parent: false, choice: 5 }));
+    assert!(matches!(start(&mut world, None).boundary, Boundary::Owners { from_parent: false, choice: 5 }));
+}
+
+#[test]
+fn task_area_requires_a_live_source_before_refreshing_tiles() {
+    use crate::scenario::{
+        host::{AreaRequest, AreaTarget},
+        lists::ScenarioElementKind::{Areas, Objects},
+        trigger_members::OfflineTrigger,
+    };
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let area = store.new_element(Areas);
+    let object = store.new_element(Objects);
+    let lists = &mut store.manager_mut(manager).unwrap().lists;
+    lists.list_mut(Areas).push(area);
+    lists.list_mut(Objects).push(object);
+    let query = |world: &mut crate::World, source| {
+        let mut phase = ScenarioEdit::new(world, None);
+        phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+        phase.area_target(0, AreaRequest::Task(source), None)
+    };
+    let anchor = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor;
+    anchor.mX = -1;
+    anchor.mY = 3;
+    assert!(query(&mut world, 1).is_none());
+    assert!(matches!(query(&mut world, 0), Some((AreaTarget::OffMap, None))));
+    world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mAnchor.mX = -10000;
+    assert!(matches!(query(&mut world, 0), Some((AreaTarget::Unset, None))));
+}
+
+#[test]
+fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
+    use crate::scenario::{lists::ScenarioElementKind::Areas, trigger_members::OfflineTrigger};
+    let owner = TestOwner::new();
+    let manager = owner.update(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let id = store.new_element(Areas);
+        store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(id);
+        store.element_mut(id).unwrap().as_area_mut().unwrap().mFields.set_rectangle(
+            crate::scenario::area_fields::EeScenarioAreaRect { mLeft: 2., mTop: 1., mRight: 5., mBottom: 4. },
+        );
+        manager
+    });
+    let mut scene = owner.scene();
+    scene.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsUnit(1, 7)), Some(-1));
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsUnit(0, 7)), Some(0));
+    assert_eq!(read_from(scene, ScenarioRead::AreaContainsTile(0, 2, 4)), Some(1));
 }

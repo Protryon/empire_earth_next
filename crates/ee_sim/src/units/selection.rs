@@ -222,30 +222,7 @@ impl Selection {
 
 /// `TrySelectUnit(unit, flag)`: own units join the selection, foreign units can be viewed.
 pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) -> bool {
-    Attempt::Direct.select(h, player, unit, flag)
-}
-
-enum Attempt {
-    Direct,
-    Resource { selected_owner: Option<u64> },
-}
-
-impl Attempt {
-    fn select(self, h: &mut impl SelectionHost, player: u64, unit: u64, flag: bool) -> bool {
-        let choice = h.inspect(|world, records| {
-            // A previous selection may have changed ownership or fog of war.
-            match self {
-                Self::Resource { selected_owner }
-                    if selected_owner.is_some_and(|owner| records.player_id(owner) == 0)
-                        || records.has_doppelganger(player, unit) =>
-                {
-                    Selection::Unchanged(false)
-                }
-                _ => Selection::decide(world, records, player, &records.snapshot(unit), flag),
-            }
-        });
-        choice.apply(h, player, unit)
-    }
+    SelectionStep::Attempt { player, unit, flag, selected_owner: None, resource: false }.run(h)
 }
 
 /// `SelectUnit(id, flag, new_group)`.
@@ -264,66 +241,133 @@ enum GroupChoice {
 }
 
 fn select_id(h: &mut impl SelectionHost, player: u64, id: u32, flag: bool, choice: GroupChoice) {
-    let Some((unit, new_group)) = h.inspect(|world, records| {
-        let unit = records.member_by_id(id);
-        let reset = match choice {
-            GroupChoice::Explicit(reset) => reset,
-            GroupChoice::ByOwner if unit == 0 => return None,
-            GroupChoice::ByOwner if flag => {
-                let owner = records.player_id(records.snapshot(unit).player);
-                let first = go::first_unit(world, records.selection_pair(player).active as G);
-                owner != records.player_id(player)
-                    || first == 0
-                    || records.player_id(records.snapshot(first).player) != owner
+    SelectionStep::Resolve { player, id, flag, choice }.run(h);
+}
+
+/// Only retain handles across view and group notifications. A destructor
+/// may replace the group or change the visibility of the selected unit.
+enum SelectionStep {
+    Resolve { player: u64, id: u32, flag: bool, choice: GroupChoice },
+    Candidate { player: u64, unit: u64, flag: bool },
+    Attempt { player: u64, unit: u64, flag: bool, selected_owner: Option<u64>, resource: bool },
+    Deselect(DeselectTarget),
+}
+
+enum SelectionWork {
+    Reset { player: u64, unit: u64, flag: bool, clear: bool },
+    Apply { player: u64, unit: u64, choice: Selection },
+    Candidate { player: u64, unit: u64, flag: bool, owner: Option<u64>, first: Option<Selection>, resource: bool },
+    Deselect(u64, Deselect),
+}
+
+impl SelectionStep {
+    fn read(mut self, world: &crate::World, records: &impl SelectionRecords) -> Option<SelectionWork> {
+        loop {
+            match self {
+                Self::Resolve { player, id, flag, choice } => {
+                    let unit = records.member_by_id(id);
+                    let reset = match choice {
+                        GroupChoice::Explicit(reset) => reset,
+                        GroupChoice::ByOwner if unit == 0 => return None,
+                        GroupChoice::ByOwner if flag => {
+                            let owner = records.player_id(records.snapshot(unit).player);
+                            let first = go::first_unit(world, records.selection_pair(player).active as G);
+                            owner != records.player_id(player)
+                                || first == 0
+                                || records.player_id(records.snapshot(first).player) != owner
+                        }
+                        GroupChoice::ByOwner => false,
+                    };
+
+                    if reset || records.viewed_unit(player) != 0 || world.has_outputs() {
+                        return Some(SelectionWork::Reset { player, unit, flag, clear: reset });
+                    }
+                    self = Self::Candidate { player, unit, flag };
+                }
+                Self::Candidate { player, unit, flag } => {
+                    if unit == 0 {
+                        return None;
+                    }
+                    let u = records.selection_candidate(unit)?;
+                    if u.unit_type == TYPE_VOLCANO {
+                        return None;
+                    }
+                    let path = u.unit_type == TYPE_PATH_POINT;
+                    let visible = path
+                        || (u.hit_points > 0
+                            && (!flag
+                                || records.sees_all(player)
+                                || u.player == player
+                                || !records.has_doppelganger(player, unit)));
+                    let first = visible.then(|| Selection::decide(world, records, player, &u, flag));
+                    let resource = !path && u.resource_amount > 0 && u.unit_type != TYPE_FARM;
+
+                    if first.is_none() && resource && !world.has_outputs() {
+                        self = Self::Attempt { player, unit, flag, selected_owner: None, resource: true };
+                        continue;
+                    }
+                    return Some(SelectionWork::Candidate {
+                        player,
+                        unit,
+                        flag,
+                        owner: (!path).then_some(u.player),
+                        first,
+                        resource,
+                    });
+                }
+                Self::Attempt { player, unit, flag, selected_owner, resource } => {
+                    if resource
+                        && (selected_owner.is_some_and(|owner| records.player_id(owner) == 0)
+                            || records.has_doppelganger(player, unit))
+                    {
+                        return None;
+                    }
+                    let choice = Selection::decide(world, records, player, &records.snapshot(unit), flag);
+                    return Some(SelectionWork::Apply { player, unit, choice });
+                }
+                Self::Deselect(target) => return target.read(world, records),
             }
-            GroupChoice::ByOwner => false,
-        };
-        Some((unit, reset))
-    }) else {
-        return;
-    };
-    // Releasing the old view can replace both the group and the candidate.
-    // Keep the original handle and check its eligibility after the release.
-    h.replace_view(player, 0);
-    if new_group {
-        go::clear_active_selection(h, player);
-    }
-    if unit == 0 {
-        return;
-    }
-    let Some((owner, first, resource)) = h.inspect(|world, records| {
-        let u = records.selection_candidate(unit)?;
-        if u.unit_type == TYPE_VOLCANO {
-            return None;
         }
-        let path = u.unit_type == TYPE_PATH_POINT;
-        let visible = path
-            || (u.hit_points > 0
-                && (!flag
-                    || records.sees_all(player)
-                    || u.player == player
-                    || !records.has_doppelganger(player, unit)));
-        let first = visible.then(|| Selection::decide(world, records, player, &u, flag));
-        let resource = !path && u.resource_amount > 0 && u.unit_type != TYPE_FARM;
-        Some(((!path).then_some(u.player), first, resource))
-    }) else {
-        return;
-    };
-    let selected_owner = if let Some(choice) = first {
-        let selected = choice.apply(h, player, unit);
-        let Some(owner) = owner else {
-            return;
-        };
-        if selected && owner == player {
-            h.play_sound(player, Speaker::Unit(unit), Sound::Selection);
-            return;
+    }
+
+    fn run(mut self, h: &mut impl SelectionHost) -> bool {
+        loop {
+            let Some(work) = h.world_owner().inspect(|world| self.read(world, h.records(world))) else {
+                return false;
+            };
+            match work {
+                SelectionWork::Reset { player, unit, flag, clear } => {
+                    h.replace_view(player, 0);
+                    if clear {
+                        go::clear_active_selection(h, player);
+                    }
+                    if unit == 0 {
+                        return false;
+                    }
+                    self = Self::Candidate { player, unit, flag };
+                }
+                SelectionWork::Apply { player, unit, choice } => return choice.apply(h, player, unit),
+                SelectionWork::Candidate { player, unit, flag, owner, first, resource } => {
+                    let selected = first.is_some_and(|choice| choice.apply(h, player, unit));
+                    let Some(owner) = owner else {
+                        return selected;
+                    };
+                    if selected && owner == player {
+                        h.play_sound(player, Speaker::Unit(unit), Sound::Selection);
+                        return true;
+                    }
+                    if !resource {
+                        return selected;
+                    }
+                    self =
+                        Self::Attempt { player, unit, flag, selected_owner: selected.then_some(owner), resource: true };
+                }
+                SelectionWork::Deselect(player, change) => {
+                    change.apply(h, player);
+                    return true;
+                }
+            }
         }
-        selected.then_some(owner)
-    } else {
-        None
-    };
-    if resource {
-        Attempt::Resource { selected_owner }.select(h, player, unit, flag);
     }
 }
 
@@ -408,8 +452,12 @@ enum DeselectTarget {
 }
 
 fn deselect(h: &mut impl SelectionHost, target: DeselectTarget) {
-    let change = h.inspect(|_world, records| {
-        let (player, unit) = match target {
+    SelectionStep::Deselect(target).run(h);
+}
+
+impl DeselectTarget {
+    fn read(self, _world: &crate::World, records: &impl SelectionRecords) -> Option<SelectionWork> {
+        let (player, unit) = match self {
             DeselectTarget::Handle { player, unit } => (player, unit),
             #[cfg(not(test))]
             DeselectTarget::Owned(unit) => {
@@ -424,10 +472,8 @@ fn deselect(h: &mut impl SelectionHost, target: DeselectTarget) {
                 (player, unit)
             }
         };
-        Some((player, Deselect::decide(records, player, unit)?))
-    });
-    if let Some((player, change)) = change {
-        change.apply(h, player);
+
+        Some(SelectionWork::Deselect(player, Deselect::decide(records, player, unit)?))
     }
 }
 
@@ -459,27 +505,70 @@ impl Speaker {
         }
     }
 
+    #[cfg(not(test))]
+    pub(super) fn queue(self, world: &mut crate::World, player: u64, cue: Sound) {
+        use ee_data::world_constants::EEWorldConstant;
+        if cue == Sound::Acknowledgement {
+            let (active, last) = crate::units::player::with_player_in(world, player, |p| {
+                (
+                    p.objects.mActiveGroup.raw() as u64,
+                    (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
+                )
+            })
+            .unwrap_or_default();
+            let change = go::change_time_of(world, active);
+            let now = world.shared.clock.presentation_ms();
+            let delay = if change == last.0 {
+                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+            } else {
+                0
+            };
+            if !acknowledgement_due(last, change, now, delay) {
+                return;
+            }
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                p.fields.mLastAcknowledgedGroup = change;
+                p.fields.mLastAcknowledgementTime = now as i32;
+            });
+        }
+        let unit = self.resolve(world);
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
+    }
+
     pub(super) fn play(self, h: &mut impl SelectionHost, player: u64) {
         h.play_sound(player, self, Sound::Acknowledgement);
     }
 }
 
 /// Draw exactly once for each nonempty group, even during the acknowledgement delay.
-pub(super) fn acknowledgement_member(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) -> Option<Speaker> {
-    let (count, pending) = owner.inspect(|world| {
-        let count = go::len(world, group as G);
-        (count != 0).then(|| (count, world.defer_gameplay_draw()))
-    })?;
-    let draw = pending.finish(owner)?;
-    let index = ee_base::random::RandomStream::integer_from_draw(draw, 0, (count - 1) as i32) as usize;
-    Some(Speaker::Member { group, index })
+pub(super) fn acknowledgement_member<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    apply: impl Fn(&mut crate::World, Speaker) -> R,
+) -> Option<R> {
+    use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
+    owner.draw_phase(|world, resumed| {
+        let (count, draw) = match resumed {
+            Some(pair) => pair,
+            None => {
+                let count = go::len(world, group as G);
+                if count == 0 {
+                    return Read(None);
+                }
+                match world.try_gameplay_draw() {
+                    Ok(draw) => (count, draw),
+                    Err(wait) => return Probe(count, wait),
+                }
+            }
+        };
+        let index = ee_base::random::RandomStream::integer_from_draw(draw, 0, (count - 1) as i32) as usize;
+        Done(Some(apply(world, Speaker::Member { group, index })))
+    })
 }
 
 #[cfg(not(test))]
 pub(super) fn acknowledge_group(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, group: u64) {
-    if let Some(speaker) = acknowledgement_member(owner, group) {
-        speaker.play(&mut super::group_host::GameGroups::for_owner(owner), player);
-    }
+    acknowledgement_member(owner, group, |world, speaker| speaker.queue(world, player, Sound::Acknowledgement));
 }
 
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.

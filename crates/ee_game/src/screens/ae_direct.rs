@@ -2,7 +2,6 @@
 //! the indexed catalog, active list and their reference lifetimes.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::gamecpp::records::{read_unit_in, UnitKey};
 use crate::sim_world::WorldCell;
 use ee_sim::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 
@@ -43,25 +42,6 @@ pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize) -> usi
 
 pub(crate) fn aes_affecting_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
     ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index)
-}
-
-// ---- the units through ee_sim's views
-
-/// `t->IsRepairable()`: alive, below its maximum hit points, built.
-pub(crate) fn aeh_repairable(owner: Option<&WorldCell>, t: usize) -> bool {
-    let owner = owner.expect("area effect repair check requires world owner");
-    read_unit_in(owner, UnitKey::Handle(t), |world, unit| {
-        let hp = unit.unit.mHitPoints as i32;
-        let stats = world.upgrade(unit.unit.mStats?.raw_u64())?;
-        Some(hp > 0 && hp < stats.fields.mMaxHitPoints as i32 && unit.complex.mIsBuilt)
-    })
-    .unwrap_or(false)
-}
-
-pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
-    owner.map_or(0, |session| {
-        session.inspect(std::panic::Location::caller(), |w| ee_sim::astar::cm_inline::non_space_region(w, x, y))
-    })
 }
 
 // ---- the capture's (TEST ONLY)
