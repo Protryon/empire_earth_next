@@ -2040,12 +2040,18 @@ impl PathManager {
         let mut restored = Vec::new();
         for (s, request) in searches {
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let source = GraphClaim::Saved(&s, self.saved_binding(request));
+            // A successful node can take the load's reference directly.
+            // Only retain another when the waiter will receive the first.
+            let waiting_id = i64::from(request_id);
+            let shared = request != 0 && waiting.contains_key(&waiting_id);
+            let retain = if shared { request } else { 0 };
+            let source = GraphClaim::Saved(&s, self.saved_binding(retain));
             let claim = host.claim_graph(&mut self.spare_graphs, source);
             let ClaimedSearch { unit, machine, ready: ok, .. } = claim;
             if ok {
-                let n = self.restored_node(host, request, claim);
+                let n = self.restored_node(host, retain, claim);
                 let node = self.node_mut(n);
+                node.request = request;
                 node.graph_machine = machine;
                 let v = s.node;
                 node.l04 = v[0];
@@ -2064,15 +2070,18 @@ impl PathManager {
                 // (as the load did before 0.278)
                 self.request_pending_path(host, unit, (s.node[1], s.node[2]));
             }
-            if request != 0 {
-                if let Some(attach) = ok.then(|| waiting.remove(&i64::from(request_id))).flatten() {
-                    // Transfer the load's reference to the waiting owner.
-                    self.attach_paths(host, std::iter::once(attach), request);
-                    if self.retired() {
-                        return;
-                    }
-                } else {
-                    request::dereference(host.session(), request);
+            // A retry can replace the arena and reuse this request handle.
+            if self.retired() {
+                return;
+            }
+            if !ok && request != 0 {
+                // Preserve the load's reference through the retry callback.
+                request::dereference(host.session(), request);
+            } else if ok && shared {
+                let attach = waiting.remove(&waiting_id).expect("waiting owner");
+                self.attach_paths(host, std::iter::once(attach), request);
+                if self.retired() {
+                    return;
                 }
             }
         }
