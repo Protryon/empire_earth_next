@@ -114,6 +114,11 @@ impl NativeSetup {
         if self.phase != Phase::Verified {
             return Err("native session requires verified repairs");
         }
+        // The archive checksum covers the restored objects, not the
+        // targeting weights that will decide their very next orders.
+        if self.world.data().targeting.is_none() {
+            return Err("missing native targeting weights");
+        }
         let round = self.round.take().ok_or("missing native scenario")?;
         let weather = self.weather.take().ok_or("missing native weather")?;
         let mut session = NativeSession {
