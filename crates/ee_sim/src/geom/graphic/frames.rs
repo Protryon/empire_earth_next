@@ -39,7 +39,7 @@ impl GraphicGeometry {
         mut lookup: impl FnMut(&[u8], &[(u32, i32)]) -> GraphicGeometry,
     ) -> Self {
         let (frames, slots) = graphic_frames(fields, parts);
-        let mut geometry = lookup(shared, &frames[EE_DATA_GRAPHIC_STATES]);
+        let mut geometry = lookup(shared, &frames[PARTS]);
         for (slot, name) in parts.into_iter().enumerate() {
             if name.is_empty() || name == shared {
                 continue;
