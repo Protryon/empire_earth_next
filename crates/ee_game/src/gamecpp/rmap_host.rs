@@ -104,13 +104,13 @@ impl RmapWorld<'_> {
         }
         progress(0.38);
         map.smooth(world, sim_world);
-        self.set_cliff_texture(map.sc.cliff_texture as i32);
+        self.set_cliff_texture(map.sc.cliff_texture as i32, sim_world);
         let mut scan = map.heights(self.map as u64);
         while let Some((tile, texture)) = {
             let w = &mut *sim_world;
             scan.advance(w)
         } {
-            self.paint_terrain(tile, texture);
+            self.paint_terrain(tile, texture, sim_world);
         }
         if !map.players_connected(world, sim_world) {
             return false;
@@ -118,7 +118,7 @@ impl RmapWorld<'_> {
         let finish = self.start_profile("EERandomMap::PaintTiles Processing");
         map.paint(world, sim_world);
         finish();
-        self.update_cliffs();
+        self.update_cliffs(sim_world);
         map.resources(world, sim_world);
         progress(0.4 + 0.02);
         map.run_step(Step::Trees);
@@ -151,18 +151,18 @@ impl RmapWorld<'_> {
     fn debug_out(&self, line: &str) {
         ee_base::error::debug_out_str(line);
     }
-    fn set_cliff_texture(&self, texture: i32) {
-        mx::set_cliff_texture(self.owner, self.map, texture);
+    fn set_cliff_texture(&self, texture: i32, sim_world: &mut ee_sim::World) {
+        mx::set_cliff_texture(self.owner, self.map, texture, sim_world);
     }
-    fn update_cliffs(&self) {
-        let size = super::map::rts(self.map).mSize;
-        mx::update_cliffs(self.owner, self.map, [0, size, 0, size]);
+    fn update_cliffs(&self, sim_world: &mut ee_sim::World) {
+        let size = super::map::rts(self.map, sim_world).mSize;
+        mx::update_cliffs(self.owner, self.map, [0, size, 0, size], sim_world);
     }
 }
 
 impl MapGame for RmapWorld<'_> {
-    fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
-        mx::paint(self.owner, self.map, tile, texture);
+    fn paint_terrain(&self, tile: [i32; 2], texture: i32, sim_world: &mut ee_sim::World) {
+        mx::paint(self.owner, self.map, tile, texture, sim_world);
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture)?;

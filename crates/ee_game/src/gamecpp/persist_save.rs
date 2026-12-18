@@ -954,7 +954,7 @@ fn restore_persistents(
                         crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = value)
                     };
                 } else {
-                    default_map_center(state);
+                    default_map_center(state, sim_world);
                 }
             }
             PS_TAG_MAP => {
@@ -1020,7 +1020,7 @@ fn restore_persistents(
 }
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
-fn default_map_center(state: StagedGame) {
+fn default_map_center(state: StagedGame, sim_world: &ee_sim::World) {
     let st = state.address();
     let map = crate::gamecpp::records::state_record(st).mMap as P;
     if map == 0 {
@@ -1028,7 +1028,7 @@ fn default_map_center(state: StagedGame) {
     }
     let mut center = {
         // SAFETY: the live map's record
-        let r = super::map::rts(map);
+        let r = super::map::rts(map, sim_world);
         r.mL195610 + r.mL195614
     } as f32
         * 0.5;

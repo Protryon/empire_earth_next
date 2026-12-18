@@ -186,12 +186,14 @@ pub(super) fn run(
                     c.f[0],
                     c.f[1],
                     false,
+                    sim_world,
                 ));
                 c.i[3] = i64::from(crate::gamecpp::camera_io::mesh_valid(
                     crate::gamecpp::map::map_in(sim_world),
                     c.f[3],
                     c.f[4],
                     false,
+                    sim_world,
                 ));
                 1
             }

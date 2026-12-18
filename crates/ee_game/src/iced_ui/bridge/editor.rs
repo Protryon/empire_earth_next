@@ -245,7 +245,7 @@ pub(crate) fn read_scenario_editor_snapshot() -> scenario_editor::Snapshot {
 }
 
 #[cfg(not(test))]
-fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
+fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world: &ee_sim::World) {
     use crate::editor::editor_form::MINIMAP_BORDER;
     use crate::hud::mini_map_calls::{hud_target, HudTarget};
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
@@ -258,7 +258,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
         input.event,
         input.size_fraction,
         MINIMAP_BORDER,
-        crate::gamecpp::records::world_rts(&manager.session).mMap as usize,
+        sim_world,
     ) {
         Some(HudTarget::Queued(action)) => crate::commands::runtime::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
@@ -273,7 +273,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
 pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, sim_world: &mut ee_sim::World) {
     let form = editor_key();
     match action {
-        scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input),
+        scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
         scenario_editor::Action::SelectUnitFilter(filter) => {
             crate::editor::editor_form_ffi::select_unit_filter(form, filter, sim_world);
         }
@@ -803,7 +803,7 @@ pub(crate) fn read_editor_triggers_snapshot() -> editor_triggers::Snapshot {
 pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, sim_world: &mut ee_sim::World) {
     let form = editor_key();
     match action {
-        editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input),
+        editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
         editor_triggers::Action::EditClause(edit) => crate::editor::editor_form_ffi::edit_clause(edit, sim_world),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
             crate::editor::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection, sim_world)

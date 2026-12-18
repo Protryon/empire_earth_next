@@ -373,7 +373,7 @@ impl PaintScan<'_> {
 pub trait GameHost: Tiles {
     fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)>;
     fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile>;
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32);
+    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, sim_world: &mut crate::World);
     /// `EETerrainTable::Get`: `None` for no entry.
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32;
@@ -875,7 +875,7 @@ impl<'a> Game<'a> {
 
     fn paint_with(&mut self, host: &mut impl GameHost, x: u32, y: u32, texture: i32, sim_world: &mut crate::World) {
         if let Some(info) = host.terrain(texture) {
-            host.paint_terrain(x as i32, y as i32, texture);
+            host.paint_terrain(x as i32, y as i32, texture, sim_world);
             self.place_terrain_unit(host, x, y, texture, info, sim_world);
         }
     }
@@ -930,7 +930,7 @@ impl<'a> Game<'a> {
         host: &mut impl GameHost,
         biome_tex: &[Vec<i32>],
         opts: [i32; 5],
-        sim_world: &crate::World,
+        sim_world: &mut crate::World,
     ) {
         let extent = self.s.maximum_y;
         if extent < 16 {
@@ -1001,7 +1001,7 @@ impl<'a> Game<'a> {
                         }
                     };
                     if tex >= 0 {
-                        host.paint_terrain(x as i32, y as i32, tex);
+                        host.paint_terrain(x as i32, y as i32, tex, sim_world);
                     }
                 }
             }
@@ -1021,7 +1021,7 @@ impl<'a> Game<'a> {
         let resource = host.create_unit_at_point(owner, class, x, y, angle, sim_world);
         if let Some(texture) = self.resource_texture(resource) {
             if texture != -1 {
-                host.paint_terrain(floor(x), floor(y), texture);
+                host.paint_terrain(floor(x), floor(y), texture, sim_world);
             }
         }
     }
@@ -1202,7 +1202,7 @@ impl<'a> Game<'a> {
             // the tile as it is after the unit went on it
             let terrain_type = host.tile(x, y, sim_world).map_or(TERRAIN_SPACE, |t| t.terrain_type);
             if texture != -1 && terrain_type != TERRAIN_SPACE && self.tile_value(x, y) < TILE_CLIFF {
-                host.paint_terrain(x as i32, y as i32, texture);
+                host.paint_terrain(x as i32, y as i32, texture, sim_world);
             }
         }
     }

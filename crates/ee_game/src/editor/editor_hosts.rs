@@ -54,17 +54,24 @@ pub(crate) fn setrx(op: u32, call: &mut crate::editor::editor_trigx::Statement<'
 
 // ---------------------------------------------------------------------------------------- the area screen
 
-pub(crate) fn area_tile_at(map: usize) -> usize {
+pub(crate) fn area_tile_at(map: usize, sim_world: &ee_sim::World) -> usize {
     SEAR.with(|s| {
         let s = &mut *s.borrow_mut();
-        let (tile, x, y) = crate::gamecpp::map::closest_tile(map, s.point);
+        let (tile, x, y) = crate::gamecpp::map::closest_tile(map, s.point, sim_world);
         (s.x, s.y) = (x, y);
         tile
     })
 }
 
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
-pub(crate) fn searx(map: usize, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn searx(
+    map: usize,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    sim_world: &ee_sim::World,
+) -> i32 {
     match op {
         EE_SCREENS_SEAR_OP_IN_VIEW => {
             let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
@@ -83,7 +90,7 @@ pub(crate) fn searx(map: usize, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mu
         EE_SCREENS_SEARX_PICK => {
             return SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
-                let (tile, pos) = crate::gamecpp::map_more::pick_tile(map as usize, s.point, true);
+                let (tile, pos) = crate::gamecpp::map_more::pick_tile(map as usize, s.point, true, sim_world);
                 if let Some(pos) = pos {
                     (s.x, s.y) = pos;
                 }
@@ -95,7 +102,7 @@ pub(crate) fn searx(map: usize, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mu
             s.line = crate::gamecpp::map::screen_line(s.point);
         }),
         EE_SCREENS_SEARX_SOLVE => {
-            let z = crate::gamecpp::map::tile_height(p[0] as _);
+            let z = crate::gamecpp::map::tile_height(p[0] as _, sim_world);
             SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
                 if let Some((_, at)) = s.line.solve_for_z_point(z) {

@@ -38,7 +38,7 @@ pub(crate) fn hud_target(
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
-    world_map: usize,
+    sim_world: &ee_sim::World,
 ) -> Option<HudTarget> {
     let (width, height) = (c.mm_window_width(), c.mm_window_height());
     let (w, h) = (size_fraction.0 * width as f32, size_fraction.1 * height as f32);
@@ -55,7 +55,7 @@ pub(crate) fn hud_target(
         let matrix =
             map.visit(|m| MM_ENTRIES.map(|(row, column)| m.layers.pixel_to_map.m[row as usize][column as usize]))?;
         let (x, y) = flare_tile(&matrix, [local.x, local.y]);
-        return c.mm_tile_exists(x, y, world_map).then_some(HudTarget::Flare { x, y });
+        return c.mm_tile_exists(x, y, sim_world).then_some(HudTarget::Flare { x, y });
     }
     let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let point = scaled_point(c, local, Ge2DPoint { x: border, y: border }, scale, order);

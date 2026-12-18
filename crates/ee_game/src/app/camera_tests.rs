@@ -99,16 +99,16 @@ impl CameraHost for World {
     fn world_camera_yaw(&mut self) -> f32 {
         0.25
     }
-    fn valid_tile(&mut self, x: f32, y: f32) -> bool {
+    fn valid_tile(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) -> bool {
         (0.0..10.0).contains(&x) && (0.0..10.0).contains(&y)
     }
-    fn valid_point(&mut self, x: f32, y: f32) -> bool {
-        self.valid_tile(x, y)
+    fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+        self.valid_tile(x, y, sim_world)
     }
-    fn mesh_z(&mut self, _x: f32, _y: f32) -> f32 {
+    fn mesh_z(&mut self, _x: f32, _y: f32, _sim_world: &ee_sim::World) -> f32 {
         1.0
     }
-    fn edge_planes(&mut self) -> EeGfxEdgePlanes {
+    fn edge_planes(&mut self, _sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
         let plane =
             |px, py, nx, ny| Ge3DPlane { point: Ge3DPoint::new(px, py, 0.0), normal: GeVector::new(nx, ny, 0.0) };
         EeGfxEdgePlanes {
@@ -121,7 +121,7 @@ impl CameraHost for World {
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
         Ge3DLine { start: Ge3DPoint::new(x, y, 20.0), direction: GeVector::new(0.0, 1.0, -1.0) }
     }
-    fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint> {
+    fn location_on_line(&mut self, line: &Ge3DLine, _sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
         Some(Ge3DPoint::new(line.start.x, line.start.y, 1.0))
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
@@ -380,23 +380,23 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         fn world_camera_yaw(&mut self) -> f32 {
             self.inner.world_camera_yaw()
         }
-        fn valid_tile(&mut self, x: f32, y: f32) -> bool {
-            self.inner.valid_tile(x, y)
+        fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+            self.inner.valid_tile(x, y, sim_world)
         }
-        fn valid_point(&mut self, x: f32, y: f32) -> bool {
-            self.inner.valid_point(x, y)
+        fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+            self.inner.valid_point(x, y, sim_world)
         }
-        fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-            self.inner.mesh_z(x, y)
+        fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32 {
+            self.inner.mesh_z(x, y, sim_world)
         }
-        fn edge_planes(&mut self) -> EeGfxEdgePlanes {
-            self.inner.edge_planes()
+        fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
+            self.inner.edge_planes(sim_world)
         }
         fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
             self.inner.screen_line(x, y)
         }
-        fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint> {
-            self.inner.location_on_line(line)
+        fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+            self.inner.location_on_line(line, sim_world)
         }
         fn viewport(&mut self) -> (f32, f32, f32) {
             self.inner.viewport()

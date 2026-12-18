@@ -376,8 +376,10 @@ fn statement(
                 200..=299 => hosts::seobx(op, p, i, f, sim_world),
                 300..=399 => hosts::setrx(op, call),
                 400..=499 => hosts::setsx(op, f, sim_world),
-                EE_SCREENS_SEARX_TILE_AT => call.found(hosts::area_tile_at(crate::gamecpp::map::map_in(sim_world))),
-                500..=599 => hosts::searx(crate::gamecpp::map::map_in(sim_world), op, p, i, f),
+                EE_SCREENS_SEARX_TILE_AT => {
+                    call.found(hosts::area_tile_at(crate::gamecpp::map::map_in(sim_world), sim_world))
+                }
+                500..=599 => hosts::searx(crate::gamecpp::map::map_in(sim_world), op, p, i, f, sim_world),
                 _ => 0,
             }
         }

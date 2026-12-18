@@ -1180,7 +1180,7 @@ shims! {
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     fn mm_bounds_edge(edge: u32) -> f32 = mm_direct::mm_bounds_edge;
-    @map: usize; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
+    @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;

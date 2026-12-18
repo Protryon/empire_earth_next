@@ -633,25 +633,25 @@ impl CameraHost for CameraIoHost<'_> {
     fn world_camera_yaw(&mut self) -> f32 {
         crate::gamecpp::records::world_rts(&self.shared).mCameraYaw
     }
-    fn valid_tile(&mut self, x: f32, y: f32) -> bool {
-        mesh_valid(self.map, x, y, true)
+    fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+        mesh_valid(self.map, x, y, true, sim_world)
     }
-    fn valid_point(&mut self, x: f32, y: f32) -> bool {
-        mesh_valid(self.map, x, y, false)
+    fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+        mesh_valid(self.map, x, y, false, sim_world)
     }
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        crate::rts::map::read_terrain(self.map, |t| t.mesh_z(x, y))
+    fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32 {
+        crate::rts::map::read_terrain(self.map, |t| t.mesh_z(x, y), sim_world)
     }
-    fn edge_planes(&mut self) -> EeGfxEdgePlanes {
+    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes {
         // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
-        let [front, back, left, right] = crate::rts::map::read_terrain(self.map, |t| *t.planes());
+        let [front, back, left, right] = crate::rts::map::read_terrain(self.map, |t| *t.planes(), sim_world);
         EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
         super::map::screen_line(ee_base::math::types::Ge2DPoint { x, y })
     }
-    fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint> {
-        let (tile, point) = super::map_more::location_on_line(self.map as usize, line, true);
+    fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+        let (tile, point) = super::map_more::location_on_line(self.map as usize, line, true, sim_world);
         point.filter(|_| tile != 0)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
@@ -686,15 +686,19 @@ pub(super) fn add_key(key: EeAppCameraKey, sim_world: &ee_sim::World) {
 }
 
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
-pub(crate) fn mesh_valid(map: P, x: f32, y: f32, tile: bool) -> bool {
+pub(crate) fn mesh_valid(map: P, x: f32, y: f32, tile: bool, sim_world: &ee_sim::World) -> bool {
     let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
-    crate::rts::map::read_terrain(map, |terrain| {
-        if tile {
-            terrain.is_valid_tile(tx, ty)
-        } else {
-            terrain.is_valid_point(tx, ty)
-        }
-    })
+    crate::rts::map::read_terrain(
+        map,
+        |terrain| {
+            if tile {
+                terrain.is_valid_tile(tx, ty)
+            } else {
+                terrain.is_valid_point(tx, ty)
+            }
+        },
+        sim_world,
+    )
 }
 
 #[cfg(test)]

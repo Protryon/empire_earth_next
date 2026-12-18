@@ -157,13 +157,11 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
 fn gs_tile_water(x: u32, y: u32) -> i32 {
-    let key = snapshot().map;
-    crate::rts::map::read_terrain(key, |terrain| {
-        if !terrain.is_valid_tile(x, y) {
-            return -1;
-        }
-        terrain.tile(x, y).water_info as i32
-    })
+    let s = snapshot();
+    s.water
+        .get(y as usize)
+        .and_then(|(start, row)| row.get(x.wrapping_sub(*start) as usize))
+        .map_or(-1, |v| i32::from(*v))
 }
 
 fn gs_effects(g: &mut System) {
@@ -264,7 +262,7 @@ pub fn terrain_frame_starting(
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let published = super::records::PublishedWorld::from_world(sim_world);
     let map = published.map;
-    let dimensions = super::map::rts(map);
+    let dimensions = super::map::rts(map, sim_world);
     let frame = EeGfxTerrainFrame {
         time_of_day,
         size: dimensions.mSize,
@@ -286,7 +284,7 @@ pub fn terrain_frame_starting(
         live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()
     };
     snapshot().grid_runs = runs;
-    sn_take_terrain(map);
+    sn_take_terrain(map, sim_world);
     #[cfg(not(test))]
     te_terrain_frame(g, &frame, &owner.terrain_views.read(map), super::map::terrain_in(sim_world));
 }
@@ -639,10 +637,10 @@ pub(crate) struct Snapshot {
     pub(crate) camera_pitch: f32,
     /// `EEWorld::mInCinematic`: no rings, bars or labels
     pub(crate) in_cinematic: bool,
-    /// the map (`gWorld.mMap`; 0 outside a game) whose terrain the frame draws: read in place, not copied (the
-    /// heights and the tiles' viewer counts as the physics tick leaves them; r5a3's open item)
+    /// Key for the graphics-owned terrain view. Shadow queries use the copied water rows.
     pub(crate) map: usize,
     pub(crate) space_map: bool,
+    water: Vec<(u32, Vec<u8>)>,
     /// the map's coloured rectangles with an opacity, back to front
     colored: Vec<EeMapColoredRectangle>,
     /// the scenario editor's brush highlight, in whole tiles (bottom, left, right, top)
@@ -669,7 +667,7 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
+pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>, sim_world: &ee_sim::World) {
     let rts = *view.rts().get();
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
@@ -682,16 +680,33 @@ pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
     s.camera_pitch = pitch;
     s.in_cinematic = cinematic;
     s.map = map;
-    s.space_map = map != 0 && crate::rts::map::read_terrain(map, |t| t.is_space_map());
+    if map == 0 {
+        s.space_map = false;
+        s.water.clear();
+        return;
+    }
+    crate::rts::map::read_terrain(
+        map,
+        |t| {
+            s.space_map = t.is_space_map();
+            s.water.resize_with(t.tile_rows().len(), Default::default);
+            for ((start, data), row) in s.water.iter_mut().zip(t.tile_rows()) {
+                *start = row.start;
+                data.clear();
+                data.extend(row.items.iter().take(row.count as usize).map(|tile| tile.water_info));
+            }
+        },
+        sim_world,
+    );
 }
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
-fn sn_take_terrain(map: usize) {
+fn sn_take_terrain(map: usize, sim_world: &ee_sim::World) {
     let colored = if map == 0 {
         Vec::new()
     } else {
-        super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot())
+        super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot(), sim_world)
     };
     let mut brush = None;
     if !crate::ui_runtime::ui_objects::editor_form().is_null() {

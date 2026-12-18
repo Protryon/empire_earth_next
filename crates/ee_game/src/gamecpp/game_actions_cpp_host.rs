@@ -497,14 +497,14 @@ pub(crate) fn ga(
             i64::from(found)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_COUNT) => {
-            crate::gamecpp::map::tile_doppelgangers(p).len() as i64
+            crate::gamecpp::map::tile_doppelgangers(p, sim_world).len() as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
-            let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
+            let dop = crate::gamecpp::map::tile_doppelgangers(p, sim_world)[i[1] as usize];
             rec::dop::image(sim_world, dop).owner as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
-            let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
+            let dop = crate::gamecpp::map::tile_doppelgangers(p, sim_world)[i[1] as usize];
             rec::dop::image(sim_world, dop).object.base.mUnit.raw() as i64
         }
         EE_SCREENS_GAH_FD_CLEAR => {

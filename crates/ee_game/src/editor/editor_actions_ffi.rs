@@ -17,7 +17,7 @@ fn map(world: &ee_sim::World) -> usize {
 }
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &ee_sim::World) -> bool {
-        crate::gamecpp::map::map_tile(map(world), x as i64, y as i64) != 0
+        crate::gamecpp::map::map_tile(map(world), x as i64, y as i64, world) != 0
     }
     fn point_height(&mut self, point: [i32; 2], world: &mut ee_sim::World) -> Option<f32> {
         editor_seax::point_height(&mut Seax(self.owner), point, world)
@@ -48,6 +48,7 @@ impl SeaHost for Host<'_> {
             [r.left, r.right, r.top, r.bottom],
             t,
             x,
+            world,
         );
     }
     fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut ee_sim::World) {
@@ -58,6 +59,7 @@ impl SeaHost for Host<'_> {
             self.owner.expect("queued paint owner"),
             map(world),
             [r.left, r.right, r.bottom, r.top],
+            world,
         );
     }
     fn remove_flat(&mut self, r: SeaRect, world: &mut ee_sim::World) {
@@ -65,6 +67,7 @@ impl SeaHost for Host<'_> {
             self.owner.expect("queued paint owner"),
             map(world),
             [r.left, r.right, r.bottom, r.top].map(|v| v as u32),
+            world,
         );
     }
     fn redraw(&mut self, r: SeaRect, world: &mut ee_sim::World) {

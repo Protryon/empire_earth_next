@@ -58,7 +58,12 @@ pub fn try_lock_frame(g: GraphicsId) -> bool {
 pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: GraphicsId) {
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
-    super::ro_views::take_render_snapshot(crate::sim_world::WorldScope::session(owner).view().expect("graphics world"));
+    owner.inspect(std::panic::Location::caller(), |sim_world| {
+        super::ro_views::take_render_snapshot(
+            crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
+            sim_world,
+        )
+    });
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = lock_mode(g);
     if mode == 0 {

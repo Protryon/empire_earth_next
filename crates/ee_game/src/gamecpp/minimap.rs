@@ -42,6 +42,7 @@ fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSi
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
 struct MiniMapIoHost<'a> {
+    world: &'a ee_sim::World,
     camera: &'a CameraTargets,
     /// the world's map (its terrain and vertex colours); 0 outside a game
     map: P,
@@ -50,38 +51,38 @@ struct MiniMapIoHost<'a> {
 }
 
 impl<'a> MiniMapIoHost<'a> {
-    fn new(world: &PublishedWorld, camera: &'a CameraTargets, sim_world: &ee_sim::World) -> Self {
+    fn new(world: &PublishedWorld, camera: &'a CameraTargets, sim_world: &'a ee_sim::World) -> Self {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
         let player = world.current();
         let sight = (player != 0).then(|| super::map::Sight::capture(player, sim_world));
-        Self { map: world.map, player, camera, sight }
+        Self { world: sim_world, map: world.map, player, camera, sight }
     }
 }
 
 impl CellVisibility for MiniMapIoHost<'_> {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
-        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
-        tile == 0 || self.sight.is_some_and(|s| s.seen(tile)) || self.camera.free()
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
+        tile == 0 || self.sight.is_some_and(|s| s.seen(tile, self.world)) || self.camera.free()
     }
 }
 impl MiniMapHost for MiniMapIoHost<'_> {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
-        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
         if tile == 0 {
             return None;
         }
-        let (visibility, sees_all) = self.sight?.word(tile);
+        let (visibility, sees_all) = self.sight?.word(tile, self.world);
         Some(tile_sight(visibility, sees_all, self.camera))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, sim_world: &ee_sim::World) {
         let player = self.player;
-        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
         if tile == 0 {
             return;
         }
-        let images = super::map::tile_doppelgangers(tile);
-        let mut units = super::map::tile_units(tile).peekable();
+        let images = super::map::tile_doppelgangers(tile, self.world);
+        let mut units = super::map::tile_units(tile, self.world).peekable();
         if images.is_empty() && units.peek().is_none() {
             return;
         }
@@ -100,19 +101,19 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         [c.red, c.green, c.blue]
     }
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
-        crate::rts::map::read_terrain(self.map, |t| t.is_valid_point(x, y))
+        crate::rts::map::read_terrain(self.map, |t| t.is_valid_point(x, y), self.world)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x, y))
+        crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x, y), self.world)
     }
     fn texture_set(&mut self, x: u32, y: u32) -> u32 {
-        crate::rts::map::read_terrain(self.map, |t| t.tile(x, y).texture_set_id as u32)
+        crate::rts::map::read_terrain(self.map, |t| t.tile(x, y).texture_set_id as u32, self.world)
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
-        crate::rts::map::read_terrain(self.map, |t| t.vertex_color(x, y))
+        crate::rts::map::read_terrain(self.map, |t| t.vertex_color(x, y), self.world)
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        crate::rts::map::read_terrain(self.map, |t| *t.point(x, y).normal.expect("a quantized normal"))
+        crate::rts::map::read_terrain(self.map, |t| *t.point(x, y).normal.expect("a quantized normal"), self.world)
     }
 }
 
@@ -126,7 +127,7 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 
 /// Publish all coordinate transforms together before the screen recomputes its bounds.
 pub fn ee_gamecpp_minimap_set_map(map: P, sim_world: &ee_sim::World) {
-    let r = super::map::rts(map);
+    let r = super::map::rts(map, sim_world);
     let t = ee_render::gfx::minimap::transforms(ee_render::gfx::minimap::MapExtent {
         height: r.mL195610 as i32,
         width: r.mL195614 as i32,
@@ -161,7 +162,7 @@ fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets, sim_
     if world.map == 0 || !minimap.installed() {
         return;
     }
-    let r = super::map::rts(world.map);
+    let r = super::map::rts(world.map, sim_world);
     minimap.visit(|map| {
         let mut host = MiniMapIoHost::new(&world, camera, sim_world);
         map.layers.width = r.mL195614;

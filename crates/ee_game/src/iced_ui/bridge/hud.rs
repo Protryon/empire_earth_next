@@ -241,7 +241,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 event,
                 size_fraction,
                 border,
-                crate::gamecpp::records::world_rts(&manager.session).mMap as usize,
+                sim_world,
             ) else {
                 return;
             };

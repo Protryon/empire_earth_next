@@ -583,7 +583,7 @@ pub fn lobby_options_ptr(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
 
 /// Snapshot the live map dimensions without lending a mutable record across callbacks.
 pub fn world_map_rts(sim_world: &ee_sim::World) -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
-    super::map::rts(super::map::map_in(sim_world))
+    super::map::rts(super::map::map_in(sim_world), sim_world)
 }
 
 /// A copy of a published terrain's record (`EETerrainTable`'s base).

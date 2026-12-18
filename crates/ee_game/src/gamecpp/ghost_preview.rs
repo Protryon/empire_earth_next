@@ -113,7 +113,7 @@ impl GhostHost for Preview<'_> {
         pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom
     }
 
-    fn ground(&mut self) -> (bool, [f32; 3]) {
+    fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
         let mut tile = core::ptr::null_mut();
         let mut point = Ge3DPoint::default();
         let found = super::utilities::point_unit_or_tile_on(
@@ -122,6 +122,7 @@ impl GhostHost for Preview<'_> {
             &mut tile,
             &mut point,
             true,
+            sim_world,
         );
         (found, [point.x, point.y, point.z])
     }
@@ -130,7 +131,7 @@ impl GhostHost for Preview<'_> {
         super::picker::pick_default_at(self.owner, [self.screen.x, self.screen.y], 0, true, sim_world) as u64
     }
 
-    fn cursor_tile(&self) -> [i32; 2] {
+    fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
         let mut out = [0; 2];
         let [x, y] = &mut out;
         let mut tile = core::ptr::null_mut();
@@ -141,6 +142,7 @@ impl GhostHost for Preview<'_> {
             x,
             y,
             true,
+            sim_world,
         );
         out
     }

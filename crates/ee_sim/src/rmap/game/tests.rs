@@ -240,7 +240,7 @@ impl GameHost for Fake {
     fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
         self.tile(x as u32, y as u32, sim_world).filter(|_| !self.edges.contains(&(x, y)))
     }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
+    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, _sim_world: &mut crate::World) {
         self.painted.push((x, y, texture));
         if let Some((tx, ty)) = self.flood_after_paint.take() {
             let i = self.at(tx, ty);

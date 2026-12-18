@@ -37,13 +37,13 @@ const TL_SHALLOW_WATER: i32 = 10;
 const TL_SPACE: i32 = 12;
 
 /// The tile's building images.
-fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
-    super::map::tile_doppelgangers(tile)
+fn images(tile: P, sim_world: &ee_sim::World) -> Vec<ee_sim::ids::DoppelgangerId> {
+    super::map::tile_doppelgangers(tile, sim_world)
 }
 
 /// Capture each building image's unit ID in tile order before doing any I/O.
 fn image_unit_ids(_owner: &dyn GameWorld, tile: P, sim_world: &ee_sim::World) -> Vec<u32> {
-    let images = images(tile);
+    let images = images(tile, sim_world);
     if images.is_empty() {
         return Vec::new();
     }
@@ -68,7 +68,7 @@ pub fn tile_load(
     players: u32,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    base(|c| rts_tile::load(c, t as usize, file, players));
+    base(|c| rts_tile::load(c, t as usize, file, players, sim_world));
     let mut count: u32 = 0;
     let result = file.read_u32().store_in(&mut count);
     if result == 0 && count != 0 {
@@ -97,9 +97,9 @@ pub(super) fn tile_save(
     players: u32,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
+    let mut result = base(|c| rts_tile::save(c, t as usize, file, players, sim_world));
     if result == 0 {
-        let ids = images(t);
+        let ids = images(t, sim_world);
         let kept = if ids.is_empty() {
             Vec::new()
         } else {
@@ -121,30 +121,34 @@ pub(super) fn tile_save(
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
 /// deep, else shallow water unless three of its corners are dry.
-pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
+pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P, sim_world: &mut ee_sim::World) {
     let mut kind = kind;
-    let height = super::map::tile_height(t) as f64;
-    super::global_objects::edit_map(m, |map| {
-        let terrain = &mut map.terrain;
-        terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
+    let height = super::map::tile_height(t, sim_world) as f64;
+    super::global_objects::edit_map(
+        m,
+        |map| {
+            let terrain = &mut map.terrain;
+            terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
 
-        if height < 0.0 {
-            if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
-                kind = TL_DEEP_WATER;
-            } else {
-                let mut count: i32 = 0;
-                for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                    if terrain.is_valid_point(cx as u32, cy as u32) && terrain.z(cx as u32, cy as u32) >= 0.0 {
-                        count += 1;
+            if height < 0.0 {
+                if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
+                    kind = TL_DEEP_WATER;
+                } else {
+                    let mut count: i32 = 0;
+                    for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+                        if terrain.is_valid_point(cx as u32, cy as u32) && terrain.z(cx as u32, cy as u32) >= 0.0 {
+                            count += 1;
+                        }
+                    }
+                    if count < 3 {
+                        kind = TL_SHALLOW_WATER;
                     }
                 }
-                if count < 3 {
-                    kind = TL_SHALLOW_WATER;
-                }
             }
-        }
-    });
-    super::map::tile_set_terrain_type(t, kind as i32);
+        },
+        sim_world,
+    );
+    super::map::tile_set_terrain_type(t, kind as i32, sim_world);
 }
 
 #[cfg(test)]

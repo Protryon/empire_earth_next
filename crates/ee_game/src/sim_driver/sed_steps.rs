@@ -240,9 +240,9 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
-    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64);
+    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     if tile != 0 {
-        crate::gamecpp::map::tile_height(tile)
+        crate::gamecpp::map::tile_height(tile, sim_world)
     } else {
         0.0
     }
@@ -283,9 +283,9 @@ pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_wor
     if crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
         return 0xffff_ffff;
     }
-    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64);
+    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     let mut id: u32 = 0xffff_ffff;
-    for u in gc::map::tile_units(tile) {
+    for u in gc::map::tile_units(tile, sim_world) {
         if u != 0 {
             let p = h(owner, O::NodeUnitPlayer, u, &[], sim_world) as usize;
             if p != 0 && gc::player_id(p, sim_world) != 0 {
@@ -340,7 +340,7 @@ fn put_ghosts(
         if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
             let map = h(owner, O::WorldMap, 0, &[], sim_world) as usize;
             // the tile under the point exists
-            pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py));
+            pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
             if pz < 0.0 {
                 pz = 0.0;
             }

@@ -93,11 +93,11 @@ pub(crate) fn native(
 
     Some(match op {
         SEW_CLIFFS => {
-            crate::gamecpp::map_more::update_cliffs(owner?, map(), [l(0), l(1), l(2), l(3)]);
+            crate::gamecpp::map_more::update_cliffs(owner?, map(), [l(0), l(1), l(2), l(3)], sim_world);
             0
         }
         PAINT_TERRAIN => {
-            crate::gamecpp::map_more::paint(owner?, map(), [l(0), l(1)], l(2));
+            crate::gamecpp::map_more::paint(owner?, map(), [l(0), l(1)], l(2), sim_world);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REFRESH => {

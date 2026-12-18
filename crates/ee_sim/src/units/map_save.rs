@@ -18,19 +18,19 @@ pub trait MapIo: SaveIo {
     fn create_map(&mut self, grid: GridHeader, sim_world: &mut crate::World);
     fn load_tile(&mut self, at: [i32; 2], present: bool, sim_world: &mut crate::World);
     fn save_tile(&mut self, at: [i32; 2], sim_world: &crate::World) -> i32;
-    fn load_mesh(&mut self) -> ee_base::fs::Result<()>;
-    fn save_mesh(&mut self) -> ee_base::fs::Result<()>;
-    fn choose_default(&mut self, base_loaded: bool);
-    fn valid_tile(&self, at: [i32; 2]) -> bool;
+    fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()>;
+    fn save_mesh(&mut self, _sim_world: &crate::World) -> ee_base::fs::Result<()>;
+    fn choose_default(&mut self, base_loaded: bool, _sim_world: &mut crate::World);
+    fn valid_tile(&self, at: [i32; 2], _sim_world: &crate::World) -> bool;
     /// Select the tile's texture table for load_selected_terrain and return its type.
-    fn select_terrain(&mut self, at: [i32; 2]) -> Option<i32>;
-    fn space_tile(&self, at: [i32; 2]) -> bool;
-    fn set_terrain_type(&mut self, at: [i32; 2], terrain_type: i32);
+    fn select_terrain(&mut self, at: [i32; 2], _sim_world: &crate::World) -> Option<i32>;
+    fn space_tile(&self, at: [i32; 2], _sim_world: &crate::World) -> bool;
+    fn set_terrain_type(&mut self, at: [i32; 2], terrain_type: i32, _sim_world: &mut crate::World);
     fn load_selected_terrain(&mut self);
-    fn apply_default(&mut self, at: [i32; 2]);
+    fn apply_default(&mut self, at: [i32; 2], _sim_world: &mut crate::World);
     fn valid_cliff(&self, id: u32) -> bool;
     fn first_cliff(&self) -> u32;
-    fn finish_load(&mut self);
+    fn finish_load(&mut self, _sim_world: &mut crate::World);
 }
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -163,7 +163,7 @@ fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> i32 {
         }
     }
     // the mesh's result joins the stream's status numbers
-    h.load_mesh().err().map_or(OK, ee_base::fs::Error::code)
+    h.load_mesh(sim_world).err().map_or(OK, ee_base::fs::Error::code)
 }
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
@@ -189,7 +189,7 @@ fn rts_save(h: &mut impl MapIo, sim_world: &crate::World) -> i32 {
         }
     }
     if result == OK {
-        result = h.save_mesh().err().map_or(OK, ee_base::fs::Error::code);
+        result = h.save_mesh(sim_world).err().map_or(OK, ee_base::fs::Error::code);
     }
     result
 }
@@ -209,21 +209,21 @@ pub fn ee_units_map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: 
     } else {
         false
     };
-    h.choose_default(loaded);
+    h.choose_default(loaded, sim_world);
     let size = h.records(sim_world).size;
     for x in 0..size {
         for y in 0..size {
             let at = [x, y];
-            if !h.valid_tile(at) {
+            if !h.valid_tile(at, sim_world) {
                 continue;
             }
-            match h.select_terrain(at) {
+            match h.select_terrain(at, sim_world) {
                 Some(kind) if kind != TERRAIN_CLIFF => {
-                    let kind = if !old && h.space_tile(at) { TERRAIN_SPACE } else { kind };
-                    h.set_terrain_type(at, kind);
+                    let kind = if !old && h.space_tile(at, sim_world) { TERRAIN_SPACE } else { kind };
+                    h.set_terrain_type(at, kind, sim_world);
                     h.load_selected_terrain();
                 }
-                _ => h.apply_default(at),
+                _ => h.apply_default(at, sim_world),
             }
         }
     }
@@ -238,7 +238,7 @@ pub fn ee_units_map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: 
         let default = h.first_cliff();
         h.apply(MapChange::DefaultCliff(default), sim_world);
     }
-    h.finish_load();
+    h.finish_load(sim_world);
     result
 }
 
@@ -334,38 +334,38 @@ mod tests {
             if self.fail_tile == Some((x, y)) {
                 return 3;
             }
-            if self.valid_tile([x, y]) {
+            if self.valid_tile([x, y], _sim_world) {
                 self.words.push(i64::from(x) * 100 + i64::from(y));
             }
             0
         }
-        fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
+        fn load_mesh(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()> {
             self.log.push(Event::LoadMesh);
             Ok(())
         }
-        fn save_mesh(&mut self) -> ee_base::fs::Result<()> {
+        fn save_mesh(&mut self, _sim_world: &crate::World) -> ee_base::fs::Result<()> {
             self.log.push(Event::SaveMesh);
             Ok(())
         }
-        fn choose_default(&mut self, loaded: bool) {
+        fn choose_default(&mut self, loaded: bool, _sim_world: &mut crate::World) {
             self.log.push(Event::Choose(loaded));
         }
-        fn valid_tile(&self, [x, y]: [i32; 2]) -> bool {
+        fn valid_tile(&self, [x, y]: [i32; 2], _sim_world: &crate::World) -> bool {
             self.tiles.get(&(x, y)) == Some(&true)
         }
-        fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
+        fn select_terrain(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> Option<i32> {
             self.terrain.get(&(x, y)).copied()
         }
-        fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
+        fn space_tile(&self, [x, y]: [i32; 2], _sim_world: &crate::World) -> bool {
             self.space.contains(&(x, y))
         }
-        fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32) {
+        fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32, _sim_world: &mut crate::World) {
             self.log.push(Event::Assign(x, y, terrain_type));
         }
         fn load_selected_terrain(&mut self) {
             self.log.push(Event::Media);
         }
-        fn apply_default(&mut self, [x, y]: [i32; 2]) {
+        fn apply_default(&mut self, [x, y]: [i32; 2], _sim_world: &mut crate::World) {
             self.log.push(Event::Default(x, y));
         }
         fn valid_cliff(&self, _: u32) -> bool {
@@ -374,7 +374,7 @@ mod tests {
         fn first_cliff(&self) -> u32 {
             77
         }
-        fn finish_load(&mut self) {
+        fn finish_load(&mut self, _sim_world: &mut crate::World) {
             self.log.push(Event::Finished);
         }
     }

@@ -93,7 +93,7 @@ mod imp {
         Ge3DPoint {
             x: r.mTileX as f32 + 0.5,
             y: r.mTileY as f32 + 0.5,
-            z: map::tile_height(rec::unit_tile(u, sim_world)),
+            z: map::tile_height(rec::unit_tile(u, sim_world), sim_world),
         }
     }
 

@@ -94,14 +94,14 @@ pub trait CameraHost {
     /// `gWorld.mCameraYaw`
     fn world_camera_yaw(&mut self) -> f32;
     /// the terrain mesh (ee_gfx camera.rs's `Ground`)
-    fn valid_tile(&mut self, x: f32, y: f32) -> bool;
-    fn valid_point(&mut self, x: f32, y: f32) -> bool;
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32;
-    fn edge_planes(&mut self) -> EeGfxEdgePlanes;
+    fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
+    fn valid_point(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
+    fn mesh_z(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> f32;
+    fn edge_planes(&mut self, sim_world: &ee_sim::World) -> EeGfxEdgePlanes;
     /// `EEMap::GetScreenLine` of a screen point
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine;
     /// `EEMap::GetLocationOnLine(line, point, true)`: the point when a tile was hit
-    fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint>;
+    fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint>;
     /// the viewport's x centre, y centre and half height
     fn viewport(&mut self) -> (f32, f32, f32);
     /// the viewport camera's position
@@ -112,17 +112,17 @@ pub trait CameraHost {
 }
 
 /// The terrain mesh through the host.
-struct HostGround<'a, H: CameraHost + ?Sized>(&'a mut H);
+struct HostGround<'a, H: CameraHost + ?Sized>(&'a mut H, &'a ee_sim::World);
 
 impl<H: CameraHost + ?Sized> Ground for HostGround<'_, H> {
     fn valid_tile(&mut self, x: f32, y: f32) -> bool {
-        self.0.valid_tile(x, y)
+        self.0.valid_tile(x, y, self.1)
     }
     fn valid_point(&mut self, x: f32, y: f32) -> bool {
-        self.0.valid_point(x, y)
+        self.0.valid_point(x, y, self.1)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        self.0.mesh_z(x, y)
+        self.0.mesh_z(x, y, self.1)
     }
 }
 
@@ -330,14 +330,19 @@ pub fn build_view<H: CameraHost + ?Sized>(
         && h.flags() & EE_APP_CAMERA_FREE == 0
         && !c.mLocked;
     let front = h.front_clipping();
-    math::build_view(&pose, step, mode_of(c.mMode), front, plain, &mut HostGround(h))
+    math::build_view(&pose, step, mode_of(c.mMode), front, plain, &mut HostGround(h, sim_world))
 }
 
 /// `GetGroundPoint(line)`: a scroll line's end clipped to the map edges, on the ground when close or below 0.
-pub fn ground_point<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: &mut H, line: &Ge3DLine) -> Ge3DPoint {
-    let planes = h.edge_planes();
+pub fn ground_point<H: CameraHost + ?Sized>(
+    c: &EeAppCameraFields,
+    h: &mut H,
+    line: &Ge3DLine,
+    sim_world: &ee_sim::World,
+) -> Ge3DPoint {
+    let planes = h.edge_planes(sim_world);
     let start = offset(c, c.mFraction);
-    math::ground_point(line, &planes, start, mode_of(c.mMode), &mut HostGround(h))
+    math::ground_point(line, &planes, start, mode_of(c.mMode), &mut HostGround(h, sim_world))
 }
 
 /// `GetUnitTurn(unit)`: the unit's heading plus the follow turn and the zoom's pitch, else the current offset turn.
@@ -664,11 +669,11 @@ pub fn scroll<H: CameraHost + ?Sized>(
     let direction = math::scroll_direction(&c.mView, dx, dy, scale);
     let mut target = location(c, c.mFraction);
     let line = Ge3DLine { start: target, direction };
-    target = ground_point(c, h, &line);
+    target = ground_point(c, h, &line, sim_world);
     let start = offset(c, c.mFraction);
     if math::scroll_is_near(start) {
         let line = h.screen_line(x, y + half);
-        if let Some(mut ground) = h.location_on_line(&line) {
+        if let Some(mut ground) = h.location_on_line(&line, sim_world) {
             ground.z += minimum;
             if ground.z > target.z {
                 target.z = ground.z;
@@ -676,7 +681,7 @@ pub fn scroll<H: CameraHost + ?Sized>(
         }
     }
     if flags & EE_APP_CAMERA_HAS_MAP != 0 {
-        let planes = h.edge_planes();
+        let planes = h.edge_planes(sim_world);
         target = math::clamp_to_map(target, &planes);
     }
     let mut key = end_key(c);
@@ -772,8 +777,8 @@ pub fn set_location<H: CameraHost + ?Sized>(
     clear_unit_b(c, h, sim_world);
     let flags = h.flags();
     if flags & EE_APP_CAMERA_ORTHOGRAPHIC == 0 && follow_terrain {
-        if h.valid_tile(location.x, location.y) {
-            location.z = h.mesh_z(location.x, location.y) + minimum;
+        if h.valid_tile(location.x, location.y, sim_world) {
+            location.z = h.mesh_z(location.x, location.y, sim_world) + minimum;
             if location.z < 0.0 && flags & EE_APP_CAMERA_FREE == 0 {
                 location.z = minimum;
             }

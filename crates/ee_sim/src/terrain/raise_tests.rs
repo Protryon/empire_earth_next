@@ -54,7 +54,7 @@ impl Terrain for Grid {
     fn has_tile(&self, x: u32, y: u32) -> bool {
         self.valid_tile(x, y)
     }
-    fn settle_tile(&mut self, x: u32, y: u32, height: f32, _sim_world: &mut crate::World) {
+    fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
         self.heights[(y * self.n + x) as usize] = height;
     }
     fn update_water(&mut self, x: i32, y: i32) {
@@ -68,11 +68,10 @@ fn fields() -> EeUnitsRtsMapFields {
 
 #[test]
 fn a_raise_makes_a_plateau_with_slopes_and_reports_the_changed_rectangle() {
-    let sim_world = &mut crate::World::new();
     let mut g = Grid::new(20);
     let mut f = fields();
     let mut bounds = [8, 10, 10, 8];
-    raise(&mut g, &mut f, &mut bounds, 2.0, 0.0, 2.0, 0.5, true, sim_world);
+    raise(&mut g, &mut f, &mut bounds, 2.0, 0.0, 2.0, 0.5, true);
     // the rectangle's points all copied the first one's height (slope 0)
     for y in 8..=11 {
         for x in 8..=11 {
@@ -94,12 +93,11 @@ fn a_raise_makes_a_plateau_with_slopes_and_reports_the_changed_rectangle() {
 
 #[test]
 fn a_lowered_vertex_below_the_sea_marks_its_tiles_as_water_and_updates_the_water() {
-    let sim_world = &mut crate::World::new();
     let mut g = Grid::new(6);
-    assert_eq!(smooth_vertex(&mut g, (3, 3), (3, 4), 0.0, sim_world), 1);
+    assert_eq!(smooth_vertex(&mut g, (3, 3), (3, 4), 0.0), 1);
     let mut f = fields();
     let mut bounds = [2, 2, 2, 2];
-    raise(&mut g, &mut f, &mut bounds, -1.0, 0.0, 1.0, 1.0, true, sim_world);
+    raise(&mut g, &mut f, &mut bounds, -1.0, 0.0, 1.0, 1.0, true);
     assert_eq!(g.z(2, 2), -1.0);
     assert!(g.water[(2 * 6 + 2) as usize]);
     assert!(g.log.iter().any(|s| s == "w 2 3"), "{:?}", g.log);
@@ -107,39 +105,37 @@ fn a_lowered_vertex_below_the_sea_marks_its_tiles_as_water_and_updates_the_water
 
 #[test]
 fn a_smoothed_height_near_zero_is_zero() {
-    let sim_world = &mut crate::World::new();
     let mut g = Grid::new(4);
     let i = g.p(1, 1);
     g.z[i] = 1.0;
     // below the neighbour by more than the slope: raised to 1 - 0.995 = 0.005, within the epsilon of 0: 0
-    assert_eq!(smooth_vertex(&mut g, (0, 1), (1, 1), 0.995, sim_world), -1);
+    assert_eq!(smooth_vertex(&mut g, (0, 1), (1, 1), 0.995), -1);
     assert_eq!(g.z(0, 1), 0.0);
     let i = g.p(2, 1);
     g.z[i] = 3.0;
-    assert_eq!(smooth_vertex(&mut g, (2, 1), (1, 1), 1.995, sim_world), 1);
+    assert_eq!(smooth_vertex(&mut g, (2, 1), (1, 1), 1.995), 1);
     assert_eq!(g.z(2, 1), 2.995);
     let i = g.p(3, 1);
     g.z[i] = 1.0;
     let j = g.p(3, 2);
     g.z[j] = 0.005;
-    assert_eq!(smooth_vertex(&mut g, (3, 1), (3, 2), 1.0, sim_world), 0, "within the slope");
-    assert_eq!(smooth_vertex(&mut g, (3, 1), (3, 2), 0.99, sim_world), 1);
+    assert_eq!(smooth_vertex(&mut g, (3, 1), (3, 2), 1.0), 0, "within the slope");
+    assert_eq!(smooth_vertex(&mut g, (3, 1), (3, 2), 0.99), 1);
     // a raise from -2 to 0.5 - 0.495 is near zero: 0, and the vertex left the sea
     let k = g.p(0, 3);
     g.z[k] = -2.0;
     let m = g.p(1, 3);
     g.z[m] = 0.5;
-    assert_eq!(smooth_vertex(&mut g, (0, 3), (1, 3), 0.495, sim_world), -1);
+    assert_eq!(smooth_vertex(&mut g, (0, 3), (1, 3), 0.495), -1);
     assert_eq!(g.z(0, 3), 0.0);
     assert!(g.log.iter().any(|l| l == "w 0 3"));
 }
 
 #[test]
 fn off_the_map_nothing_changes() {
-    let sim_world = &mut crate::World::new();
     let mut g = Grid::new(4);
-    assert_eq!(smooth_vertex(&mut g, (9, 9), (1, 1), 0.0, sim_world), 0);
-    assert_eq!(smooth_vertex(&mut g, (1, 1), ((-1i64) as u32, 1), 0.0, sim_world), 0);
+    assert_eq!(smooth_vertex(&mut g, (9, 9), (1, 1), 0.0), 0);
+    assert_eq!(smooth_vertex(&mut g, (1, 1), ((-1i64) as u32, 1), 0.0), 0);
     assert_eq!(raised_corners(&g, 9, 0), 0);
     assert!(!tile_flat(&g, 1.0, 0, 9));
 }
@@ -159,7 +155,6 @@ fn the_tile_tests_read_the_corners() {
 
 #[test]
 fn the_spreads_keep_the_corner_rings() {
-    let sim_world = &mut crate::World::new();
     let mut g = Grid::new(30);
     for y in 10..=16 {
         for x in 10..=16 {
@@ -168,10 +163,10 @@ fn the_spreads_keep_the_corner_rings() {
         }
     }
     let mut f = fields();
-    let bottom = spread_down(&mut g, &mut f, (10, 15), 10, 3.0, 0.5, sim_world);
+    let bottom = spread_down(&mut g, &mut f, (10, 15), 10, 3.0, 0.5);
     assert!(bottom < 10);
     assert!(f.mL195600 > 0 && f.mL195604 > 0, "the corners moved");
-    let left = spread_left(&mut g, &f, (10, 15), 10, 3.0, 0.5, sim_world);
+    let left = spread_left(&mut g, &f, (10, 15), 10, 3.0, 0.5);
     assert!(left <= 10 - f.mL195600);
 }
 

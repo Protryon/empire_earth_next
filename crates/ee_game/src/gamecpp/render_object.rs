@@ -902,7 +902,7 @@ impl FillHost for GameFill<'_> {
 /// `theMap->GetGroundPoint(point)`'s z.
 fn ground_z(sim_world: &ee_sim::World, point: [f32; 3]) -> f32 {
     let p = Ge3DPoint::new(point[0], point[1], point[2]);
-    super::map::ground_point(super::map::map_in(sim_world), &p).z
+    super::map::ground_point(super::map::map_in(sim_world), &p, sim_world).z
 }
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
@@ -1080,7 +1080,7 @@ fn fill_live(
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
 fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
-    super::map::tile_units(tile)
+    super::map::tile_units(tile, sim_world)
         .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
 }
 
@@ -1125,10 +1125,10 @@ fn fill_doppelganger_object(
     });
     super::media_load(object, true);
     let shadowed = !tile_has_tree(
-        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 - 1, y as i64 - 1),
+        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 - 1, y as i64 - 1, sim_world),
         sim_world,
     ) || !tile_has_tree(
-        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 + 1, y as i64 + 1),
+        crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 + 1, y as i64 + 1, sim_world),
         sim_world,
     );
     let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
@@ -1541,11 +1541,12 @@ pub fn fill_render_lists(
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     for [y, first, last] in rows {
         for x in first..=last {
-            let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64);
-            if !sight.visible(tile) && !free_camera {
+            let tile =
+                crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64, y as i64, sim_world);
+            if !sight.visible(tile, sim_world) && !free_camera {
                 continue;
             }
-            for first in super::map::tile_units(tile) {
+            for first in super::map::tile_units(tile, sim_world) {
                 let mut part = Part::Outer(first);
                 while let Some(candidate) = drawn_unit(owner, part, tile, &mut drawn, player, free_camera, sim_world) {
                     part = Part::After(candidate.id);
@@ -1557,8 +1558,8 @@ pub fn fill_render_lists(
                     }
                 }
             }
-            if !sight.seen(tile) && !free_camera {
-                for d in super::map::tile_doppelgangers(tile) {
+            if !sight.seen(tile, sim_world) && !free_camera {
+                for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
                     if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
                         continue;

@@ -107,15 +107,15 @@ pub(super) fn set_ui_seed(seed: i32) {
 }
 
 /// A map's `mSize` (`RTSMap`'s record).
-fn map_size(m: P) -> i32 {
+fn map_size(m: P, sim_world: &ee_sim::World) -> i32 {
     // SAFETY: the live map's record
-    super::map::rts(m).mSize
+    super::map::rts(m, sim_world).mSize
 }
 
 /// A map's `mU19561C` (the players its visibility words are for).
-fn map_players(m: P) -> i64 {
+fn map_players(m: P, sim_world: &ee_sim::World) -> i64 {
     // SAFETY: as map_size
-    super::map::rts(m).mU19561C as i64
+    super::map::rts(m, sim_world).mU19561C as i64
 }
 
 fn unit_class(u: P, sim_world: &ee_sim::World) -> P {
@@ -942,8 +942,8 @@ pub(crate) fn start_game(
     let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
-        let width = map_size(map(sim_world));
-        let height = map_size(map(sim_world));
+        let width = map_size(map(sim_world), sim_world);
+        let height = map_size(map(sim_world), sim_world);
         let center = Ge3DPoint::new(width as f32 * 0.5, height as f32 * 0.5, 0.0);
         camera.set_location(center, true, true, sim_world);
     } else {
@@ -961,8 +961,8 @@ pub(crate) fn start_game(
     } else {
         super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
     }
-    if num_players(sim_world) as i64 != map_players(map(sim_world)) {
-        super::map::map_set_player_count(map(sim_world), num_players(sim_world) as u32);
+    if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
+        super::map::map_set_player_count(map(sim_world), num_players(sim_world) as u32, sim_world);
     }
     if crate::gamecpp::records::state_record(st).mRevealMap == true {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
@@ -974,13 +974,14 @@ pub(crate) fn start_game(
                 sim_world,
                 |sim_world| {
                     let mut y: i32 = 0;
-                    while (y as i64) < map_size(map(sim_world)) as i64 {
+                    while (y as i64) < map_size(map(sim_world), sim_world) as i64 {
                         let mut x: i32 = 0;
-                        while (x as i64) < map_size(map(sim_world)) as i64 {
+                        while (x as i64) < map_size(map(sim_world), sim_world) as i64 {
                             let tile = crate::gamecpp::map::map_tile(
                                 crate::gamecpp::map::map_in(sim_world),
                                 x as i64,
                                 y as i64,
+                                sim_world,
                             );
                             if tile == 0 {
                                 x += 1;
@@ -1213,7 +1214,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         }
         if crate::gamecpp::records::state_record(st).mIsLoadedGame
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)
-                < map_players(crate::gamecpp::records::state_record(st).mMap as P)
+                < map_players(crate::gamecpp::records::state_record(st).mMap as P, sim_world)
         {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64, sim_world);
         }

@@ -1096,10 +1096,10 @@ fn long_of(f: f32) -> i32 {
     }
 }
 pub(crate) fn uh_tile(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
-    mm_tile_exists(i64::from(long_of(x)), i64::from(long_of(y)), crate::gamecpp::map::map_in(sim_world))
+    mm_tile_exists(i64::from(long_of(x)), i64::from(long_of(y)), sim_world)
 }
-pub(crate) fn mm_tile_exists(x: i64, y: i64, map: usize) -> bool {
-    crate::gamecpp::map::map_tile(map, x, y) != 0
+pub(crate) fn mm_tile_exists(x: i64, y: i64, sim_world: &ee_sim::World) -> bool {
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x, y, sim_world) != 0
 }
 
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)

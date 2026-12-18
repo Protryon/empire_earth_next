@@ -104,7 +104,9 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize))
+            i64::from(
+                gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize, sim_world),
+            )
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -520,7 +522,9 @@ pub fn sed_direct(
             }
             0
         }
-        O::MapGetTile => gc::map::map_tile(gc::map::map_in(sim_world), a[0] as i32 as i64, a[1] as i32 as i64) as i64,
+        O::MapGetTile => {
+            gc::map::map_tile(gc::map::map_in(sim_world), a[0] as i32 as i64, a[1] as i32 as i64, sim_world) as i64
+        }
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
             // The digest uses zero-based slots, while player_mut expects a one-based player ID.
             let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };

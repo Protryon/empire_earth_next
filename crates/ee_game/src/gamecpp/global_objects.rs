@@ -413,7 +413,6 @@ impl Drop for RecordAccess {
 }
 
 thread_local! {
-    static MAP_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static STRINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
@@ -425,21 +424,21 @@ thread_local! {
     static STATE_CHECKSUMS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
-// Legacy map callbacks run during the lifetime of the map published by the
-// world. A tile belongs to that same map, so both access paths share a lock.
-// Do not carry a handle across world replacement or call game code while editing.
-static MAP_RECORDS: RecordLock = RecordLock::new("map and tile records", &MAP_HELD);
-pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R) -> R {
-    read_record(&MAP_RECORDS, m, 0, read)
+pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
+    read(world.map_by_handle(m as u64).expect("installed map"))
 }
-pub(crate) fn edit_map<R>(m: usize, edit: impl FnOnce(&mut ee_sim::world::Map) -> R) -> R {
-    edit_record(&MAP_RECORDS, m, 0, edit)
+pub(crate) fn edit_map<R>(m: usize, edit: impl FnOnce(&mut ee_sim::world::Map) -> R, world: &mut ee_sim::World) -> R {
+    edit(world.map_by_handle_mut(m as u64).expect("installed map"))
 }
-pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R) -> R {
-    read_record(&MAP_RECORDS, tile, 0, read)
+pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R, world: &ee_sim::World) -> R {
+    read(world.tile_by_handle(tile as u64).expect("installed tile"))
 }
-pub(crate) fn edit_tile<R>(tile: usize, edit: impl FnOnce(&mut ee_sim::world::Tile) -> R) -> R {
-    edit_record(&MAP_RECORDS, tile, 0, edit)
+pub(crate) fn edit_tile<R>(
+    tile: usize,
+    edit: impl FnOnce(&mut ee_sim::world::Tile) -> R,
+    world: &mut ee_sim::World,
+) -> R {
+    edit(world.tile_by_handle_mut(tile as u64).expect("installed tile"))
 }
 static STRINGS: RecordLock = RecordLock::new("legacy string operations", &STRINGS_HELD);
 #[derive(Default)]
@@ -640,7 +639,12 @@ pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::Calamity
         let _access = CALAMITIES.shared();
         return f(&CAPTURES.get(c).read_recursive());
     }
-    read_record(&CALAMITIES, c, 0, f)
+    assert_ne!(c, 0);
+    let _access = CALAMITIES.shared();
+    // SAFETY: the synchronous simulation callback or file operation keeps
+    // its CalamityHead alive and suspends changes for this borrow. The
+    // family lock excludes game writers and the closure cannot retain it.
+    f(unsafe { &*std::ptr::with_exposed_provenance::<ee_sim::world::heads::CalamityHead>(c) })
 }
 
 /// Change the calamity record at `c`.
@@ -649,7 +653,11 @@ pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::Cala
         let _access = CALAMITIES.exclusive();
         return f(&mut CAPTURES.get(c).write());
     }
-    edit_record(&CALAMITIES, c, 0, f)
+    assert_ne!(c, 0);
+    let _access = CALAMITIES.exclusive();
+    // SAFETY: as in with_calamity, the owner lends the live record for
+    // this synchronous operation. The exclusive guard also rejects reentry.
+    f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<ee_sim::world::heads::CalamityHead>(c) })
 }
 
 /// A copy of the calamity's plain members.
@@ -741,40 +749,6 @@ pub fn edit_environment<R>(m: usize, f: impl FnOnce(&mut ee_sim::records::EeEnvi
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_options(settings_addr() + SET_OPTIONS, f)
-}
-
-// ---- records the game hands out by address: the `EEGameOptions` records (the plain members at an options record's
-// address, a slot's at a slot's) and the calamity and calamity class records. Their owners include SharedWorld (game and lobby
-// options), the game states, the settings and the screens' copies for the options; ee_sim's `Calamities` (the
-// active list's boxed records, the class rows) and the game's staged copies for the calamities; the game states
-// (gGameState, the loaders' and the lobby's) and the environment managers (boxed by weather.rs, owned by their
-// game state) for theirs. Each is live while
-// its address is handed out. Each family shares a RecordLock.
-
-/// A part of the record at `address`: `offset` into it.
-fn record_place<T>(address: usize, offset: usize) -> *mut T {
-    assert!(address != 0, "no record at address 0");
-    (address + offset) as *mut T
-}
-
-/// Read a part of a handed-out record under its family's lock.
-fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
-    let _access = lock.shared();
-    // SAFETY: validity: `address` is a live record of the lock's family, handed out by its owner (see above) and
-    // initialized when made, and `offset`/`T` name one of its parts (the family's accessors below pair them), so
-    // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
-    // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
-    // is. The closure keeps the reference inside the access. WorldView copies the session's options through this lock.
-    // The simulation steps active calamities under its own list lock. No game code runs under that lock.
-    f(unsafe { &*record_place(address, offset) })
-}
-
-/// Change a part of a handed-out record under its family's lock (no access of the family inside `f`).
-fn edit_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
-    let _access = lock.exclusive();
-    // SAFETY: as in read_record; the write lock excludes every other thread's access, and the thread's mark (-1)
-    // panics any nested access on this one, so this is the only reference while it lives.
-    f(unsafe { &mut *record_place(address, offset) })
 }
 
 type OptionRecord = Arc<RwLock<GameOptionsM>>;
@@ -1055,16 +1029,21 @@ mod tests {
     }
 
     #[test]
-    fn tile_access_cannot_overlap_an_edit_of_its_map() {
+    fn tiles_are_scoped_to_the_installed_map_and_world() {
+        let mut first = ee_sim::World::new();
+        let second = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
         map.reserve_tiles(1);
-        let (_, tile) = map.take_next_tile(3.0).unwrap();
-        let key = map.as_handle() as usize;
-        let tile = tile as usize;
-        assert!(panics(|| edit_map(key, |_| with_tile(tile, |_| ()))));
-        assert!(panics(|| with_map(key, |_| edit_tile(tile, |_| ()))));
-        edit_tile(tile, |t| t.set_height(4.0));
-        assert_eq!(with_tile(tile, |t| t.height()), 4.0);
+        let (_, key) = map.take_next_tile(3.0).unwrap();
+        let id = first.install_map(map);
+        first.install_map(Box::new(ee_sim::world::Map::new(2.0)));
+        edit_tile(key as usize, |t| t.set_height(4.0), &mut first);
+        assert_eq!(with_tile(key as usize, |t| t.height(), &first), 4.);
+        assert!(second.tile_by_handle(key).is_none());
+        let removed = first.remove_map(id).unwrap();
+        assert!(first.tile_by_handle(key).is_none());
+        assert!(first.tile_by_handle_mut(key).is_none());
+        drop(removed);
     }
 
     #[test]

@@ -273,7 +273,7 @@ impl RandomMap {
 
 /// Game operations for one generation attempt. No process-wide registration.
 pub trait MapGame {
-    fn paint_terrain(&self, tile: [i32; 2], texture: i32);
+    fn paint_terrain(&self, tile: [i32; 2], texture: i32, sim_world: &mut crate::World);
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32;
     fn max_starting_citizens(&self, player: usize, sim_world: &crate::World) -> i32;
@@ -461,8 +461,8 @@ impl GameHost for PassHost<'_> {
             )
             .flatten()
     }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
-        self.world.game.paint_terrain([x, y], texture)
+    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, sim_world: &mut crate::World) {
+        self.world.game.paint_terrain([x, y], texture, sim_world)
     }
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         self.world.game.terrain(texture)
@@ -1327,7 +1327,7 @@ mod tests {
         hostile: bool,
     }
     impl MapGame for TestGame {
-        fn paint_terrain(&self, _tile: [i32; 2], _texture: i32) {
+        fn paint_terrain(&self, _tile: [i32; 2], _texture: i32, _sim_world: &mut crate::World) {
             unreachable!()
         }
         fn terrain(&self, _texture: i32) -> Option<EeRmapGameTerrainInfo> {

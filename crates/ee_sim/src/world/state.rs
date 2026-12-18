@@ -789,6 +789,17 @@ impl World {
         self.maps.iter().find(|m| m.array_index_of_handle(tile).is_some()).map(Box::as_ref)
     }
 
+    /// Resolve a tile against every installed map, including a staged replacement.
+    pub fn tile_by_handle(&self, key: u64) -> Option<&super::Tile> {
+        self.maps.iter().find_map(|m| m.tile_by_array_index(m.array_index_of_handle(key)? as usize))
+    }
+    pub fn tile_by_handle_mut(&mut self, key: u64) -> Option<&mut super::Tile> {
+        self.maps.iter_mut().find_map(|m| {
+            let i = m.array_index_of_handle(key)?;
+            m.tile_by_array_index_mut(i as usize)
+        })
+    }
+
     /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
     pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
         self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)

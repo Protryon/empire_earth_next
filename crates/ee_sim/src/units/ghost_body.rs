@@ -65,10 +65,10 @@ pub trait GhostHost {
     fn space_yaw(&self, tile: [i32; 2], sim_world: &crate::World) -> f32;
     fn facing(&self, tile: [i32; 2], airport: bool, sim_world: &crate::World) -> usize;
     fn in_view(&self) -> bool;
-    fn ground(&mut self) -> (bool, [f32; 3]);
+    fn ground(&mut self, sim_world: &crate::World) -> (bool, [f32; 3]);
     fn pick(&self, sim_world: &mut crate::World) -> u64;
     fn release(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn cursor_tile(&self) -> [i32; 2];
+    fn cursor_tile(&self, sim_world: &crate::World) -> [i32; 2];
 }
 
 /// A placement operation may borrow the live list, class table and terrain
@@ -377,7 +377,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
         return;
     }
     h.changed(true);
-    let (on_map, mut position) = h.ground();
+    let (on_map, mut position) = h.ground(sim_world);
     let [x, y, _] = position.map(|v| v as i32);
     let mut direction = 0;
     let mut i = 0;
@@ -497,7 +497,7 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_w
     h.changed(true);
     let unit = h.pick(sim_world);
     let tile = if unit != 0 { h.read_ghosts(|r| r.wall(unit), sim_world) } else { None }
-        .map_or_else(|| h.cursor_tile(), |w| w.tile);
+        .map_or_else(|| h.cursor_tile(sim_world), |w| w.tile);
     if unit != 0 {
         h.release(unit, sim_world);
     }

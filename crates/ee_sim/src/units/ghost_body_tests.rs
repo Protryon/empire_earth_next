@@ -95,7 +95,7 @@ impl GhostHost for Mock {
     fn in_view(&self) -> bool {
         !self.hidden
     }
-    fn ground(&mut self) -> (bool, [f32; 3]) {
+    fn ground(&mut self, _sim_world: &crate::World) -> (bool, [f32; 3]) {
         (!self.off_map, [10.2, 10.9, -1.])
     }
     fn pick(&self, _sim_world: &mut crate::World) -> u64 {
@@ -104,7 +104,7 @@ impl GhostHost for Mock {
     fn release(&mut self, u: u64, _sim_world: &mut crate::World) {
         self.released.push(u);
     }
-    fn cursor_tile(&self) -> [i32; 2] {
+    fn cursor_tile(&self, _sim_world: &crate::World) -> [i32; 2] {
         [0, 0]
     }
 }

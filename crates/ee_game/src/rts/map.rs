@@ -14,8 +14,12 @@ pub fn tile_size() -> f32 {
     f32::from_bits(TILE_SIZE.load(Ordering::Relaxed))
 }
 
-pub(crate) fn read_terrain<R>(handle: usize, read: impl FnOnce(&ee_sim::terrain::TerrainField) -> R) -> R {
-    crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain))
+pub(crate) fn read_terrain<R>(
+    handle: usize,
+    read: impl FnOnce(&ee_sim::terrain::TerrainField) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain), sim_world)
 }
 /// Initialize the map and publish the tile size used by terrain edits.
 pub fn new_map(scale: f32) -> Box<Map> {

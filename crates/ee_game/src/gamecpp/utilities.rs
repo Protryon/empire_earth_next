@@ -375,7 +375,7 @@ pub fn point_tile_xy(
     flag: bool,
     sim_world: &ee_sim::World,
 ) -> bool {
-    point_tile_xy_on(super::map::map_in(sim_world), screen, tile, x, y, flag)
+    point_tile_xy_on(super::map::map_in(sim_world), screen, tile, x, y, flag, sim_world)
 }
 
 pub(super) fn point_tile_xy_on(
@@ -385,11 +385,12 @@ pub(super) fn point_tile_xy_on(
     x: &mut i32,
     y: &mut i32,
     flag: bool,
+    sim_world: &ee_sim::World,
 ) -> bool {
-    let (hit, position) = super::map_more::pick_tile(map, *screen, flag);
+    let (hit, position) = super::map_more::pick_tile(map, *screen, flag, sim_world);
     let (selected, tx, ty) = match position {
         Some((x, y)) if hit != 0 => (hit, x, y),
-        _ => super::map::closest_tile(map, *screen),
+        _ => super::map::closest_tile(map, *screen, sim_world),
     };
     (*x, *y) = (tx, ty);
     *tile = core::ptr::with_exposed_provenance_mut(selected);
@@ -405,7 +406,7 @@ pub fn point_unit_or_tile(
     flag: bool,
     sim_world: &ee_sim::World,
 ) -> bool {
-    point_unit_or_tile_on(super::map::map_in(sim_world), screen, tile, out, flag)
+    point_unit_or_tile_on(super::map::map_in(sim_world), screen, tile, out, flag, sim_world)
 }
 
 pub(super) fn point_unit_or_tile_on(
@@ -414,18 +415,19 @@ pub(super) fn point_unit_or_tile_on(
     tile: &mut *mut c_void,
     out: &mut Ge3DPoint,
     flag: bool,
+    sim_world: &ee_sim::World,
 ) -> bool {
-    let (hit, point) = super::map_more::location_at(map, *screen, flag);
+    let (hit, point) = super::map_more::location_at(map, *screen, flag, sim_world);
     if let Some(point) = point.filter(|_| hit != 0) {
         *tile = core::ptr::with_exposed_provenance_mut(hit);
         *out = point;
         return true;
     }
-    let (closest, x, y) = super::map::closest_tile(map, *screen);
+    let (closest, x, y) = super::map::closest_tile(map, *screen, sim_world);
     *tile = core::ptr::with_exposed_provenance_mut(closest);
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
-    let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py));
+    let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
     *out = Ge3DPoint::new(px, py, pz);
     false
 }
