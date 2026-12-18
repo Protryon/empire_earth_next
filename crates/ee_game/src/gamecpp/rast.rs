@@ -7,7 +7,7 @@
 //! terrain render state's reads.
 
 use ee_base::math::types::GeRectangle;
-use ee_render::dx7::gx::RawGx;
+use ee_render::dx7::gx::SystemGx;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId};
@@ -104,13 +104,13 @@ fn borrow_for_call<T, R>(object: *mut T, f: impl FnOnce(&mut T) -> R) -> R {
 impl Rast {
     /// The DX7 rasterizer, borrowed for one call, with the GX it calls (each GX call locks the graphics system until
     /// the frame driver hands it down: design note "the graphics system without a global", step (c)).
-    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut RawGx) -> R) -> R {
-        borrow_for_call(self.dx7, |d| f(d, &mut RawGx))
+    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut SystemGx<'_>) -> R) -> R {
+        crate::graphics_owner::with_gx(|gx| borrow_for_call(self.dx7, |d| f(d, gx)))
     }
 
     /// The DX7 rasterizer and its GE base (two objects), borrowed for one call, with the GX it calls.
-    fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut RawGx) -> R) -> R {
-        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, &mut RawGx)))
+    fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut SystemGx<'_>) -> R) -> R {
+        crate::graphics_owner::with_gx(|gx| borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, gx))))
     }
 
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
@@ -239,7 +239,7 @@ impl Rast {
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
-        self.with_dx7(|d, _| d.can_modulate_texture_alpha(self.screen))
+        borrow_for_call(self.dx7, |d| d.can_modulate_texture_alpha(self.screen))
     }
     /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
     pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {

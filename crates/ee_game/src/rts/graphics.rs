@@ -18,7 +18,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
 #[cfg(not(test))]
-use ee_render::renderer::system::with_system;
+use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Mutex};
 
 use crate::rts::render_objects::{RenderObject, RenderPass};
@@ -96,6 +96,8 @@ impl PauseState {
 /// A waiter keeps its own reference and never holds the sender lock while waiting.
 #[derive(Default)]
 pub(crate) struct GraphicsSignals {
+    #[cfg(not(test))]
+    owner: Option<Arc<Graphics>>,
     pause: PauseState,
     render_now: Option<Event>,
     created: Option<Event>,
@@ -147,14 +149,7 @@ pub(crate) fn is_paused() -> bool {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.state.pause.paused())
 }
 
-// ---- the graphics system for the other threads
-//
-// The graphics thread's frames use the graphics system; another thread (the UI thread's display changes and
-// shutdown, the database's texture loads, the media's releases) may use it only while that thread is paused or not
-// running, when it is lent ([`with_lent_gx`]). A release made while the graphics thread is live waits in its queue
-// for the graphics thread ([`release`]). Until the frame owns the system (the design note "the graphics system
-// without a global", step (d)), the lent GX still locks the global system for each call.
-
+// Releases from other threads wait for the graphics worker while it is drawing.
 thread_local! {
     /// Whether this thread is the graphics thread (set by [`main_start`]).
     static ON_GRAPHICS_THREAD: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
@@ -165,20 +160,6 @@ fn live_signals() -> Option<Arc<GraphicsSignals>> {
     let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
     slot.as_ref().filter(|s| !s.stopping && !s.state.pause.paused()).map(|s| Arc::clone(&s.state))
 }
-
-/// `f` with the graphics system lent to a thread other than the graphics thread's frames: for the calls made while
-/// the graphics thread is paused or not running (a texture load while it is live is logged once: it is the case
-/// the lend does not cover yet).
-pub(crate) fn with_lent_gx<R>(f: impl FnOnce(&mut LentGx) -> R) -> R {
-    static LOGGED: AtomicBool = AtomicBool::new(false);
-    if !ON_GRAPHICS_THREAD.get() && live_signals().is_some() && !LOGGED.swap(true, Ordering::Relaxed) {
-        ee_render::gx::ffi::log_line("graphics: the graphics system lent while the graphics thread is live");
-    }
-    f(&mut ee_render::dx7::gx::RawGx)
-}
-
-/// The GX [`with_lent_gx`] lends (the system's, locked for each call until the frame owns it).
-pub(crate) type LentGx = ee_render::dx7::gx::RawGx;
 
 /// A GE object's reference given back from outside the graphics system: its last one destroys it, releasing its
 /// GX surfaces.
@@ -207,7 +188,7 @@ pub(crate) fn release(release: Release) {
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| with_lent_gx(|gx| release.run(gx)));
+    crate::gamecpp::texture_manager::serialized(|| crate::graphics_owner::with_gx(|gx| release.run(gx)));
 }
 
 /// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
@@ -216,12 +197,12 @@ fn drain_releases(state: &GraphicsSignals) {
     if pending.is_empty() {
         return;
     }
-    // the graphics thread's own GX until its pass holds the system (it is not a lend: the thread is live)
-    let gx: &mut LentGx = &mut ee_render::dx7::gx::RawGx;
     crate::gamecpp::texture_manager::serialized(|| {
-        for release in pending {
-            release.run(gx);
-        }
+        crate::graphics_owner::with_gx(|gx| {
+            for release in pending {
+                release.run(gx);
+            }
+        });
     });
 }
 
@@ -286,8 +267,14 @@ pub struct FrameSystem;
 #[cfg(test)]
 impl ee_base::seam::FakeArg for &mut FrameSystem {}
 #[cfg(test)]
-fn with_system<R>(f: impl FnOnce(&mut FrameSystem) -> R) -> R {
+fn frame_access<R>(_: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
     f(&mut FrameSystem)
+}
+
+#[cfg(not(test))]
+fn frame_access<R>(id: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
+    let owner = signals(id).and_then(|state| state.owner.clone()).unwrap_or_else(Graphics::active);
+    owner.access(f)
 }
 
 ee_base::seam! {
@@ -381,7 +368,7 @@ mod rust {
     }
     /// The screen's surfaces restored on the graphics thread, which does not hold the system there yet.
     pub fn raster_restore_all(rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-        crate::rts::ge_direct::raster_restore_all(&mut ee_render::dx7::gx::RawGx, rasterizer, screen)
+        crate::graphics_owner::with_gx(|gx| crate::rts::ge_direct::raster_restore_all(gx, rasterizer, screen))
     }
     pub fn game_restore_surfaces(graphics: GraphicsId) -> i32 {
         game::ee_gamecpp_gfx_restore_surfaces(graphics)
@@ -463,7 +450,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let created = Some(Event::new(true));
     let done = Some(Event::new(true));
     let queue_done = Some(Event::new(true));
-    let state = Arc::new(GraphicsSignals { render_now, created, done, queue_done, ..Default::default() });
+    let state = Arc::new(GraphicsSignals { #[cfg(not(test))] owner: Some(Graphics::active()), render_now, created, done, queue_done, ..Default::default() });
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
@@ -626,7 +613,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     let pointer = super::frame::pointer(c.mouse(graphics));
     let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
     let rast = super::ge_direct::rs(rasterizer, screen);
-    let (shown, leftovers) = with_system(|g| {
+    let (shown, leftovers) = frame_access(graphics, |g| {
         super::frame::begin(g);
         rast.clear_black_on(
             &mut g.gx(),
@@ -697,7 +684,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     crate::gamecpp::graphics::lock_frame(graphics);
     #[cfg(not(test))]
     let mut leftovers = None;
-    let result = with_system(|system| {
+    let result = frame_access(graphics, |system| {
         #[cfg(not(test))]
         super::frame::begin(system);
         let f = gf(c, graphics);
