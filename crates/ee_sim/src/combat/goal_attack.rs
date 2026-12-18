@@ -312,6 +312,8 @@ enum Destination {
         attacker: u64,
         target: u64,
         #[cfg(not(test))]
+        trace: super::captured::FormulaTrace,
+        #[cfg(not(test))]
         reach: (u64, super::leaves::ReachSample),
     },
 }
@@ -334,6 +336,8 @@ impl GoalMutation for PlanDestination {
         Destination::Firing {
             attacker: a.attacker,
             target: a.target,
+            #[cfg(not(test))]
+            trace: super::captured::FormulaTrace::for_session(&world.shared),
             #[cfg(not(test))]
             reach: (
                 complex,
@@ -359,6 +363,8 @@ pub(super) fn destination<H: GoalHost>(
             attacker,
             target,
             #[cfg(not(test))]
+            trace,
+            #[cfg(not(test))]
             reach,
         } => {
             // Range checks, wall spots and retargeting can change the goal.
@@ -367,6 +373,8 @@ pub(super) fn destination<H: GoalHost>(
             let point = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
                 let [x, y, z] = inout.map(f32::from_bits);
                 let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
+                // The reach sample was read before this query existed. Carry its session trace too.
+                host.trace = Some(trace);
                 super::leaves::firing_position(host, attacker, target, reach, &mut point);
                 [point.x, point.y, point.z]
             });
