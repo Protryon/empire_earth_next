@@ -636,7 +636,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) -> [bool; N] {
         #[cfg(not(test))]
         {
-            super::step::UnitStep::with_world(self.world_owner(), unit, |mut step| {
+            self.world_owner().update(|world| {
+                let mut step = super::step::UnitStep::for_tick(world, unit);
                 changes.map(|change| step.change(change))
             })
         }
@@ -1198,84 +1199,101 @@ enum BeforeDrain {
 }
 
 #[cfg(not(test))]
+struct DrainPass<'a> {
+    release: UnitRelease,
+    slots: &'a [LinkSlot],
+    before: BeforeDrain,
+    death: DeathPass,
+}
+
+#[cfg(not(test))]
+enum DrainPause {
+    Enemy(u64),
+    Commit,
+    Effect(super::uu_cases::Attachment),
+    Notice(RefundNotice),
+    Release(ReleasePause),
+    Done(bool),
+}
+
+#[cfg(not(test))]
+impl DrainPass<'_> {
+    fn advance(&mut self, world: &mut crate::World, source: super::step::StepUnit) -> (u64, DrainPause) {
+        use std::ops::ControlFlow;
+        super::step::UnitStep::with_world(world, source, |mut step| loop {
+            let unit = step.handle;
+            match &mut self.before {
+                BeforeDrain::Death { killed, suppress } => {
+                    if let Some(enemy) = self.death.next_enemy_in(step.world, unit, *killed) {
+                        return (unit, DrainPause::Enemy(enemy));
+                    }
+                    self.before =
+                        death_activity(&mut step, *killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
+                    if step.world.has_outputs() {
+                        return (unit, DrainPause::Commit);
+                    }
+                }
+                BeforeDrain::Refund(fraction) => {
+                    if let Some((target, notices)) = pay_insurance_in(step.world, unit, *fraction) {
+                        self.before = BeforeDrain::Notices(notices);
+                        return (unit, DrainPause::Effect(target));
+                    }
+                    self.before = BeforeDrain::Ready;
+                    if step.world.has_outputs() {
+                        return (unit, DrainPause::Commit);
+                    }
+                }
+                BeforeDrain::Notices(next) => {
+                    if let Some(notice) = next.resolve(step.world, 0) {
+                        next.start = notice.index + 1;
+                        return (unit, DrainPause::Notice(notice));
+                    }
+                    self.before = BeforeDrain::Ready;
+                }
+                BeforeDrain::Ready => {
+                    return (
+                        unit,
+                        match self.release.advance(step, self.slots) {
+                            ControlFlow::Break(sound) => DrainPause::Done(sound),
+                            ControlFlow::Continue(pause) => DrainPause::Release(pause),
+                        },
+                    )
+                }
+            }
+        })
+    }
+}
+
+#[cfg(not(test))]
 impl UnitRelease {
     pub(super) fn run_release(self, h: &mut (impl CuHost + ?Sized), source: super::step::StepUnit) {
         self.run(h, source, &[], BeforeDrain::Ready);
     }
 
     fn run(
-        mut self,
+        self,
         h: &mut (impl CuHost + ?Sized),
         source: impl Into<super::step::StepUnit>,
         slots: &[LinkSlot],
-        mut before: BeforeDrain,
+        before: BeforeDrain,
     ) -> bool {
-        use std::ops::ControlFlow;
-        enum Pause {
-            Enemy(u64),
-            Commit,
-            Effect(super::uu_cases::Attachment),
-            Notice(RefundNotice),
-            Release(ReleasePause),
-            Done(bool),
-        }
         let mut source = source.into();
-        let mut pass = DeathPass::default();
+        let mut pass = DrainPass { release: self, slots, before, death: DeathPass::default() };
         loop {
-            let (unit, call) = super::step::UnitStep::with_world(h.world_owner(), source, |mut step| loop {
-                let unit = step.handle;
-                match &mut before {
-                    BeforeDrain::Death { killed, suppress } => {
-                        if let Some(enemy) = pass.next_enemy_in(step.world, unit, *killed) {
-                            return (unit, Pause::Enemy(enemy));
-                        }
-                        before = death_activity(&mut step, *killed, *suppress)
-                            .map_or(BeforeDrain::Ready, BeforeDrain::Refund);
-                        if step.world.has_outputs() {
-                            return (unit, Pause::Commit);
-                        }
-                    }
-                    BeforeDrain::Refund(fraction) => {
-                        if let Some((target, notices)) = pay_insurance_in(step.world, unit, *fraction) {
-                            before = BeforeDrain::Notices(notices);
-                            return (unit, Pause::Effect(target));
-                        }
-                        before = BeforeDrain::Ready;
-                        if step.world.has_outputs() {
-                            return (unit, Pause::Commit);
-                        }
-                    }
-                    BeforeDrain::Notices(next) => {
-                        if let Some(notice) = next.resolve(step.world, 0) {
-                            next.start = notice.index + 1;
-                            return (unit, Pause::Notice(notice));
-                        }
-                        before = BeforeDrain::Ready;
-                    }
-                    BeforeDrain::Ready => {
-                        return (
-                            unit,
-                            match self.advance(step, slots) {
-                                ControlFlow::Break(sound) => Pause::Done(sound),
-                                ControlFlow::Continue(pause) => Pause::Release(pause),
-                            },
-                        )
-                    }
-                }
-            });
+            let (unit, call) = h.world_owner().update(|world| pass.advance(world, source));
             source = unit.into();
             match call {
-                Pause::Done(sound) => return sound,
-                Pause::Enemy(enemy) => h.update_free_unit_power(unit, enemy),
-                Pause::Commit | Pause::Release(ReleasePause::Commit) => {}
-                Pause::Effect(target) => target.emit(
+                DrainPause::Done(sound) => return sound,
+                DrainPause::Enemy(enemy) => h.update_free_unit_power(unit, enemy),
+                DrainPause::Commit | DrainPause::Release(ReleasePause::Commit) => {}
+                DrainPause::Effect(target) => target.emit(
                     h.world_owner(),
                     crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter,
                     true,
                 ),
-                Pause::Notice(notice) => notice.deliver(h.world_owner()),
-                Pause::Release(ReleasePause::Kill(cargo)) => h.kill_unit(cargo),
-                Pause::Release(ReleasePause::Last(next, last)) => {
+                DrainPause::Notice(notice) => notice.deliver(h.world_owner()),
+                DrainPause::Release(ReleasePause::Kill(cargo)) => h.kill_unit(cargo),
+                DrainPause::Release(ReleasePause::Last(next, last)) => {
                     last.finish(h.world_owner());
                     source = next;
                 }
@@ -1873,23 +1891,33 @@ impl Completion {
     }
 
     #[cfg(not(test))]
+    fn advance_site(
+        &mut self,
+        world: &mut crate::World,
+        media: Option<(u64, i32)>,
+        site: Option<(u64, u64)>,
+        phase: super::goal_view::SitePhase,
+    ) -> PartAction {
+        let step = super::step::UnitStep::for_tick(world, self.part);
+        if let Some((player, target_type)) = media {
+            super::player_rest::media_check(step.world, player, target_type, true);
+        }
+        // The last payment and site inspection share a borrow.
+        // A wall callback or queued cue returns to Finished without
+        // repaying parts or repeating the class notifications.
+        self.advance(step, |world| {
+            site.and_then(|site| phase.advance(world, site)).map_or(PartAction::Done, PartAction::Site)
+        })
+    }
+
+    #[cfg(not(test))]
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut media: Option<(u64, i32)>) {
         use super::goal_view::SitePhase;
         let building = self.part;
         let site = media.map(|(player, _)| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = super::step::UnitStep::with_world(owner, self.part, |step| {
-                if let Some((player, target_type)) = media.take() {
-                    super::player_rest::media_check(step.world, player, target_type, true);
-                }
-                // The last payment and site inspection share a borrow.
-                // A wall callback or queued cue returns to Finished without
-                // repaying parts or repeating the class notifications.
-                self.advance(step, |world| {
-                    site.and_then(|site| phase.advance(world, site)).map_or(PartAction::Done, PartAction::Site)
-                })
-            });
+            let action = owner.update(|world| self.advance_site(world, media.take(), site, phase));
             match action {
                 PartAction::Site(next) => {
                     if matches!(next, SitePhase::AfterWall) {
@@ -2019,6 +2047,7 @@ pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWor
 
 #[cfg(not(test))]
 pub(super) enum CommandChange {
+    Health { unit: u64, points: i64 },
     Created { unit: u64, class: u64 },
     Special { unit: u64, attack: bool },
     Movement { unit: u64, command: MovementCommand },
@@ -2030,17 +2059,152 @@ pub(super) enum CommandChange {
 }
 
 #[cfg(not(test))]
-impl CommandChange {
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+struct CommandPass {
+    health: Option<u64>,
+    request: Option<CommandChange>,
+    recipient: Option<ActionRecipient>,
+    install: Option<i32>,
+}
+
+#[cfg(not(test))]
+enum CommandPause {
+    Health(crate::world::ui_posts::IconRefresh),
+    Camouflage(crate::app::minimap::live::UnitDot),
+}
+
+#[cfg(not(test))]
+impl CommandPass {
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        source: super::step::StepUnit,
+    ) -> std::ops::ControlFlow<Option<super::uck_kinds::ActionChange>, (u64, CommandPause)> {
         use super::cu_misc::CamouflageCommand;
-        use super::step::{StepUnit, UnitStep};
+        use super::step::UnitStep;
         use super::uh_body::OrderAction;
         use std::ops::ControlFlow;
-        enum Pause {
-            Health(crate::world::ui_posts::IconRefresh),
-            Camouflage(crate::app::minimap::live::UnitDot),
-        }
-        let mut health = match self {
+        UnitStep::with_world(world, source, |mut step| {
+            // Take the health phase only once. If it posts a panel
+            // refresh, keep the creation request for a fresh step.
+            if let Some(panel) = self.health.take().and_then(|class| step.initialize_health(class)) {
+                return ControlFlow::Continue((step.handle, CommandPause::Health(panel)));
+            }
+            let mut actor = step.handle;
+            let command = match self.request.take() {
+                Some(CommandChange::Health { points, .. }) => {
+                    return match super::eu_body::set_points_in(step.world, actor, points) {
+                        Some(panel) => ControlFlow::Continue((actor, CommandPause::Health(panel))),
+                        None => ControlFlow::Break(None),
+                    }
+                }
+                Some(CommandChange::Order { id, request }) => {
+                    if actor == 0 {
+                        return ControlFlow::Break(None);
+                    }
+                    let linked = matches!(request, OrderAction::Linked(_));
+                    self.recipient = Some(ActionRecipient::Order { id, linked });
+                    let action = request.resolve(|| {
+                        let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
+                        step.world
+                            .upgrade(crate::ids::StatsHandle::opt_u64(stats))
+                            .map_or(0., |stats| stats.fields.mMaxVelocity)
+                    }) as i32;
+                    if linked {
+                        actor = super::rec::complex_handle_in(step.world, actor);
+                    }
+                    self.install = Some(action);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Special { unit, attack }) => {
+                    use crate::unit_ids::EEUnitActionID;
+                    // Setting the goal can re-enter the sim. Only mark the attack
+                    // once the new queue has been installed, before starting it.
+                    self.recipient = Some(ActionRecipient::Actor(unit));
+                    let action = if attack {
+                        if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
+                            u.complex.mIsSpecialAttack = true;
+                        }
+                        EEUnitActionID::kActionAttackEnemyUnit
+                    } else {
+                        EEUnitActionID::kActionSpecialLocation
+                    } as i32;
+                    self.install = Some(action);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Movement { unit, command }) => {
+                    // Location goals notify only when the class still exists.
+                    // Their host does that after the minimap callback.
+                    if !matches!(command, MovementCommand::Location(_)) {
+                        self.recipient = Some(ActionRecipient::Actor(unit));
+                    }
+                    let action = command.request(&mut step);
+                    self.install = Some(action);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Saved { id, action }) => {
+                    self.recipient = Some(ActionRecipient::Saved(id));
+                    self.install = Some(action);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Created { class, .. }) => {
+                    // Resolve the unit after the health notification. Loadout
+                    // applies even when a dying unit refuses the idle action.
+                    step.initialize_loadout(class);
+                    self.install = Some(super::uc_create::ACTION_IDLE as i32);
+                    Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
+                }
+                Some(CommandChange::Defend { part, .. }) => {
+                    // The selected defender starts the command, but after
+                    // camouflage the hit part may point at a different unit.
+                    self.recipient = Some(ActionRecipient::Part(part));
+                    let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
+                    self.install = Some(action as i32);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Start { action, .. }) => {
+                    self.install = Some(action);
+                    Some(CamouflageCommand::Requested(action as u32))
+                }
+                Some(CommandChange::Camouflage { command, .. }) => Some(command),
+                None => None,
+            };
+            let mut step = UnitStep::for_tick(step.world, actor);
+            if let Some(command) = command {
+                if let Some(action) = self.install {
+                    let current = CurrentCommand::ForAction.resolve(step.world, actor);
+                    if !accepts_action(current, action as u32) {
+                        // Dying actors refuse the command but an order still notifies them.
+                        return ControlFlow::Break(match self.recipient {
+                            Some(ActionRecipient::Part(part)) => {
+                                Some(super::uck_kinds::ActionChange::for_part(step.world, part))
+                            }
+                            Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
+                            None => None,
+                        });
+                    }
+                }
+                if let Some(dot) = step.adjust_camouflage(command) {
+                    return ControlFlow::Continue((actor, CommandPause::Camouflage(dot)));
+                }
+            } else {
+                // The minimap notification ran first. The original actor
+                // still gets the command even if the live ID changed.
+                step.clear_camouflage();
+            }
+            if let Some(action) = self.install {
+                step.install_command(action);
+            }
+            ControlFlow::Break(self.recipient.and_then(|r| r.change(step.world)))
+        })
+    }
+}
+
+#[cfg(not(test))]
+impl CommandChange {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use super::step::StepUnit;
+        use std::ops::ControlFlow;
+        let health = match self {
             Self::Created { class, .. } => Some(class),
             _ => None,
         };
@@ -2048,129 +2212,26 @@ impl CommandChange {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::Created { unit, .. }
+            | Self::Health { unit, .. }
             | Self::Special { unit, .. }
             | Self::Movement { unit, .. }
             | Self::Defend { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
-        let mut request = Some(self);
-        let mut recipient = None;
-        let mut install = None;
+        let mut pass = CommandPass { health, request: Some(self), recipient: None, install: None };
         loop {
-            let result = UnitStep::with_world(owner, source, |mut step| {
-                // Take the health phase only once. If it posts a panel
-                // refresh, keep the creation request for a fresh step.
-                if let Some(panel) = health.take().and_then(|class| step.initialize_health(class)) {
-                    return ControlFlow::Continue((step.handle, Pause::Health(panel)));
-                }
-                let mut actor = step.handle;
-                let command = match request.take() {
-                    Some(Self::Order { id, request }) => {
-                        if actor == 0 {
-                            return ControlFlow::Break(None);
-                        }
-                        let linked = matches!(request, OrderAction::Linked(_));
-                        recipient = Some(ActionRecipient::Order { id, linked });
-                        let action = request.resolve(|| {
-                            let stats =
-                                step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
-                            step.world
-                                .upgrade(crate::ids::StatsHandle::opt_u64(stats))
-                                .map_or(0., |stats| stats.fields.mMaxVelocity)
-                        }) as i32;
-                        if linked {
-                            actor = super::rec::complex_handle_in(step.world, actor);
-                        }
-                        install = Some(action);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Special { unit, attack }) => {
-                        use crate::unit_ids::EEUnitActionID;
-                        // Setting the goal can re-enter the sim. Only mark the attack
-                        // once the new queue has been installed, before starting it.
-                        recipient = Some(ActionRecipient::Actor(unit));
-                        let action = if attack {
-                            if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
-                                u.complex.mIsSpecialAttack = true;
-                            }
-                            EEUnitActionID::kActionAttackEnemyUnit
-                        } else {
-                            EEUnitActionID::kActionSpecialLocation
-                        } as i32;
-                        install = Some(action);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Movement { unit, command }) => {
-                        // Location goals notify only when the class still exists.
-                        // Their host does that after the minimap callback.
-                        if !matches!(command, MovementCommand::Location(_)) {
-                            recipient = Some(ActionRecipient::Actor(unit));
-                        }
-                        let action = command.request(&mut step);
-                        install = Some(action);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Saved { id, action }) => {
-                        recipient = Some(ActionRecipient::Saved(id));
-                        install = Some(action);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Created { class, .. }) => {
-                        // Resolve the unit after the health notification. Loadout
-                        // applies even when a dying unit refuses the idle action.
-                        step.initialize_loadout(class);
-                        install = Some(super::uc_create::ACTION_IDLE as i32);
-                        Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
-                    }
-                    Some(Self::Defend { part, .. }) => {
-                        // The selected defender starts the command, but after
-                        // camouflage the hit part may point at a different unit.
-                        recipient = Some(ActionRecipient::Part(part));
-                        let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
-                        install = Some(action as i32);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Start { action, .. }) => {
-                        install = Some(action);
-                        Some(CamouflageCommand::Requested(action as u32))
-                    }
-                    Some(Self::Camouflage { command, .. }) => Some(command),
-                    None => None,
-                };
-                let mut step = UnitStep::for_tick(step.world, actor);
-                if let Some(command) = command {
-                    if let Some(action) = install {
-                        let current = CurrentCommand::ForAction.resolve(step.world, actor);
-                        if !accepts_action(current, action as u32) {
-                            // Dying actors refuse the command but an order still notifies them.
-                            return ControlFlow::Break(match recipient {
-                                Some(ActionRecipient::Part(part)) => {
-                                    Some(super::uck_kinds::ActionChange::for_part(step.world, part))
-                                }
-                                Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
-                                None => None,
-                            });
-                        }
-                    }
-                    if let Some(dot) = step.adjust_camouflage(command) {
-                        return ControlFlow::Continue((actor, Pause::Camouflage(dot)));
-                    }
-                } else {
-                    // The minimap notification ran first. The original actor
-                    // still gets the command even if the live ID changed.
-                    step.clear_camouflage();
-                }
-                if let Some(action) = install {
-                    step.install_command(action);
-                }
-                ControlFlow::Break(recipient.and_then(|r| r.change(step.world)))
-            });
+            let result = owner.update(|world| pass.advance(world, source));
             match result {
                 ControlFlow::Continue((actor, pause)) => {
                     match pause {
-                        Pause::Health(panel) => panel.deliver(),
-                        Pause::Camouflage(dot) => dot.apply(crate::app::minimap::live::Movement::Show),
+                        CommandPause::Health(panel) => {
+                            panel.deliver();
+                            if pass.request.is_none() {
+                                return;
+                            }
+                        }
+                        CommandPause::Camouflage(dot) => dot.apply(crate::app::minimap::live::Movement::Show),
                     }
                     source = StepUnit::Handle(actor);
                 }
@@ -2332,46 +2393,46 @@ impl AnimationChange {
             Install(AnimationModel, i64, (crate::ids::UnitId, super::cu_small::ModelPlacement)),
             Finish(AfterAnimation),
         }
+        let advance = |world: &mut crate::World, phase, after: &mut Option<AfterAnimation>| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let (model, frame) = match phase {
+                Phase::Finish(done) => {
+                    done.finish(step);
+                    return None;
+                }
+                Phase::Install(model, frame, (id, placement)) => {
+                    ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
+                    (model, frame)
+                }
+                Phase::Begin => {
+                    if let Some(action) = action {
+                        *after = Some(action.begin(&mut step)?);
+                    }
+                    let model = AnimationModel::read(step.world, unit);
+                    let frame = if requested == -1 {
+                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                    } else {
+                        requested
+                    };
+                    if !step.switch_part(part, paused)? {
+                        if let Some(target) = ModelSource::Part(model.handle, part as usize).resolve(step.world, unit) {
+                            return Some(ControlFlow::Continue((model, frame, target)));
+                        }
+                    }
+                    (model, frame)
+                }
+            };
+            let next = self.next_frame(frame, model.fields().as_ref());
+            let has_sound = step.advance_animation(next);
+            if has_sound {
+                step.stop_sound(true);
+            }
+            Some(ControlFlow::Break((model, has_sound)))
+        };
         let mut phase = Phase::Begin;
         let mut after = None;
         loop {
-            let change = UnitStep::with_world(h.world_owner(), unit, |mut step| {
-                let (model, frame) = match phase {
-                    Phase::Finish(done) => {
-                        done.finish(step);
-                        return None;
-                    }
-                    Phase::Install(model, frame, (id, placement)) => {
-                        ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
-                        (model, frame)
-                    }
-                    Phase::Begin => {
-                        if let Some(action) = action {
-                            after = Some(action.begin(&mut step)?);
-                        }
-                        let model = AnimationModel::read(step.world, unit);
-                        let frame = if requested == -1 {
-                            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
-                        } else {
-                            requested
-                        };
-                        if !step.switch_part(part, paused)? {
-                            if let Some(target) =
-                                ModelSource::Part(model.handle, part as usize).resolve(step.world, unit)
-                            {
-                                return Some(ControlFlow::Continue((model, frame, target)));
-                            }
-                        }
-                        (model, frame)
-                    }
-                };
-                let next = self.next_frame(frame, model.fields().as_ref());
-                let has_sound = step.advance_animation(next);
-                if has_sound {
-                    step.stop_sound(true);
-                }
-                Some(ControlFlow::Break((model, has_sound)))
-            });
+            let change = h.world_owner().update(|world| advance(world, phase, &mut after));
             phase = match change {
                 None => return,
                 Some(ControlFlow::Continue((model, frame, target))) => Phase::Install(model, frame, target.replace()),
