@@ -748,43 +748,26 @@ impl uu_world::Dive {
     }
 }
 
-pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
-    unit_tiles_matching(owner, unit, margin, None)
-}
-
 /// A filtered walker has no UUTL entry when its class does not match.
-/// Resolve the class and the footprint before handing the note to the writer.
-pub(crate) fn unit_tiles_matching(owner: &dyn GameWorld, unit: u64, margin: f32, domains: Option<u8>) -> Vec<Tile> {
-    let Some((id, tiles, session)) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let (id, tiles) = matching_footprint(reader.0, unit, margin, domains)?;
-        Some((id, tiles, session))
-    }) else {
-        return Vec::new();
-    };
-    let n = Note::for_session(53, Some(session));
-    n.i(id).f(margin).t(&[]).t(&tiles);
-    tiles
-}
-
-/// The caller owns capture ordering. An unmatched domain produces no note.
-pub(crate) fn matching_footprint(
-    world: &crate::World,
-    unit: u64,
-    margin: f32,
-    domains: Option<u8>,
-) -> Option<(i64, Vec<Tile>)> {
+/// Capture each footprint before the next contact in the same terrain view.
+pub(crate) fn unit_tiles_matching(world: &crate::World, unit: u64, margin: f32, domains: Option<u8>) -> Vec<Tile> {
     if let Some(domains) = domains {
-        let class = super::rec::unit_and_class_in(world, unit)?.1?;
-        if class.fields.mDomains & domains == 0 {
-            return None;
+        let matches = super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, class)| class)
+            .is_some_and(|class| class.fields.mDomains & domains != 0);
+        if !matches {
+            return Vec::new();
         }
     }
     let mut tiles = Vec::new();
     let reader = &mut super::uu_cases::View(world);
     let actor = reader.record(unit);
     uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
-    Some((recorded_id(&actor), tiles))
+    if world.shared.recording.active() {
+        let n = Note::for_session(53, Some(Session::borrowed(&world.shared.recording)));
+        n.i(recorded_id(&actor)).f(margin).t(&[]).t(&tiles);
+    }
+    tiles
 }
 
 pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {

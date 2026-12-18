@@ -106,8 +106,16 @@ pub trait TileWorld: SearchSession {
             world.map().map_or(0, |m| m.size() as i32)
         }
     }
-    fn unit_tiles(&self, unit: u64) -> Vec<TilePoint>;
-    fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint>;
+    #[cfg(test)]
+    fn fixture_obstacles(
+        &self,
+        world: &crate::World,
+        unit: u64,
+        goal: TilePoint,
+        wide: bool,
+    ) -> (Vec<TilePoint>, Vec<TilePoint>) {
+        super::pm_host::obstacles(world, unit, goal, wide)
+    }
 }
 
 /// `U2DRectangle<long>::Set(tile)` then `Grow(margin, true)`.
@@ -392,12 +400,18 @@ impl PathSearch {
 
     /// `Prepare` (both goals): the unit's own tiles, the blocked tiles marked, the start and goal bounds; the bounded
     /// goal also takes the nearest tile and its window's size flag.
-    fn prepare(&mut self, world: &mut dyn TileWorld) {
+    fn prepare(&mut self, world: &crate::World, #[cfg(test)] fixture: Option<&dyn TileWorld>) {
         let g = self.goal();
         if g.unit != 0 {
-            self.unit_tiles.extend(world.unit_tiles(g.unit));
-            self.blocked.clear();
-            self.blocked.extend(world.blocked_tiles(g.unit, g.goal, g.is_bounded));
+            #[cfg(not(test))]
+            let (own, blocked) = super::pm_host::obstacles(world, g.unit, g.goal, g.is_bounded);
+            #[cfg(test)]
+            let (own, blocked) = match fixture {
+                Some(host) => host.fixture_obstacles(world, g.unit, g.goal, g.is_bounded),
+                None => super::pm_host::obstacles(world, g.unit, g.goal, g.is_bounded),
+            };
+            self.unit_tiles.extend(own);
+            self.blocked = blocked;
         }
         self.prepare_bounds();
     }
@@ -473,19 +487,17 @@ impl PathSearch {
         if fresh {
             self.begin_grid(size);
             self.attach_restored_map(world, self.map);
-            let g = self.goal();
-            if g.unit != 0 {
-                let (own, blocked) = super::pm_host::quiet_obstacles(world, g.unit, g.goal, g.is_bounded);
-                self.unit_tiles.extend(own);
-                self.blocked = blocked;
-            }
-            self.prepare_bounds();
+            self.prepare(
+                world,
+                #[cfg(test)]
+                None,
+            );
         }
         self.expand(world, (fresh, capture));
     }
 
-    /// Prepare unit facts, blocked tiles and the capture before borrowing
-    /// the expansion's terrain. These host calls may reenter.
+    /// Attach the view and start capture before borrowing the terrain.
+    /// Walker and contact footprints are read at expansion time.
     fn begin_run(&mut self, world: &mut dyn TileWorld, size: i32) -> (bool, CaptureRun) {
         let fresh = !self.m.found;
         if fresh {
@@ -506,9 +518,6 @@ impl PathSearch {
             cap.i32(g.rev_limit);
             cap.i32(g.max_revs);
             cap.i32(size);
-        }
-        if fresh {
-            self.prepare(world);
         }
         (fresh, cap)
     }
@@ -986,6 +995,13 @@ fn run_detached<T: TileWorld>(
         host.session(),
         |world| origin.matches(world).then_some((h, machine)),
         |world, s| {
+            if setup.0 {
+                s.prepare(
+                    world,
+                    #[cfg(test)]
+                    Some(host),
+                );
+            }
             let cap = s.expand(world, setup);
             (
                 TileRun {
@@ -1759,11 +1775,14 @@ mod tests {
             self.refs.borrow_mut().push((true, unit));
             (3, true)
         }
-        fn unit_tiles(&self, _: u64) -> Vec<TilePoint> {
-            Vec::new()
-        }
-        fn blocked_tiles(&self, _: u64, _: TilePoint, _: bool) -> Vec<TilePoint> {
-            self.blocked.clone()
+        fn fixture_obstacles(
+            &self,
+            _: &crate::World,
+            _: u64,
+            _: TilePoint,
+            _: bool,
+        ) -> (Vec<TilePoint>, Vec<TilePoint>) {
+            (Vec::new(), self.blocked.clone())
         }
     }
     #[test]
