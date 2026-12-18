@@ -175,7 +175,7 @@ impl GroupOrder {
                 }
                 Plan::Attack(a) => {
                     let flags = a.write(f)?;
-                    f.write_u8(flags)?;
+                    f.write_u8(flags | u8::from(a.projectile) << 6)?;
                 }
             }
         }
@@ -261,8 +261,9 @@ impl GroupOrder {
                 } else if tag == 4 {
                     Plan::Ground(GroundGoal { target: [f.read_u32()?, f.read_u32()?, f.read_u32()?] })
                 } else {
-                    let (a, flags) = Attack::read(f)?;
-                    if flags & !0x38 != 0 {
+                    let (mut a, flags) = Attack::read(f)?;
+                    a.projectile = flags & 64 != 0;
+                    if flags & !0x78 != 0 {
                         return Err(Error::Failed);
                     }
                     Plan::Attack(a)
