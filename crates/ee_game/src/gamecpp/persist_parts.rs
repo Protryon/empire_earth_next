@@ -1015,14 +1015,12 @@ pub(super) fn pch<'a>(helper: P) -> &'a mut PchRecord {
     super::records::at_head_mut(helper, 0)
 }
 
-fn checksum_set_mut<'a>(chunk: P) -> &'a mut ErrorChecksum {
-    let p = *super::records::at_head_mut::<P>(chunk, core::mem::size_of::<P>());
-    super::records::at_head_mut(p, 0)
-}
-
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
 pub fn pc_load(chunk: P, file: Pf) -> i32 {
-    let set = checksum_set_mut(chunk);
+    super::persistent::with_checksum(chunk, |set| load_checksum(set, file))
+}
+
+fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
     set.clear();
     let mut verbose = false;
     let mut r = file.read_bool(&mut verbose);
@@ -1055,7 +1053,10 @@ pub fn pc_load(chunk: P, file: Pf) -> i32 {
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
 pub fn pc_save(chunk: P, file: Pf) -> i32 {
-    let set = checksum_set_mut(chunk);
+    super::persistent::with_checksum(chunk, |set| save_checksum(set, file))
+}
+
+fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
     let count = set.entries.len();
     let mut r = file.write_bool(set.verbose);
     if r != PF_OK {
