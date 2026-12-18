@@ -130,6 +130,8 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 }
 
 impl ShimArg for ee_sim::formations::units::Formation {}
+#[cfg(test)]
+impl ShimArg for &crate::sim_world::WorldCell {}
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
