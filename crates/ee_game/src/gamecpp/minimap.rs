@@ -154,30 +154,22 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
 #[cfg(not(test))]
 pub(crate) fn flush_redraw(minimap: &MiniMap, camera: &CameraTargets) {
     if minimap.take_redraw_request() {
-        redraw(minimap, camera);
+        redraw(PublishedWorld::capture(), minimap, camera);
     }
-}
-
-pub(crate) fn redraw_if_installed() {
-    let (minimap, camera) = display();
-    if minimap.installed() {
-        redraw(&minimap, &camera);
-    }
-}
-
-fn display() -> (std::sync::Arc<MiniMap>, std::sync::Arc<CameraTargets>) {
-    let shared = crate::sim_world::shared();
-    (shared.minimap.clone(), shared.camera.clone())
 }
 
 pub fn ee_gamecpp_minimap_redraw() {
-    let (minimap, camera) = display();
-    redraw(&minimap, &camera);
+    let world = PublishedWorld::capture();
+    let Some(owner) = world.owner else { return };
+    let (minimap, camera) = {
+        let shared = owner.shared();
+        (shared.minimap.clone(), shared.camera.clone())
+    };
+    redraw(world, &minimap, &camera);
 }
 
-fn redraw(minimap: &MiniMap, camera: &CameraTargets) {
-    let world = PublishedWorld::capture();
-    if world.map == 0 {
+fn redraw(world: PublishedWorld, minimap: &MiniMap, camera: &CameraTargets) {
+    if world.map == 0 || !minimap.installed() {
         return;
     }
     let r = *super::map::rts(world.map);
@@ -236,12 +228,14 @@ pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4]) {
 fn redraw_pixels(rect: [i32; 4]) {
     #[cfg(not(test))]
     {
+        let world = PublishedWorld::capture();
+        let Some(owner) = world.owner else { return };
         let (minimap, camera, recording) = {
-            let shared = crate::sim_world::shared();
+            let shared = owner.shared();
             (shared.minimap.clone(), shared.camera.clone(), shared.recording.clone())
         };
         minimap.visit(|map| {
-            let mut host = MiniMapIoHost::new(&PublishedWorld::capture(), &camera);
+            let mut host = MiniMapIoHost::new(&world, &camera);
             map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
                 ee_app_capture_minimap_pixels(&recording, rect, bits, pitch);
             });
