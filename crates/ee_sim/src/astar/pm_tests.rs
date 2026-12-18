@@ -2924,6 +2924,32 @@ fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
 }
 
 #[test]
+fn retired_queues_cannot_acquire_a_walker_in_a_replacement_manager() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (mut old, key, unit) = owner.update(|world| {
+        let mut previous = world.path_manager.take().unwrap();
+        install(world);
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        let (key, unit) = world.units_mut().insert(row, false);
+        (previous.manager.take().unwrap(), key, unit)
+    });
+    with_manager(owner, |_, host| {
+        let requests = request::NodeRequests::default();
+        assert_eq!(old.path_unit_id(host, unit, Some(requests)), EE_PATH_NO_UNIT);
+        let origin = PathOrigin::Explicit { from: (1, 1), to: (2, 2), graph: false };
+        assert!(old.begin_unit_path(host, PathWalker::Handle(unit), origin).is_none());
+    })
+    .unwrap();
+    owner.inspect(|world| {
+        assert_eq!(world.units().holders(key), Some(1));
+        assert_eq!(world.units().get(key).unwrap().complex.mNumPathRequests, 0);
+    });
+}
+
+#[test]
 fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     use crate::astar::pm_host::PathUnits;
     let owner: &dyn GameWorld = &TestOwner::default();
