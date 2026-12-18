@@ -1187,6 +1187,17 @@ mod tests {
         layout
     }
 
+    // A standalone player and a slot in the options array use the same field accessors.
+    // The optional computer difficulty moves the aligned name from byte 40 to byte 48.
+    #[test]
+    fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
+        use crate::gamecpp::OptPlayerObj;
+        let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
+        assert_eq!(offset, 48);
+        assert_eq!(offset, offset_of!(OptPlayerObj, name));
+        assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<OptPlayerObj>());
+    }
+
     /// The Windows build's record layouts (tools/harness/layout_gen.py: build/clang/layout.json), when a build left
     /// them: every reference's offset, and every object's size within its storage.
     #[test]
@@ -1225,7 +1236,6 @@ mod tests {
                 assert_eq!(size(class), bytes as u64, "{class}");
             }
         }
-        assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         if layout.contains_key("EEGameOptions") {
             assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
             assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
