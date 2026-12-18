@@ -1818,17 +1818,6 @@ impl BuildHost for OpHost<'_> {
     fn gather_near(&mut self, unit: u64, target: u64) {
         crate::units::gather_world::gather_near_building(self, unit, target);
     }
-    fn gate_side_part(&mut self, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::side_part_for(self.owner, target).unwrap_or(false)
-        }
-        #[cfg(test)]
-        {
-            let _ = target;
-            false
-        }
-    }
     fn build_event(&mut self, goal: u64) {
         use super::eu_more::{Game, UnitRecords};
         let mut records = Game::for_owner(self.owner);
@@ -1842,21 +1831,6 @@ impl BuildHost for OpHost<'_> {
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
         // without one, data/ai/lib/verbs.lua)
-    }
-    fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::site_taken(records, target, player, target_type)
-        })
-    }
-    fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::footprint_clear(records, target, player, target_type)
-        })
-    }
-    fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::site_free(records, target, player, target_type)
-        })
     }
     fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64) {
         goals::WorkerOrder::Gather { worker, resource, storage }.assign(self.owner);
@@ -2244,8 +2218,6 @@ pub enum GoalAction {
     BuildNewEmpty,
     /// the building (the result), `io.i`: its type, technology, tech tree node and class
     BuildFields,
-    /// `IsBuildSiteTaken`
-    BuildSiteTaken,
     /// a gather goal: `a` the resource, `b` the storage
     NewGather,
     GatherNewEmpty,
