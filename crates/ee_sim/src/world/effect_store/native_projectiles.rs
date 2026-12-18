@@ -47,15 +47,15 @@ fn transform(input: &mut NativeFields<'_>) -> Result<Ge3DPoint> {
     Ok(at)
 }
 
-fn visual(input: &mut NativeFields<'_>, kind: u32) -> Result<()> {
-    match kind {
+fn visual(input: &mut NativeFields<'_>, kind: GraphicKind) -> Result<()> {
+    match kind.0 {
         2 | 0x3c => {
             // icon or goal
             skip(input, 4)?;
             if !input.flag()? {
                 skip(input, 12)?;
             }
-            if kind == 0x3c {
+            if kind == GraphicKind(0x3c) {
                 skip(input, 4)?;
             }
         }
@@ -172,7 +172,7 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
     let mut beam = Tracer::default();
     match kind.0 {
         0xd | 0x29 => {
-            visual(input, kind.0 as u32)?;
+            visual(input, kind)?;
             binding.attachment = Some(if kind.0 == 0xd { Attachment::Glow } else { Attachment::Farm });
         }
         0x2e => {
@@ -265,7 +265,7 @@ impl World {
         let mut pending = Vec::new();
         let mut footprints = Vec::new();
         for _ in 0..input.number()? {
-            let kind = input.number()?;
+            let kind = GraphicKind(input.number()? as i32);
             let index = input.number()?;
             skip(&mut input, 8)?; // region
             let unit = input.number()?;
@@ -275,7 +275,7 @@ impl World {
                 return Err("invalid native effect handle order");
             }
             previous = handle;
-            let at = match kind {
+            let at = match kind.0 {
                 3..=0x10 | 0x12 | 0x14 | 0x16 | 0x22 | 0x2e..=0x32 | 0x3e => {
                     sprites(&mut input)?;
                     Ge3DPoint::default()
@@ -298,22 +298,15 @@ impl World {
                 | 0x42..=0x47 => transform(&mut input)?,
                 _ => return Err("unsupported native effect kind"),
             };
-            match kind {
+            match kind.0 {
                 0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
                 0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e | 0x3a | 0x3e => {
-                    if unit == u32::MAX && matches!(kind, 0x2e | 0xd | 0x29 | 0x3a | 0x3e) {
+                    if unit == u32::MAX && matches!(kind.0, 0x2e | 0xd | 0x29 | 0x3a | 0x3e) {
                         visual(&mut input, kind)?;
                         continue;
                     }
                     let graphic = self.shared.graphic_effects.get(index);
-                    let saved = SavedEffect {
-                        keeps_unit,
-                        kind: GraphicKind(kind as i32),
-                        graphic,
-                        unit,
-                        handle: EffectHandle(handle),
-                        at,
-                    };
+                    let saved = SavedEffect { keeps_unit, kind, graphic, unit, handle: EffectHandle(handle), at };
                     if let Some(effect) = admission(self, &mut input, saved)? {
                         pending.push(effect);
                     }

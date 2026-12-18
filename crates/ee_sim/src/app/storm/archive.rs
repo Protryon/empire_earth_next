@@ -5,6 +5,7 @@
 use super::{new_fields, StormState, STORM_UNKNOWN};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
+use crate::world::graphic_effects::GraphicKind;
 use ee_base::fs::{effect_file::EffectFile, FileIo, Result};
 use ee_base::math::u2d::{point_io_long, rect_io_long};
 
@@ -199,11 +200,11 @@ impl SavedFootprint {
     /// The effect manager has already read the base and 3D records. Limit
     /// the footprint reader to this record, leaving the following effect
     /// untouched even if the presentation tail is truncated.
-    pub(crate) fn read(input: &mut &[u8], effect: u32, kind: u32) -> Result<Self, &'static str> {
+    pub(crate) fn read(input: &mut &[u8], effect: u32, kind: GraphicKind) -> Result<Self, &'static str> {
         use crate::units::save_prim::NativeFields;
         use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
-        const RAIN: u32 = 0x2a;
-        const SNOW: u32 = 0x3d;
+        const RAIN: GraphicKind = GraphicKind(0x2a);
+        const SNOW: GraphicKind = GraphicKind(0x3d);
         if !matches!(kind, RAIN | SNOW) || effect == 0 {
             return Err("invalid native weather effect");
         }
@@ -239,7 +240,7 @@ impl SavedFootprint {
 #[test]
 fn saved_rain_and_snow_leave_the_next_effect_aligned() {
     use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
-    for kind in [0x2a, 0x3d] {
+    for kind in [GraphicKind(0x2a), GraphicKind(0x3d)] {
         let mut buffer = MemoryBuffer::new(128, true, 1);
         let tiles = [[3, 4], [8, 7]];
         assert_eq!(save_footprint(&mut FileFieldIo(&mut buffer), &tiles, [5, 6]), 0);
@@ -248,7 +249,7 @@ fn saved_rain_and_snow_leave_the_next_effect_aligned() {
         bytes.extend(0.7f32.to_le_bytes());
         bytes.push(1);
         bytes.extend(17u32.to_le_bytes());
-        if kind == 0x2a {
+        if kind == GraphicKind(0x2a) {
             bytes.extend(0.1f32.to_le_bytes());
         }
         bytes.extend([0; 20]);
