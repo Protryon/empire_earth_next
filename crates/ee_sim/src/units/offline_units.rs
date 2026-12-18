@@ -1049,7 +1049,7 @@ impl UnitArchive {
                 let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing status ID")?);
                 let unit =
                     rows.get_mut(&id).and_then(|row| row.idle.as_mut()).ok_or("missing complex unit for status")?;
-                unit.status = idle::Status::read(&mut file).map_err(|_| "invalid unit status")?;
+                unit.status = idle::Status::read(&mut file, unit).map_err(|_| "invalid unit status")?;
                 if previous.is_some_and(|last| last >= id) || unit.status == idle::Status::default() {
                     return Err("noncanonical unit status");
                 }
