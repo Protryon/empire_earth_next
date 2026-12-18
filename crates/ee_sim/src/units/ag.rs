@@ -309,10 +309,29 @@ pub trait AgRecords {
 /// A split inherits its source group's queue setting when the goal is installed.
 pub struct SplitOrder {
     pub group: u64,
-    pub goal: u64,
+    pub goal: SplitGoal,
     pub action: i32,
     pub target: u64,
     pub command: u32,
+}
+
+pub enum SplitGoal {
+    Move { point: [f32; 2], aim: [f32; 2] },
+    Attack { target: u64, inherit: bool },
+}
+
+impl SplitGoal {
+    pub(super) fn movement(point: [f32; 2], [x, y]: [f32; 2], leader: [f32; 3]) -> NewLocation {
+        let heading = um::um_arctan2(-(x + 0.5 - leader[0]), y + 0.5 - leader[1]);
+        NewLocation {
+            point: [point[0], point[1], 0.0],
+            b1c: true,
+            forced: true,
+            face: true,
+            yaw: heading,
+            ..Default::default()
+        }
+    }
 }
 
 /// Member and goal state sampled just before the formation slot is published.
@@ -369,8 +388,6 @@ pub trait AgHost {
     ) -> Option<FormationStep>;
     /// Create the active subgroup on its first admission attempt.
     fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute);
-    /// Copy the source formation and return its leader’s location.
-    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3];
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     fn launch(&mut self, source: u64, order: SplitOrder);
@@ -421,8 +438,6 @@ pub trait AgHost {
     fn clear_attacker(&mut self, goal: u64);
     fn suits(&mut self, goal: u64, u: u64) -> bool;
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32);
-    /// `EEUGRust::NewAttackUnit(first, target, true, false)`
-    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64;
 }
 
 /// `U2DRectangle<float>`'s edges.
@@ -725,16 +740,7 @@ pub fn keep_mobile<H: AgHost + ?Sized>(h: &mut H, g: u64) {
 
 /// The split-off group's move to `point` facing from its first unit to the tile (x, y).
 fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], x: f32, y: f32) {
-    let leader = h.form_split(ng, g);
-    let heading = um::um_arctan2(-(x + 0.5 - leader[0]), y + 0.5 - leader[1]);
-    let goal = h.new_location(NewLocation {
-        point: [point[0], point[1], 0.0],
-        b1c: true,
-        forced: true,
-        face: true,
-        yaw: heading,
-        ..Default::default()
-    });
+    let goal = SplitGoal::Move { point, aim: [x, y] };
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_PREPARE_TO_MOVE, target: 0, command: AG_COMMAND_MOVE });
 }
 
@@ -797,7 +803,7 @@ pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64
     if attackers == 0 {
         return;
     }
-    let goal = h.new_attack_unit(attackers, target, None);
+    let goal = SplitGoal::Attack { target, inherit: false };
     h.launch(
         g,
         SplitOrder { group: attackers, goal, action: ACTION_ATTACK_ENEMY_UNIT, target, command: AG_COMMAND_ATTACK },
@@ -839,7 +845,7 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, order: Cast
         return;
     }
     let (_, target) = groups.cast.expect("resolved cast order");
-    let goal = h.new_attack_unit(ng, target, Some(g));
+    let goal = SplitGoal::Attack { target, inherit: true };
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
 

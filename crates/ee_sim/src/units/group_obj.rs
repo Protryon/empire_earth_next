@@ -20,6 +20,7 @@
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
+use crate::units::group_host::GroupWorld;
 use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
@@ -638,7 +639,6 @@ impl super::step::UnitStep<'_> {
 pub trait GroupHost: super::group_host::GroupWorld {
     type Records: GroupRecords;
     fn records<'a>(&'a self, world: &'a World) -> &'a Self::Records;
-    fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
     /// Drop each active link before releasing the member list. Only the
     /// final reference to a group can invoke its destructor.
     fn unlink_active(&mut self, group: G, count: usize) -> Option<u64>
@@ -648,7 +648,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
         let mut indices = 0..count;
         let mut released = None;
         loop {
-            match self.update_world(|world| {
+            match self.world_owner().update(|world| {
                 if let Some(unit) = released.take() {
                     super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
                 }
@@ -671,10 +671,15 @@ pub trait GroupHost: super::group_host::GroupWorld {
         let mut setup = None;
         let mut pending = None;
         loop {
-            let step = self.update_world(|world| {
+            let step = self.world_owner().update(|world| {
                 if setup.is_none() {
                     let group = self.resolve_group(world, target);
-                    if let MemberBatch::Copy { source, .. } = batch {
+                    if let MemberBatch::Copy { source, end } = batch {
+                        if matches!(end, CopyEnd::Assign) {
+                            let order = MemberOrder::Selection;
+                            let sorted = order.prepare(world, world, source);
+                            order.publish(world, source, sorted);
+                        }
                         // A release can change the source. Freeze only its length.
                         setup = Some((group, Some(len(world, source))));
                         let clear = ClearGroup::begin(world, group);
@@ -713,13 +718,15 @@ pub trait GroupHost: super::group_host::GroupWorld {
         }
     }
 
+    #[cfg(test)]
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
-        self.update_world(|world| phase.apply(world, group, unit))
+        self.world_owner().update(|world| phase.apply(world, group, unit))
     }
     /// Read the keys, sort and publish before another operation can change
     /// membership. Active groups refresh their speeds in the same edit.
+    #[cfg(test)]
     fn order_members(&self, g: G, order: MemberOrder) {
-        self.update_world(|world| {
+        self.world_owner().update(|world| {
             let sorted = order.prepare(world, world, g);
             order.publish(world, g, sorted);
         })
@@ -727,7 +734,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
 
     #[cfg(test)]
     fn fill_candidates(&self, fill: Fill) -> crate::units::ffi::SelectedMembers {
-        self.update_world(|world| fill.prepare_in(world))
+        self.world_owner().update(|world| fill.prepare_in(world))
     }
 
     /// Copy the current membership after releasing the old selection.
@@ -757,14 +764,16 @@ pub trait GroupHost: super::group_host::GroupWorld {
     /// Empty and release each group in the player's teardown order.
     fn release_groups(&mut self, player: u64, which: GroupTeardown);
     /// Append to the end of the specified list.
-    fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
+    fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
+        apply_group_mutation(self, GroupSetup::Enqueue { player, list, group });
+    }
     fn end_order(&mut self, group: u64, end: OrderEnd);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, target: PathTarget) -> [f32; 3];
     /// Detach only the next ready path and compute all its deliveries before
     /// allowing the first unit to change group membership or path requests.
     fn prepare_path(&self, g: G, work: PathWork, batch: Option<&mut ClusterBatch>) -> Option<PathDelivery> {
-        self.update_world(|world| {
+        self.world_owner().update(|world| {
             let ready = work.take(world, g);
             next_path(world, world, g, ready, batch)
         })
@@ -775,7 +784,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
     fn goal_moves_together(world: &World, goal: u64) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
     fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<UiTarget> {
-        self.update_world(|world| update.apply_in(world, group))
+        apply_group_mutation(self, RefreshSelection { group, update })
     }
 }
 
@@ -797,8 +806,8 @@ const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
-fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Output {
-    h.update_world(|w| m.apply_in(w))
+fn apply_group_mutation<H: GroupHost + ?Sized, M: PlayerMutation>(h: &H, m: M) -> M::Output {
+    h.world_owner().update(|w| m.apply_in(w))
 }
 
 // ---- life
@@ -806,7 +815,7 @@ fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Outp
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    h.update_world(|world| new_in(world, kind, player, index))
+    apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as G
 }
 
 pub(crate) fn new_in(world: &mut World, kind: GroupKind, player: u64, index: i32) -> G {
@@ -1236,7 +1245,7 @@ impl ClearGroup {
 /// Unlink active members before releasing their references. A saved button
 /// is posted after the group has finished clearing.
 fn clear_with_notice(h: &mut impl GroupHost, source: GroupSource, button: Option<i32>) -> G {
-    let (clear, notice) = h.update_world(|world| {
+    let (clear, notice) = h.world_owner().update(|world| {
         let g = h.resolve_group(world, source);
         let notice = button.map(|button| (world.shared.ui.target(), button));
         (ClearGroup::begin(world, g), notice)
@@ -1569,7 +1578,7 @@ pub(super) fn next_departure(
 
 impl RemovePass<'_> {
     pub(super) fn run(mut self, h: &mut super::group_host::GameGroups<'_>) -> Option<usize> {
-        while let Some(call) = h.update_world(|world| self.advance(world)) {
+        while let Some(call) = h.world_owner().update(|world| self.advance(world)) {
             match call {
                 RemoveCall::Saved(owner, index) => h.post_saved_group(&owner, index),
                 RemoveCall::Release(last) => {
@@ -1790,6 +1799,7 @@ pub fn set_player_formation_in<H: GroupHost>(h: &H, player: u64, order: Formatio
 /// Resolve players, groups and formation references in one generation.
 /// Unit callbacks and path restoration run outside this edit.
 enum GroupSetup<'a> {
+    Enqueue { player: u64, list: GroupList, group: u64 },
     Order { player: u64, order: FormationOrder },
     Assign { group: u64, source: FormationSource },
     Copy { group: u64, other: u64, count: usize },
@@ -1802,6 +1812,7 @@ impl PlayerMutation for GroupSetup<'_> {
 
     fn apply_in(self, world: &mut World) {
         match self {
+            Self::Enqueue { player, list, group } => group_lists_mut(world, player).get_mut(list).push(group),
             Self::Order { player, order } => {
                 let objects = &world.player_by_handle(player).expect("formation player").objects;
                 let (group, source) = match order {
@@ -2563,6 +2574,7 @@ impl GroupValidation {
 /// `EESavedGroup::Assign(selection)` (`EEGroup::Assign`): the sorted selection's units, the button refreshed, and the
 /// selection's saved group this one.
 pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
+    #[cfg(test)]
     sort_units(h, selection);
     copy_members(h, g, selection, CopyEnd::Assign);
     set_saved_group_in(h, raw_of(selection), raw_of(g));
@@ -2645,6 +2657,7 @@ pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: boo
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
+#[cfg(test)]
 pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
     h.order_members(g, MemberOrder::Selection);
 }
@@ -2721,6 +2734,18 @@ pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group:
 
 pub(super) fn stamp_membership_change(world: &mut World, group: G) {
     SelectionChange { group: raw_of(group), saved: Some(0), stamp: true }.apply_in(world);
+}
+
+struct RefreshSelection {
+    group: G,
+    update: SelectionRefresh,
+}
+
+impl PlayerMutation for RefreshSelection {
+    type Output = Option<UiTarget>;
+    fn apply_in(self, world: &mut World) -> Self::Output {
+        self.update.apply_in(world, self.group)
+    }
 }
 
 impl SelectionRefresh {
@@ -2901,9 +2926,9 @@ impl Admission {
     }
 }
 
-pub(super) fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mut pending: Option<Departure>) {
-    while let Some(departure) = pending {
-        let phase = match departure {
+impl Departure {
+    fn complete(self, h: &mut impl GroupHost, unit: u64) -> Admission {
+        match self {
             Departure::Remove(old) => {
                 remove_unit(h, old as G, unit);
                 Admission::Removed
@@ -2912,8 +2937,62 @@ pub(super) fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mu
                 dereference(h, old as G);
                 Admission::Released
             }
+        }
+    }
+}
+
+pub(super) fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, pending: Option<Departure>) {
+    let Some(departure) = pending else { return };
+    let phase = departure.complete(h, unit);
+    #[cfg(not(test))]
+    AdmissionPass::Member { group, unit, phase }.run(h);
+    #[cfg(test)]
+    {
+        let mut phase = phase;
+        while let Some(next) = h.admit_member(group, unit, phase) {
+            phase = next.complete(h, unit);
+        }
+    }
+}
+
+/// Resolve the initial member and group in the admission edit. Only a
+/// removal or last group release can interrupt it. On resume use the
+/// original handles and read the unit's current membership.
+#[cfg(not(test))]
+pub(super) enum AdmissionPass<'a> {
+    Member { group: u64, unit: u64, phase: Admission },
+    Command { group: u64, member: CommandMember },
+    Split { groups: &'a mut super::ag::SplitGroups, unit: u64, route: super::ag::SplitRoute },
+}
+
+#[cfg(not(test))]
+impl AdmissionPass<'_> {
+    fn advance(self, world: &mut World) -> Option<(u64, u64, Departure)> {
+        let (group, unit, phase) = match self {
+            Self::Member { group, unit, phase } => (group, unit, phase),
+            Self::Command { group, member } => {
+                let unit = match member {
+                    CommandMember::Live(id) => super::unit_queries::UnitQueries::order(id).resolve(world).handle,
+                    CommandMember::Linked(id) => {
+                        world.command_member(id).map_or(0, |u| u.complex_unit_handle_in(world))
+                    }
+                };
+                (group, unit, Admission::Check { remove_old: true })
+            }
+            Self::Split { groups, unit, route } => {
+                let parent = groups.parent;
+                let split = groups.destination(world, unit, route)?;
+                let (group, pending) = join_split(world, (parent, *split), unit);
+                *split = group;
+                return Some((group, unit, pending?));
+            }
         };
-        pending = h.admit_member(group, unit, phase);
+        Some((group, unit, phase.apply(world, group, unit)?))
+    }
+    pub(super) fn run(mut self, h: &mut impl GroupHost) {
+        while let Some((group, unit, departure)) = h.world_owner().update(|world| self.advance(world)) {
+            self = Self::Member { group, unit, phase: departure.complete(h, unit) };
+        }
     }
 }
 
@@ -2928,16 +3007,8 @@ pub(super) enum CommandMember {
 #[cfg(not(test))]
 impl CommandMember {
     pub(super) fn join(self, owner: &dyn crate::world::game_hooks::GameWorld, group: G) {
-        let mut groups = super::group_host::GameGroups::for_owner(owner);
-        let group = raw_of(group);
-        let (unit, pending) = groups.update_world(|world| {
-            let unit = match self {
-                Self::Live(id) => super::unit_queries::UnitQueries::order(id).resolve(world).handle,
-                Self::Linked(id) => world.command_member(id).map_or(0, |u| u.complex_unit_handle_in(world)),
-            };
-            (unit, Admission::Check { remove_old: true }.apply(world, group, unit))
-        });
-        finish_admission(&mut groups, group, unit, pending);
+        AdmissionPass::Command { group: raw_of(group), member: self }
+            .run(&mut super::group_host::GameGroups::for_owner(owner));
     }
 }
 
@@ -2967,14 +3038,25 @@ pub(super) fn active_group_in(world: &World, records: &impl GroupRecords, player
 /// asked; the speeds recomputed.
 pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     let group = raw_of(g);
-    let pending = h.admit_member(group, unit, Admission::Check { remove_old });
-    finish_admission(h, group, unit, pending);
+    #[cfg(not(test))]
+    AdmissionPass::Member { group, unit, phase: Admission::Check { remove_old } }.run(h);
+    #[cfg(test)]
+    {
+        let pending = h.admit_member(group, unit, Admission::Check { remove_old });
+        finish_admission(h, group, unit, pending);
+    }
 }
 
 /// Validation freezes the goal before returning an action. Other callers
 /// end the group's current order at the start of the edit.
 #[derive(Clone, Copy)]
 pub enum OrderEnd {
+    /// The caller already disposed of the previous goal.
+    Install {
+        goal: u64,
+        queued: bool,
+        action: Option<i32>,
+    },
     Clear,
     Finish,
     /// A smart farmers order transfers its initial reference to this player's
@@ -2987,6 +3069,7 @@ impl OrderEnd {
     pub(super) fn goal(self, world: &World, group: u64) -> u64 {
         match self {
             Self::Validated(goal) => goal,
+            Self::Install { .. } => unreachable!("install does not delete the new goal"),
             Self::Clear | Self::Finish | Self::FinishPending(_) => group_in(world, group as G).goal,
         }
     }
@@ -2999,6 +3082,10 @@ impl OrderEnd {
         group: u64,
         released: Option<u64>,
     ) -> Option<super::goal_obj::PendingDelete> {
+        if let Self::Install { goal, queued, action } = self {
+            install_goal::<super::group_host::GameGroups<'_>>(world, group as G, goal, queued, action);
+            return None;
+        }
         if let Some(goal) = released {
             super::goal_obj::dealloc_in(world, goal);
         } else {
@@ -3052,7 +3139,7 @@ pub(crate) fn install_goal<H: GroupHost>(world: &mut World, g: G, goal: u64, que
 }
 
 pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool, action: Option<i32>) {
-    h.update_world(|world| install_goal::<H>(world, g, goal, queued, action));
+    h.end_order(raw_of(g), OrderEnd::Install { goal, queued, action });
 }
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
@@ -3119,7 +3206,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     if goal != 0 {
         h.delete_goal(goal);
     }
-    let clear = h.update_world(|world| {
+    let clear = h.world_owner().update(|world| {
         GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets: true, ..Default::default() }
             .apply_in(world)
             .expect("live group handle");
@@ -3145,7 +3232,7 @@ pub(super) fn form_group(
     use std::ops::ControlFlow;
     let mut pending = None;
     loop {
-        let next = h.update_world(|world| {
+        let next = h.world_owner().update(|world| {
             let (group, indices) = pending.get_or_insert_with(|| {
                 let group = new_in(world, GroupKind::Active, player, 0);
                 let fill = Fill {

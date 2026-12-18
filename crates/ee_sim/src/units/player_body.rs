@@ -107,17 +107,38 @@ pub trait PlayerBodyHost: SelectionHost {
 /// local view. A release can run a destructor, so re-read the player after
 /// each one. With no holder to release, finish in the same world edit.
 enum ViewChange {
+    BeginMessage(LocalSelection),
     Select { player: u64, unit: u64 },
     EndMessage(Option<(u64, u64, u64)>),
     Install { player: u64, unit: u64, local: Option<u64> },
     RestoreLocal { player: u64, unit: u64 },
 }
 
+enum ViewCallback {
+    Message,
+    Release(u64),
+    #[cfg(not(test))]
+    Last(super::cu_records::FinalRelease),
+}
+
 impl ViewChange {
-    fn advance(mut self, world: &mut crate::World) -> Option<(u64, Self)> {
+    fn advance(mut self, world: &mut crate::World) -> Option<(ViewCallback, Self)> {
         use super::player_objects::RtsUnitHandle;
         loop {
             let (release, next) = match self {
+                Self::BeginMessage(mode) => {
+                    let saved = match mode {
+                        LocalSelection::Client => {
+                            world.executing_local_selection = true;
+                            None
+                        }
+                        LocalSelection::Server(player) => {
+                            let (unit, group) = begin_selection(world, player);
+                            Some((player, unit, group))
+                        }
+                    };
+                    return Some((ViewCallback::Message, Self::EndMessage(saved)));
+                }
                 Self::Select { player, unit } => {
                     let old =
                         world.player_by_handle(player).map_or(0, |pl| pl.objects.mSelectedViewedUnit.raw() as u64);
@@ -151,22 +172,34 @@ impl ViewChange {
                 }
             };
             if release != 0 {
-                return Some((release, next));
+                if cfg!(test) || world.has_outputs() {
+                    return Some((ViewCallback::Release(release), next));
+                }
+                #[cfg(not(test))]
+                if let Some(last) = super::cu_records::FinalRelease::take(world, release) {
+                    return Some((ViewCallback::Last(last), next));
+                }
             }
             self = next;
         }
     }
 
-    fn run(mut self, h: &mut impl GroupHost) {
-        while let Some((unit, next)) = h.update_world(|world| self.advance(world)) {
-            h.dereference_unit(unit);
+    fn run(mut self, h: &mut impl GroupHost, execute: impl FnOnce()) {
+        let mut execute = Some(execute);
+        while let Some((callback, next)) = h.world_owner().update(|world| self.advance(world)) {
+            match callback {
+                ViewCallback::Message => execute.take().expect("one local selection message")(),
+                ViewCallback::Release(unit) => h.dereference_unit(unit),
+                #[cfg(not(test))]
+                ViewCallback::Last(last) => last.finish(h.world_owner()),
+            }
             self = next;
         }
     }
 }
 
 pub fn set_selected_viewed_unit<H: GroupHost>(h: &mut H, player: u64, unit: u64) {
-    ViewChange::Select { player, unit }.run(h);
+    ViewChange::Select { player, unit }.run(h, || {});
 }
 
 /// The server temporarily makes the network selection active. Keep the
@@ -203,18 +236,7 @@ pub enum LocalSelection {
 
 impl LocalSelection {
     pub fn execute<H: GroupHost>(self, h: &mut H, execute: impl FnOnce()) {
-        let saved = h.update_world(|world| match self {
-            Self::Client => {
-                world.executing_local_selection = true;
-                None
-            }
-            Self::Server(player) => {
-                let (unit, group) = begin_selection(world, player);
-                Some((player, unit, group))
-            }
-        });
-        execute();
-        ViewChange::EndMessage(saved).run(h);
+        ViewChange::BeginMessage(self).run(h, execute);
     }
 }
 
@@ -259,7 +281,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
 
 /// A wall gains its site holder before the old wonder can be released.
 /// Return the pending wonder replacement so teardown can run outside the borrow.
-fn swap_player_lists(world: &mut crate::World, player: u64, old: u64, new: u64) -> bool {
+pub(super) fn swap_player_lists(world: &mut crate::World, player: u64, old: u64, new: u64) -> bool {
     let wall = super::rec::unit_in(world, new).is_some_and(|u| {
         !u.complex.mIsBuilt && u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mIsWall)
     });
@@ -348,7 +370,7 @@ pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: u64) {
     use super::group_host::GroupWorld;
     use super::player_units::{StrandedAction, StrandedCleanup};
     let mut cleanup = StrandedCleanup::new(p);
-    while let Some(next) = h.update_world(|world| cleanup.advance(world)) {
+    while let Some(next) = h.world_owner().update(|world| cleanup.advance(world)) {
         match next {
             StrandedAction::Kill(unit) => unit.kill(h.world_owner(), false, false, false),
             StrandedAction::Release(last) => last.finish(h.world_owner()),
@@ -481,7 +503,7 @@ impl PatrolRestore {
 /// waiting list only after every new order has run.
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
     let mut pass = PatrolRestore::default();
-    while let Some(action) = h.update_world(|world| pass.advance::<H>(world, p)) {
+    while let Some(action) = h.world_owner().update(|world| pass.advance::<H>(world, p)) {
         match action {
             PatrolAction::Depart { group, unit, departure } => go::finish_admission(h, group, unit, Some(departure)),
             PatrolAction::Filter(group) => h.keep_mobile(group),
@@ -1109,7 +1131,7 @@ impl PulseTargets {
         let owner = groups.world_owner();
         let mut pulses = None;
         loop {
-            let next = groups.update_world(|world| {
+            let next = owner.update(|world| {
                 let pass = pulses.get_or_insert_with(|| self.collect(world));
                 let change = pass.advance(world)?;
                 let sight = super::sight_host::PreparedSight::read(world, change.unit);
@@ -2153,10 +2175,7 @@ pub mod game {
                     crate::cp::herd_game::delete_herd_in(self.world_owner(), herd);
                 }
                 fn swap_player_lists(&mut self,player:u64,old:u64,new:u64) {
-                    if self.update_world(|world|swap_player_lists(world,player,old,new)) {
-                        self.dereference_unit(old);
-                        self.reference_unit(new);
-                    }
+                    self.drain_lists([player_lists::ListEdit::Swap{player,old,new}]);
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
@@ -2185,7 +2204,7 @@ pub mod game {
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:false}, group);
                 }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
-                    self.update_world(|world| {
+                    self.world_owner().update(|world| {
                         let power=crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
                         if crate::units::player_civ::has_power_in(world,player,power) {
                             Camouflage {player,on}.apply_in(world);
@@ -2215,7 +2234,7 @@ pub mod game {
                 Release(crate::units::cu_records::FinalRelease),
             }
             let mut selection = None;
-            while let Some(pause) = self.update_world(|world| {
+            while let Some(pause) = self.world_owner().update(|world| {
                 if selection.is_none() {
                     if let Some(event) = batch.advance(world) {
                         return Some(Pause::Event(event));
@@ -2235,7 +2254,7 @@ pub mod game {
 
         fn drain_lists<const N: usize>(&self, edits: [player_lists::ListEdit; N]) -> u64 {
             let mut drain = player_lists::ListDrain::new(edits);
-            while let Some(release) = self.update_world(|world| drain.advance(world)) {
+            while let Some(release) = self.world_owner().update(|world| drain.advance(world)) {
                 release.finish(self.world_owner());
                 if drain.done() {
                     break;
@@ -2888,11 +2907,11 @@ mod borrowed_player_tests {
         let player = world.register_unplaced_player(pl);
         let end = ViewChange::EndMessage(Some((player, local, 0)));
         let (released, install) = end.advance(&mut world).unwrap();
-        assert_eq!(released, old);
+        assert!(matches!(released,ViewCallback::Release(unit) if unit==old));
         assert_eq!(world.units().holders(next_id), Some(1));
         world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed as usize);
         let (released, restore) = install.advance(&mut world).unwrap();
-        assert_eq!(released, changed);
+        assert!(matches!(released,ViewCallback::Release(unit) if unit==changed));
         assert_eq!(world.units().holders(next_id), Some(2));
         assert!(restore.advance(&mut world).is_none());
         let pl = world.player_by_handle(player).unwrap();

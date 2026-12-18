@@ -162,7 +162,7 @@ pub(super) enum MarkerSource {
 
 impl MarkerSource {
     pub(super) fn send(self, groups: &GameGroups<'_>, group: u64, command: i32) {
-        groups.update_world(|world| {
+        groups.world_owner().update(|world| {
             let (target, player_id, queue) = match self {
                 Self::Planner { target } => {
                     let player = go::player_of_in(world, group);
@@ -295,9 +295,8 @@ impl AgGame<'_> {
 
     fn advance_order(&mut self, plan: &mut ag::Plan, mut assignment: Option<Assignment>) {
         use std::ops::ControlFlow;
-        let groups = GameGroups::for_owner(self.owner);
         let call = loop {
-            let edit = groups.update_world(|world| {
+            let edit = self.owner.update(|world| {
                 if let Some(call) = assignment.as_mut().and_then(|order| order.advance(world, plan.group)) {
                     return ControlFlow::Continue(call);
                 }
@@ -349,7 +348,7 @@ impl AgHost for AgGame<'_> {
         facing: ag::FormationFacing,
         scan: &mut ag::FormationScan,
     ) -> Option<ag::FormationStep> {
-        GameGroups::for_owner(self.owner).update_world(|world| {
+        self.owner.update(|world| {
             if let Some(held) = scan.held_aircraft(world, group, center, facing) {
                 return Some(held);
             }
@@ -357,34 +356,30 @@ impl AgHost for AgGame<'_> {
         })
     }
     fn join_split(&mut self, groups: &mut ag::SplitGroups, unit: u64, route: ag::SplitRoute) {
-        let mut host = GameGroups::for_owner(self.owner);
-        let parent = groups.parent;
-        let admission = host.update_world(|world| {
-            let split = groups.destination(world, unit, route)?;
-            let (group, pending) = go::join_split(world, (parent, *split), unit);
-            *split = group;
-            Some((group, pending))
-        });
-        if let Some((group, pending)) = admission {
-            go::finish_admission(&mut host, group, unit, pending);
-        }
-    }
-    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3] {
-        use crate::formations::units::{replace_group_in, FormationSource};
-        GameGroups::for_owner(self.owner).update_world(|world| {
-            replace_group_in(world, ng, FormationSource::FromGroup(g));
-            let first = ag::first_unit(world, ng);
-            crate::world::UnitView::from_world_handle(world, first)
-                .and_then(|unit| unit.complex_unit_in(world))
-                .map_or([0.; 3], |unit| unit.location())
-        })
+        go::AdmissionPass::Split { groups, unit, route }.run(&mut GameGroups::for_owner(self.owner));
     }
     fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
         let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
-        let groups = GameGroups::for_owner(self.owner);
-        // Publish the complete order before planning can reenter the pending list.
+        // Both seeds have inert constructors. Copy the source formation,
+        // read the leader and publish the new goal before starting the plan.
         let mut plan = ag::Plan::new(ng);
-        let (player, call) = groups.update_world(|world| {
+        let (player, call) = self.owner.update(|world| {
+            use super::goal_obj::GoalSeed;
+            use crate::formations::units::{replace_group_in, FormationSource};
+            if !matches!(goal, ag::SplitGoal::Attack { inherit: false, .. }) {
+                replace_group_in(world, ng, FormationSource::FromGroup(g));
+            }
+            let first = ag::first_unit(world, ng);
+            let seed = match goal {
+                ag::SplitGoal::Move { point, aim } => {
+                    let leader = crate::world::UnitView::from_world_handle(world, first)
+                        .and_then(|unit| unit.complex_unit_in(world))
+                        .map_or([0.; 3], |unit| unit.location());
+                    GoalSeed::Location(ag::SplitGoal::movement(point, aim, leader).into())
+                }
+                ag::SplitGoal::Attack { target, .. } => GoalSeed::Attack { attacker: first, target, convert: false },
+            };
+            let goal = seed.insert_in(world, true).expect("split goals accept absent targets");
             let queued = ag::AgRecords::group(&*world, g).queued != 0;
             let player = go::player_of_in(world, g);
             go::install_goal::<GameGroups<'_>>(world, group_key(ng), goal, queued, Some(action));
@@ -446,7 +441,7 @@ impl AgHost for AgGame<'_> {
         group: &EeUnitsAgGroup,
         (index, rank): (u32, i32),
     ) -> (ag::FormationPlace, Option<u64>) {
-        GameGroups::for_owner(self.owner).update_world(|world| {
+        self.owner.update(|world| {
             let place = ag::FormationPlace::read(world, slot.unit, group, index);
             UnitEdit::Formation { slot: place.slot, rank }.apply_in(world, slot.unit);
             let goal = place.location(slot).map(|l| {
@@ -508,7 +503,7 @@ impl AgHost for AgGame<'_> {
         ) != 0
     }
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool, carrier: Option<(u64, u32)>) -> bool {
-        GameGroups::for_owner(self.owner).update_world(|world| {
+        self.owner.update(|world| {
             crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
                 .apply_in(world.goals_mut(), goal);
             carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue) == 0)
@@ -537,20 +532,9 @@ impl AgHost for AgGame<'_> {
         io.i[1] = y as i64;
         goal_call(self.owner, crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
-    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
-        GameGroups::for_owner(self.owner).update_world(|world| {
-            if let Some(source) = formation {
-                use crate::formations::units::{replace_group_in, FormationSource};
-                replace_group_in(world, group, FormationSource::FromGroup(source));
-            }
-            let attacker = ag::first_unit(world, group);
-            super::goal_obj::GoalSeed::Attack { attacker, target, convert: false }
-                .insert_in(world, true)
-                .expect("attack accepts absent targets")
-        })
-    }
 }
 
+use crate::units::group_host::GroupWorld;
 use crate::units::group_obj::GroupHost;
 use crate::units::rust_goal::EeUnitsGoalIo;
 
