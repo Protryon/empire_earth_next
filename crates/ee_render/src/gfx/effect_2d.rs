@@ -341,10 +341,10 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::a_set_part(self.call, index, part)
     }
     fn part_frames(&mut self, index: u32) -> EeGfxFrames {
-        crate::gfx::effect_obj::a_part_frames(self.call, index)
+        crate::gfx::effect_obj::a_part_frames(self.unit.token, self.call, index)
     }
     fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        crate::gfx::effect_obj::a_part_texture(self.call, index)
+        crate::gfx::effect_obj::a_part_texture(self.unit.token, self.call, index)
     }
     fn parts_snapshot(&mut self) {
         crate::gfx::effect_obj::a_parts_snapshot(self.call)

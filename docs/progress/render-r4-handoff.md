@@ -1,3 +1,116 @@
+# Render R4 integration with explicit worlds
+
+The game integration at `7cd5687782` includes upstream `91c1c9c002` and batches
+22 through 25. The original batch notes below describe the pre-merge tree.
+
+- Draws retain their graphic rows. Remembered units are read once from the
+  world already borrowed for the frame. The same rule applies to tile queries.
+- Startup completes scene initialization during the startup edit. A request
+  to release an empty scene can return without taking the world writer.
+- UI pause changes leave the local input queue after the command drops the
+  writer. Ordinary input filters can run without another world borrow. Votes
+  and join handling request an edit only when needed. The server takes the
+  tick lock before entering the world for connection and disconnection callbacks.
+- Queued cancellation and editor exit stop workers outside the world edit.
+  Release the scene and clear actions, finish that edit, drain queued preload
+  work, then enter a new edit to clear the map and restore the destination.
+  Releasing the writer while retaining the store borrow can deadlock with a
+  worker that obtains the writer and waits for the store.
+
+## Validation on Windows
+
+The workspace run at `4a41c7bc94` (`build/click25-workspace.log`) passed 10,287 tests and the standalone replays.
+Formatting and the unsafe ratchet against `91c1c9c002` passed. Strict Clippy
+still fails first in `ee_base/src/random/mod.rs` on type complexity. All-target
+Clippy reported the same 455 diagnostics on upstream and the merge, comparing
+files and messages without line numbers. The release and test builds passed.
+Seed 2 matched all 7,879 normalized lines from batch 21.
+
+Live checks ran in stages as the conflicts were resolved. The tour, AI game,
+LAN game and two-game restart passed. All 27 core captures matched batch 21
+within tolerance, including the revealed map. All 7,104 model digests matched.
+The restart and standalone replay logs use the `build/z25` prefix. Core captures
+use `w25`, the model run uses `v25` and the live tour, AI and LAN runs use `u25`.
+
+
+The fixture releases the world after placing the pointer so the game can
+process the press before the release. Editor checks wait for the UI to render
+before reading the widget indices and panel visibility. The dialog sequence
+clears the menu hover before opening the dialog, then restores the pointer
+for each capture. This removes a timing-dependent Multiplayer help banner
+behind all four dialogs. All 34 harness tests and 50 comparison tests passed.
+
+The frozen comparison still fails on the same 12 views as before the merge.
+The tour passed 8/8, game and editor 68/70 and multiplayer 14/24. Diplomacy,
+editor terrain and ten multiplayer views remain over their limits. Both
+normal and blank-glyph exercises finished. The wrong-view region test passed
+on the final captures. No reference, mask or threshold changed. Reports under
+`build` use the prefixes `v25-live`, `dialogs25-live` and `x25-live`,
+respectively. The game and editor run used a 1,800 second wall timeout.
+
+## Remaining ownership work
+
+At `3649cf658d`, the scan in [Idiomatic Rust](../idiomatic.md) across tracked
+Rust files under `crates`, including tests, found 99 explicit unsafe blocks,
+823 raw pointer matches and 30 mutable return signatures for lifetime review.
+Before integration these counts were 104, 840 and 30. Review the 22 signatures
+in the game and eight in the renderer individually. The scan cannot determine
+whether a caller can outlive an owner.
+
+The renderer still has nine production unsafe blocks and one in tests.
+Start by tying window and screen borrows to their owners. Separate texture
+callbacks from mutable edits, then replace non-owning manager handles.
+Recheck counted headers, rasterizer access and the native surface lifetime
+against the [unsafe audit](render-r4-unsafe-audit.md). The broader
+[controller follow-up](screens.md#remaining-work) covers record lifetimes,
+typed operations and the remaining service adapters.
+
+---
+
+# Render R4 handoff after batches 22 through 25
+
+The integrated code is `7d16e07964` on `rust`. The pushed starting point was
+`24e0368695`. Earlier handoffs below describe the state at each previous run.
+
+- **22**. Queued effects and group colors retain graphic rows through catalog
+  retirement. A missing nonzero graphic rejects a new draw before queue
+  accounting. An effect can still intentionally have no model.
+- **23**. GE and DX7 share one rasterizer lock. Each half checks its own
+  mutable borrow, including on nested calls during activation.
+- **24**. GX now lends pixels during locked operations. See the
+  [unsafe audit](render-r4-unsafe-audit.md) for the remaining nine production
+  blocks and one test block in the renderer.
+- **25**. The service lobby directs players to the current multiplayer button
+  and describes the account limits using the service constants. The
+  [capture investigation](iced-r4-investigation.md) tracks the remaining differences.
+
+## Validation
+
+Logs use the `build/batch25final` prefix. Both builds passed. The workspace
+gate passed 10,262 tests, standalone replays, Clippy and rustfmt. The unsafe
+ratchet, 34 harness tests and 50 comparison tests passed. The tour, AI game,
+LAN game and two-game restart passed. All 27 core captures matched batch 21
+within tolerance on the first run. Seed 2 reproduced all 7,879 normalized
+simulation lines. All 7,104 model digests matched.
+
+The frozen UI gate still fails. Tour passed 8/8, game and editor passed
+68/70 and multiplayer passed 14/24. The same 12 views exceeded the limits
+as in batch 21. Four drifted further with the corrected wording. All normal
+and blank-glyph runs completed. Region checks passed. References, masks
+and thresholds are unchanged.
+
+## Ownership follow-up
+
+The [workspace scan](../idiomatic.md) including tests counted 104 explicit
+unsafe blocks, 840 raw pointer matches and 30 potentially unconstrained mutable
+return lifetimes, previously 108, 851 and 30. Four of the eight lifetime matches
+in the renderer are in `ge/cppobj.rs`. Scope the window and screen getters to
+their owners first. For textures and the manager, separate host callbacks
+from mutable edits before introducing borrow checks. Leave frame-rate testing
+for real hardware.
+
+---
+
 # Render R4 handoff after batches 18 through 21
 
 The integrated code on `rust` is `3eff5059cf`, based on the pushed merge `23b19171a9`.

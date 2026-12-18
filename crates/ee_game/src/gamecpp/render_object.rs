@@ -314,7 +314,7 @@ fn model_in_view(
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
+pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -323,7 +323,7 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, s
     with_env(SceneEnvironment::reset_scene);
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
-    ee_render::gfx::effect_obj::queues_clear(false, sim_world);
+    ee_render::gfx::effect_obj::reset_scene_queues();
     super::globals::set!(gB529066, false);
     camera.set_following(false);
     super::globals::set!(gB529068, false);
@@ -336,14 +336,18 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, s
     SCENE_INITIALISED.store(true, Relaxed);
 }
 
+pub(super) fn scene_initialised() -> bool {
+    SCENE_INITIALISED.load(Relaxed)
+}
+
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
 pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if !SCENE_INITIALISED.load(Relaxed) {
+    if !scene_initialised() {
         return;
     }
     super::world_read_lock(true);
-    ee_render::gfx::effect_obj::queues_clear(true, sim_world);
+    ee_render::gfx::effect_obj::queues_clear(sim_world);
     unload_render_objects();
     unload_render_units();
     clear_lists();
@@ -779,7 +783,7 @@ impl FillHost for GameFill<'_> {
         terrain_in(self.0).mesh_z(x, y)
     }
     fn model_frames(&mut self, object: u64, index: u64) -> u64 {
-        super::gfxops_direct::gobj_frame_count(&self.0.shared.models, object as P, index as usize) as u64
+        super::gfxops_direct::gobj_frame_count(&self.0.shared, object as P, index as usize) as u64
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         terrain_in(self.0).is_water_tile(x as u32, y as u32)
@@ -833,8 +837,8 @@ impl FillHost for GameFill<'_> {
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
-        let object = Gobj(ru.head.source as usize);
-        object.with_parts(&self.0.shared.graphics, |parts| {
+        let Some(object) = Gobj::of(&self.0.shared.graphics, ru.head.source as usize) else { return };
+        object.with_parts(|parts| {
             ru.turret_angles.resize(parts.turrets.len(), 0.0);
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
@@ -984,6 +988,7 @@ fn fill_live(
         }
     }
     let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
     if candidate.tree {
         fill_object_at(out).object = source as u64;
     } else {
@@ -1044,9 +1049,9 @@ fn fill_live(
             }
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
-            insert(RenderMap::Objects(layer), Gobj(source).texture(index as usize), out);
+            insert(RenderMap::Objects(layer), graphic.texture(index as usize), out);
             picker_add(owner, camera, unit, &transformation, opacity, sim_world);
-            insert(RenderMap::Objects(Layer::Shadow), Gobj(source).shadow_texture(), out);
+            insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
             set_object_count(pool_index + 1);
         }
         Filled::Unit { fighting, circle_draw, is_foundation } => {
@@ -1061,9 +1066,9 @@ fn fill_live(
                 super::media_load(source2, true);
             }
             picker_add(owner, camera, unit, &transformation, opacity, sim_world);
-            insert(RenderMap::Units(layer), Gobj(source).texture(animation as usize), out);
+            insert(RenderMap::Units(layer), graphic.texture(animation as usize), out);
             if complex != 0 && !is_foundation {
-                insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
+                insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
             }
             set_unit_count(pool_index + 1);
         }
@@ -1081,7 +1086,6 @@ fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
 fn fill_doppelganger_object(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
-    d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
     x: i32,
@@ -1097,7 +1101,8 @@ fn fill_doppelganger_object(
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
-    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
+    let model = graphic.model(image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1123,10 +1128,9 @@ fn fill_doppelganger_object(
         sim_world,
     );
     let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
-    let image = dop::image(owner, d);
     let index = image.animation() as u32;
     let frame = image.frame();
-    let frames = super::gfxops_direct::gobj_frame_count(&owner.shared().models, object, index as usize);
+    let frames = super::gfxops_direct::gobj_frame_count(&owner.shared(), object, index as usize);
     {
         let head = fill_object_at(out);
         head.scale = shadow_scale;
@@ -1144,9 +1148,9 @@ fn fill_doppelganger_object(
     if info.ambient {
         super::ambient_io::game_count_tree(owner, unit, sim_world);
     }
-    insert(RenderMap::Objects(Layer::Solid), Gobj(object).texture(0), out);
+    insert(RenderMap::Objects(Layer::Solid), graphic.texture(0), out);
     picker_add(owner, camera, unit, &t, 1.0, sim_world);
-    insert(RenderMap::Objects(Layer::Shadow), Gobj(object).shadow_texture(), out);
+    insert(RenderMap::Objects(Layer::Shadow), graphic.shadow_texture(), out);
     set_object_count(object_count() + 1);
 }
 
@@ -1158,7 +1162,6 @@ fn fill_doppelganger_object(
 fn fill_doppelganger_unit(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
-    d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
     layer: Layer,
@@ -1187,7 +1190,8 @@ fn fill_doppelganger_unit(
     if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
+    let model = graphic.model(image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1233,7 +1237,6 @@ fn fill_doppelganger_unit(
     super::media_load(source, true);
     let water = terrain_in(sim_world).is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z(sim_world, [t.x(), t.y(), t.z()]) };
-    let image = dop::image(owner, d);
     if !image.object.is_built() && image.object.hit_points() != 1 {
         let maximum = image.maximum.expect("live image upgrade");
         let hit_points = image.object.hit_points();
@@ -1252,8 +1255,8 @@ fn fill_doppelganger_unit(
         head.command_type = 0;
     }
     picker_add(owner, camera, unit, &t, 1.0, sim_world);
-    insert(RenderMap::Units(layer), Gobj(source).texture(0), out);
-    insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
+    insert(RenderMap::Units(layer), graphic.texture(0), out);
+    insert(RenderMap::Units(Layer::Shadow), graphic.shadow_texture(), out);
     set_unit_count(unit_count() + 1);
 }
 
@@ -1352,9 +1355,11 @@ impl DrawnHost for DrawnAsk<'_> {
     fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(camera_yaw(), x, y, z);
-        let model =
-            ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world))
-                .model(0);
+        let model = ee_render::gfx::effect_reads::Gobj::of(
+            &self.owner.shared().graphics,
+            crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world),
+        )
+        .and_then(|g| g.model(0));
         model_in_view(self.owner, model, &t, self.scale)
     }
 }
@@ -1548,7 +1553,7 @@ pub fn fill_render_lists(
             }
             if !super::map::tile_seen_by(tile, player) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
-                    let image = dop::image(owner, d);
+                    let image = dop::image(sim_world, d);
                     if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
@@ -1562,7 +1567,6 @@ pub fn fill_render_lists(
                         fill_doppelganger_unit(
                             owner,
                             camera,
-                            d,
                             &image,
                             out,
                             Layer::drawn(obstacle),
@@ -1573,7 +1577,7 @@ pub fn fill_render_lists(
                         );
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info, sim_world);
+                        fill_doppelganger_object(owner, camera, &image, out, x, y, &info, sim_world);
                     }
                 }
             }

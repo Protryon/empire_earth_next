@@ -129,8 +129,8 @@ pub(crate) fn geometry(
     }
 }
 
-fn graphic(e: EffectId, unit: u64, sim_world: &ee_sim::World) -> Gobj {
-    Gobj((world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
+fn graphic(token: EffectScope<'_>, e: EffectId, unit: u64, sim_world: &ee_sim::World) -> Option<Gobj> {
+    Gobj::of(&token.session.graphics, (world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
 }
 
 fn launch_projectile(
@@ -337,9 +337,10 @@ fn between_units(
     attach(token, e, 0, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
-        let mouths = graphic(e, from, sim_world).tag_points(animation, effect_reads::TagKind::MOUTH);
+        let mouths =
+            graphic(token, e, from, sim_world).and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
         crate::gfx::tags::scale(&mut t, physical.scale);
-        let at = match mouths {
+        let at = match mouths.as_ref() {
             Some(list) => effect_reads::tag_point_in(&token.graphics.media().models, list, 0, physical.frame, &t, None),
             None => mouth_point(unit_type, &t),
         };
@@ -363,7 +364,7 @@ fn between_units(
         sim_world,
     );
     crate::gfx::tags::scale(&mut t, target.scale);
-    let mut end = t.apply_point(graphic(e, to, sim_world).default_point());
+    let mut end = t.apply_point(graphic(token, e, to, sim_world).map(|g| g.default_point()).unwrap_or_default());
     if high_arc {
         end.z += TARGET_LIFT;
     }

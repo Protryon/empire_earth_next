@@ -1,9 +1,23 @@
-# Renderer unsafe audit, batch 19
+# Renderer unsafe audit, batch 24
 
-Batch 19 starts at `23b19171a9`. Production code under `crates/ee_render/src` now
-contains 12 explicit unsafe blocks, down from 15. One block remains in tests.
-This is a source review. Tests exercise selected paths and cannot prove lifetime
-or aliasing assumptions.
+At the integration of batches 22 through 24, `crates/ee_render/src` contains
+nine production unsafe blocks and one test block. Batch 19 had twelve and
+one respectively. The count covers explicit blocks. Tests exercise selected
+paths and cannot prove lifetime or aliasing assumptions.
+
+## Batches 22 through 24
+
+- **22**. `Gobj::of` resolves a handle in the session library. A successful
+  lookup retains the row through queued draws. Reads borrow the record under
+  its storage mutex. Tag lists needed after that borrow are copied. Callers
+  must avoid re-entering the same storage mutex from a read callback.
+- **23**. One initialization publishes both rasterizer halves. A reentrant
+  lock serializes callers across threads. Each half has a separate checked
+  borrow, allowing GE to call DX7 during activation. Re-entering an edit of
+  the same half fails immediately. Operations needing GX acquire GX first.
+- **24**. GX lends slices for the duration of locked pixel operations.
+  Self-copies use one allocation. Separate source and destination accesses
+  cannot produce two mutable borrows of a single buffer.
 
 ## Batch 19 changes
 
@@ -44,10 +58,8 @@ matching free operation.
 | File under `crates/ee_render/src` | Blocks | Assumption and follow-up |
 | --- | ---: | --- |
 | `ge/cppobj.rs` | 6 | Header access and final reclamation assume every live shell has a counted reference behind it. Texture, window, manager and screen getters still require serialized access and live owners. Bind those borrows to the owning operation and separate re-entrant callbacks before removing their pointer access. |
-| `ge/rastobj.rs` | 2 | Startup publishes two distinct allocations for the session. Access to each rasterizer must remain exclusive during a call. The atomic pointers only publish the addresses. They do not enforce exclusivity. |
+| `ge/rastobj.rs` | 1 | One private pointer refers to the permanent pair. The guard covers the shared reference and both checked cells. Screen, window and surface shells still depend on GX serialization and owner lifetimes. Revisit the pointer when those shells have ownership-aware replacements. |
 | `ge/game_hosts.rs` | 1 | The texture manager still has non-owning handles back to its owner and to screens and textures. Destruction consumes the owner after access is stopped. Replace those handles with ownership-aware references before moving this manager across threads as a Rust value. |
-| `dx7/surfobj.rs` | 1 | A locked GX pixel allocation must remain valid for the reported pitch times height, with a single writable view until unlock. A GX lock guard carrying the slice would remove this conversion. |
-| `gfx/effect_reads.rs` | 1 | `Gobj::record` treats a graphic object address as a live record. The returned static lifetime exceeds what the type system can establish. A future change should retain a row from the session's graphic library and keep reads within that borrow. Graphic object addresses are distinct from the graphic effect IDs changed in batch 15. |
 | `renderer/present.rs` | 1 | The presenter must keep the native window and display alive for the swap surface. AppKit creation runs on the main thread. A safe replacement needs a window owner accepted directly by wgpu. |
 | `ge/texobj_tests.rs` | 1 test | The golden trace can issue nested calls into the same manager. The remaining raw borrow relies on that call order. The current interface does not establish exclusive access across re-entry. Split the host callback from the manager edit before replacing that borrow with a checked one. |
 

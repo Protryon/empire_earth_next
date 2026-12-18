@@ -137,3 +137,47 @@ fn the_rasterizer_list_appends_answers_and_clears() {
     list::clear();
     assert_eq!(list::count(), 0);
 }
+
+#[test]
+fn publish_once_and_borrow_the_plugin_during_base_activation() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    assert!(!RECORD.initialized());
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    RECORD.initialize(|| panic!("must not replace a published rasterizer"));
+    assert!(RECORD.initialized());
+    RECORD.with_base(|base| {
+        base.set_screen_id(3);
+        RECORD.with_dx7(|dx7| *dx7 += base.screen_id());
+    });
+    RECORD.with_pair(|base, dx7| assert_eq!((base.screen_id(), *dx7), (3, 5)));
+}
+
+#[test]
+fn conflicting_reentry_panics_without_waiting_and_unwinds_both_borrows() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    let result = std::panic::catch_unwind(|| {
+        RECORD.with_dx7(|_| RECORD.with_pair(|_, _| ()));
+    });
+    assert!(result.is_err());
+    RECORD.with_pair(|base, dx7| assert_eq!((base.screen_id(), *dx7), (1, 2)));
+}
+
+#[test]
+fn the_record_serializes_base_and_plugin_access_across_threads() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    std::thread::scope(|scope| {
+        RECORD.with_base(|base| {
+            scope
+                .spawn(|| {
+                    assert!(RECORD.parts.get().unwrap().try_lock().is_none());
+                })
+                .join()
+                .unwrap();
+            base.set_screen_id(6);
+        });
+        scope.spawn(|| RECORD.with_pair(|base, dx7| *dx7 = base.screen_id()));
+    });
+    assert_eq!(RECORD.with_dx7(|dx7| *dx7), 6);
+}

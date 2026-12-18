@@ -522,9 +522,9 @@ impl RasterTables<'_> {
 impl RasterTables<'_> {
     /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
     pub(crate) fn group_color(&mut self, object: Gobj, c: EeGfxColor, part: u32) {
-        if let Some(tags) = object.tags() {
+        object.with_tags(|tags| {
             tags.set_color(&CacheModels(self.models), part as usize, [c.red, c.green, c.blue]);
-        }
+        });
     }
 }
 

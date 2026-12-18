@@ -144,7 +144,7 @@ pub const EE_SCREENS_UG_PLAYER_TOWN_GROUPS: i64 = 5;
 /// The physics thread's start message (0x404) and its stop of the timer (0x402); the mouse pointer thread's surface
 /// (0x405) and start (0x404) messages.
 const PHYSICS_START: i64 = 0x404;
-const PHYSICS_STOP: i64 = 0x402;
+pub(super) const PHYSICS_STOP: i64 = 0x402;
 
 fn op(h: &mut impl UiHost, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
     h.op(op, a, 0, 0, sim_world)
@@ -303,6 +303,9 @@ pub trait UiQueue: UiHost {
     fn receive(&mut self) -> Option<Posted>;
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, sim_world: &mut ee_sim::World);
+    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: Posted) {
+        owner.command(|world| self.dispatch(message, world));
+    }
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
@@ -331,11 +334,19 @@ pub fn run(h: &mut impl UiQueue, owner: &crate::sim_world::WorldCell) -> i64 {
         }
         h.queue_op(QueueOp::QueueLock, 0);
         for message in messages.drain(..) {
-            owner.command(|sim_world| h.dispatch(message, sim_world));
+            // Hold local sends until the command has released both the world
+            // borrow and the writer guarding it. The server can be waiting for
+            // that writer while dispatching a communications tick.
+            crate::gamecpp::net::before_local_delivery(|| {
+                h.dispatch_queued(owner, message);
+            });
         }
         h.queue_op(QueueOp::Fpu, 1);
         if h.queue_op(QueueOp::Updating, 0) != 0 && h.queue_op(QueueOp::Quitting, 0) == 0 {
-            owner.command(|sim_world| h.update_interface(sim_world));
+            // Menu actions can also run while processing the interface update.
+            crate::gamecpp::net::before_local_delivery(|| {
+                owner.command(|sim_world| h.update_interface(sim_world));
+            });
         }
         if !h.free_camera() {
             last = h.queue_op(QueueOp::Time, 0) as u32;
@@ -473,12 +484,20 @@ enum Back {
 
 /// [`leave_map`] back to `back` (`None`: one form popped).
 fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
+    release_map(h, sim_world);
+    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
+    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, sim_world);
+    clear_map(h, back, resize, sim_world);
+}
+
+fn release_map(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_UG_OP_RELEASE_SCENE, 0, sim_world);
     for queue in 0..3 {
         op(h, EE_SCREENS_UG_OP_ACTIONS_CLEAR, queue, sim_world);
     }
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
-    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, sim_world);
+}
+
+fn clear_map(h: &mut impl UiHost, back: Option<Back>, resize: bool, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_UG_OP_WORLD_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_PHYSICS_INIT, 0, sim_world);
@@ -527,17 +546,49 @@ pub fn cancel_game(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    if lost {
-        let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, sim_world) != 0;
-        if lobby {
-            op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, sim_world);
+    let exit = MapExit::game(h, lost, sim_world);
+    finish_exit(h, exit, sim_world);
+}
+
+/// Preserve the destination while the preload worker drains the released map.
+pub(super) enum MapExit {
+    Editor,
+    PostGame,
+    ServerLost { lobby: bool },
+}
+
+impl MapExit {
+    pub(super) fn game(h: &mut impl UiHost, lost: bool, world: &mut ee_sim::World) -> Self {
+        if !lost {
+            return Self::PostGame;
         }
-        leave_map(h, 0, true, sim_world);
-        op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE }, sim_world);
-    } else {
-        leave_map_to(h, Some(Back::PostGame), true, sim_world);
+        let lobby = op(h, EE_SCREENS_UG_OP_LOBBY_OPEN, 0, world) != 0;
+        if lobby {
+            op(h, EE_SCREENS_UG_OP_QUIT_FLAG, 0, world);
+        }
+        Self::ServerLost { lobby }
     }
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+
+    pub(super) fn release(self, h: &mut impl UiHost, world: &mut ee_sim::World) -> Self {
+        release_map(h, world);
+        self
+    }
+
+    pub(super) fn finish(self, h: &mut impl UiHost, world: &mut ee_sim::World) {
+        let back = matches!(self, Self::PostGame).then_some(Back::PostGame);
+        clear_map(h, back, true, world);
+        if let Self::ServerLost { lobby } = self {
+            op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE }, world);
+        }
+        op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, world);
+    }
+}
+
+fn finish_exit(h: &mut impl UiHost, exit: MapExit, world: &mut ee_sim::World) {
+    let exit = exit.release(h, world);
+    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, world);
+    op(h, EE_SCREENS_UG_OP_WAIT_PRELOAD, 0, world);
+    exit.finish(h, world);
 }
 
 /// `IDS_HOST_OF_THIS_GAME_HAS_GONE`.
@@ -550,8 +601,7 @@ pub fn close_scenario_editor(h: &mut impl UiHost, sim_world: &mut ee_sim::World)
     op(h, EE_SCREENS_UG_OP_UNLOAD_MEDIA, 0, sim_world);
     stop_physics(h, sim_world);
     op(h, EE_SCREENS_UG_OP_NEW_CLIENT, 0, sim_world);
-    leave_map(h, 0, true, sim_world);
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);
+    finish_exit(h, MapExit::Editor, sim_world);
 }
 
 /// `EEUserInterface::EnterScenarioEditor` (0x277315): the editor form made and swapped in at the menu's size

@@ -247,8 +247,15 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_UG_OP_RELEASE_SCENE => {
-            c.gfx_release_scene();
+            let resume = !c.gfx_paused();
+            if resume {
+                pause_graphics(c);
+            }
             c.gfx_wait_50a();
+            c.gfx_release_scene(sim_world, world_cell);
+            if resume {
+                c.gfx_post_resume();
+            }
             0
         }
         EE_SCREENS_UG_OP_PHYSICS_INIT => {

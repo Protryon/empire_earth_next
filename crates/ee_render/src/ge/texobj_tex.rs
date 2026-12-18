@@ -164,7 +164,7 @@ pub trait TextureHost: Sync {
     fn surface_unlock(&self, gx: &mut dyn Gx, surface: SurfaceShell) -> i32;
     /// A locked surface's bytes (`GetMemoryAddress()`, `GetBytesPerRow()` x height) and its `GetBytesPerRow()`, lent
     /// to `f`.
-    fn with_locked_bytes(&self, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32));
+    fn with_locked_bytes(&self, gx: &mut dyn Gx, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32));
     /// `surface->GetSurfaceDescription()`.
     fn surface_description(&self, surface: SurfaceShell) -> EeGeSurfaceDescription;
     /// `surface->GetAttachedSurface(0)`: the next MIP level (None for none).
@@ -312,10 +312,8 @@ mod game_host {
         fn surface_unlock(&self, mut gx: &mut dyn Gx, s: SurfaceShell) -> i32 {
             s.surface().unlock(&mut gx, &mut RawHost)
         }
-        fn with_locked_bytes(&self, s: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
-            let mut s = s.surface();
-            let bytes_per_row = s.bytes_per_row;
-            f(s.locked_bytes(), bytes_per_row);
+        fn with_locked_bytes(&self, gx: &mut dyn Gx, s: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
+            s.surface().with_locked_bytes(gx, f);
         }
         fn surface_description(&self, s: SurfaceShell) -> EeGeSurfaceDescription {
             s.surface().desc.into()
@@ -498,7 +496,7 @@ impl EeGeTexture {
         }
         let src_len = f.width as usize * f.height as usize * f.channels as usize;
         let pixels = &f.pixels[..src_len.min(f.pixels.len())];
-        host.with_locked_bytes(surface, &mut |dst, bytes_per_row| {
+        host.with_locked_bytes(gx, surface, &mut |dst, bytes_per_row| {
             target.bytes_per_row = bytes_per_row;
             pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
         });
@@ -551,8 +549,8 @@ impl EeGeTexture {
     }
 
     /// The locked surface's bytes and row pitch (`GetMemoryAddress()`, `GetBytesPerRow()`), lent to `f`.
-    pub fn with_locked_bytes(&mut self, f: &mut dyn FnMut(&mut [u8], u32)) {
-        self.host.with_locked_bytes(self.own_surface(), f);
+    pub fn with_locked_bytes(&mut self, gx: &mut dyn Gx, f: &mut dyn FnMut(&mut [u8], u32)) {
+        self.host.with_locked_bytes(gx, self.own_surface(), f);
     }
 
     /// `Unlock`.

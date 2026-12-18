@@ -1051,8 +1051,7 @@ pub(crate) fn start_game(
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
-    let camera = sim_world.shared.camera.clone();
-    super::render_object::initialise_scene(&camera, sim_world);
+    super::render_object::initialise_scene(&sim_world.shared.camera);
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset(owner);
     super::picker::lock_default(false);
@@ -1318,14 +1317,14 @@ pub fn pause(pause: bool) -> i32 {
     let net = crate::gamecpp::net::global();
     if !pause {
         if let Some(s) = net.server {
-            s.pause_game(false).ok();
+            crate::gamecpp::net::pause_game(s, false);
         }
         ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
         if let Some(s) = net.server {
-            s.pause_game(true).ok();
+            crate::gamecpp::net::pause_game(s, true);
         }
         ui_post_pause_information(true);
         0

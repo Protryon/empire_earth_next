@@ -33,13 +33,13 @@ pub struct GameStart<'a>(&'a mut dyn crate::dx7::api::Gx);
 
 /// The T&L rasterizer's record (its address is the rasterizer's name in the engine's list and `gRasterizer`).
 #[cfg(not(test))]
-static TNL: std::sync::OnceLock<&'static RasterizerRecord> = std::sync::OnceLock::new();
+static TNL: RasterizerRecord = RasterizerRecord::empty();
 
 /// The rasterizer at `rasterizer`: the T&L one, the only one the start-up makes; None for any other address (and
 /// before the start-up made it).
 #[cfg(not(test))]
 pub fn game_rasterizer(rasterizer: usize) -> Option<&'static RasterizerRecord> {
-    TNL.get().copied().filter(|&made| crate::ge::rastobj::RasterizerId::of(made).address() == rasterizer)
+    (TNL.initialized() && crate::ge::rastobj::RasterizerId::of(&TNL).address() == rasterizer).then_some(&TNL)
 }
 
 #[cfg(not(test))]
@@ -54,15 +54,15 @@ impl GeStart for GameStart<'_> {
 
     fn tnl_rasterizer(&mut self) -> &'static RasterizerRecord {
         use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
-        TNL.get_or_init(|| {
-            let record: &'static RasterizerRecord = Box::leak(Box::default());
+        let record = &TNL;
+        record.initialize(|| {
             let owner = crate::ge::rastobj::RasterizerId::of(record).address();
-            record.set(
+            (
                 EeGeRasterizer::new(&GameRasterizerHost, owner, "Direct3D Hardware TnL"),
                 crate::dx7::rastobj::EeDx7Rasterizer::create(owner, true),
-            );
-            record
-        })
+            )
+        });
+        record
     }
 
     fn activate(&mut self, rasterizer: &RasterizerRecord) -> i32 {
@@ -75,7 +75,7 @@ impl GeStart for GameStart<'_> {
 
     fn deactivate(&mut self, rasterizer: &RasterizerRecord) {
         let gx = &mut self.0;
-        rasterizer.with_dx7(|dx7| rasterizer.with_base(|base| dx7.deactivate(gx, base)));
+        rasterizer.with_pair(|base, dx7| dx7.deactivate(gx, base));
     }
 
     fn register_shutdown(&mut self, function: fn(bool)) {

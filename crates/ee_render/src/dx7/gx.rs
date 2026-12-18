@@ -250,11 +250,10 @@ impl Gx for SystemGx<'_> {
         GxError::check(self.0.surface_flip(id(s), flags))
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
-        self.0
-            .display
-            .surface_lock(id(s), None, 0)
-            .map(|locked| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
-            .map_err(GxError)
+        self.0.display.surface_lock(id(s), None, 0).map(|pitch| SurfaceLock { pitch }).map_err(GxError)
+    }
+    fn with_locked_pixels(&mut self, s: GxSurface, other: Option<GxSurface>, access: &mut PixelAccess<'_>) {
+        self.0.display.gx.with_locked_pixels(id(s), other.map(id), access);
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
         GxError::check(self.0.display.surface_unlock(id(s)))

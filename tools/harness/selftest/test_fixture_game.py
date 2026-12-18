@@ -122,9 +122,11 @@ class FixtureRoutes(unittest.TestCase):
         g = game(state(form, command=7), state(form, command=7))
         g.state.return_value = dict(state(form, 'et_chk_hide_ui'), window=(1280, 960))
         g.pointer_at = (900, 420)
+        g.raw.side_effect = ['iced_pumps 4', 'iced_pumps 6\niced_drawn 7', 'iced_pumps 7\niced_drawn 9']
         with patch.object(fg, 'iced_listing', return_value={4: dict(key='et_chk_hide_ui')}), \
                 patch.object(fg, 'editor_step', return_value=['hidden=1']), patch.object(fg.time, 'sleep'):
             fg.editor_toggle_hide_ui(g, {}, form, 'editor-hidden-ui on')
+        self.assertEqual(g.raw.call_count, 3)
         self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
 
     def test_game_tools_does_not_leave_the_editor_scrolling_at_the_corner(self):
@@ -298,7 +300,8 @@ class FixtureRoutes(unittest.TestCase):
 
     def test_editor_click_missing_a_widget_does_not_hit_the_world(self):
         form = fg.EDITOR_FORMS[0]
-        g = game(state(form, command=7))
+        g = game(state(form, command=7), state(form, command=7))
+        g.raw.return_value = ''
         with self.assertRaisesRegex(RuntimeError, 'no editor widget'):
             fg.pclick(g, form, 22, 35, 'empty')
         g.command.assert_called_once_with(f'pointer {form} 22 35 0')
@@ -313,7 +316,8 @@ class FixtureRoutes(unittest.TestCase):
         st = state(form, command=7)
         st['iced'] = {11: dict(key='se_tab_terrain', rect=(88, 735, 32, 32)),
                       24: dict(key='editor_help_label', rect=(60, 737, 58, 15))}
-        g = game(st, st)
+        g = game(state(form, command=7), st, st)
+        g.raw.return_value = ''
         fg.pclick(g, form, 103, 750, 'terrain', settle=0)
         self.assertEqual([c.args[0] for c in g.command.call_args_list],
                          [f'pointer {form} 103 750 0', f'iclick {form} 11'])

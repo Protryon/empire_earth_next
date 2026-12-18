@@ -64,7 +64,7 @@ const LINE_BATCH: usize = 0x40;
 const PLACEMENT_LINES: usize = 320;
 
 /// One render unit (`EERenderUnit`) with what its passes read from its graphic objects and class.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EeGfxRenderUnit<'a> {
     /// `mTransformation`
     pub transformation: GeTransformation,
@@ -123,7 +123,7 @@ pub struct EeGfxRenderUnit<'a> {
 }
 
 /// A building being placed (`EERenderUnitRecord`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EeGfxGhostRecord<'a> {
     pub unit: EeGfxRenderUnit<'a>,
     /// `mHeights[x][y]`, `mCells[x][y]`
@@ -529,7 +529,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
     }
     x.set_alpha_ref(if u.alpha_ref <= u.opacity { u.alpha_ref } else { MIN_ALPHA_REF });
     x.set_zbuffer(if u.opacity <= Z_WRITE_OPACITY { ZBufferMode::TestOnly } else { ZBufferMode::TestAndWrite });
-    x.group_color(u.object, u.player_color, u.animation as u32);
+    x.group_color(u.object.clone(), u.player_color, u.animation as u32);
     let model = u.model;
     x.model_opacity(model, u.opacity);
     x.model_own_texture(model, u.texture);
@@ -567,7 +567,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
     }
     let model2 = u.model2;
     x.model_texture(model2, u.texture2);
-    x.group_color(u.object2, u.player_color, 0);
+    x.group_color(u.object2.clone(), u.player_color, 0);
     let p = position(&u.transformation);
     second.m[0][3] = p.x;
     second.m[1][3] = p.y;
@@ -605,7 +605,7 @@ fn draw_unit_models(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists, list: &[u3
 /// `DrawPlacement` (0x514cbc): a building being placed (fogged red where it cannot be), then for land buildings its
 /// footprint's outline and blocked edges as screen lines, in batches of 64.
 fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
-    let mut u = g.unit;
+    let mut u = g.unit.clone();
     u.opacity = 1.0;
     if u.scale != 0.0 {
         x.set_shading_source(0);

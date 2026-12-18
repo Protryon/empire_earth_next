@@ -1204,12 +1204,20 @@ impl<H: ServerHost> Server<H> {
                 self.host.msg_dereference(m);
             }
             MSG_CLIENT_CONNECTION_REQUEST => {
+                // Tick delivery holds this lock while entering the world. Take
+                // it first here too, before the host enters the world and
+                // re-enters the tick lock to update lobby slots.
+                let _tick = self.sct_lock.lock();
                 if self.game_state.load(SeqCst) == STATE_OPEN {
                     self.mm().register_slot(self.msg_slot(m));
                     self.host.process_system_message(m);
                 }
             }
-            MSG_CLIENT_DISCONNECTION_NOTIFICATION => self.host.process_system_message(m),
+            MSG_CLIENT_DISCONNECTION_NOTIFICATION => {
+                // Disconnect can also unregister a slot under the tick lock.
+                let _tick = self.sct_lock.lock();
+                self.host.process_system_message(m);
+            }
             MSG_COMMUNICATIONS_TICK_RESPONSE => self.process_communications_tick_response(m),
             MSG_PLAYER_CONNECTION_CHECK_RESPONSE => {
                 self.host.process_system_message(m);

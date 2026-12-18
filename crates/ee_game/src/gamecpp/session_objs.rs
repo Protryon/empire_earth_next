@@ -742,7 +742,7 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         self.1.inspect(std::panic::Location::caller(), |sim_world| player_send_to_slot(player, sim_world))
     }
     fn filter_player_input(&self, m: usize) -> bool {
-        self.1.command(|sim_world| logic::filter_input(&mut Frame::new(self.0, true).session(), m as u64, sim_world))
+        logic::filter_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| self.1.command(edit))
     }
     fn prepare_local_input(&self, m: usize) {
         logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |host| {

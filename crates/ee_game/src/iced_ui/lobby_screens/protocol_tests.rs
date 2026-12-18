@@ -114,6 +114,25 @@ fn drive(l: &mut ProtocolLobby<FakeBackend>, s: &mut wi::LobbyRootScreen, messag
 }
 
 #[test]
+fn service_login_points_to_a_live_button_and_uses_the_account_limits() {
+    use ee_lobby_api::validate::limits;
+    let mut l = lobby(signed_out());
+    let texts = l
+        .internet_snapshot(wi::Texts {
+            other_multiplayer: "Other Multiplayer".into(),
+            getting_started_desc: "Click Help".into(),
+            username_desc: "two characters".into(),
+            password_desc: "four characters".into(),
+            ..Default::default()
+        })
+        .texts;
+    assert!(texts.getting_started_desc.contains("Other Multiplayer"));
+    assert!(!texts.getting_started_desc.contains("Help"));
+    assert!(texts.username_desc.contains(&limits::ACCOUNT_NAME_MIN.to_string()));
+    assert!(texts.password_desc.contains(&limits::PASSWORD_MIN.to_string()));
+}
+
+#[test]
 fn signed_out_shows_the_login_with_the_servers_motd_and_lobby_rules() {
     let mut l = lobby(signed_out());
     let snap = l.internet_snapshot(wi::Texts::default());

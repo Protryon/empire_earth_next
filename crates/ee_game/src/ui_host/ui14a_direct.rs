@@ -1020,7 +1020,7 @@ fn comms() -> crate::gamecpp::net::Net {
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
     if let Some(s) = crate::gamecpp::net::for_session(server).server {
-        s.pause_game(false).ok();
+        crate::gamecpp::net::pause_game(s, false);
     }
 }
 pub(crate) fn server_set_humans(humans: u32) {

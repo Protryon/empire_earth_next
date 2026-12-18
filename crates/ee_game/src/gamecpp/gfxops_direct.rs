@@ -58,7 +58,7 @@ mod stubs {
     ) -> Result<i32, i32> {
         Ok(0)
     }
-    pub(crate) fn gobj_frame_count(_: &ee_sim::geom::model_library::ModelReader, _: P, _: usize) -> u32 {
+    pub(crate) fn gobj_frame_count(_: &ee_sim::world::game_hooks::SharedWorld, _: P, _: usize) -> u32 {
         0
     }
     pub(crate) fn dx7_screen_info(
@@ -198,10 +198,10 @@ mod imp {
     ) {
         graphics.with_gx(|gx| ge::surface_lock(gx, surface, lock));
     }
-    pub(crate) fn gobj_frame_count(models: &ee_sim::geom::model_library::ModelReader, gobj: P, idx: usize) -> u32 {
-        Gobj(gobj)
-            .model(idx)
-            .and_then(|id| models.info(id))
+    pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
+        Gobj::of(&session.graphics, gobj)
+            .and_then(|g| g.model(idx))
+            .and_then(|id| session.models.info(id))
             .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed)
             .frame_count()
     }

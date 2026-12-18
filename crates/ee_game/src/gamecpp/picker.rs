@@ -156,7 +156,9 @@ pub fn add_unit(
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        let model = ee_render::gfx::effect_reads::Gobj(object as usize).model(0);
+        let model = ee_render::gfx::effect_reads::Gobj::of(&owner.shared().graphics, object as usize)
+            .as_ref()
+            .and_then(|g| g.model(0));
         entry.collision_model = set_entry_model(owner, &mut entry.model, model);
         entry.volumes = None;
         let scale = scale.expect("live unit stats for picker scale");

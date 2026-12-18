@@ -870,23 +870,29 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
 
 /// `EEServer::FilterPlayerInput`: takes votes, pause and join requests; when the host itself is removed it turns
 /// into a client. Whether to pass the message on.
-pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) -> bool {
+/// Only acquire the world for votes, join requests and the lobby form.
+/// Ordinary input can be recorded synchronously from inside a world edit.
+pub fn filter_input<H: SessHost + ?Sized>(
+    s: &mut Session<H>,
+    m: u64,
+    run_edit: impl FnOnce(&mut dyn FnMut(&mut crate::World) -> bool) -> bool,
+) -> bool {
     match s.h.message_type(m) {
         MSG_LOAD_OR_SAVE_RESPONSE => {
             s.h.log_response(m);
             s.h.release(m);
             false
         }
-        MSG_EDICT_VOTE => {
+        MSG_EDICT_VOTE => run_edit(&mut |sim_world| {
             let r = s.record(m);
             let origin = s.h.origin(m);
             cast_vote(s, origin, r.bool(2), r.u8(3), sim_world);
             false
-        }
-        MSG_EDICT_PROPOSAL => {
+        }),
+        MSG_EDICT_PROPOSAL => run_edit(&mut |sim_world| {
             let r = s.record(m);
             start_vote(s, r.u16(1), sim_world)
-        }
+        }),
         NE_REQUEST_PAUSE => {
             s.h.post_pause();
             s.h.release(m);
@@ -903,17 +909,20 @@ pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world:
                 false
             } else if error == CONNECTION_PLAYER_JOINED {
                 if !s.multiplayer() {
-                    s.h.push_form(FORM_LOBBY, sim_world);
+                    return run_edit(&mut |sim_world| {
+                        s.h.push_form(FORM_LOBBY, sim_world);
+                        true
+                    });
                 }
                 true
             } else {
                 false
             }
         }
-        NE_CONNECTION_REQUEST => {
+        NE_CONNECTION_REQUEST => run_edit(&mut |sim_world| {
             s.h.take_request(m, sim_world);
             false
-        }
+        }),
         _ => true,
     }
 }
@@ -1916,13 +1925,19 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_input_passes_without_a_second_world_borrow() {
+        let mut h = script();
+        h.message_type = NE_DISCONNECTION;
+        assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    #[test]
     fn the_host_removed_becomes_a_client_and_stops() {
-        let sim_world = &mut crate::World::new();
         let mut h = script();
         h.message_type = NE_CONNECTION_RESPONSE;
         h.destination = SLOT_SERVER;
         h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
-        assert!(!filter_input(&mut Session::new(&mut h, true), 77, sim_world));
+        assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
         assert_eq!(h.events.last(), Some(&Event::BecomeClient));
     }
 

@@ -1379,6 +1379,29 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         Ok(memory.as_mut_ptr().wrapping_add(start))
     }
 
+    /// Borrow CPU storage while all requested surfaces are locked. A self-copy
+    /// receives the first slice only. The GX borrow excludes unlock and release.
+    pub(crate) fn with_locked_pixels(
+        &mut self,
+        id: SurfaceId,
+        other: Option<SurfaceId>,
+        access: impl FnOnce(&mut [u8], Option<&mut [u8]>),
+    ) {
+        fn locked(slot: &mut Option<Surface>) -> Option<&mut [u8]> {
+            let surface = slot.as_mut().filter(|s| s.locked)?;
+            surface.memory.as_deref_mut()
+        }
+
+        if let Some(other) = other.filter(|&o| o != id) {
+            let Ok([a, b]) = self.surfaces.get_disjoint_mut([id, other]) else { return };
+            if let (Some(a), Some(b)) = (locked(a), locked(b)) {
+                access(a, Some(b));
+            }
+        } else if let Some(bytes) = self.surfaces.get_mut(id).and_then(locked) {
+            access(bytes, None);
+        }
+    }
+
     pub fn unlock(&mut self, id: SurfaceId) -> GxResult {
         if !self.s(id).locked {
             return GXERR_NOTLOCKED;

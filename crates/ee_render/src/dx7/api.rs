@@ -131,9 +131,13 @@ impl GxError {
     }
 }
 
-/// A locked surface's memory and row pitch.
+/// The first surface and an optional second, distinct one, both locked.
+pub type PixelAccess<'a> = dyn FnMut(&mut [u8], Option<&mut [u8]>) + 'a;
+
+/// Row pitch of a locked surface. Only the golden replay records the legacy pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceLock {
+    #[cfg(test)]
     pub memory: *mut u8,
     pub pitch: i32,
 }
@@ -269,6 +273,8 @@ pub trait Gx {
     ) -> Result<(), GxError>;
     fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError>;
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError>;
+    /// Lend the locked surfaces to the callback. If either lock has ended, skip the callback.
+    fn with_locked_pixels(&mut self, s: GxSurface, other: Option<GxSurface>, access: &mut PixelAccess<'_>);
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError>;
     /// The source colour key (`GXCKEY_SRCBLT`, low = high).
     fn set_surface_key(&mut self, s: GxSurface, color: u32);
@@ -383,6 +389,9 @@ impl Gx for &mut (dyn Gx + '_) {
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
         (**self).lock_surface(s)
+    }
+    fn with_locked_pixels(&mut self, s: GxSurface, other: Option<GxSurface>, access: &mut PixelAccess<'_>) {
+        (**self).with_locked_pixels(s, other, access);
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
         (**self).unlock_surface(s)
@@ -705,6 +714,9 @@ pub(crate) mod test_recorder {
         fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
             let locked = self.surface_lock(s.get());
             GxError::check(locked.result).map(|()| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
+        }
+        fn with_locked_pixels(&mut self, _: GxSurface, _: Option<GxSurface>, _: &mut PixelAccess<'_>) {
+            panic!("the call recorder has no backing pixels")
         }
         fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
             GxError::check(self.surface_unlock(s.get()))

@@ -1339,8 +1339,8 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
         position = point;
         let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
-        let model = Gobj((w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
-        let list = model.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind));
+        let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
+        let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
         let terrain = token.terrain();
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
         if terrain.is_valid_point(x as _, y as _) {
@@ -1367,8 +1367,12 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
                 for i in 0..list.len() {
                     let object = media.select() as u64;
                     (w.media_load)(object);
-                    let point = effect_reads::tag_point_in(&token.graphics.media().models, list, i, frame, &t, None);
-                    let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
+                    let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
+                    let start = Gobj::of(&token.session.graphics, object as usize)
+                        .as_ref()
+                        .map(|g| g.frames(0))
+                        .unwrap_or_default()
+                        .start;
                     ask.parts.borrow_mut().push(Part {
                         position: point,
                         object,
@@ -1386,7 +1390,11 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
             None => {
                 let object = media.select() as u64;
                 (w.media_load)(object);
-                let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
+                let start = Gobj::of(&token.session.graphics, object as usize)
+                    .as_ref()
+                    .map(|g| g.frames(0))
+                    .unwrap_or_default()
+                    .start;
                 ask.parts.borrow_mut().push(Part {
                     position,
                     object,
@@ -1410,7 +1418,9 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model = Gobj((world().unit_graphic)(ask.owner, complex, sim_world) as usize).shared_model();
+        let model = Gobj::of(&token.session.graphics, (world().unit_graphic)(ask.owner, complex, sim_world) as usize)
+            .as_ref()
+            .and_then(|g| g.shared_model());
         offset = crate::gfx::effect_reads::model_tag_point(
             &token.graphics.media().models,
             model,
@@ -1487,7 +1497,7 @@ fn facts_at(
         f.param8 = r.mParam8;
         f.duration = r.mDuration as u32;
         f.has_object = object.is_some();
-        f.alpha_ref = object.map_or(0.0, |o| o.fields().mAlphaReference);
+        f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
         f.int_param1 = r.mIntParam1 as i32;
         f.int_param2 = r.mIntParam2 as i32;
         f.int_param3 = r.mIntParam3 as i32;
@@ -1533,8 +1543,8 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
 }
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
-pub(super) fn a_queue_screen(ask: &EeGfxEffectAsk, index: u32) {
-    let object = Gobj::of(ask.head().graphic_object as usize);
+pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
+    let object = Gobj::of(&token.session.graphics, ask.head().graphic_object as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
@@ -1548,7 +1558,7 @@ pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map_or(0, |o| o.0 as u64);
+    let object = token.graphic(g).object().map_or(0, |o| o.handle() as u64);
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1614,11 +1624,13 @@ pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
     q.time = p.time;
     q.done = p.done;
 }
-pub(super) fn a_part_frames(ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
-    Gobj(ask.part_object(index) as usize).frames(0)
+pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
+    Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().map(|g| g.frames(0)).unwrap_or_default()
 }
-pub(super) fn a_part_texture(ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
-    EeGfxTexture::loaded(Gobj(ask.part_object(index) as usize).texture(0))
+pub(super) fn a_part_texture(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
+    EeGfxTexture::loaded(
+        Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().and_then(|g| g.texture(0)),
+    )
 }
 pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
     for p in ask.parts.borrow_mut().iter_mut() {
@@ -2058,18 +2070,18 @@ impl EffectId {
 /// effect state (`record`, `parts`, or sub-record heap lists).
 #[derive(Clone, Debug)]
 struct QueuedEffect {
-    /// The effect, holding the queue's reference until `queues_clear(true)`.
+    /// The effect, holding the queue's reference until `queues_clear`.
     effect: EffectId,
     is_2d: bool,
-    graphic_object: u64,
-    unit_model: u64,
+    graphic_object: Option<Gobj>,
+    unit_model: Option<Gobj>,
     volcano_model: EeGfxModel,
     plane_model: EeGfxModel,
     /// the record without the lists only the simulation reads (the damage controller's children, the storm's tiles
     /// and drops, the volcano's mesh)
     record: EeGfxEffectRecord,
     facts: EeGfxGraphicFacts,
-    parts: Vec<Part>,
+    parts: Vec<(Part, Option<Gobj>)>,
     marching_grounds: Vec<EeGfx2DPoint>,
 }
 
@@ -2100,13 +2112,13 @@ impl QueuedEffect {
         Self {
             effect: e,
             is_2d: h.is_2d,
-            graphic_object: h.graphic_object,
-            unit_model: h.unit_model,
+            graphic_object: Gobj::of(&token.session.graphics, h.graphic_object as usize),
+            unit_model: Gobj::of(&token.session.graphics, h.unit_model as usize),
             volcano_model: h.volcano_model,
             plane_model: h.model,
             record,
             facts,
-            parts: fx.parts.clone(),
+            parts: fx.parts.iter().map(|p| (*p, Gobj::of(&token.session.graphics, p.object as usize))).collect(),
             marching_grounds,
         }
     }
@@ -2173,21 +2185,39 @@ fn queue_snapshot(
     g: EeGfxGraphicFacts,
     pending: Vec<(u32, u64)>,
 ) {
+    let snapshot = QueuedEffect::snapshot(token, e, fx, g);
+    // A zero handle is intentional for effects without a model. A nonzero
+    // handle that failed to resolve belongs to a retired catalog. Discard
+    // that draw before acquiring any queue references.
+    if (fx.head.graphic_object != 0 && snapshot.graphic_object.is_none())
+        || (fx.head.unit_model != 0 && snapshot.unit_model.is_none())
+        || snapshot.parts.iter().any(|(part, object)| part.object != 0 && object.is_none())
+    {
+        return;
+    }
     fx.queued_draws += pending.len();
-    let snapshot = Arc::new(QueuedEffect::snapshot(token, e, fx, g));
+    let snapshot = Arc::new(snapshot);
     let mut queues = QUEUES.lock();
     for (index, texture) in pending {
         queues[index as usize].push(texture, Arc::clone(&snapshot));
     }
 }
 
-/// Every queued snapshot dropped and (when `release`) its effect reference released, the queues emptied.
-pub fn queues_clear(release: bool, sim_world: &mut ee_sim::World) {
-    clear_queues(release, None, sim_world);
+/// Start a scene with empty queues. The previous scene has already released
+/// its effects. No simulation edit is needed to discard the snapshots.
+pub fn reset_scene_queues() {
+    for queue in QUEUES.lock().iter_mut() {
+        queue.clear();
+    }
 }
 
-/// [`queues_clear`]; a retired effect's built models go back to the held graphics system (`system`), when one is.
-fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
+/// Drop queued snapshots and release the effects they retained.
+pub fn queues_clear(sim_world: &mut ee_sim::World) {
+    clear_queues(None, sim_world);
+}
+
+/// Return retired models to the held graphics system when available.
+fn clear_queues(mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let queued: Vec<EffectId> = {
         let mut q = QUEUES.lock();
         let all = q.iter().flat_map(RenderQueue::effects).collect();
@@ -2196,15 +2226,13 @@ fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut 
         }
         all
     };
-    if release {
-        for e in queued {
-            let retired = arena::with(e, |fx| {
-                fx.queued_draws -= 1;
-                fx.queued_draws == 0 && fx.head.references == 0
-            });
-            if retired {
-                destroy_removed(e, system.as_deref_mut(), sim_world);
-            }
+    for e in queued {
+        let retired = arena::with(e, |fx| {
+            fx.queued_draws -= 1;
+            fx.queued_draws == 0 && fx.head.references == 0
+        });
+        if retired {
+            destroy_removed(e, system.as_deref_mut(), sim_world);
         }
     }
 }
@@ -2215,7 +2243,7 @@ fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut 
 /// holds (`system`): the effects' lists and the retired effects' releases; nothing locks it.
 pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]], sim_world: &mut ee_sim::World) {
     // the previous queues hold references until this pass clears them
-    clear_queues(true, Some(&mut *system), sim_world);
+    clear_queues(Some(&mut *system), sim_world);
     let table = (world().regions)(token);
     let Some(size) = with_regions(table, |t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
@@ -2266,7 +2294,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         0
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
-        Gobj(self.queued.graphic_object as usize).frames(index as usize)
+        self.queued.graphic_object.as_ref().map(|g| g.frames(index as usize)).unwrap_or_default()
     }
     fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _: Ge3DPoint) {
         debug_assert!(false, "DrawPass2..6 invoked 2D move_to_point");
@@ -2299,10 +2327,10 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         0.0
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
+        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(index as usize)))
     }
     fn object_model(&mut self) -> EeGfxModel {
-        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).shared_model())
+        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
     }
     fn draw_blood(&mut self) -> bool {
         (world().answers2d.effect_visibility)().blood
@@ -2311,7 +2339,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         self.queued.parts.len() as u32
     }
     fn part(&mut self, index: u32) -> EeGfx2DPart {
-        let p = self.queued.parts[index as usize];
+        let p = self.queued.parts[index as usize].0;
         EeGfx2DPart {
             position: p.position,
             tag: p.tag,
@@ -2322,10 +2350,10 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         }
     }
     fn part_frames(&mut self, index: u32) -> EeGfxFrames {
-        Gobj(self.queued.parts[index as usize].object as usize).frames(0)
+        self.queued.parts[index as usize].1.as_ref().map(|g| g.frames(0)).unwrap_or_default()
     }
     fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(Gobj(self.queued.parts[index as usize].object as usize).texture(0))
+        resolve_texture(self.queued.parts[index as usize].1.as_ref().and_then(|g| g.texture(0)))
     }
     fn ground_point(&mut self, _: Ge3DPoint) -> EeGfx2DPoint {
         let idx = self.ground_cursor;
@@ -2364,22 +2392,22 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
         0
     }
     fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).shared_model())
+        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
     }
     fn texture(&mut self) -> EeGfxTexture {
-        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(0))
+        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(0)))
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
+        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(index as usize)))
     }
     fn follow_unit(&mut self, _: &mut EeGfxEffectRecord) {
         debug_assert!(false, "DrawPass2..6 invoked 3D follow_unit");
     }
     fn model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).model(index as usize))
+        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.model(index as usize)))
     }
     fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::loaded(Gobj(self.queued.unit_model as usize).model(index as usize))
+        EeGfxModel::loaded(self.queued.unit_model.as_ref().and_then(|g| g.model(index as usize)))
     }
     fn volcano_model(&mut self) -> EeGfxModel {
         self.queued.volcano_model

@@ -1,5 +1,5 @@
 //! `DX7Surface` whole (`Common/DX7Surface.cpp`, deleted): the description, the attached surfaces, the transparency
-//! colour, the GX surface, the parent screen, the lock's memory and pitch and the lock flags, with every method of the
+//! colour, the GX surface, the parent screen, the lock's pitch and the lock flags, with every method of the
 //! class over [`crate::surface`]'s GX calls and [`crate::filter`]'s bilinear copies. The C++ class keeps its vtable
 //! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
 //! one member, the object; every call on another object is a typed call on its [`DxObjects`] (shared with
@@ -175,7 +175,8 @@ pub struct EeDx7Surface<D: DxObjects = GameObjects> {
     pub gx: Option<GxSurface>,
     /// `mParentScreen`.
     pub parent: D::Screen,
-    /// `mMemoryAddress` (`Lock`).
+    /// Original lock address for the golden replay only.
+    #[cfg(test)]
     pub memory: *mut u8,
     /// `mBytesPerRow` (`Lock`).
     pub bytes_per_row: u32,
@@ -276,6 +277,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             transparency: [1.0; 3], // GEColor(): white
             gx,
             parent,
+            #[cfg(test)]
             memory: core::ptr::null_mut(),
             bytes_per_row: 0,
             locked: false,
@@ -419,18 +421,17 @@ impl<D: DxObjects> EeDx7Surface<D> {
             let ops = FormatOps(source.desc.mPixelFormat);
             let source_pitch = source.bytes_per_row;
             let target_pitch = target.as_deref().map_or(source_pitch, |t| t.bytes_per_row);
-            let from = source.locked_cells();
-            let to = match target.as_deref_mut() {
-                Some(t) => t.locked_cells(),
-                None => from,
-            };
-            if wide {
-                let (read, write) = (|i| read_pixel::<4>(from, i), |i, v| write_pixel::<4>(to, i, v));
-                copy_with_filter(&ops, s, d, source_pitch / 4, target_pitch / 4, read, write);
-            } else {
-                let (read, write) = (|i| read_pixel::<2>(from, i), |i, v| write_pixel::<2>(to, i, v));
-                copy_with_filter(&ops, s, d, source_pitch / 2, target_pitch / 2, read, write);
-            }
+            gx.with_locked_pixels(source.surface(), target.as_deref().map(Self::surface), &mut |first, second| {
+                let from = Cell::from_mut(first).as_slice_of_cells();
+                let to = second.map_or(from, |bytes| Cell::from_mut(bytes).as_slice_of_cells());
+                if wide {
+                    let (read, write) = (|i| read_pixel::<4>(from, i), |i, v| write_pixel::<4>(to, i, v));
+                    copy_with_filter(&ops, s, d, source_pitch / 4, target_pitch / 4, read, write);
+                } else {
+                    let (read, write) = (|i| read_pixel::<2>(from, i), |i, v| write_pixel::<2>(to, i, v));
+                    copy_with_filter(&ops, s, d, source_pitch / 2, target_pitch / 2, read, write);
+                }
+            });
             match target {
                 Some(t) => t.unlock(gx, host),
                 None => source.unlock(gx, host),
@@ -439,21 +440,17 @@ impl<D: DxObjects> EeDx7Surface<D> {
         source.unlock(gx, host)
     }
 
-    /// The locked image's bytes (`bytes_per_row` x height): the one boundary where the lock's pointer becomes a
-    /// slice. Empty when not locked.
-    pub fn locked_bytes(&mut self) -> &mut [u8] {
-        if !self.locked || self.memory.is_null() {
-            return &mut [];
+    /// The callback cannot retain the bytes or unlock the surface during the borrow.
+    pub fn with_locked_bytes(&self, gx: &mut dyn Gx, access: &mut dyn FnMut(&mut [u8], u32)) {
+        if !self.locked {
+            return;
         }
-        let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
-        // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
-        // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
-        unsafe { std::slice::from_raw_parts_mut(self.memory, length) }
-    }
-
-    /// The locked image's bytes as cells, so that a copy within one surface may read and write it at once.
-    fn locked_cells(&mut self) -> &[Cell<u8>] {
-        Cell::from_mut(self.locked_bytes()).as_slice_of_cells()
+        let Some(len) = (self.bytes_per_row as usize).checked_mul(self.desc.mHeight as usize) else { return };
+        gx.with_locked_pixels(self.surface(), None, &mut |memory, _| {
+            if let Some(bytes) = memory.get_mut(..len) {
+                access(bytes, self.bytes_per_row);
+            }
+        });
     }
 
     /// `Flip`.
@@ -461,11 +458,14 @@ impl<D: DxObjects> EeDx7Surface<D> {
         surface::flip(gx, host, self.surface(), wait)
     }
 
-    /// `Lock`: records the memory address and row pitch.
+    /// `Lock`: records the row pitch.
     pub fn lock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
         match surface::lock(gx, host, self.surface()) {
             Ok(locked) => {
-                self.memory = locked.memory;
+                #[cfg(test)]
+                {
+                    self.memory = locked.memory;
+                }
                 self.locked = true;
                 self.bytes_per_row = locked.pitch as u32;
                 K_OK

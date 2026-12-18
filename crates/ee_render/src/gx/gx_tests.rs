@@ -111,6 +111,41 @@ fn unlock_marks_the_gpu_copy_stale_and_the_next_gpu_use_uploads() {
 }
 
 #[test]
+fn pixel_access_ends_at_unlock_and_self_copies_have_one_view() {
+    let mut g = gx();
+    let s = offscreen(&mut g, 4, 4);
+    g.with_locked_pixels(s, None, |_, _| panic!("before lock"));
+    g.lock(s, None, 0).unwrap();
+    g.with_locked_pixels(s, Some(s), |bytes, second| {
+        assert!(second.is_none());
+        bytes[..4].copy_from_slice(&42u32.to_le_bytes());
+    });
+    assert_eq!(g.unlock(s), GX_OK);
+    assert_eq!(g.s(s).read_pixel(0, 0), 42);
+    g.with_locked_pixels(s, None, |_, _| panic!("after unlock"));
+}
+
+#[test]
+fn two_surface_access_requires_both_locks_and_preserves_argument_order() {
+    let mut g = gx();
+    let first = offscreen(&mut g, 2, 2);
+    let second = offscreen(&mut g, 4, 4);
+    g.lock(second, None, 0).unwrap();
+    g.with_locked_pixels(second, Some(first), |_, _| panic!("target unlocked"));
+    g.with_locked_pixels(first, Some(second), |_, _| panic!("source unlocked"));
+    g.lock(first, None, 0).unwrap();
+    g.with_locked_pixels(second, Some(first), |src, dst| {
+        src[0] = 77;
+        dst.unwrap()[0] = src[0] + 1;
+    });
+    assert_eq!(g.s(first).memory().unwrap()[0], 78);
+    assert_eq!(g.s(second).memory().unwrap()[0], 77);
+    assert_eq!(g.unlock(first), GX_OK);
+    g.with_locked_pixels(second, Some(first), |_, _| panic!("target lock expired"));
+    assert_eq!(g.unlock(second), GX_OK);
+}
+
+#[test]
 fn unlock_without_lock_reports_not_locked() {
     let mut g = gx();
     let s = offscreen(&mut g, 4, 4);

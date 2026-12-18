@@ -706,7 +706,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         })
     }
     fn queue_screen(&mut self, index: u32) {
-        crate::gfx::effect_obj::a_queue_screen(self.call, index)
+        crate::gfx::effect_obj::a_queue_screen(self.unit.token, self.call, index)
     }
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
         let impact = self.call.tick.and_then(|tick| tick.linked_impact);

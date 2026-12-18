@@ -192,15 +192,13 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
         if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
             continue;
         }
-        let source = u.source as P;
+        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source as P)) else {
+            continue;
+        };
         units.push(EeGfxUnitShadow {
             transformation: u.transformation,
-            model: ee_render::gfx::raster::EeGfxModel::loaded(
-                ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
-            ),
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
-            ),
+            model: ee_render::gfx::raster::EeGfxModel::loaded(object.shadow_model()),
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
             category: u.category as i32,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
@@ -214,12 +212,16 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
 /// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
-pub fn ground_shadows_render_scene(g: &mut System, quad: ee_render::gfx::raster::EeGfxModel) {
+pub fn ground_shadows_render_scene(
+    g: &mut System,
+    graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+    quad: ee_render::gfx::raster::EeGfxModel,
+) {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(None, |frame| gs_lists(&frame, &mut shadows, &mut units));
+        super::ro_lists::with_view(Some(graphics), |frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,

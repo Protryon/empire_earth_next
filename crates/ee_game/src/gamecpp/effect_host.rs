@@ -352,7 +352,9 @@ fn volcano_build(
     record.bounding_radius = radius;
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
-        let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
+        let texture = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, head(e).graphic_object as usize)
+            .as_ref()
+            .and_then(|g| g.texture(0));
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
     result
@@ -450,7 +452,7 @@ fn emitter_sound(
     sim_world: &ee_sim::World,
 ) {
     let e = ask;
-    let object = token.graphic(head(e).graphic_effect).object().map_or(0, |g| g.0);
+    let object = token.graphic(head(e).graphic_effect).object().map_or(0, |g| g.handle());
     if object != 0 {
         let node = play_animation_sound(location, object, head(e).sound, 0, first, sim_world);
         keep_sound(e, node);
@@ -587,8 +589,8 @@ pub(super) fn damaged_tick(
         .expect("live damaged unit");
         let kind =
             ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
-        tick.tag_count = ee_render::gfx::effect_reads::Gobj(model)
-            .tag_points(animation as usize, kind)
+        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, model)
+            .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {
             let viewer = crate::gamecpp::map::local_player(sim_world);

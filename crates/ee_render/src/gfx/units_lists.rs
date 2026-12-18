@@ -31,26 +31,38 @@ fn unit_record<'a>(
     unit: &'a EeGfxListUnit,
 ) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
-    let object = u.source as usize;
+    let object = graphics.and_then(|g| Gobj::of(g, u.source as usize));
     let animation = u.animation as usize;
     // the object's model and texture for the animation, its bar and record
-    let (model, texture, bar, fields) = with_object(graphics, object, |o| {
-        (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten(), o.mBar, o.fields)
-    });
+    let (model, texture, bar, drawn, alpha_ref, object_opacity) = object
+        .as_ref()
+        .map(|g| {
+            g.read(|o| {
+                (
+                    o.mModels.get(animation).copied().flatten(),
+                    o.mTextures.get(animation).copied().flatten(),
+                    o.mBar,
+                    o.fields.mIsDrawn,
+                    o.fields.mAlphaReference,
+                    o.fields.mOpacity,
+                )
+            })
+        })
+        .unwrap_or_default();
     let center =
         if model.is_some() { crate::gfx::effect_reads::model_center(models, model) } else { Ge3DPoint::default() };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
-        object: (object != 0).then_some(Gobj(object)),
+        object,
         model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(texture),
         center,
         bar,
-        drawn: fields.mIsDrawn,
-        alpha_ref: fields.mAlphaReference,
-        object_opacity: fields.mOpacity,
+        drawn,
+        alpha_ref,
+        object_opacity,
         object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
@@ -85,13 +97,13 @@ fn unit_record<'a>(
         second_full_opacity: u.second_full_opacity,
     };
     let object2 = u.source2 as usize;
-    if object2 != 0 {
-        r.object2 = Some(Gobj(object2));
-        with_object(graphics, object2, |o| {
+    if let Some(second) = graphics.and_then(|g| Gobj::of(g, object2)) {
+        second.read(|o| {
             r.model2 = EeGfxModel::loaded(o.mModel);
             r.texture2 = EeGfxTexture::loaded(o.mTexture);
             r.drawn2 = o.fields.mIsDrawn;
         });
+        r.object2 = Some(second);
     }
     r
 }

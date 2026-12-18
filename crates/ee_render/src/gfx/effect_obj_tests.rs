@@ -410,6 +410,60 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 }
 
 #[test]
+fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
+    let (_lock, _graphic, mut loaded) = setup();
+    let owner = ee_sim::world::game_hooks::WorldStore::default();
+    let session = owner.shared();
+    let token = EffectScope {
+        graphics: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(&owner),
+        session: session.effect_resources(),
+    };
+    loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
+    let e = EffectId::new(regions(), &MockUnits, Default::default());
+    e.begin(EffectKind(0x24));
+    let mut queue = RenderQueue::new();
+    fx(e, |o| {
+        o.head.graphic_object = handle as u64;
+        o.head.unit_model = handle as u64;
+        o.parts.push(Part { object: handle as u64, ..Default::default() });
+        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default())));
+        o.head.graphic_object = 0;
+        o.head.unit_model = 0;
+        o.parts.clear();
+    });
+    let command = crate::gfx::draw_list::DrawItem::GroupColor {
+        object: Gobj::of(&session.graphics, handle).unwrap(),
+        color: Default::default(),
+        part: 0,
+    };
+    session.graphics.retire(session.graphics.replace(Default::default(), |_| {}));
+    assert!(Gobj::of(&session.graphics, handle).is_none());
+    assert!(session.graphics.take_retired().is_empty());
+    fx(e, |o| {
+        o.head.graphic_object = handle as u64;
+        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)]);
+        assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
+        o.head.graphic_object = 0;
+    });
+    let snapshot = &queue.groups[0].1[0];
+    for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
+        assert_eq!(pin.as_ref().unwrap().texture(0), crate::renderer::textures::AnimatedTextureId::from_raw(0x7100));
+    }
+    QUEUES.lock()[4] = queue;
+    reset_scene_queues();
+    assert_eq!(QUEUES.lock()[4].effects().count(), 0);
+    assert!(session.graphics.take_retired().is_empty());
+    drop(command);
+    assert_eq!(session.graphics.take_retired().len(), 1);
+    assert!(session.graphics.take_retired().is_empty());
+    e.release(&mut ee_sim::World::new());
+}
+
+#[test]
 fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let sim_world = &mut ee_sim::World::new();
     let (_lock, _graphic, mut loaded) = setup();
@@ -421,28 +475,31 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
         session: session.effect_resources(),
     };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    table.file_media(&[(addr(&*loaded) as usize, Some(4))]);
+    table.file_media(&[(handle, Some(4))]);
     let e = EffectId::new(regions(), &MockUnits, Default::default());
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
         assert_eq!(a_reload_media(token, ask), 0);
-        assert_eq!(ask.head().graphic_object, addr(&*loaded));
+        assert_eq!(ask.head().graphic_object, handle as u64);
     });
     let seed = session.random.seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
             assert_eq!(a_reload_media(token, ask), 10);
-            assert_eq!(ask.head().graphic_object, addr(&*loaded));
+            assert_eq!(ask.head().graphic_object, handle as u64);
         });
     }
     table.file_media(&[]);
     for _ in 0..3 {
         with_ask(e, EeGfxEffect3DOp::Queue, |ask, _| {
-            a_queue_screen(ask, 4);
+            a_queue_screen(token, ask, 4);
             assert_eq!(ask.pending_queues.take(), [(4, 0x7100)]);
         });
         assert_eq!(session.random.seed(), seed);
@@ -737,7 +794,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
                 let snapshot = Arc::clone(&QUEUES.lock()[4].groups[0].1[0]);
                 assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
                 assert_eq!(save(sim_world), hidden);
-                queues_clear(true, sim_world);
+                queues_clear(sim_world);
             }
             assert_eq!(step_at(token, e, tick, sim_world).0, 0);
             assert!(region(i - 1, 0).is_empty());
@@ -888,7 +945,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
     assert_eq!(order, vec![(0x300, vec![e, f]), (0x100, vec![f])]);
     // SAFETY: the queued effects' references
-    queues_clear(true, sim_world);
+    queues_clear(sim_world);
     assert_eq!((fx(e, |o| o.head.references), fx(f, |o| o.head.references)), (1, 1));
     assert!(QUEUES.lock().iter().all(RenderQueue::is_empty));
     for x in [e, f] {
@@ -908,14 +965,14 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
-    let (_l, g, o) = setup();
+    let (_l, g, _o) = setup();
     let e = EffectId::new(regions(), &MockUnits, Default::default());
     e.attach(token, 0, g.id(), kind::EXPLOSION, false, sim_world);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: addr(&*o),
+            object: 0,
             tag: 10000,
             frame: 2,
             draw_frame: 2,
@@ -932,10 +989,10 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     let snap = Arc::clone(&QUEUES.lock()[4].groups[0].1[0]);
     assert_eq!(snap.record.position, Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     assert_eq!(snap.parts.len(), 1);
-    assert_eq!(snap.parts[0].draw_frame, 2);
+    assert_eq!(snap.parts[0].0.draw_frame, 2);
 
     // SAFETY: releases the queued reference and the owner's last reference
-    queues_clear(true, sim_world);
+    queues_clear(sim_world);
     e.release(sim_world);
 }
 
@@ -968,7 +1025,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             queue_push(token, 1, 0x300, e, sim_world);
             queue_push(token, 2, 0x300, e, sim_world);
             if !delayed {
-                queues_clear(true, sim_world);
+                queues_clear(sim_world);
             }
         }
         e.release(sim_world);
@@ -982,7 +1039,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (EffectUnitSlot::Empty, EffectUnitSlot::Empty));
             assert_eq!(QUEUES.lock()[2].groups[0].1[0].record.position.x, 12.0);
-            queues_clear(true, sim_world);
+            queues_clear(sim_world);
             assert_eq!(take(), ["sound- 55"]);
             assert!(!e.is_live());
         } else {

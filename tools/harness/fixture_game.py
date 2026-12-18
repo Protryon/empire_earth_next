@@ -800,8 +800,9 @@ def pclick(g, form, x, y, what, settle=1.5):
     # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
     # from the state after moving the pointer. The help label is transparent to a real click.
     seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form and s.get('iced_top_form') == form,
-                what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    wait_iced_synced(g, what)
+    st = g.wait(lambda s: s['form'] == form and s.get('iced_top_form') == form, what, 30)
     under = []
     for i, w in st['iced'].items():
         if w['key'] == 'editor_help_label':
@@ -1345,14 +1346,19 @@ def capture_pointer(g, form, key=None):
     fixture_driver._command(g, f'pointer {form} {x} {y} 0', ('pointer-moved',), f'capture pointer {form}')
 
 
-def capture_game_tools(g, ms):
-    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+def capture_pointer_position(g):
     previous = g.pointer_at
     if previous is None:
         # Windows starts centered without a fixture pointer command. Save that position
         # before capture_pointer records (0, 0) as the last explicit pointer.
         width, height = fixture_driver.window_state(g)['window'] or (1024, 768)
         previous = width // 2, height // 2
+    return previous
+
+
+def capture_game_tools(g, ms):
+    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+    previous = capture_pointer_position(g)
     capture_pointer(g, EDITORS)
     g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
     ms('game-tools', EDITORS)
@@ -1407,7 +1413,8 @@ def editor_toggle_hide_ui(g, coverage, form, what):
     """Toggle Hide UI and check both the game view and the panels on the Triggers tab."""
     seq = click_widget(g, coverage, form, ('et_chk_hide_ui', 'se_chk_hide_ui'), what, 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
-    time.sleep(1.5)
+    # The command can finish while iced still publishes the previous panel list.
+    wait_iced_synced(g, what)
     hide = what.endswith(' on')
     view = ' '.join(editor_step(g, form, 'view'))
     if f'hidden={int(hide)}' not in view:
@@ -1487,16 +1494,25 @@ def chat_input_view(raw):
 
 
 def forced_dialogs(g, cov, results):
+    # The menu behind a dialog retains the help banner visible when it opens.
+    # Restore the original cursor over the dialog only after the menu has lost hover.
+    previous = capture_pointer_position(g)
+    capture_pointer(g, MAIN)
+    wait_iced_synced(g, 'main menu before dialogs')
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'main menu help closed', 30)
     for name, kind, mode, close_key in FORCED_DIALOGS:
         g.wait(lambda s: s['form'] == MAIN, f'the main menu for {name}', 60)
         seq = fixture_driver._command(g, f'dialog {MAIN} {kind}', ('dialog-shown',), name, 60)
         g.wait(lambda s: s['command'] >= seq and s['form'] == MESSAGE_BOX, f'{name}: the message box', 60)
         widget(g, MESSAGE_BOX, close_key, name)
+        editor_pointer_back(g, MESSAGE_BOX, name, previous)
         time.sleep(1)
         milestone(g, results, name, MESSAGE_BOX, view=modal_dialog_view)
         if results[-1]['view'] != f'modal_dialog:{mode}':
             raise RuntimeError(f'{name}: the run shows {results[-1]["view"]!r}, not modal_dialog:{mode}')
+        capture_pointer(g, MESSAGE_BOX)
         press(g, cov, MESSAGE_BOX, close_key, (MAIN,), f'{name} closed by {close_key}')
+    editor_pointer_back(g, MAIN, 'main menu after dialogs', previous)
 
 
 def random_map_combo(g, cov, results):
