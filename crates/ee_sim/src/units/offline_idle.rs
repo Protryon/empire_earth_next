@@ -358,6 +358,9 @@ impl Idle {
         }
         // Each occupied construction slot is validated and retained by Citizens.
         restored.mCitizenBuildQueue.clone_from(&cx.mCitizenBuildQueue);
+        // Growth links and their separate references are checked by Held.
+        restored.mHolder = cx.mHolder;
+        restored.mHeldUnits.clone_from(&cx.mHeldUnits);
         // Parts checks reciprocal IDs and the independent holder on each side.
         restored.mPreviousPart = cx.mPreviousPart;
         restored.mNextPart = cx.mNextPart;

@@ -56,6 +56,9 @@ use launches::Launches;
 #[path = "offline_units/citizens.rs"]
 mod citizens;
 use citizens::Citizens;
+#[path = "offline_units/held.rs"]
+mod held;
+use held::Held;
 #[path = "offline_units/parts.rs"]
 mod parts;
 use parts::Parts;
@@ -111,6 +114,7 @@ use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
 const LAUNCHES: u32 = u32::from_le_bytes(*b"EEUP");
+const HELD: u32 = u32::from_le_bytes(*b"EEUR");
 const CITIZENS: u32 = u32::from_le_bytes(*b"EEUM");
 const PARTS: u32 = u32::from_le_bytes(*b"EEUL");
 const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
@@ -192,6 +196,7 @@ struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
     launches: Launches,
+    held: Held,
     citizens: Citizens,
     parts: Parts,
     herds: Herds,
@@ -316,6 +321,7 @@ impl UnitArchive {
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
         let mut launches = Launches::default();
+        let mut held = Held::default();
         let mut citizens = Citizens::default();
         let mut parts = Parts::default();
         let mut contacts = Contacts::default();
@@ -388,6 +394,7 @@ impl UnitArchive {
                 return Err("parts require a full unit archive");
             }
             launches.capture(world, ids, id, u)?;
+            held.capture(world, ids, id, &u.complex)?;
             citizens.capture(world, ids, id, &u.complex.mCitizenBuildQueue)?;
             parts.capture(world, ids, id, key, &u.complex)?;
             contacts.capture(world, ids, id, u.contacts())?;
@@ -490,6 +497,10 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing projectile owner holder")?;
             *count = count.checked_sub(1).ok_or("missing projectile owner holder")?;
         }
+        for target in held.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing growth reference")?;
+            *count = count.checked_sub(1).ok_or("missing growth reference")?;
+        }
         for target in citizens.targets() {
             let (count, _) = extra.get_mut(&target).ok_or("missing citizen queue holder")?;
             *count = count.checked_sub(1).ok_or("missing citizen queue holder")?;
@@ -529,6 +540,7 @@ impl UnitArchive {
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self {
             launches,
+            held,
             citizens,
             parts,
             herds,
@@ -571,6 +583,7 @@ impl UnitArchive {
         }
         self.validate_ghosts()?;
         self.launches.validate(self)?;
+        self.held.validate(self)?;
         self.citizens.validate(self)?;
         self.parts.validate(self)?;
         self.herds.validate(self)?;
@@ -782,6 +795,7 @@ impl UnitArchive {
 
     fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
         self.launches.restore(world, ids, prior.map(|a| &a.launches));
+        self.held.restore(world, ids, prior.map(|a| &a.held));
         self.citizens.restore(world, ids, prior.map(|a| &a.citizens));
         self.parts.restore(world, ids, prior.map(|a| &a.parts));
         self.herds.restore(world, ids, prior.map(|a| &a.herds));
@@ -932,6 +946,9 @@ impl UnitArchive {
         if self.launches.present() {
             file.write_u32(LAUNCHES).map_err(|_| "cannot write launch header")?;
         }
+        if self.held.present() {
+            file.write_u32(HELD).map_err(|_| "cannot write growth header")?;
+        }
         if self.citizens.present() {
             file.write_u32(CITIZENS).map_err(|_| "cannot write citizen queue header")?;
         }
@@ -1052,6 +1069,9 @@ impl UnitArchive {
         if self.citizens.present() {
             self.citizens.write(&mut file).map_err(|_| "cannot write citizen queues")?;
         }
+        if self.held.present() {
+            self.held.write(&mut file).map_err(|_| "cannot write growth links")?;
+        }
         if self.launches.present() {
             self.launches.write(&mut file).map_err(|_| "cannot write launches")?;
         }
@@ -1063,6 +1083,8 @@ impl UnitArchive {
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
         let has_launches = first == LAUNCHES;
         let first = if has_launches { file.read_u32().map_err(|_| "missing launch payload")? } else { first };
+        let has_held = first == HELD;
+        let first = if has_held { file.read_u32().map_err(|_| "missing growth payload")? } else { first };
         let has_citizens = first == CITIZENS;
         let first = if has_citizens { file.read_u32().map_err(|_| "missing citizen queue payload")? } else { first };
         let has_parts = first == PARTS;
@@ -1201,6 +1223,11 @@ impl UnitArchive {
         } else {
             Citizens::default()
         };
+        let held = if has_held {
+            Held::read(&mut file, rows.len()).map_err(|_| "invalid growth links")?
+        } else {
+            Held::default()
+        };
         let launches = if has_launches {
             Launches::read(&mut file, rows.len()).map_err(|_| "invalid launches")?
         } else {
@@ -1211,6 +1238,7 @@ impl UnitArchive {
         }
         let archive = Self {
             launches,
+            held,
             citizens,
             parts,
             herds,
