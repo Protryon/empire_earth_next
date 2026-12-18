@@ -266,7 +266,7 @@ fn class_media_load_and_unload() {
     let mut load = EditorClassMedia::load(owner);
     let work = load.advance(&mut w).unwrap();
     assert!(work.load);
-    assert!(std::sync::Arc::ptr_eq(&work.shared, &w.shared));
+    assert!(std::sync::Arc::ptr_eq(&work.catalog, &w.shared.areas));
     assert!(work.links.mModel.is_null());
     let slots =
         |w: &crate::World| w.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::SoundClasses].clone();
