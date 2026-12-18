@@ -2261,15 +2261,23 @@ mod tests {
 
     #[test]
     fn installed_sector_tracks_a_blocking_building_and_its_removal() {
-        exercise_wall_repair(false);
-        exercise_wall_repair(true);
+        exercise_wall_repair(false, false);
+        exercise_wall_repair(true, false);
     }
 
-    fn exercise_wall_repair(release_grids: bool) {
+    #[test]
+    fn published_sector_tracks_a_blocking_building_and_its_removal() {
+        exercise_wall_repair(false, true);
+        exercise_wall_repair(true, true);
+    }
+
+    fn exercise_wall_repair(release_grids: bool, live: bool) {
         use crate::astar::{cm_unit::supports_blocking_buildings, world_view::search_terrain};
         use crate::ids::ClassId;
+        use crate::world::{view_tests::FakeWorld, WorldView};
         use crate::world::{Map, Unit, UnitClass};
         use std::ops::ControlFlow;
+        let mut header = Box::<FakeWorld>::default();
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(Map::new(1.));
@@ -2288,7 +2296,11 @@ mod tests {
                 points.push(TilePoint { x: x as i32, y: y as i32 });
             }
         }
-        world.install_map(map);
+        let handle = world.install_map(map);
+        if live {
+            header.rts.mMap = std::ptr::with_exposed_provenance_mut(handle as usize);
+            crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();
         continent.rec.id = 1;
         continent.rec.category = CATEGORY_LAND;
@@ -2322,12 +2334,19 @@ mod tests {
         grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![0, land];
         grid.continent_ids = Some(vec![1; 4].into());
         grid.sub_sector_ids = Some(vec![0; 4].into());
-        let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
-        assert!(supports_blocking_buildings(&world));
-        // The sparse lists are not usable until the first repair populates them.
-        Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
-        assert!(!supports_blocking_buildings(&world));
-        Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = Some(vec![0; 4].into())).unwrap();
+        let snapshot = if live {
+            crate::astar::pm::install(&mut world);
+            grid.tables_mut().recording = Some(world.shared.recording.clone());
+            world.continent_record.insert(Arc::new(grid)).clone()
+        } else {
+            let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
+            assert!(supports_blocking_buildings(&world));
+            // The sparse lists are not usable until the first repair populates them.
+            Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
+            assert!(!supports_blocking_buildings(&world));
+            Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = Some(vec![0; 4].into())).unwrap();
+            snapshot
+        };
 
         let mut class = UnitClass::new();
         class.fields.mBlocksTile = true;
@@ -2369,10 +2388,14 @@ mod tests {
                 // The native final pass releases the direct grids. Remove the
                 // building and relink its neighbors using only sector geometry.
                 Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
-                assert!(supports_blocking_buildings(&world));
+                if !live {
+                    assert!(supports_blocking_buildings(&world));
+                }
                 Cm::edit_terrain(&mut world, |_, cm| cm.rec_mut().continent_ids = None).unwrap();
             }
-            assert!(supports_blocking_buildings(&world));
+            if !live {
+                assert!(supports_blocking_buildings(&world));
+            }
         }
         assert!(snapshot.tables().sector_tiles.is_empty());
         assert_eq!(snapshot.last_sub_sector_id, 0);
