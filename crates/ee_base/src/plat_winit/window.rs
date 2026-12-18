@@ -389,7 +389,7 @@ impl GameWindow {
     pub fn surface_window(self) -> Option<SurfaceWindow> {
         let snapshot = snapshot();
         let info = snapshot.as_ref().filter(|info| info.id == self.0)?;
-        Some(SurfaceWindow { native: info.native?, _window: info.window.upgrade()? })
+        Some(SurfaceWindow { native: info.native?, window: info.window.upgrade()? })
     }
 }
 
@@ -398,10 +398,15 @@ impl GameWindow {
 #[derive(Clone)]
 pub struct SurfaceWindow {
     native: NativeWindow,
-    _window: Arc<Window>,
+    window: Arc<Window>,
 }
 
 impl SurfaceWindow {
+    /// Transfer the strong window reference to a graphics API that owns its surface target.
+    pub fn into_window(self) -> Arc<Window> {
+        self.window
+    }
+
     /// The window's handles; they stay valid while this value lives.
     pub fn native(&self) -> NativeWindow {
         self.native

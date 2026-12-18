@@ -82,7 +82,7 @@ impl GameWindow {
         Self { platform, owner, window, origin: Ge2DPoint::default(), width, height, full_screen }
     }
 
-    /// [`Self::new`] in a box, held by the game as its own address (the `GEWindow*`).
+    /// [`Self::new`] in a box, with a stable key shared by its shell and size publication.
     pub fn boxed(
         platform: &'static dyn WindowPlatform,
         window: PlatformWindow,
@@ -90,10 +90,12 @@ impl GameWindow {
         height: u32,
         full_screen: bool,
     ) -> Box<Self> {
-        let mut boxed = Box::new(Self::new(platform, 0, window, width, height, full_screen));
-        boxed.owner = core::ptr::from_ref(&*boxed).expose_provenance();
-        publish_size(boxed.owner, width, height);
-        boxed
+        Box::new(Self::new(platform, super::cppobj::next_key(), window, width, height, full_screen))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn owner_key(&self) -> usize {
+        self.owner
     }
 
     /// `GetClientOrigin()`: the platform window's position, kept in the window.

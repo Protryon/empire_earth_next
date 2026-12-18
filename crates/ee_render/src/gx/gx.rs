@@ -1357,8 +1357,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         Outcome { result: GX_OK, present }
     }
 
-    /// `GXSurface::Lock`: the first pixel of `rect` in the surface's memory.
-    pub fn lock(&mut self, id: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<*mut u8, GxResult> {
+    /// `GXSurface::Lock`: the byte offset of the first pixel of `rect` within locked storage.
+    pub fn lock(&mut self, id: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<usize, GxResult> {
         let surface = self.s(id);
         if surface.is_primary || surface.is_z {
             return Err(GXERR_UNSUPPORTED);
@@ -1373,10 +1373,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         surface.locked = true;
         let (pitch, bytes) = (surface.pitch as usize, (surface.format.bits / 8) as usize);
-        let memory = surface.memory.as_deref_mut().unwrap();
         let start = rect.map_or(0, |r| r.top as usize * pitch + r.left as usize * bytes);
-        // the caller's pointer arithmetic stays inside the allocation for a rectangle inside the surface
-        Ok(memory.as_mut_ptr().wrapping_add(start))
+        Ok(start)
     }
 
     /// Borrow CPU storage while all requested surfaces are locked. A self-copy

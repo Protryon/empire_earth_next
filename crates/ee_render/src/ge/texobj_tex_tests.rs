@@ -220,7 +220,7 @@ fn new_texture(manager: usize) -> usize {
 }
 
 /// The live texture `t`'s object, borrowed for the caller's statement.
-fn tex<'a>(t: usize) -> &'a mut EeGeTexture {
+fn tex(t: usize) -> crate::ge::cppobj::Edit<EeGeTexture> {
     with(|w| w.objects[&t].tex).expect("a live texture").get()
 }
 
@@ -247,12 +247,12 @@ fn base_dereference(t: usize) {
 
 /// The live texture `t`'s object, read.
 fn view<R>(t: usize, f: impl FnOnce(&EeGeTexture) -> R) -> R {
-    f(tex(t))
+    f(&tex(t))
 }
 
 /// The live texture `t`'s object, changed.
 fn change<R>(t: usize, f: impl FnOnce(&mut EeGeTexture) -> R) -> R {
-    f(tex(t))
+    f(&mut tex(t))
 }
 
 /// A status as the driver writes it (0 for success).
@@ -395,7 +395,7 @@ impl TextureHost for Fake {
     fn texture_new(&self, manager: usize) -> usize {
         new_texture(manager)
     }
-    fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
+    fn texture(&self, texture: usize) -> crate::ge::cppobj::Edit<EeGeTexture> {
         // a live texture of the fake world, distinct from the caller's
         tex(texture)
     }
@@ -549,7 +549,8 @@ fn act(line: &str) {
         }
         "Dereference" => {
             emit(line.to_string());
-            tex(t).handles().dereference(&mut crate::ge::cppobj::outer_gx());
+            let handles = tex(t).handles();
+            handles.dereference(&mut crate::ge::cppobj::outer_gx());
         }
         "Reference" => {
             emit(line.to_string());
@@ -641,7 +642,8 @@ fn act(line: &str) {
         }
         "Promote" => {
             emit(line.to_string());
-            let r = code(tex(t).handles().promote());
+            let handles = tex(t).handles();
+            let r = code(handles.promote());
             emit(format!("= {r}"));
         }
         "Demote" => emit(line.to_string()),
@@ -779,6 +781,20 @@ fn a_grid_frame_moves_the_corner_and_a_stage_setter_marks_only_a_change() {
 /// A world without a golden: the lines written are not checked.
 fn quiet_world() {
     with(|w| *w = World { lines: vec![String::new(); 4096], ..World::default() });
+}
+
+#[test]
+fn texture_edits_reject_a_second_edit_and_final_release() {
+    quiet_world();
+    let t = new_texture(MANAGER_BASE + 1);
+    let shell = with(|w| w.objects[&t].tex).unwrap();
+    let guard = shell.get();
+    assert!(std::panic::catch_unwind(|| shell.get()).is_err());
+    assert!(std::panic::catch_unwind(|| shell.shared().release(&mut crate::ge::cppobj::outer_gx())).is_err());
+    assert_eq!(shell.shared().count(), 1);
+    drop(guard);
+    base_dereference(t);
+    assert!(std::panic::catch_unwind(|| shell.get()).is_err());
 }
 
 /// A frame-format-0 texture of two frames (the texture and one frame texture).

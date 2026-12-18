@@ -782,21 +782,31 @@ pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
 }
 
 /// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
-/// address to the readers that still take one.
+/// key to readers of the legacy slot.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
 
 /// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|window| window.shell())
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
 }
 
-/// Installs the game window (None: none), with its address in `gGameWindow`; the previous owner is returned.
+/// Read both published dimensions without borrowing the window during a platform call.
+pub(crate) fn published_window_size() -> Option<(u32, u32)> {
+    let owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    let key = owner.as_ref()?.shell().handle();
+    ee_render::ge::smallobj::window_client_size(key)
+}
+
+/// Publish the window key in the legacy pointer slot. Consumers only compare the token.
+/// The previous owner is returned to the caller for teardown.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
-    mut window: Option<ee_render::ge::game_hosts::OwnedWindow>,
+    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
 ) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
-    let address = window.as_mut().map_or(core::ptr::null_mut(), |window| window.shell().as_ptr().cast());
+    let address = window
+        .as_ref()
+        .map_or(core::ptr::null_mut(), |window| core::ptr::without_provenance_mut(window.shell().handle()));
     let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
     globals::set!(gGameWindow, address);
     std::mem::replace(&mut *owner, window)

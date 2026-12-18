@@ -132,7 +132,12 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(height: bool) -> u32 {
-    super::game_window().expect("the game window").get().size(height)
+    let (w, h) = super::published_window_size().expect("the game window");
+    if height {
+        h
+    } else {
+        w
+    }
 }
 
 use ee_sim::scenario::entry::ScenarioSession;

@@ -1,3 +1,30 @@
+# Render R4 handoff after batches 26 through 29
+
+The integrated code is `aca3ed5b90` on `rust`. Across the renderer's 263
+tracked Rust files including tests, explicit unsafe blocks went from 10 to
+zero, raw pointer type matches from 11 to zero and flagged mutable getters
+from eight to zero. The library forbids unsafe code. See the
+[ownership audit](render-r4-unsafe-audit.md) for guard lifetimes, callbacks,
+teardown and surface ownership. Across all crates the same scan found
+89 blocks, 812 pointer matches and 22 lifetime candidates.
+
+The new checks exposed two overlapping edits. The texture replay now drops
+its guard before promotion. HUD and scenario callers read published window
+dimensions without borrowing a window during a platform operation.
+
+Windows validation passed 10,290 workspace tests in 111 suites, including
+836 renderer tests. The optimized test build, formatting, unsafe ratchet and
+two-game restart passed. The 27 core captures were steady and matched
+`w25` within the existing tolerance. The largest channel difference was 2.
+Logs are under `build` with names `r29-final.log`, `r29a-build.log`,
+`r29fmt.log`, `r29unsafe.log`, `r29-size.log` and `r29-shots.log`.
+Renderer Clippy reported three existing warnings in `effect_sweep.rs`,
+`goal_markers.rs` and `manager_obj.rs`. The earlier frozen UI comparison
+below was not repeated. Other platforms and hardware performance remain
+untested in this round.
+
+---
+
 # Render R4 integration with explicit worlds
 
 The game integration at `7cd5687782` includes upstream `91c1c9c002` and batches

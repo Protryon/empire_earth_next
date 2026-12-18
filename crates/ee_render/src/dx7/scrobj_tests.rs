@@ -176,7 +176,7 @@ fn a_new_surface_is_unlocked_white_and_alone() {
     let s = new_surface(5, 1);
     with(s, |o| {
         assert_eq!(o.transparency, [1.0, 1.0, 1.0]);
-        assert!(!o.locked && !o.text_locked && o.attached.is_empty() && o.memory.is_null());
+        assert!(!o.locked && !o.text_locked && o.attached.is_empty() && o.memory == 0);
         assert_eq!((o.gx.map_or(0, GxSurface::get), o.bytes_per_row), (5, 0));
     });
     dereference(s);
@@ -240,7 +240,7 @@ fn lock_records_the_memory_and_pitch_and_unlock_clears() {
     with(s, |o| {
         assert_eq!(o.lock(&mut gx, &mut h), K_OK);
         assert!(o.locked);
-        assert_eq!((o.memory as usize, o.bytes_per_row), (0x1000, 1280));
+        assert_eq!((o.memory, o.bytes_per_row), (0x1000, 1280));
         gx.queue("unlock", &[GXERR_SURFACELOST]);
         assert_eq!(o.unlock(&mut gx, &mut h), K_NATIVE);
         assert!(o.locked);
@@ -250,7 +250,7 @@ fn lock_records_the_memory_and_pitch_and_unlock_clears() {
         // a lost lock keeps the old address
         gx.queue("lock", &[GXERR_SURFACELOST]);
         assert_eq!(o.lock(&mut gx, &mut h), K_NOT_SUPPORTED);
-        assert_eq!(o.memory as usize, 0x1000);
+        assert_eq!(o.memory, 0x1000);
     });
     dereference(s);
     events();

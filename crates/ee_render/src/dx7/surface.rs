@@ -200,7 +200,7 @@ mod tests {
             "lock_retry" => {
                 gx.queue("lock", &[GXERR_WASSTILLDRAWING, GX_OK]);
                 let o = lock(gx, h, s(1)).unwrap();
-                assert_eq!(o.memory as usize, 0x1000);
+                assert_eq!(o.memory, 0x1000);
                 assert_eq!(o.pitch, 1280);
                 K_OK
             }

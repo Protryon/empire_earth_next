@@ -177,7 +177,7 @@ pub struct EeDx7Surface<D: DxObjects = GameObjects> {
     pub parent: D::Screen,
     /// Original lock address for the golden replay only.
     #[cfg(test)]
-    pub memory: *mut u8,
+    pub memory: usize,
     /// `mBytesPerRow` (`Lock`).
     pub bytes_per_row: u32,
     /// `mIsLocked`.
@@ -278,7 +278,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             gx,
             parent,
             #[cfg(test)]
-            memory: core::ptr::null_mut(),
+            memory: 0,
             bytes_per_row: 0,
             locked: false,
             text_locked: false,

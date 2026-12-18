@@ -186,7 +186,7 @@ pub trait TextureHost: Sync {
     fn texture_new(&self, manager: ManagerRef) -> TextureRef;
     /// The object of the texture `texture`: a live texture other than the caller, borrowed for the caller's
     /// statement (as a texture shell's [`crate::ge::cppobj::TextureShell::get`]).
-    fn texture<'a>(&self, texture: TextureRef) -> &'a mut EeGeTexture;
+    fn texture(&self, texture: TextureRef) -> crate::ge::cppobj::Edit<EeGeTexture>;
     /// `texture->mReferenceCount`.
     fn texture_reference_count(&self, texture: TextureRef) -> u32;
     /// `texture->UReferenceCounter::Dereference()` (the last reference destroys it).
@@ -228,6 +228,17 @@ impl TextureHandles {
     /// `Dereference`: one reference dropped while others hold it; a managed texture at its last outside reference
     /// removed from its manager.
     pub fn dereference(self, gx: &mut dyn Gx) {
+        let host = self.host;
+        self.dereference_with(gx, |gx, manager, texture| {
+            host.manager_remove(gx, manager, texture);
+        });
+    }
+
+    pub(super) fn dereference_with(
+        self,
+        gx: &mut dyn Gx,
+        remove_from: impl FnOnce(&mut dyn Gx, ManagerRef, TextureRef),
+    ) {
         let (host, owner) = (self.host, self.owner);
         let count = host.texture_reference_count(owner);
         let (dereference, remove) = texture::dereference_decision(count, self.is_managed);
@@ -236,7 +247,7 @@ impl TextureHandles {
         }
         if remove {
             // the original read `mManager` here, after the reference it dropped (one is left)
-            host.manager_remove(gx, self.manager, owner);
+            remove_from(gx, self.manager, owner);
         }
     }
 }
@@ -336,7 +347,8 @@ mod game_host {
             shell: ScreenShell,
             description: &mut EeGeSurfaceDescription,
         ) -> Result<SurfaceShell, i32> {
-            let screen = shell.get().dx7.as_deref().expect("screen initialized");
+            let state = shell.get();
+            let screen = state.dx7.as_deref().expect("screen initialized");
             let mut desc = SurfaceDescription::from(*description);
             let mut out = None;
             let result = screen.create_surface(&mut gx, &mut RawHost, &mut desc, &mut out);
@@ -351,7 +363,7 @@ mod game_host {
         fn texture_new(&self, manager: ManagerRef) -> TextureRef {
             cppobj::made::texture_make(manager)
         }
-        fn texture<'a>(&self, texture: TextureRef) -> &'a mut EeGeTexture {
+        fn texture(&self, texture: TextureRef) -> crate::ge::cppobj::Edit<EeGeTexture> {
             texture.get()
         }
         fn texture_reference_count(&self, texture: TextureRef) -> u32 {
@@ -459,7 +471,7 @@ impl EeGeTexture {
             return f(self);
         }
         // a frame's texture is a distinct live texture this one holds referenced (`mFrames`)
-        f(self.host.texture(texture))
+        f(&mut self.host.texture(texture))
     }
 
     /// Reads the current frame's texture (this texture when unframed).
@@ -469,7 +481,7 @@ impl EeGeTexture {
             return f(self);
         }
         // the current frame's texture is one of this texture's frames (referenced while it holds them)
-        f(self.host.texture(frame))
+        f(&self.host.texture(frame))
     }
 
     /// `GEStoreFrame(surface, frame)`: frame `frame` of the decoded file `file` stored into `surface` as the
@@ -715,7 +727,8 @@ impl EeGeTexture {
                 if let Some(frame) = self.frame_at(i) {
                     // GETexture's own Dereference
                     // a frame this texture holds referenced, distinct from it; the borrow ends with the read
-                    host.texture(frame).handles().dereference(gx);
+                    let handles = host.texture(frame).handles();
+                    handles.dereference(gx);
                 }
             }
             self.frames = None;
