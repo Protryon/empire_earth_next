@@ -1333,13 +1333,67 @@ impl Catalog<'_> {
     }
 }
 
+fn published_choice(
+    view: Option<WorldView<'_>>,
+    kind: super::condition::PlayerSelector,
+) -> super::condition::PlayerChoice {
+    use super::condition::PlayerChoice;
+    PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+        view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
+            if human {
+                !p.player().objects.mHumanPlayer.is_null()
+            } else {
+                p.has_computer_player()
+            }
+        })
+    })
+}
+
+/// Only fixed, uncaptured conditions enter this path. The enclosing
+/// trigger already holds both the lists and the participating players.
+struct FixedPlayers<'a>(ScenarioRecords<'a>);
+
+impl super::host::Host for FixedPlayers<'_> {
+    fn read(&mut self, op: ScenarioRead) -> i64 {
+        match op {
+            ScenarioRead::CaptureSeed => -1,
+            ScenarioRead::Random(..) | ScenarioRead::PopulationLimit(_) => unreachable!("suspended player condition"),
+            _ => self.0.scalar(op).unwrap_or(0),
+        }
+    }
+
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
+        let choices = if self.0.offline.is_some() {
+            super::condition::PlayerChoice::installed(self.0.world, kind)
+        } else {
+            published_choice(self.0.view, kind)
+        };
+        choices.resolve(single, |_, _| unreachable!("random selector needs a callback"))
+    }
+}
+
+impl super::condition::ConditionHost for FixedPlayers<'_> {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+        self.0.matches_technology(players, technology, any)
+    }
+}
+
+pub(super) fn fixed_player_condition(
+    world: &crate::World,
+    scene: ScenarioContext<'_>,
+    condition: &super::condition::EeScenarioCondition,
+) -> bool {
+    let records = ScenarioRecords { world, view: scene.view, offline: scene.offline };
+    super::condition::evaluate_players(&mut FixedPlayers(records), condition)
+}
+
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => Some(0),
-        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
+        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => return Some(0),
+        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => return None,
         ClassCount
         | ClassExists(_)
         | ClassSelectable(_)
@@ -1358,18 +1412,12 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | BlockTakes(..)
         | MapTileDry(..)
         | ObjectUnitCount(_)
-        | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
-        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => None,
-        _ if scene.offline.is_some() => scene.records(|r| {
-            let slot = |i| roster_player(r.world, None, i);
-            match op {
-                PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
-                MapTileExists(x, y) => Some(i64::from(r.geography().tile(x, y).is_some())),
-                _ => player_field(op, slot),
-            }
-        }),
-        _ => published_field(scene.view, op),
+        | ObjectUnitAt(..) => {}
+        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => return None,
+        _ if scene.offline.is_none() => return published_field(scene.view, op),
+        _ => {}
     }
+    scene.records(|records| records.scalar(op))
 }
 
 impl ScenarioRecords<'_> {
@@ -1404,7 +1452,16 @@ impl ScenarioRecords<'_> {
             ObjectSelectedByCheck(index) => {
                 self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
             }
-            _ => return self.catalog().query(op),
+            PlayerComputer(i) if self.offline.is_some() => {
+                i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
+            }
+            MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
+            _ => {
+                return self
+                    .catalog()
+                    .query(op)
+                    .or_else(|| player_field(op, |i| roster_player(self.world, self.view, i)))
+            }
         })
     }
 }
@@ -1748,15 +1805,7 @@ impl<'w> ScenarioContext<'w> {
         if self.offline.is_some() {
             return self.records(|r| PlayerChoice::installed(r.world, kind));
         }
-        PlayerChoice::read(kind, self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
-            self.view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
-                if human {
-                    !p.player().objects.mHumanPlayer.is_null()
-                } else {
-                    p.has_computer_player()
-                }
-            })
-        })
+        published_choice(self.view, kind)
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {
