@@ -40,6 +40,18 @@ impl<'a, 'view> Transition<'a, 'view> {
         Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
     }
 
+    /// Uncaptured timed effects can rearm or request the first cue in the
+    /// selecting edit. Wait for that cue before shifting any timers.
+    pub(super) fn timed_end(mut self, effect: ScenarioElementId) -> Option<i32> {
+        let (elapsed, ending) = self.prepare_end(EndRequest::AfterDialogue(Some(effect)))?;
+        if !self.view?.in_cinematic() || ending {
+            return None;
+        }
+        let elapsed = ftol(elapsed);
+        self.world.cinematic_cue(CinematicCue::AudioLatency(100));
+        Some(elapsed)
+    }
+
     fn delay_and_hide(&mut self, elapsed: i32) {
         delay_timers(self.world.scenario_mut(), self.manager, elapsed.wrapping_add(LETTERBOX_MS));
         self.world.cinematic_cue(CinematicCue::HideMessages);
@@ -154,6 +166,10 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     }
     let elapsed = ftol(elapsed);
     h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)));
+    finish_end(h, elapsed);
+}
+
+pub(super) fn finish_end<H: Cinematic>(h: &mut H, elapsed: i32) {
     h.transition(|state| state.delay_and_hide(elapsed));
     h.transition(|state| state.finish_messages(elapsed));
     h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
