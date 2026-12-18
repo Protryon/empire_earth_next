@@ -224,8 +224,9 @@ impl Rast {
         self.with_base(|base| base.set_screen_id(id));
     }
     /// `ClearZBuffer(z, rectangle)`.
-    pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        self.with_dx7(|d, gx| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
+    /// `ClearZBuffer(z, rectangle)` on the GX of a caller that holds the graphics system.
+    pub(crate) fn clear_z_on(self, gx: &mut impl ee_render::dx7::api::Gx, z: f32, rectangle: &GeRectangle) {
+        borrow_for_call(self.dx7, |d| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {

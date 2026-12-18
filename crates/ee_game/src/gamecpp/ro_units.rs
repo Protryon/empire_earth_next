@@ -128,11 +128,12 @@ pub fn ee_gamecpp_ru_frame_done(session: &ee_sim::world::game_hooks::SharedWorld
     if !super::ro_views::snapshot().in_cinematic {
         ee_gamecpp_ru_draw(session, true);
     }
-    // SAFETY: the graphics thread's frame
-    super::effect_queues_draw(3);
-    // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
-    #[cfg(not(test))]
-    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
+    ee_render::renderer::system::with_system(|g| {
+        super::effect_queues_draw_in(g, 3);
+        // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
+        #[cfg(not(test))]
+        crate::rts::frame::flush_world2d(g);
+    });
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).

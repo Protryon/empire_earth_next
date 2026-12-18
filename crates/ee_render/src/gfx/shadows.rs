@@ -65,7 +65,7 @@ pub struct EeGfxUnitShadow {
 }
 
 /// The frame's lists and the host's answers for one `RenderScene`.
-pub struct EeGfxShadowScene<'a> {
+pub struct EeGfxShadowScene<'a, C> {
     pub shadows: &'a [EeGfxShadow],
     pub units: &'a [EeGfxUnitShadow],
     /// `gDrawGroundShadows`
@@ -76,7 +76,7 @@ pub struct EeGfxShadowScene<'a> {
     pub tile_water: &'a dyn Fn(u32, u32) -> i32,
     /// the effects of render queue 0, batched per texture (`BeginEffectBatches`, `DrawPass2`, `FlushEffectBatches`,
     /// `EndEffectBatches`)
-    pub draw_effects: &'a dyn Fn(),
+    pub draw_effects: &'a dyn Fn(&mut C),
 }
 
 /// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
@@ -111,15 +111,17 @@ pub fn release_shadow_model(x: &mut DrawList) {
 
 /// `RenderScene` (0x51207f) over the shared quad `quad`: its states and shadows as a draw list, replayed before the
 /// effects' draw; the alpha reference restored after it (`drawn` as `ro_units::render_scene`'s).
-pub fn render_scene(
+/// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the effects' draw.
+pub fn render_scene<C>(
+    cx: &mut C,
     quad: EeGfxModel,
     shadows: &[EeGfxShadow],
     units: &[EeGfxUnitShadow],
-    s: &EeGfxShadowScene,
-    mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList)),
+    s: &EeGfxShadowScene<'_, C>,
+    mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
 ) {
     let mut alpha_ref = 0.0;
-    drawn(true, &mut |l| {
+    drawn(cx, true, &mut |l| {
         l.lighting(EeGfxLighting::White);
         l.lighting(EeGfxLighting::SceneFog);
         alpha_ref = l.get_alpha_ref();
@@ -133,8 +135,8 @@ pub fn render_scene(
             draw_unit_shadows(l, quad, units, |p| over_space(s, p));
         }
     });
-    (s.draw_effects)();
-    drawn(false, &mut |l| l.set_alpha_ref(alpha_ref));
+    (s.draw_effects)(cx);
+    drawn(cx, false, &mut |l| l.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawShadows` (0x5121c8): each shadow with a positive scale as the quad just above its location.
@@ -195,7 +197,7 @@ pub fn draw_unit_shadows(
 }
 
 /// `GetIsOverSpace` (0x51246b): on a space map, a space tile (water info 0x80) or off the mesh.
-fn over_space(s: &EeGfxShadowScene, p: &Ge3DPoint) -> bool {
+fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
     if !s.space_map {
         return false;
     }
