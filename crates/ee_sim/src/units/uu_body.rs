@@ -540,6 +540,8 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    type SavedGroup;
+    fn membership(&self, slot: usize, player: u64, unit: u64) -> Option<Self::SavedGroup>;
     fn live_unit(&self, id: u32) -> u64;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
@@ -562,6 +564,13 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    type SavedGroup = super::group_obj::G;
+    fn membership(&self, slot: usize, player: u64, unit: u64) -> Option<Self::SavedGroup> {
+        use super::group_obj::{contains, GroupRecords};
+        let group = std::ptr::with_exposed_provenance_mut(self.saved_group_at(player, slot as i64) as usize);
+        contains(self, group, unit).then_some(group)
+    }
+
     fn live_unit(&self, id: u32) -> u64 {
         super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
     }
@@ -701,7 +710,7 @@ pub trait UbHost {
     fn utility_result(&self, unit: u64) -> UtilityResult;
     fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
     fn deselect(&mut self, source: Placement);
-    fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
+    fn update_group(&mut self, group: <Self::Site as SiteData>::SavedGroup, unit: u64, replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     /// Resolve the source generation and previous part in the same edit that retains the swap.
     fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool);
@@ -741,6 +750,32 @@ fn ceil(value: f32) -> i32 {
     }
 }
 
+/// Resolve the original roster once, then scan empty or unrelated slots in
+/// the same borrow. A membership change can replace any of the later groups.
+fn transfer_groups(h: &mut (impl UbHost + ?Sized), source: u64, replacement: Option<u64>) {
+    let mut slots = 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS;
+    let mut roster = None;
+    while !slots.is_empty() {
+        let member = h.read_site(|site| {
+            let (player, unit) = match roster {
+                Some(pair) => pair,
+                None => {
+                    let old = site.placement(source);
+                    if replacement.is_some_and(|new| site.placement(new).player != old.player) {
+                        return None;
+                    }
+                    let pair = (old.player, if replacement.is_some() { source } else { old.complex });
+                    roster = Some(pair);
+                    pair
+                }
+            };
+            slots.find_map(|slot| site.membership(slot, player, unit).map(|group| (group, unit)))
+        });
+        let Some((group, unit)) = member else { break };
+        h.update_group(group, unit, replacement);
+    }
+}
+
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
@@ -762,10 +797,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         (r.health(unit).fraction(), r.placement(unit))
     });
     h.deselect(selection);
-    let source = h.read_site(|r| r.placement(unit));
-    for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
-        h.update_group(slot, (source.player, source.complex), None);
-    }
+    transfer_groups(h, unit, None);
     // The original Rust media bridge interpreted this unit handle as a class
     // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
     let media_type = h.read_site(|r| r.class_summary(unit).kind as i32);
@@ -1054,14 +1086,7 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     if replace_children && first_part {
         h.replace_children(unit, new);
     }
-    if let Some(new_player) = h.read_site(|r| {
-        let player = r.placement(new).player;
-        (r.placement(old).player == player).then_some(player)
-    }) {
-        for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
-            h.update_group(slot, (new_player, old), Some(new));
-        }
-    }
+    transfer_groups(h, old, Some(new));
     h.remove(unit, Removal::Replaced);
     h.drop_unsuited_goals(new);
     damage_effect(h, unit, new, old, fraction);
@@ -1851,21 +1876,12 @@ pub mod game {
             );
         }
 
-        fn update_group(&mut self, slot: usize, (player, unit): (u64, u64), replacement: Option<u64>) {
-            use crate::units::{
-                group_host::GameGroups,
-                group_obj::{self, GroupHost, GroupRecords},
-            };
+        fn update_group(&mut self, group: crate::units::group_obj::G, unit: u64, replacement: Option<u64>) {
+            use crate::units::{group_host::GameGroups, group_obj};
             let mut groups = GameGroups::for_owner(self.owner);
-            let member = groups.inspect(|w, records| {
-                let group = std::ptr::with_exposed_provenance_mut(records.saved_group_at(player, slot as i64) as usize);
-                group_obj::contains(w, group, unit).then_some(group)
-            });
-            if let Some(group) = member {
-                match replacement {
-                    Some(new) => group_obj::add(&mut groups, group, new),
-                    None => group_obj::remove_unit(&mut groups, group, unit),
-                }
+            match replacement {
+                Some(new) => group_obj::add(&mut groups, group, new),
+                None => group_obj::remove_unit(&mut groups, group, unit),
             }
         }
 

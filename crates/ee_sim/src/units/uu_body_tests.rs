@@ -53,7 +53,7 @@ struct Mock {
     spawned: BTreeMap<u64, u64>,
     created: Vec<Creation>,
     groups: BTreeMap<usize, Vec<u64>>,
-    visited: Vec<usize>,
+    visited: std::cell::RefCell<Vec<usize>>,
     stats: Vec<(u64, i32)>,
     unseen: Vec<u64>,
     paid: Vec<(u64, u64)>,
@@ -145,6 +145,11 @@ impl ConstructionHost for Mock {
 }
 
 impl SiteData for Mock {
+    type SavedGroup = usize;
+    fn membership(&self, slot: usize, _: u64, unit: u64) -> Option<usize> {
+        self.visited.borrow_mut().push(slot);
+        self.groups.get(&slot)?.contains(&unit).then_some(slot)
+    }
     fn live_unit(&self, id: u32) -> u64 {
         u64::from(id)
     }
@@ -337,8 +342,7 @@ impl UbHost for Mock {
         self.placements.entry(unit).or_default().next = next;
     }
     fn deselect(&mut self, _source: Placement) {}
-    fn update_group(&mut self, slot: usize, (_player, unit): (u64, u64), replacement: Option<u64>) {
-        self.visited.push(slot);
+    fn update_group(&mut self, slot: usize, unit: u64, replacement: Option<u64>) {
         if let Some(group) = self.groups.get_mut(&slot) {
             if group.contains(&unit) {
                 if let Some(new) = replacement {
@@ -390,7 +394,7 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     // the copy is made of the plain class; no complex unit (the mock's): nothing else of the new unit is asked
     assert_eq!(new, 0);
     assert_eq!(h.created[0].class, 31);
-    assert_eq!(h.visited, (0..20).collect::<Vec<_>>());
+    assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());
     assert!(h.stats.is_empty());
     // Conversion passed a unit handle to the media class lookup, selecting
     // index zero despite the unit's nonzero class. Check both ordering and slot.
@@ -480,7 +484,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     let new = replace_unit(&mut h, UNIT, 1, CLASS);
     assert_eq!(new, NEW_UNIT);
     // The health transfer reads both units in the same edit that sets the new health.
-    assert_eq!((h.site_reads.get(), h.site_edits), (4, 1));
+    // The group addition releases the first scan before checking the remaining slots.
+    assert_eq!((h.site_reads.get(), h.site_edits), (5, 1));
     // lrintf(10 * 0.25) = 2 (round half to even)
     assert_eq!(h.hits, [(NEW_UNIT, 2)]);
     assert_eq!(h.groups[&3], [9, UNIT, NEW_UNIT]);
@@ -1262,4 +1267,19 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     world.goals_mut().remove(id);
     assert_eq!(world.attack_goal(unit), 0);
     assert_eq!(world.attack_target(id.to_raw()), 0);
+}
+
+#[test]
+fn group_transfer_skips_foreign_owners_and_resumes_after_each_matching_slot() {
+    let mut h = Mock::default().place(UNIT, |p| p.player = PLAYER);
+    h.groups.insert(1, vec![UNIT]);
+    h.groups.insert(19, vec![UNIT]);
+    transfer_groups(&mut h, UNIT, Some(NEW_UNIT));
+    assert!(h.visited.borrow().is_empty());
+    h = h.place(NEW_UNIT, |p| p.player = PLAYER);
+    transfer_groups(&mut h, UNIT, Some(NEW_UNIT));
+    assert_eq!(h.site_reads.get(), 3);
+    assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());
+    assert_eq!(h.groups[&1], [UNIT, NEW_UNIT]);
+    assert_eq!(h.groups[&19], [UNIT, NEW_UNIT]);
 }
