@@ -1937,13 +1937,15 @@ impl ActionRecipient {
 
 pub(super) enum MovementCommand {
     Prepare,
+    Location(super::location::EeUnitsLocationGoal),
     Displaced,
 }
 
 impl MovementCommand {
-    fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
+    pub(super) fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
         match self {
             Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
+            Self::Location(destination) => destination.prepare_start(step.world, step.handle) as i32,
             Self::Displaced => {
                 // A unit pushed out of a footprint loses the old path even
                 // when its dying command prevents installation of idle.
@@ -2049,9 +2051,11 @@ impl CommandChange {
                         Some(CamouflageCommand::Requested(action as u32))
                     }
                     Some(Self::Movement { unit, command }) => {
-                        // Movement notifies the original actor even if camouflage
-                        // changes the registration during the minimap callback.
-                        recipient = Some(ActionRecipient::Actor(unit));
+                        // Location goals notify only when the class still exists.
+                        // Their host does that after the minimap callback.
+                        if !matches!(command, MovementCommand::Location(_)) {
+                            recipient = Some(ActionRecipient::Actor(unit));
+                        }
                         let action = command.request(&mut step);
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
