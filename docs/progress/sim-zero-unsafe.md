@@ -23,20 +23,30 @@ The package lint in [Cargo.toml](../../crates/ee_sim/Cargo.toml) covers Rust tar
 
 ## Measurement and next targets
 
-Compare to the merged baseline `2682e029c3` so the concurrent render and game changes are excluded. The [census](../../tools/port/unsafe_census.py) counts overlapping source patterns. The first two numeric columns count unsafe blocks. The remaining columns show the current source.
+Across the full branch update from the previous remote tip `974273c1e4`, these crates dropped from 3,974 to 2,916 source matches, a reduction of 1,058 (26.6%). This includes 885 removed from the game (2,369 to 1,484), 173 removed from simulation including Lua (1,506 to 1,333) and no change in rendering (99). Unsafe blocks fell from 59 to 49. Most of the reduction in C-style code came from the [earlier ownership and controller work](ownership-plan.md).
+
+For the simulation safety work alone, compare to the merged baseline `2682e029c3` so the concurrent render and game changes are excluded. The [census](../../tools/port/unsafe_census.py) counts overlapping source patterns. The first two numeric columns count unsafe blocks. The remaining columns show the current source.
 
 | Crate | Blocks before | Blocks now | Three or more integer arguments | Integer dispatch | Raw pointer signatures | C names | Pointer casts | C types |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ee_sim | 13 | 0 | 567 | 190 | 15 | 128 | 11 | 300 |
+| ee_sim | 13 | 0 | 567 | 191 | 15 | 128 | 11 | 300 |
 | ee_lua | 0 | 5 | 5 | 1 | 75 | 0 | 0 | 40 |
 | ee_game | 35 | 35 | 320 | 575 | 52 | 160 | 83 | 294 |
 | ee_render | 9 | 9 | 61 | 6 | 1 | 0 | 0 | 31 |
 
-The four crates went from 57 to 49 unsafe blocks. Simulation and Lua together went from 97 to 90 raw pointer signatures. The six overlapping C-style metrics across the four crates fell from 2,933 to 2,915. Treat the move of the native interface separately from reductions in code. The original per-crate ratchet flags the new Lua crate because there is no previous entry. Keep the five blocks and one explicit VM transfer implementation visible in the report.
+The four crates went from 57 to 49 unsafe blocks. Simulation and Lua together went from 97 to 90 raw pointer signatures. The six overlapping C-style metrics across the four crates fell from 2,933 to 2,916. Treat the move of the native interface separately from reductions in code. The original per-crate ratchet flags the new Lua crate because there is no previous entry. Keep the five blocks and one explicit VM transfer implementation visible in the report.
+
+Excluding the accepted Lua boundary leaves 2,795 matches and 44 unsafe blocks. The count includes the test-only `fixture_command` parameter in `units/script.rs`. The census scans inline test helpers in production files, so this adds one integer signature without adding a runtime dispatch path.
 
 ### Next work
 
 1. Remove [unbounded record references](../../crates/ee_game/src/gamecpp/records.rs). The starting inventory is 39 calls to `at_head_mut`, 20 to `ref_of` and 12 to `ref_mut`. Classify by allocation owner, starting with the unit and class adapters. Return values for reads and scope mutations to a borrow of the relevant store. Check replacement, save and teardown. Finish when all three helpers and their forwarding methods are gone.
 2. Replace [global record storage](../../crates/ee_game/src/gamecpp/global_objects.rs) by family. The seven blocks cover settings, world members, other records and network names. Preserve callback lock ordering and isolate two sessions in tests. Verify that releasing an old session cannot modify the new one.
 3. Start with [editor effects](../../crates/ee_game/src/editor/editor_effects.rs) for numeric dispatch. The census finds 175 signatures under editor, 106 under menu and 91 under HUD. Inventory emitted operations and retire each entire producer-to-handler path. Verify editor replay and live input before deleting its numeric fallback.
-4. For simulation, trace [unit operations](../../crates/ee_sim/src/units) first. The 73 unit, 31 scenario and 29 pathfinding matches include legitimate data fields. Separate persisted codes and protocol values from internal dispatch. Require an actual interface deletion and matching save bytes for each change.
+4. For simulation, trace [unit operations](../../crates/ee_sim/src/units) first. The 74 unit, 31 scenario and 29 pathfinding matches include legitimate data fields. Separate persisted codes and protocol values from internal dispatch. Require an actual interface deletion and matching save bytes for each change.
+
+## Validation on December 18
+
+The final code at `510b066e1b` passed 9,208 tests with four ignored across ee_sim, ee_lua, ee_data, ee_render and ee_game. All four ee_sim documentation tests passed. Workspace checks covering tests and examples completed with warnings. Formatting, generated records, dependency checks, simulation globals and C interface classification passed. The unmodified per-crate census against `2682e029c3` flags only the new ee_lua crate. Against the intermediate extraction commit `31e029b64b` it flags the inline test helper described above (190 to 191).
+
+The standalone server, scenario and physics runs each passed 4,096 ticks. The [release checks](screens.md#reproducing-the-checks) matched all 3,086 checksums for 45 game minutes and all 2,400 after reloading the minute-ten save. Editor output matched all 9,358 lines of the version 287 reference. The editor and tour matched the earlier Rust traces on 25,315 ordered lines and 54 distinct records respectively. The live tour passed input and view checks. Both LAN clients finished at tick 831. The renderer replay uses registered upgrades and commands with the original golden data.

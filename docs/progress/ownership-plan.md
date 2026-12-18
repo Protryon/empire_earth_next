@@ -69,3 +69,5 @@ On the first editor run a recurring view query straddled the version string read
 The first live tour timed out after the log reported the pause menu push, before publication of the options form. Two concurrent retries on the same binary with 60 and 12 seconds of play passed rendering, input and view checks, including opening and closing diplomacy, options and chat. Both matched all 54 distinct pre-migration Rust screen records with `tools/sgvw.py compare --set`. The timeout remains unexplained. If it recurs, capture the game and communications thread stacks between the push of form 28 and publication of the navigation stack.
 
 The initial game test build had started before the shared save layout change. A separate run against the final game sources passed all 2,410 enabled game tests with three ignored. This repeats the game portion of the total above.
+
+The [simulation safety report](sim-zero-unsafe.md) tracks the compiler ban on unsafe code, the accepted Lua boundary and the remaining record adapters.
