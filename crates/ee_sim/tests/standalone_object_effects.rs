@@ -2790,6 +2790,60 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
 }
 
 #[test]
+fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
+    use ee_sim::{
+        astar::hull::EeHullPoint,
+        units::{
+            player_kind::refresh_town_groups_in,
+            player_lists::PlayerList,
+            tick_driver::offline::{Roster, Seat, UnitArchive},
+        },
+    };
+    let slot = PlayerId::new(1).unwrap();
+    let make = |id| {
+        let mut world = World::new();
+        let mut seat = Seat::human(slot);
+        seat.next_unit = 6;
+        Roster { seats: vec![seat], teams: vec![] }.install(&mut world).unwrap();
+        world.set_standalone_rate(2, 1.);
+        install_task_map(&mut world);
+        install_path_point(&mut world, slot);
+        let player = world.player_handle(slot);
+        let (_, handle) = world.towns_mut().alloc_town(player);
+        let town = world.towns_mut().get_mut(handle).unwrap();
+        town.town.mTownID = id;
+        town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
+        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle]);
+        (world, handle)
+    };
+    let (mut source, original) = make(3);
+    let player = source.player_handle(slot);
+    let manager = source.scenario_mut().new_manager();
+    let owner = WorldStore::new(source);
+    refresh_town_groups_in(&owner, player);
+    ee_sim::units::player_units::add_pending_units(&owner, player, false, true);
+    ee_sim::app::active::flush_scenario(&owner, manager);
+    ee_sim::app::active::update_active_units(&owner);
+    let bytes = owner.inspect(|world| {
+        let route = world.towns().get(original).unwrap().town.mPatrolGroup.unwrap();
+        assert_eq!(world.patrol_groups().get(route).unwrap().points().len(), 3);
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut destination, town) = make(4);
+    assert_eq!(archive.install(&mut destination), Err("missing patrol town"));
+    assert!(destination.units().is_empty() && destination.patrol_groups().is_empty());
+    destination.towns_mut().get_mut(town).unwrap().town.mTownID = 3;
+    archive.install(&mut destination).unwrap();
+    let route = destination.towns().get(town).unwrap().town.mPatrolGroup.unwrap();
+    assert_eq!(destination.player(slot).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [route.to_raw()]);
+    assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
+    // Dropping only the link must not turn the unmatched hold into a valid archive.
+    destination.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = None;
+    assert_eq!(UnitArchive::capture(&destination).err(), Some("unaccounted patrol references"));
+}
+
+#[test]
 fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster() {
     patrol_checkpoint(ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand);
 }

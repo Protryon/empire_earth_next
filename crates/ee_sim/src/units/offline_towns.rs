@@ -40,7 +40,9 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
                 continue;
             }
             let town = &world.towns().get(handle).ok_or("missing town")?.town;
-            if town.mPlayer.raw() as u64 != owner.as_handle() || town.mPatrolGroup.is_some() || town.mTownID <= 0 {
+            // The full unit archive retains the patrol by this town's ID
+            // and binds it after all player towns have been allocated.
+            if town.mPlayer.raw() as u64 != owner.as_handle() || town.mTownID <= 0 {
                 return Err("unsupported town binding");
             }
             // The geometry block already carries the ordered hull.
