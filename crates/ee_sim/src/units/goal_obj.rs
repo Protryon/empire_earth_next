@@ -268,12 +268,18 @@ impl<'a> GoalRecord<'a> {
         if !self.world.goals().executes_orders() {
             return (kind, id, GoalCall { goal, action, dispatch: self.order().dispatch(action) });
         }
-        if let Some(answer) = crate::combat::goal_dispatch::prepare_read(self, action) {
+        if let Some(answer) = crate::combat::goal_dispatch::prepare_read(self, action, targets) {
             return (kind, id, GoalCall { goal, action, dispatch: Dispatch::Combat(answer) });
         }
         let dispatch = match (kind, action, targets) {
             (super::rust_goal::GOAL_CAST_CALAMITY, GoalAction::Evaluate, Some((unit, event))) => {
                 Dispatch::CastCondition(super::calamity::CastCondition::read(self, unit, (event as i64).into()))
+            }
+            #[cfg(not(test))]
+            (GOAL_BUILD_REPAIR, GoalAction::Evaluate, Some((worker, event)))
+                if event as i64 == super::build::TRIGGER_BUILDING_REPAIRED =>
+            {
+                Dispatch::Completion(super::build::BuildingCheck::read(self, worker))
             }
             (GOAL_BUILD_REPAIR, GoalAction::Checksum, _) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
             (GOAL_BUILD_REPAIR, GoalAction::Dump, _) => Dispatch::BuildDump(BuildIdentity::read(self)),
@@ -677,8 +683,10 @@ pub(super) fn initialize_for_owner(
 }
 
 enum Dispatch {
+    #[cfg(not(test))]
+    Completion(super::build::BuildingCheck),
     CastCondition(super::calamity::CastCondition),
-    Combat(crate::combat::goal_dispatch::CombatAnswer),
+    Combat(crate::combat::goal_dispatch::CombatRead),
     Checksum(i64),
     BuildDump(super::build::BuildIdentity),
     Manifest(crate::units::load::ManifestRead, std::sync::Arc<crate::units::load::Load>),
@@ -963,8 +971,10 @@ impl GoalCall {
         }
         let mut scoped = OpHost::with_owner(host, owner);
         match self.dispatch {
+            #[cfg(not(test))]
+            Dispatch::Completion(check) => i64::from(check.finish(self.goal, targets.0, &mut scoped)),
             Dispatch::CastCondition(condition) => i64::from(condition.finish()),
-            Dispatch::Combat(answer) => answer.apply(&mut io.f),
+            Dispatch::Combat(answer) => answer.run(owner, self.action, self.goal, targets, io, host),
             Dispatch::Checksum(value) => value,
             Dispatch::BuildDump(summary) => {
                 summary.dump(&mut scoped);
@@ -1421,6 +1431,26 @@ mod tests {
         assert_eq!(sum.invoke_in(owner, (0, 0)), 52);
         assert_eq!(attempts.invoke_in(owner, (0, 0)), i64::from(i32::MAX) + 1);
         assert_eq!(unchanged.point_for_owner(owner, [1., 2., 3.]), [1., 2., 3.]);
+    }
+
+    #[test]
+    fn prepared_ground_text_keeps_its_point_but_archive_waits_for_the_base_stream() {
+        use crate::combat::goal_objects::GroundGoal;
+        use crate::world::GoalKind;
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let goal = GoalSeed::Ground([1.5, -2.25, 0.]).insert_in(&mut world, false).unwrap();
+        let record = GoalRecord::in_world(&world, goal);
+        for op in [GoalAction::Save, GoalAction::Load] {
+            assert!(matches!(record.prepare(goal, op).2.dispatch, Dispatch::Archive(..)));
+        }
+        let call = record.prepare(goal, GoalAction::DebugLine).2;
+        world.goals_mut().set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: [0; 3] }));
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let host = EeUnitsGoalHost::default();
+        call.run_in(&session, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+        assert_eq!(host.context.dump.into_inner(), " attack grnd 1.50,-2.25:");
+        assert_eq!(debug_line(&session, goal), " attack grnd 0.00,0.00:");
     }
 
     #[test]

@@ -231,3 +231,16 @@ fn clearing_a_ground_body_preserves_the_base_goal() {
     assert_eq!(host.session().inspect(|world| crate::units::goal_obj::goal_path_attempts_in(world, goal)), 4);
     assert_eq!(ground_of_for(host.session(), goal), GroundGoal::default());
 }
+
+fn ground_save(h: &mut impl GoalHost, goal: u64) -> i32 {
+    let target = ground_of_for(h.session(), goal).target;
+    save_ground(h, target)
+}
+fn ground_load(h: &mut impl GoalHost, goal: u64) -> i32 {
+    let target = ground_of_for(h.session(), goal).target;
+    load_ground(h, goal, target)
+}
+fn ground_destination(h: &mut impl GoalHost, goal: u64, unit: u64) -> ([u32; 3], GoalObservation) {
+    let target = ground_of_for(h.session(), goal).target;
+    reserve_ground(h, goal, unit, target)
+}

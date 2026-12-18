@@ -461,3 +461,16 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     assert_eq!(out.location[0], 1.0f32.to_bits());
     crate::combat::goal_objects::goal_drop(&w.session, goal);
 }
+
+fn save(h: &mut impl GoalHost, goal: u64) -> i32 {
+    let snapshot = read_goal(h.session(), goal, patient_in);
+    save_patient(h, snapshot)
+}
+fn load(h: &mut impl GoalHost, goal: u64) -> i32 {
+    let state = heal_of_for(h.session(), goal);
+    load_patient(h, goal, state)
+}
+fn destroy(h: &mut impl GoalHost, goal: u64) {
+    let state = heal_of_for(h.session(), goal);
+    destroy_patient(h, goal, state)
+}

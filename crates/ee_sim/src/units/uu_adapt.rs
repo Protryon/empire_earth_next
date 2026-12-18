@@ -223,9 +223,14 @@ pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, f
             }
             LineOrigin::Tile(tile) => tile,
         };
-        let (mut wall, mut x, mut y) = (0, 0, 0);
-        line_blocked(&mut game::Placement(reader.0), start, to, &mut wall, (&mut x, &mut y))
+        blocked_in(reader.0, start, to)
     })
+}
+
+#[cfg(not(test))]
+pub(super) fn blocked_in(world: &crate::World, start: [i32; 2], to: [i32; 2]) -> bool {
+    let (mut wall, mut x, mut y) = (0, 0, 0);
+    line_blocked(&mut game::Placement(world), start, to, &mut wall, (&mut x, &mut y))
 }
 
 /// Safe `EECanPlace` entry point for Rust callers.
