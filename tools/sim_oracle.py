@@ -7,6 +7,7 @@
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
+  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N] [--require-tape]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -15,6 +16,7 @@ leave every seed identical; a deliberate change is a rebaseline in its own commi
 checkout's build/rust_oracle (e.g. the main checkout's reference run `ref`).
 
 --input-tape records the continued game's ordered batches and save markers in inputs-SEED.eeib.
+native --require-tape checks that each save resumes from its recorded input marker, even on packet-free ticks.
 --checksums also writes EE-SIM's per-communications-tick checksum lines (--checksum-trace, ct-SEED.txt: the tick, the
 physics random seed, the out-of-synch checksum, units, AI; docs/RUST_PLAN.md R5a.1). Reading them changes nothing, so
 the EE-AI trace of such a run equals one without. `ticks` compares two runs' checksum lines and names the first
@@ -345,6 +347,12 @@ def selftest():
         checks.append(("expect", bad == 1 and "x seed 1 3 s: 5 -> 4 WORSE" in text and "10 -> 12 (better" in text))
         out = io.StringIO()
         checks.append(("expect end", expect_check(exp, {"x": {(1, 1): "40"}}, out) == 1))
+        saves = [a / "save-2-1000.ees", b / "save-2-1000.ees", a / "save-2-1900.ees"]
+        (a / "inputs-2.eeib").touch()
+        checks.append(("optional tapes", not missing_native_tapes(saves, False)))
+        checks.append(("missing required tape", missing_native_tapes(saves, True) == [b / "inputs-2.eeib"]))
+        (b / "inputs-2.eeib").touch()
+        checks.append(("shared per-seed tapes", not missing_native_tapes(saves, True)))
     for what, ok in checks:
         print(f"selftest {what}: {'ok' if ok else 'FAILED'}")
     return 0 if all(ok for _, ok in checks) else 1
@@ -444,6 +452,14 @@ def expect_check(path, outcomes, out=sys.stdout):
     return bad
 
 
+def missing_native_tapes(saves, required):
+    """A continued run shares one tape across both save times. Rust verifies its markers against the saved PTs."""
+    if not required:
+        return []
+    tapes = dict.fromkeys(save.with_name("inputs-2.eeib") for save in saves)
+    return [path for path in tapes if not path.is_file()]
+
+
 def native(a):
     """Exercise native reconstruction on the eight retained seed-2 archives."""
     build = a.root.resolve() / "build"
@@ -455,14 +471,21 @@ def native(a):
     for path in [data / "ai" / "ais.json", *saves, *(save.with_name("ct-2.txt") for save in saves)]:
         if not path.is_file():
             sys.exit(f"native: missing {path}")
+    missing = missing_native_tapes(saves, a.require_tape)
+    if missing:
+        sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
                EE_SIM_NATIVE_BATCHES=str(a.batches))
+    if a.require_tape:
+        env["EE_SIM_NATIVE_REQUIRE_TAPE"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_REQUIRE_TAPE", None)
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "build" / "rust"))
     cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain", "--", "--nocapture"]
     # A renamed, filtered or skipped fixture must never produce a green archive check.
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         seen = []
-        marker = b"Checking native mesh and route from "
+        marker = b"Verified native input tape for " if a.require_tape else b"Checking native mesh and route from "
         for line in run.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
@@ -497,7 +520,8 @@ def main():
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
-    n.add_argument("--batches", type=int, default=2, help="consecutive packet-free communications ticks per save")
+    n.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
+    n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
     s.add_argument("name")

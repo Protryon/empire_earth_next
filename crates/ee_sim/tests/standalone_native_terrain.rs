@@ -5,6 +5,7 @@
 //! tile and combat-region lists against newly allocated units.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
+//! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
 #[path = "support/native_ai.rs"]
 mod native_ai;
 #[path = "support/native_geometry.rs"]
@@ -622,9 +623,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let mut session = prepared.into_session(Default::default()).unwrap();
         let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok().map(|s| s.parse::<usize>().unwrap());
         let bytes = native_reference::tape(path);
-        let mut tape = bytes.as_deref().map(|data| {
-            ee_sim::units::tick_driver::offline::InputTape::at_save(data, clock.saved_physics().mNumTicksDone).unwrap()
-        });
+        let require_tape = std::env::var_os("EE_SIM_NATIVE_REQUIRE_TAPE").is_some();
+        let pt = clock.saved_physics().mNumTicksDone;
+        let mut tape = native_reference::open_tape(bytes.as_deref(), pt, require_tape)
+            .unwrap_or_else(|error| panic!("{} at PT {pt}: {error}", path.display()));
         let trace = native_reference::continued(
             path,
             &clock.saved_physics(),
@@ -633,7 +635,11 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             tape.is_some(),
         )
         .unwrap();
-        assert!(trace.is_some() || required.is_none(), "missing continuation for {}", path.display());
+        assert!(
+            trace.is_some() || (required.is_none() && !require_tape),
+            "missing continuation for {}",
+            path.display()
+        );
         let mut replies = ee_sim::ai::llm::ReplyReplay::default();
         for expected in trace.into_iter().flatten() {
             assert_eq!(
@@ -689,6 +695,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 expected.ct,
                 path.display()
             );
+        }
+        if require_tape {
+            eprintln!("Verified native input tape for {}", path.display());
         }
     }
     let types = terrain_types(&chunks.world, side);
