@@ -4,12 +4,13 @@
 //! The game resolves the owning upgrade again after host callbacks. No
 //! world borrow crosses a database lock, loader wait, or call into another host.
 
-use crate::world::game_hooks::{GameWorld, SharedWorld};
+use crate::world::environment::Environment;
+use crate::world::game_hooks::GameWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[cfg(not(test))]
-impl SharedWorld {
+impl crate::tech::area_records::AreaRecords {
     pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
         load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
     }
@@ -640,7 +641,7 @@ enum MediaSource {
 pub(super) struct MediaSession {
     upgrade: crate::ids::StatsHandle,
     player: u64,
-    assets: Arc<SharedWorld>,
+    assets: Arc<Environment>,
     locks: Arc<UpgradeLocks>,
 }
 
@@ -655,7 +656,7 @@ impl PartialEq for MediaSession {
 
 impl MediaSession {
     fn new(world: &crate::World, player: u64, upgrade: crate::ids::StatsHandle) -> Self {
-        Self { upgrade, player, assets: world.shared.clone(), locks: world.upgrade_locks.clone() }
+        Self { upgrade, player, assets: world.shared.environment.clone(), locks: world.upgrade_locks.clone() }
     }
 
     /// Class count is frozen at the start. Slot contents are read after
@@ -832,7 +833,7 @@ impl UpgradeRequest {
 /// loader section or dispatching assets. The signal belongs to one load.
 struct MediaJob {
     cursor: MediaCursor,
-    assets: Arc<SharedWorld>,
+    assets: Arc<Environment>,
     locks: Arc<UpgradeLocks>,
     domain: Option<LoadKind>,
     signal: Option<Arc<Completion>>,
@@ -946,7 +947,7 @@ pub mod game {
     use super::*;
 
     impl Media {
-        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, load: bool) {
+        fn apply(self, owner: &dyn GameWorld, assets: &crate::tech::area_records::AreaRecords, load: bool) {
             match self {
                 Self::Model(object) => assets.object_media(owner, object as usize, load),
                 Self::Sound(object) => assets.sounds.load_media(owner, object as usize, load),
@@ -975,10 +976,10 @@ pub mod game {
                 }
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
-                Work::Member { asset, load } => asset.apply(owner, assets, load),
+                Work::Member { asset, load } => asset.apply(owner, &assets.areas, load),
                 Work::Template { template, load } => assets.areas.template_media(owner, template, load),
                 Work::Class { assets: class, load } => {
-                    if let Some(buttons) = class.apply(owner, assets, cursor.player, load) {
+                    if let Some(buttons) = class.apply(owner, &assets.areas, cursor.player, load) {
                         cursor.stage = Stage::Research { buttons, load };
                     }
                 }
@@ -1042,7 +1043,7 @@ mod tests {
         let (job, buttons) = request.prepare(&mut world);
         assert!(buttons.is_none());
         let mut job = job.unwrap();
-        assert!(Arc::ptr_eq(&job.assets, &world.shared));
+        assert!(Arc::ptr_eq(&job.assets, &world.shared.environment));
         assert!(job.take_signal().is_none());
         job.enter();
         assert!(matches!(job.cursor.advance(&mut world), Work::Done));
@@ -1084,7 +1085,7 @@ mod tests {
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
         let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
-        assert!(Arc::ptr_eq(&session.assets, &w.shared));
+        assert!(Arc::ptr_eq(&session.assets, &w.shared.environment));
         assert!(Arc::ptr_eq(&session.locks, &w.upgrade_locks));
         let Work::Removed(Some(owner)) = cursor.advance(&mut w) else { panic!("expected original upgrade") };
         assert_eq!(owner.fields.mMediaCount, 2);
@@ -1094,6 +1095,10 @@ mod tests {
         assert!(matches!(cursor.advance(&mut w), Work::Removed(None)));
         assert!(MediaSession::next_release(&mut w, player, &mut (0..1)).is_none());
         assert!(!w.is_live_upgrade(new));
+        let shared = Arc::downgrade(&w.shared);
+        drop(w);
+        assert!(shared.upgrade().is_none());
+        drop(session);
     }
 
     #[test]

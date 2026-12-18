@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
+fn media_snapshot_pins_only_catalogs_and_rechecks_slots_for_unload() {
     use crate::ids::ClassId;
     use crate::world::UnitClass;
     let mut w = crate::World::new();
@@ -10,14 +10,18 @@ fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
     class.links.mModel = GraphicObjectHandle::from_raw(91);
     let slot = ClassId::new(4);
     let handle = w.unit_classes_mut().insert(slot, class);
-    let ClassMediaWork { shared: owner, links, data, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
+    let shared = std::sync::Arc::downgrade(&w.shared);
+    let ClassMediaWork { catalog: owner, links, data, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
     assert!(std::sync::Arc::ptr_eq(&data, w.data()));
-    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
-    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared));
+    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared.areas));
+    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared.areas));
     w.unit_classes_mut().insert(slot, UnitClass::new());
     assert_eq!(links.mModel.raw(), 91);
     assert!(ClassSource::Slot(4).snapshot(&w).unwrap().links.mModel.is_null());
     assert!(ClassSource::Slot(usize::MAX).snapshot(&w).is_none());
+    drop(w);
+    assert!(shared.upgrade().is_none());
+    drop((owner, data));
 }
 
 #[test]
