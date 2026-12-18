@@ -42,7 +42,8 @@ pub struct OwnedPlacement {
     pub unit_type: i32,
     pub tile: Tile,
     pub hit_points: i32,
-    pub complex: bool,
+    pub complex: u64,
+    pub foundation: Option<Tile>,
     pub land_building: bool,
     pub wall: bool,
 }
@@ -297,37 +298,11 @@ pub trait PlaceHost {
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
     fn claim_range_on(&mut self) -> bool;
     fn claim_range(&mut self) -> i32;
-    /// the units from `mFirstUnit` (their list's order)
-    fn own_units(&mut self) -> Vec<u64>;
-
-    /// Ordered snapshot for searches that do not issue commands or run
-    /// callbacks between units.
-    fn owned_placements(&mut self) -> Vec<OwnedPlacement> {
-        self.own_units()
-            .into_iter()
-            .map(|handle| {
-                let u = self.unit(handle);
-                OwnedPlacement {
-                    unit_type: u.unit_type,
-                    tile: u.tile,
-                    hit_points: u.hit_points,
-                    complex: u.complex != 0,
-                    land_building: u.land_building != 0,
-                    wall: u.wall != 0,
-                }
-            })
-            .collect()
-    }
+    /// Player-list order for scans that never run callbacks between units.
+    fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>);
-    /// `gWorld.mPlayers[0]`'s units from its `mFirstUnit` (None: no player 0)
-    fn nature_units(&mut self) -> Option<Vec<u64>>;
-    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
-        let size = self.building(class).size?;
-        let nature = self.nature_units()?;
-        let docks = existing_docks(class, self.owned_placements());
-        Some(DockInputs { nature, docks, size })
-    }
+    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs>;
     fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
     }
@@ -359,8 +334,8 @@ pub trait PlaceHost {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
-    /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
-    fn tile_free(&mut self, t: Tile) -> Option<bool>;
+    /// Resolve all members and candidate tiles under the same map borrow.
+    fn center_tile(&mut self, center: u64) -> Option<Tile>;
 
     // ---- the continent manager
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;

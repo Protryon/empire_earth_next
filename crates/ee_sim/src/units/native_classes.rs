@@ -24,6 +24,68 @@ fn rows(bytes: &[u8], size: usize) -> Result<std::slice::ChunksExact<'_, u8>, &'
 }
 
 impl World {
+    /// Read combat timing from the graphic effect records, without loading
+    /// textures or sounds. Resolve installed graphics and keep empty slots.
+    pub fn install_native_calamity_templates(&mut self, classes: &[u8], effects: &[u8]) -> Result<(), &'static str> {
+        use crate::{tech::calamity_class as cc, world::graphic_effects::EffectRow};
+        use ee_data::tables::{graphic_effect_fields, DbGraphicEffect};
+        let db = &self.shared.environment.calamities;
+        let table = &self.shared.graphic_effects;
+        if db.loaded() || table.count() != 0 {
+            return Err("occupied native calamity tables");
+        }
+        let classes = rows(classes, std::mem::size_of::<cc::EeCalamityData>())?;
+        let effects = rows(effects, DbGraphicEffect::SIZE)?;
+        let graphics = effects
+            .map(|record| {
+                graphic_effect_fields(&DbGraphicEffect::from_bytes(record)).map(|(fields, links)| EffectRow {
+                    fields,
+                    linked: links.linked,
+                    object: self.data().media_handle(links.media as usize),
+                })
+            })
+            .collect();
+        table.replace(graphics);
+        let classes = classes
+            .enumerate()
+            .map(|(index, row)| {
+                let data = cc::EeCalamityData::from_db_bytes(row.try_into().expect("fixed calamity record size"));
+                if data.mID < 0 || cc::target_kind(data.mClassEnum) == cc::EE_CALAMITY_TARGET_NONE {
+                    return None;
+                }
+                let mut fields = cc::EeCalamityClassFields::default();
+                cc::initialize_base(&mut fields, &data);
+                let mut media = cc::EeCalamityClassMedia::default();
+                let mut effects = [0; 4];
+                let ids =
+                    [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
+                for (slot, id) in ids.into_iter().enumerate() {
+                    if !cc::get_mode(data.mClassEnum, slot).accepts(id) {
+                        continue;
+                    }
+                    let Some(effect) = table.fields(id as u32) else {
+                        continue;
+                    };
+                    media.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << slot;
+                    media.duration[slot] = effect.mDuration;
+                    media.size[slot] = effect.mSize;
+                    media.time1[slot] = effect.mTime1;
+                    effects[slot] = table.get(id as u32) as u64;
+                }
+                cc::fill(&mut fields, &data, &media);
+                // Headless classes use nonzero database keys, never native addresses.
+                let mut class = cc::ClassSnapshot::read(index as u64 + 1, &fields);
+                class.effects = effects;
+                if class.functor.is_some() {
+                    class.functor_handle = class.handle;
+                }
+                Some(class)
+            })
+            .collect();
+        db.replace_classes(classes);
+        Ok(())
+    }
+
     /// Preserve database slot numbers, including disabled records. Native
     /// gameplay has no media handles to attach to these templates.
     pub fn install_native_area_templates(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
@@ -42,23 +104,6 @@ impl World {
     }
 }
 
-#[test]
-fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
-    use crate::tech::area_effect::EeAreaEffectData;
-    let mut world = World::new();
-    let mut row = [0; std::mem::size_of::<EeAreaEffectData>()];
-    let mut bytes = 2u32.to_le_bytes().to_vec();
-    bytes.extend(row);
-    let id = std::mem::offset_of!(EeAreaEffectData, mID);
-    row[id..id + 4].copy_from_slice(&7i32.to_le_bytes());
-    bytes.extend(row);
-    assert!(world.install_native_area_templates(&bytes[..bytes.len() - 1]).is_err());
-    world.install_native_area_templates(&bytes).unwrap();
-    assert!(world.area_template(0).is_none());
-    assert_eq!(world.area_template(1).unwrap().fields.mID, 7);
-    assert!(world.install_native_area_templates(&bytes).is_err());
-}
-
 impl NativeCatalog {
     /// Install definitions only. Players, map, effects, unit references and
     /// running state are separate stages. Presentation resources are optional.
@@ -70,17 +115,35 @@ impl NativeCatalog {
         unit_sets: &[u8],
         scripts: &UnitScripts,
     ) -> Result<World, &'static str> {
-        let scale = data
+        let mut world = World::new();
+        world.install_data(data);
+        self.build_world_from_templates(world, technology, families, unit_sets, scripts)
+    }
+
+    /// Link class models and effects against templates installed in the
+    /// candidate world. Keep their owning tables through all subsequent stages.
+    pub fn build_world_from_templates(
+        &self,
+        mut world: World,
+        technology: &NativeTechnologies,
+        families: &[u8],
+        unit_sets: &[u8],
+        scripts: &UnitScripts,
+    ) -> Result<World, &'static str> {
+        if !world.unit_classes().is_empty() {
+            return Err("occupied native class table");
+        }
+        let scale = world
+            .data()
             .world_entry(EEWorldConstant::kWorldDifficultyDamageScale as u32)
             .ok_or("missing difficulty damage scales")?;
         let damage: Vec<_> =
             rows(families, DbDamageTable::SIZE)?.map(|row| DbDamageTable::from_bytes(row).mDamage).collect();
         let sets: Vec<_> = rows(unit_sets, std::mem::size_of::<DbUnitSet>())?.map(DbUnitSet::from_le_bytes).collect();
         crate::app::unit_sets::check_native_sets(&sets)?;
-        let mut world = World::new();
-        world.install_data(data);
+        let damage = DamageTables::build(&damage, 0.01, scale.mFloatValue, scale.mFloatValue2);
         technology.install(&mut world)?;
-        DamageTables::build(&damage, 0.01, scale.mFloatValue, scale.mFloatValue2).apply_in(&mut world);
+        damage.apply_in(&mut world);
         ReplaceSets(&sets).apply_in(&mut world);
         let mut load = self.rows.begin();
         while let Some(pending) = load.apply_in(&mut world) {
@@ -90,4 +153,40 @@ impl NativeCatalog {
         self.rows.validate_installed(&world)?;
         Ok(world)
     }
+}
+
+#[test]
+fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
+    use crate::tech::{
+        calamity_class::{ClassKey, EeCalamityData},
+        calamity_update::kind,
+    };
+    use ee_data::tables::DbGraphicEffect;
+    let mut world = World::new();
+    let mut row = [0; std::mem::size_of::<EeCalamityData>()];
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    bytes.extend(row);
+    for (at, value) in [
+        (std::mem::offset_of!(EeCalamityData, mClassEnum), kind::AREA_EFFECT),
+        (std::mem::offset_of!(EeCalamityData, mID), 1),
+        (std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 1),
+    ] {
+        row[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend(row);
+    let mut effect = DbGraphicEffect::zeroed();
+    let mut graphics = 2u32.to_le_bytes().to_vec();
+    graphics.extend(effect.to_bytes());
+    effect.mID = 1;
+    effect.mDuration = 728;
+    graphics.extend(effect.to_bytes());
+    assert!(world.install_native_calamity_templates(&bytes, &graphics[1..]).is_err());
+    world.install_native_calamity_templates(&bytes, &graphics).unwrap();
+    let db = &world.shared.environment.calamities;
+    assert!(db.class(ClassKey::Index(0)).is_none());
+    let class = db.class(ClassKey::Index(1)).unwrap();
+    assert_eq!(class.area_delay, 728);
+    assert!(class.functor.is_some());
+    assert_ne!(class.effects[0], 0);
+    assert_eq!(class.sounds, [0; 2]);
 }

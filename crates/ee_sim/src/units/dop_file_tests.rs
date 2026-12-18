@@ -142,7 +142,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let (assets, Some(model)) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
         panic!("missing complex image")
     };
-    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared));
+    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared.areas));
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
@@ -157,10 +157,17 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let mut header = Box::new(FakeWorld::default());
     header.rts.mMap = std::ptr::from_mut(map.as_mut()).cast();
     w.install_map(map);
+    // A standalone unit can expose the same tile without an RTS header.
+    // Its simple image must sample the installed mesh at the centre.
+    w.set_standalone_rate(2, 1.);
+    let offline = w.register_doppelganger(Default::default());
+    let (_, model) = (ObserveUnit { unit, complex: 0 }).apply(&mut w, offline.to_raw());
+    assert!(model.unwrap().is_null());
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let (_, model) = (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw());
     assert!(model.unwrap().is_null());
     let view = &w.doppelganger(image).unwrap().complex;
+    assert_eq!(view, &w.doppelganger(offline).unwrap().complex);
     assert_eq!((view.mTileX, view.mTileY, view.mScale), (15, 16, 1.25));
     let m = &view.mTransformation.m;
     assert_eq!([m[0][3], m[1][3], m[2][3]], [15.5, 16.5, 2.]);

@@ -24,17 +24,43 @@ pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
     bytes.starts_with(V1) || bytes.starts_with(V2) || bytes.starts_with(V3)
 }
 
+/// Capture the turn-owned graphs once. Their unit references count against
+/// the roster before saving and are acquired by the turn after restoring it.
+pub(super) struct TurnEffects {
+    areas: AreaCheckpoint,
+    casts: CalamityCheckpoint,
+}
+
+impl TurnEffects {
+    pub(super) fn capture(world: &crate::World) -> Result<Self, &'static str> {
+        Ok(Self {
+            areas: AreaCheckpoint::capture(world).map_err(|_| "unsettled area store")?,
+            casts: CalamityCheckpoint::capture(world).map_err(|_| "unsettled cast store")?,
+        })
+    }
+
+    /// A self-cast owns two references. Each helper member owns another,
+    /// even when it is also the caster or target.
+    pub(super) fn holders(&self) -> impl Iterator<Item = crate::ids::SavedUnitId> + '_ {
+        self.areas
+            .held_sources()
+            .chain(self.casts.orders.iter().flat_map(|order| order.target.into_iter().chain(order.caster)))
+            .chain(self.casts.helpers.iter().flat_map(|helper| helper.units.iter().copied()))
+    }
+}
+
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
     /// External graph requests require the keyed weather API and are rejected here.
     pub fn checkpoint_turn(&self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
-        store.inspect(|world| self.checkpoint_turn_in(world, None))
+        store.inspect(|world| self.checkpoint_turn_in(world, None, &TurnEffects::capture(world)?))
     }
 
     pub(super) fn checkpoint_turn_in(
         &self,
         world: &crate::World,
         units: Option<&super::UnitArchive>,
+        effects: &TurnEffects,
     ) -> Result<Vec<u8>, &'static str> {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
@@ -60,9 +86,9 @@ impl Server {
         put_bytes(&mut out, &world.checkpoint_clock()?)?;
         let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
         put_bytes(&mut out, &shots)?;
-        let casts = CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
+        let casts = effects.casts.encode().map_err(|_| "unsettled cast store")?;
         put_bytes(&mut out, &casts)?;
-        let areas = AreaCheckpoint::capture(world).and_then(|a| a.encode()).map_err(|_| "unsettled area store")?;
+        let areas = effects.areas.encode().map_err(|_| "unsettled area store")?;
         put_bytes(&mut out, &areas)?;
         if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
             let routes = if world.path_manager.is_some() {

@@ -181,9 +181,6 @@ impl PathHost for Fake {
     fn uses_fixture_units(&self) -> bool {
         true
     }
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
-    }
 }
 fn unit(id: u64) -> u64 {
     UNIT + id
@@ -296,7 +293,7 @@ fn graph_requests() {
             modifier: None,
             unlimited: false,
         };
-        let plan = host.session().update(|world| m.prepare_call(world, call));
+        let plan = host.session().update(|world| m.prepare_call(world, call)).unwrap();
         m.run_plan(host, plan).request()
     };
     let r = request(&mut m, &mut host, (9, 9));
@@ -439,6 +436,25 @@ fn pending_last_first() {
     assert!(m.pending.is_empty());
     let units = host.pending;
     assert_eq!(units, [unit(5), unit(4)]);
+}
+
+#[test]
+fn native_pending_walkers_skip_saved_searches_before_retrying_in_reverse() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let installed = world.path_manager.as_mut().unwrap();
+    installed.stage_walkers((4..=7).map(|unit| Pending { unit, x: unit as i32, y: 1 })).unwrap();
+    assert_eq!(LoadedPaths::Searches(vec![SavedSearch { unit: 5, ..Default::default() }]).install(&mut world), 0);
+    assert_eq!(LoadedPaths::Graphs(vec![SavedGraph { unit: 6, ..Default::default() }]).install(&mut world), 0);
+
+    let installed = world.path_manager.as_mut().unwrap();
+    assert!(installed.has_pending_walkers().unwrap());
+    let manager = installed.queues_mut().unwrap();
+    let mut host = Fake::new(3, 1);
+    manager.reset(&mut host);
+    manager.request_pending_paths(&mut host);
+    assert_eq!(host.pending, [unit(7), unit(4)]);
+    assert!(!installed.has_pending_walkers().unwrap());
 }
 
 /// The region updates: scheduled now or after the delay, rebuilt when due.
@@ -885,6 +901,40 @@ impl std::io::Write for TileWriter {
 }
 
 #[test]
+fn bounded_queries_select_the_map_once_and_run_outside_the_opening_edit() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let map = owner.update(movement_map);
+    let tiles = [(1, 3), (6, 3)];
+    let (input, result) = crate::astar::pm_capture::bounded(
+        owner,
+        4,
+        0,
+        tiles,
+        |world| (map, world.map().unwrap().as_handle()),
+        |_, _| panic!("no capture installed"),
+        |_, _, capture| {
+            assert!(capture.is_none());
+            assert!(cell.0.try_lock().is_ok());
+        },
+    );
+    assert_eq!((input, result), (map, Some(())));
+
+    // Still return the caller's data when the manager is missing. An
+    // unowned map must never be resolved on this path.
+    let result = crate::astar::pm_capture::bounded(
+        &TestOwner::default(),
+        4,
+        0,
+        tiles,
+        |_| (map, 29),
+        |_, _| unreachable!(),
+        |_, _, _| unreachable!(),
+    );
+    assert_eq!(result, (29, None::<()>));
+}
+
+#[test]
 fn bounded_readers_skip_a_replacement_after_asrn() {
     use crate::astar::{path_search::tile_info_in, pm_bounded};
     for with_margin in [true, false] {
@@ -894,12 +944,23 @@ fn bounded_readers_skip_a_replacement_after_asrn() {
         let recording = owner.inspect(|world| world.shared.recording.clone());
         recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace: true }, &[]).unwrap();
         let mut host = test_services(owner);
+        let search = crate::astar::pm_entry::WindowSearch {
+            unit: 0,
+            from: (1, 3),
+            to: (6, 3),
+            window: Default::default(),
+            kind: 1,
+            revs: 6,
+            modifier: None,
+            visited: false,
+        };
+        let route = owner.inspect(|world| pm_bounded::BoundedRoute::read(world, map, [search.from, search.to]));
         if with_margin {
-            let result = pm_bounded::find_bounded_path(&mut host, 0, map, 1, (1, 3), (6, 3), 6);
+            let result = pm_bounded::find_bounded_path(&mut host, 0, route, 1, 6);
             assert_eq!(result, (false, Vec::new()));
         } else {
-            let mut path = Vec::new();
-            pm_bounded::find_path(&mut host, 0, map, (1, 3), (6, 3), [0; 4], &mut path, 1, 6, None, None);
+            let (path, seen) = pm_bounded::find_path(&mut host, route, search);
+            assert!(seen.is_empty());
             assert!(path.is_empty());
         }
         assert_eq!(owner.inspect(|world| tile_info_in(world, 1, false).machine_type), 77);
@@ -1005,19 +1066,20 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
     }
 }
 
+struct CountQueueEdits(Arc<TestOwner>, std::sync::atomic::AtomicUsize);
+impl GameWorld for CountQueueEdits {
+    fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0.write(caller, edit);
+    }
+}
+
 #[test]
 fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Probe(Arc<TestOwner>, AtomicUsize);
-    impl GameWorld for Probe {
-        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
-            self.1.fetch_add(1, Ordering::Relaxed);
-            self.0.write(caller, edit);
-        }
-    }
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let probe = Probe(cell.clone(), AtomicUsize::new(0));
+    let probe = CountQueueEdits(cell.clone(), AtomicUsize::new(0));
     let machine = owner.update(crate::astar::graph_search::tests::group_search);
     let request = request::from_record(owner, &RequestRecord::default());
     with_manager(&probe, |manager, host| {
@@ -1036,6 +1098,74 @@ fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
         assert_eq!(request::references(owner, request), Some(2));
     })
     .unwrap();
+}
+
+#[test]
+fn quiet_group_settlement_returns_the_queues_and_request_in_one_edit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for complete in [false, true] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let probe = CountQueueEdits(cell.clone(), AtomicUsize::new(0));
+        let machine = owner.update(crate::astar::graph_search::tests::group_search);
+        let request = request::from_record(owner, &RequestRecord::default());
+        let target = with_manager(owner, |m, host| {
+            let n = m.new_node(host, request, 0);
+            m.node_mut(n).graph_machine = machine;
+            m.node_mut(n).passes = 4;
+            m.auto_paths.push_back(n);
+            n
+        })
+        .unwrap();
+        if complete {
+            call(&probe, PathCall::CompleteAutoPath { request });
+        } else {
+            request::cancel_and_release(&probe, request);
+        }
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+        owner.inspect(|world| {
+            let m = world.path_manager.as_ref().unwrap().queues().unwrap();
+            assert!(m.auto_paths.is_empty());
+            assert_eq!(m.free, [target]);
+            assert_eq!(m.node(target).passes, 4);
+            assert_eq!(m.spare_graphs.back(), Some(&machine));
+        });
+        assert_eq!(request::references(owner, request), Some(if complete { 2 } else { 1 }));
+        let route = request::record(owner, request);
+        assert_eq!(route.r.done, complete);
+        assert_eq!(route.path.len(), if complete { 5 } else { 0 });
+    }
+}
+
+#[test]
+fn group_replay_only_advances_the_saved_route_with_or_without_capture() {
+    use crate::world::game_hooks::WorldStore;
+    for capture in [false, true] {
+        let store = WorldStore::new(crate::World::new());
+        store.update(install);
+        let machines = store.update(crate::astar::graph_search::tests::graph_queue);
+        let request = request::from_record(&store, &RequestRecord::default());
+        let ids: [u32; 4] = with_manager(&store, |m, host| {
+            std::array::from_fn(|i| {
+                let n = m.new_node(host, if i == 1 { request } else { 0 }, 0);
+                m.node_mut(n).graph_machine = machines[i];
+                m.node_mut(n).passes = 1;
+                m.auto_paths.push_back(n);
+                n
+            })
+        })
+        .unwrap();
+        if capture {
+            store.shared().recording.attach(std::io::sink(), &[]).unwrap();
+        }
+        assert!(replay_graph(&store, request, Some(3)));
+        store.inspect(|world| {
+            let m = world.path_manager.as_ref().unwrap().queues().unwrap();
+            assert_eq!(m.auto_paths, [ids[0], ids[2], ids[3], ids[1]]);
+            assert_eq!(ids.map(|id| m.node(id).passes), [1, 3, 1, 1]);
+            assert_eq!(machines.map(|h| world.graph_searches.get(h).unwrap().goal().rev_limit), [15, 17, 15, 15]);
+        });
+    }
 }
 
 #[test]
@@ -1418,8 +1548,11 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
             }),
         );
     }
-    let mut file = vec![Item::U32(2)];
-    for (id, count) in [(3, 9), (7, 10)] {
+    // Two valid searches share the same saved ID. Only the first
+    // transfers a reference to the waiting group. The other retains
+    // just the node's reference until the pool is reset.
+    let mut file = vec![Item::U32(3)];
+    for (id, count) in [(3, 9), (7, 10), (7, 10)] {
         let mut search = SavedGraph {
             unit: -1,
             request: Some(RequestRecord { r: EePathRequestRecord { id, ..Default::default() }, ..Default::default() }),
@@ -1442,13 +1575,17 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     assert!(manager.loaded_graphs.is_empty());
     let stale = batch.searches[0].1;
     let live = batch.searches[1].1;
+    let unmatched = batch.searches[2].1;
     assert_eq!(request::references(owner.as_ref(), stale), Some(1));
     assert_eq!(request::references(owner.as_ref(), live), Some(1));
     manager.resolve_graphs(&mut host, batch);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
-    assert_eq!(manager.auto_paths.len(), 1);
+    let requests: Vec<_> = manager.auto_paths.iter().map(|&id| manager.node(id).request).collect();
+    assert_eq!(requests, [live, unmatched]);
+    assert_eq!(request::references(owner.as_ref(), unmatched), Some(1));
     manager.reset(&mut host);
+    assert_eq!(request::references(owner.as_ref(), unmatched), None);
     assert_eq!(request::references(owner.as_ref(), live), Some(1));
     request::dereference(owner.as_ref(), live);
 }
@@ -1577,6 +1714,105 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     run_fixups();
     assert_eq!(with_manager(owner, |m, _| m.pending.last().copied()), Some(Some(Pending { unit: 5, x: 7, y: 8 })));
     assert_eq!(with_manager(other, |m, _| m.pending.clone()), Some(vec![Pending { unit: 42, x: 8, y: 9 }]));
+}
+
+#[test]
+fn callback_preparation_never_transfers_stale_queues_or_loses_them_on_unwind() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let running = world.path_manager.as_mut().unwrap().reserve().unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        running.advance::<(), ()>(&mut world, |_, m| {
+            m.lcc = 31;
+            panic!("opening edit");
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(running.edit(&mut world, |_, m| m.lcc), Some(31));
+    let stale = running.advance(&mut world, |world, _| {
+        world.path_manager = None;
+        install(world);
+        ControlFlow::Continue::<(), _>(())
+    });
+    assert!(stale.is_none());
+    assert_eq!(world.path_manager.as_ref().unwrap().queues().unwrap().lcc, 0);
+}
+
+#[test]
+fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let owner = install_for_test();
+    let probe = CountQueueEdits(owner.clone(), AtomicUsize::new(0));
+    for command in [
+        PathCall::FreePaths,
+        PathCall::RequestPendingPaths,
+        PathCall::CompletePath { unit: 77 },
+        PathCall::CancelPaths { unit: 77, auto_paths: true },
+    ] {
+        assert_eq!(call(&probe, command), PathReply::Done);
+        assert_eq!(probe.1.swap(0, Ordering::Relaxed), 1);
+    }
+    assert!(!owner.0.lock().unwrap().reported_missing_path_unit);
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let recording = owner.0.lock().unwrap().shared.recording.clone();
+    let bytes = recorded_on("empty pending paths", recording, |_| {
+        assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+    });
+    let payload: Vec<_> = [10u32, 0, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"PMRQ"), &payload));
+}
+
+#[test]
+fn stale_pending_capture_keeps_the_original_queue_before_discarding_it() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let owner = install_for_test();
+    let store: &dyn GameWorld = owner.as_ref();
+    for unit in [7, 9] {
+        assert_eq!(call(store, PathCall::AddPending { unit, tile: (1, 2) }), PathReply::Done);
+    }
+    let recording = store.inspect(|w| w.shared.recording.clone());
+    let bytes = recorded_on("stale pending paths", recording, |_| {
+        assert_eq!(call(store, PathCall::RequestPendingPaths), PathReply::Done);
+    });
+    let payload: Vec<_> =
+        [10u32, 2, 7, 1, 2, 9, 1, 2, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"PMRQ"), &payload));
+    store.inspect(|world| {
+        assert!(world.path_manager.as_ref().unwrap().queues().unwrap().pending.is_empty());
+        assert!(!world.reported_missing_path_unit);
+    });
+}
+
+#[test]
+fn unit_admission_charges_the_walker_only_after_pending_outputs() {
+    let mut world = crate::World::new();
+    let mut manager = PathManager::default();
+    let mut walker = Box::new(crate::world::Unit::new(true));
+    walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.rts.mUnitID = 7;
+    let (id, unit) = world.units_mut().insert(walker, false);
+    let request = |from| PathCall::RequestUnitPath {
+        unit,
+        from,
+        to: (3, 4),
+        unlimited: false,
+        revs: -1,
+        graph: false,
+        modifier: None,
+        arg8: false,
+    };
+    assert!(manager.prepare_call(&mut world, request((-10000, 1))).is_none());
+    world.request_replant(7);
+    assert!(matches!(manager.prepare_call(&mut world, request((1, 2))), Some(CallPlan::Callbacks(_))));
+    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 0);
+    assert!(world.take_outputs().is_some());
+    let Some(CallPlan::Unit { input, pending_remaining: None, .. }) = manager.prepare_call(&mut world, request((1, 2)))
+    else {
+        panic!("expected a prepared walker")
+    };
+    assert_eq!((input.unit, input.from, input.raw_to), (unit, (1, 2), (3, 4)));
+    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
 }
 
 #[test]
@@ -2181,19 +2417,163 @@ fn synchronous_replies_leave_the_installed_queues_in_place() {
 }
 
 #[test]
-fn captured_queue_queries_finish_with_their_opening_world_borrow() {
+fn initial_idle_cancellation_keeps_the_capture_and_reserves_the_warning_for_stale_handles() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (id, unit) = owner.update(|world| {
+        let mut new = Box::new(crate::world::Unit::new(true));
+        new.rts.mUnitID = crate::units::store::EE_UNIT_ID_UNLISTED;
+        world.units_mut().insert(new, false)
+    });
+    with_manager(owner, |m, host| {
+        let tile = m.new_node(host, 0, 0);
+        m.node_mut(tile).unit = 17;
+        m.paths.push_back(tile);
+        let graph = m.new_node(host, 0, 0);
+        m.auto_paths.push_back(graph);
+    })
+    .unwrap();
+    let cancel = PathCall::CancelPaths { unit, auto_paths: true };
+    let quiet = run_call(owner, |_| Some((cancel, ()))).unwrap();
+    assert_eq!(quiet.reply, PathReply::Done);
+    assert!(quiet.running.is_none());
+    let recording = owner.inspect(|w| w.shared.recording.clone());
+    let bytes = recorded_on("initial idle", recording, |_| {
+        assert_eq!(call(owner, cancel), PathReply::Done);
+    });
+    // PMRQ preserves the cancellation, both queues and zero removed entries.
+    let mut words = vec![7, u32::MAX, 1, 0x2d2d_2d2d, 2];
+    words.extend([0, 17, 0, 0, 0, u32::MAX, 0, 0, 0, 0, 0, 0]); // tile
+    words.extend([1, u32::MAX, 0, 0, 0, u32::MAX, 0, 0, 0, 0, 0, 0]); // graph
+    words.push(0);
+    let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+    assert_eq!(bytes, record_bytes(0x5152_4d50, &payload));
+    owner.update(|world| {
+        assert!(!world.reported_missing_path_unit);
+        world.units_mut().remove(id);
+    });
+    assert_eq!(call(owner, cancel), PathReply::Done);
+    assert!(owner.inspect(|world| world.reported_missing_path_unit));
+}
+
+#[test]
+fn wall_rebuild_scheduling_only_waits_for_observable_boundaries() {
+    let mut world = crate::World::new();
+    install(&mut world);
+    let update = PathCall::SetRegionUpdates { on: true, now: true };
+    let clock = |world: &crate::World| {
+        let manager = world.path_manager.as_ref().unwrap().queues().unwrap();
+        manager.updating_regions.then_some(manager.next_region_time)
+    };
+    assert_eq!(queue_wall_update(&mut world, true, true), Some(update));
+    world.request_replant(7);
+    assert_eq!(queue_wall_update(&mut world, true, false), Some(update));
+    assert!(world.take_outputs().is_some());
+    assert_eq!(clock(&world), None);
+    assert_eq!(queue_wall_update(&mut world, true, false), None);
+    assert_eq!(clock(&world), Some(1));
+    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+    assert_eq!(queue_wall_update(&mut world, false, false), Some(PathCall::SetRegionUpdates { on: true, now: false }));
+}
+
+#[test]
+fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer() {
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
-        owner: Arc<TestOwner>,
-        writes: AtomicUsize,
+        store: WorldStore,
+        edits: AtomicUsize,
     }
     impl GameWorld for Probe {
-        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
-            self.writes.fetch_add(1, Ordering::Relaxed);
-            self.owner.write(caller, edit);
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            self.edits.fetch_add(1, Ordering::Relaxed);
+            Access::Connected { store: &self.store, sink: self }
         }
     }
+    impl OutputSink for Probe {
+        fn deliver(&self, _: OutputBatch<'_>) {
+            self.store.update(|world| world.path_manager.as_mut().unwrap().queues_mut().unwrap().lcc = 17);
+        }
+    }
+    let probe = Probe { store: WorldStore::default(), edits: AtomicUsize::new(0) };
+    probe.store.update(install);
+    let query = || {
+        call_then(
+            &probe,
+            |world| (PathCall::PathGoal { unit: 0 }, world.path_manager.as_ref().unwrap().queues().unwrap().lcc),
+            |world, reply| {
+                let (PathReply::Goal(None), before) = reply.unwrap() else { panic!("unexpected path") };
+                (before, world.path_manager.as_ref().unwrap().queues().unwrap().lcc)
+            },
+        )
+    };
+    let original = probe.store.inspect(|world| world.path_manager.as_ref().unwrap().queues().unwrap().lcc);
+    assert_eq!(query(), (original, original));
+    assert_eq!(probe.edits.swap(0, Ordering::Relaxed), 1);
+    probe.store.update(|world| world.request_replant(7));
+    assert_eq!(query(), (original, 17));
+    assert_eq!(probe.edits.load(Ordering::Relaxed), 2);
+}
 
+struct QueueProbe {
+    owner: Arc<TestOwner>,
+    writes: std::sync::atomic::AtomicUsize,
+}
+impl GameWorld for QueueProbe {
+    fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.owner.write(caller, edit);
+    }
+}
+
+#[test]
+fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (key, handle) = owner.update(|world| {
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        let (key, handle) = world.units_mut().insert(row, false);
+        assert_eq!(world.units_mut().add_holder(key), Some(2));
+        world.unit_ids.register(7, handle as usize);
+        assert!(world.unit_ids.unregister(7, handle as usize));
+        (key, handle)
+    });
+    let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    with_manager(&probe, |m, host| {
+        let n = m.take_node();
+        m.node_mut(n).unit = 7;
+        probe.writes.store(0, Ordering::Relaxed);
+        // Even an absent graph must return the retained walker for resumption.
+        let (end, unit) = m.finish_graph(host, 0, GraphTarget { unit: 0, request: 0 }, 7);
+        assert!(matches!(end, MachineEnd::Release(Queue::Graph)));
+        assert_eq!(unit, handle);
+        assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+
+        // The retained registry slot can differ from the current unit ID.
+        // Pin the active graph so cancellation does not retire its machine.
+        let graph = m.take_node();
+        m.node_mut(graph).unit = 17;
+        m.auto_paths.push_back(graph);
+        m.active.push((m.pool, graph));
+        m.cancel_node_auto_path(host, n);
+        assert!(m.auto_paths.is_empty());
+        assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+        m.active.pop();
+        m.node_mut(graph).unit = EE_PATH_NO_UNIT;
+        m.release_unit(host, n);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+    })
+    .unwrap();
+    assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+}
+
+#[test]
+fn captured_queue_queries_finish_with_their_opening_world_borrow() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
     let unit = owner.update(|world| {
@@ -2211,7 +2591,7 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         m.auto_paths.push_back(graph);
     })
     .unwrap();
-    let probe = Probe { owner: cell, writes: AtomicUsize::new(0) };
+    let probe = QueueProbe { owner: cell, writes: AtomicUsize::new(0) };
     for (call_kind, reply) in [
         (PathCall::PathGoal { unit }, PathReply::Goal(Some((9, 4)))),
         (PathCall::IsPathDone { unit }, PathReply::Flag(false)),
@@ -2225,14 +2605,14 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     }
     assert!(!probe.owner.0.lock().unwrap().reported_missing_path_unit);
 
-    // The queued entry additionally resolves its saved walker.
+    // Unit 17 has no player bucket. Discard its stale entry in the opening edit.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
-    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 3);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
 
-    // Only opening/closing edits when command work or a replay inspection
-    // requires the manager but has no nested unit or machine actions.
+    // With no saved walker left, both PMRQ snapshots fit in the opening edit.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
-    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 2);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+    // The arbitrary fixture callback still detaches and restores the manager.
     assert_eq!(with_manager(&probe, |m, _| m.paths.len()), Some(1));
     assert_eq!(probe.writes.load(Ordering::Relaxed), 2);
 }
@@ -2385,7 +2765,6 @@ fn bounded_searches_use_the_manager_session_recording() {
 #[test]
 fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let services = test_services(owner);
     let tiles = [(-2, 4), (30, 35)];
     let (editor, expected) = owner.update(|world| {
         let mut alternate = Box::new(crate::world::Map::new(1.0));
@@ -2397,8 +2776,11 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
         world.install_map(current);
         (editor, expected)
     });
-    assert_eq!(services.endpoints(editor, tiles), Endpoints { map: editor, tiles: expected });
-    assert_ne!(services.endpoints(0, tiles).tiles, expected);
+    assert_eq!(
+        owner.inspect(|world| Endpoints::read(world, editor, tiles)),
+        Endpoints { map: editor, tiles: expected }
+    );
+    assert_ne!(owner.inspect(|world| Endpoints::read(world, 0, tiles)).tiles, expected);
 }
 
 #[test]
@@ -2406,7 +2788,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
 fn foreign_map_is_rejected_without_dereferencing_its_handle() {
     let mut other = crate::World::new();
     let foreign = other.install_map(Box::new(crate::world::Map::new(1.0)));
-    test_services(&TestOwner::default()).endpoints(foreign, [(0, 0); 2]);
+    Endpoints::read(&crate::World::new(), foreign, [(0, 0); 2]);
 }
 
 #[test]
@@ -2521,7 +2903,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let mut services = test_services(owner);
     let tiles = [(1, 2), (2, 3)];
-    assert_eq!(services.endpoints(0, tiles), Endpoints { map: 0, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, 0, tiles)), Endpoints { map: 0, tiles });
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = 4;
     map.rts.mU19561C = 4;
@@ -2532,8 +2914,8 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
         map.set_grid_slot(x as usize, y as usize, Some(idx));
     }
     let handle = owner.update(|world| world.install_map(map));
-    assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
-    assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, 0, tiles)), Endpoints { map: handle, tiles });
+    assert_eq!(owner.inspect(|world| Endpoints::read(world, handle, tiles)), Endpoints { map: handle, tiles });
     let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };
     let bound = services.begin_unit_path(PathWalker::Handle(0), origin).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
@@ -2576,14 +2958,15 @@ impl crate::astar::path_search::Bounded for Fake {
     ) {
         self.calls += 1;
     }
-    fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
+    fn bounded_window(&mut self, _: u64, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> (i32, i32) {
         use crate::astar::path_search::BoundedBudget;
         self.calls += 1;
-        match budget {
+        let limit = match budget {
             BoundedBudget::Short(revs) => revs,
             BoundedBudget::Find { requested, .. } if requested > 0 => requested.min(200) as i32,
             BoundedBudget::Find { .. } => 0,
-        }
+        };
+        (limit, 0)
     }
     fn run_bounded(&mut self, _: Option<EePathBounds>) -> bool {
         self.calls += 1;
@@ -2733,7 +3116,8 @@ impl crate::astar::pm_host::PathUnits for Fake {
             }
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
-        let (endpoints, attempt) = resumed.unwrap_or_else(|| (self.endpoints(0, [from, to]), GraphAttempt::Skipped));
+        let (endpoints, attempt) =
+            resumed.unwrap_or((Endpoints { map: 0x77, tiles: [from, to] }, GraphAttempt::Skipped));
         let search = if graph {
             UnitSearch::Graph { player: 1, count: 10 }
         } else {

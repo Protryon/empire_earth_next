@@ -178,7 +178,7 @@ impl EePhysicsObject {
             self.owner.update(std::panic::Location::caller(), ee_sim::World::retire_clock);
         } else {
             // A detached physics object must not clear another world's pending load.
-            self.shared.clock.retire();
+            self.shared.clock.retire_detached();
         }
         self.members.mSaveGameLock.set(None);
         #[cfg(not(test))]
@@ -1203,7 +1203,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             }
         });
         let shared = session(p);
-        crate::gamecpp::minimap::flush_redraw(&shared);
+        crate::gamecpp::minimap::flush_redraw(&shared.minimap, &shared.camera);
     }
     #[cfg(not(test))]
     let check = {
@@ -1330,7 +1330,16 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor));
-        let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
+        let inputs = ne_get(message, 0, 4) as u32;
+        let batch = advance.batch(divisor, inputs);
+        let mut capture = crate::sim_driver::input_tape::current().map(|tape| {
+            tape.begin(
+                get!(p, mNumTicksDone),
+                TickHeader { inputs, ticks, speed_divisor: divisor },
+                crate::gamecpp::records::with_physics(p, |o| o.rts.mTicksPerSecond.get()),
+                frame.world,
+            )
+        });
         crate::lle::nemsg::release(message);
         for position in batch {
             let input = crate::rts::physics::server_queue_front(p);
@@ -1350,6 +1359,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 hook(input, 0);
             }
             let kind = crate::lle::nemsg::message_type(input);
+            if let Some(capture) = &mut capture {
+                capture.push(input, destination, kind);
+            }
             let game_time = get!(p, mGameTime);
             for step in position.steps(kind) {
                 match step {
@@ -1377,6 +1389,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 hook(input, 1);
             }
             crate::lle::nemsg::release(input);
+        }
+        if let Some(capture) = capture {
+            capture.finish();
         }
     }
 }

@@ -22,7 +22,7 @@ pub struct LinkedImage {
 /// Keep the session alive through media delivery, never the arena borrow.
 pub struct ImageMedia {
     pub unit: u64,
-    pub(super) model: Option<(std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize)>,
+    pub(super) model: Option<(std::sync::Arc<crate::tech::area_records::AreaRecords>, usize)>,
 }
 
 impl ImageMedia {
@@ -32,7 +32,7 @@ impl ImageMedia {
         } else {
             super::rec::unit_in(world, unit)
                 .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .map(|stats| (world.shared.clone(), stats.model_handle() as usize))
+                .map(|stats| (world.shared.areas.clone(), stats.model_handle() as usize))
         };
         Self { unit, model }
     }

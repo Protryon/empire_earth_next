@@ -211,6 +211,7 @@ pub struct EventMedia {
     pub target: ClassMedia,
     pub upgrade: StatsHandle,
     pub old_model: u64,
+    pub model: Option<NonZeroUsize>,
 }
 
 /// Resolve the class, its latest applicable media effect, and the player's
@@ -236,7 +237,8 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
         let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
         let upgrade = StatsHandle::from_u64(upgrade)?;
         let old_model = world.upgrade(upgrade.raw_u64()).map_or(0, |u| u.model_handle());
-        Some(EventMedia { target: ClassMedia::read(world, player, class), upgrade, old_model })
+        let model = NonZeroUsize::new(world.data().media_handle(self.effect.mMediaIndex as u32 as usize));
+        Some(EventMedia { target: ClassMedia::read(world, player, class), upgrade, old_model, model })
     }
 }
 
@@ -330,6 +332,7 @@ impl ConversionWalk {
 pub trait EventRoster {
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
     fn event_context(&self, player: u64, index: i32) -> EventContext;
+    fn conversion_owner(&self, index: i32, attached: u64, published: Option<u64>) -> Option<u64>;
     fn button_asset(&self, index: u32) -> Option<NonZeroUsize>;
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn research_target(&self, player: u64, technology: i32) -> Option<TreeTarget<TechNodeId>>;
@@ -353,6 +356,9 @@ pub struct GroupClass {
 
 impl EventRoster for crate::World {
     fn button_asset(&self, index: u32) -> Option<NonZeroUsize> {
+        if self.native_restore {
+            return None;
+        }
         NonZeroUsize::new(self.data.button_handle(index as usize))
     }
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
@@ -371,11 +377,20 @@ impl EventRoster for crate::World {
         }
         class.into_iter().collect()
     }
+    fn conversion_owner(&self, index: i32, attached: u64, published: Option<u64>) -> Option<u64> {
+        // Even an empty slot in a retained publication is authoritative.
+        // Only a standalone match may use the tree's original attachment.
+        if published.is_some() || !self.standalone_match() {
+            return Some(published.unwrap_or_default());
+        }
+        let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
+        (self.player(slot)?.as_handle() == attached).then_some(attached)
+    }
     fn event_context(&self, player: u64, index: i32) -> EventContext {
         let view = crate::world::WorldView::from_world(self);
         let player =
             if player == 0 { view.and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle()) } else { player };
-        EventContext { player, loading: view.is_some_and(|w| w.loading_saved_game()) }
+        EventContext { player, loading: view.map_or(self.native_restore, |w| w.loading_saved_game()) }
     }
     fn tree_node(&self, player: u64, technology: i32) -> Option<TechNodeId> {
         PlayerTechnology(technology).read(self, player)
@@ -388,6 +403,8 @@ impl EventRoster for crate::World {
         Some(TreeTarget { tree: ActiveTree.read(self, player)?, technology })
     }
     fn media_target(&self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
+        // Model choices determine attack frames and animation durations during
+        // native continuation. Sound and button lookups have separate guards.
         MediaTarget { effect, id }.read(self, player)
     }
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
@@ -567,7 +584,7 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
-    fn player(&mut self, index: i32) -> u64;
+    fn published_player(&self, index: i32) -> Option<u64>;
     fn current_player(&mut self) -> u64;
     fn research(&mut self, target: TreeTarget<TechNodeId>) -> i32;
     fn make_area_effects(&mut self, complex: u64);
@@ -577,7 +594,6 @@ pub trait EventEffects {
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize);
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
-    fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn swap_graphic(&mut self, progress: AnimationProgress, old: u64, model: NonZeroUsize);
     fn obsolete(&mut self, target: TreeTarget<i32>);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
@@ -726,6 +742,7 @@ struct EventKey {
 }
 
 struct ConversionPlan {
+    player: u64,
     from: u32,
     in_set: bool,
     conversion: effects::EeTechConversion,
@@ -745,8 +762,16 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         actor.begin_slot(self.0, key, index)
     }
 
-    fn conversion(self, e: &EeScenarioEvEffect, p: u64, id: i32, unit: u64) -> ConversionPlan {
+    fn conversion(
+        self,
+        e: &EeScenarioEvEffect,
+        actor: &EventActor,
+        published: Option<u64>,
+        id: i32,
+    ) -> Option<ConversionPlan> {
         let records = self.0;
+        let p = records.conversion_owner(actor.player_index, actor.player, published)?;
+        let unit = actor.unit;
         let to = e.mNewUnitClass as u32;
 
         let source = if unit != 0 && p != 0 {
@@ -759,7 +784,7 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         let queued =
             (!conversion.single).then(|| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
 
-        ConversionPlan { from, in_set, conversion, queued }
+        Some(ConversionPlan { player: p, from, in_set, conversion, queued })
     }
 
     fn sight(self, upgrade: Option<StatsHandle>, base: f32, values: &EeTechEffectValues) {
@@ -870,6 +895,9 @@ impl ClassTarget {
 
 impl EventEdits for crate::World {
     fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+        if self.native_restore {
+            return None;
+        }
         NonZeroUsize::new(self.shared.sounds.handle(index as u32))
     }
     fn queue_sound(&mut self, sound: NonZeroUsize) {
@@ -1047,7 +1075,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor) -> i32 {
-        let EventActor { player_index, unit, .. } = *actor;
         let e = slot.step.effect.unwrap_or_default();
         let k = slot.step.key as i32;
         let p = slot.context.player;
@@ -1062,7 +1089,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 self.h.obsolete(target);
                 0
             }
-            EventAction::UnitModel(media) => self.unit_model(&e, p, media),
+            EventAction::UnitModel(media) => self.unit_model(p, media),
             EventAction::RefreshBackground => {
                 self.h.background();
                 if p == self.h.current_player() {
@@ -1073,7 +1100,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             EventAction::Research(target) => self.h.research(target),
             EventAction::Button { change, asset, step } => self.button(change, asset, step),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound),
-            EventAction::Convert => self.convert(k, &e, player_index, id, unit),
+            EventAction::Convert => self.convert(k, &e, id, actor),
         }
     }
 
@@ -1104,9 +1131,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitModel`.
-    fn unit_model(&mut self, e: &EeScenarioEvEffect, p: u64, media: EventMedia) -> i32 {
-        let EventMedia { target, upgrade, old_model: old } = media;
-        let Some(model) = self.h.model(e.mMediaIndex as u32) else { return 9 };
+    fn unit_model(&mut self, p: u64, media: EventMedia) -> i32 {
+        let EventMedia { target, upgrade, old_model: old, model: Some(model) } = media else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
             self.h.class_media(slot, MediaSlot::Model, model);
@@ -1137,14 +1163,18 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `ConvertEventUnits`.
-    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, id: i32, unit: u64) -> i32 {
-        let p = self.h.player(index);
+    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, id: i32, actor: &EventActor) -> i32 {
+        let EventActor { player_index: index, unit, .. } = *actor;
+        let published = self.h.published_player(index);
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
         // Source resolution and level copying form one edit. The queued
         // replacement may re-enter the event engine, so dispatch it afterwards.
-        let ConversionPlan { from, in_set, conversion, queued } =
-            self.h.edit_event(|edit| edit.conversion(e, p, id, unit));
+        let Some(ConversionPlan { player: p, from, in_set, conversion, queued }) =
+            self.h.edit_event(|edit| edit.conversion(e, actor, published, id))
+        else {
+            return 3;
+        };
         let units = if let Some((from_class, technology)) = queued {
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
@@ -1300,7 +1330,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                         }
                         UnitWork::Area => {
                             if !self.h.loading() {
-                                let player = if actor.player == 0 { self.h.player(index) } else { actor.player };
+                                let player = if actor.player == 0 {
+                                    self.h.published_player(index).unwrap_or_default()
+                                } else {
+                                    actor.player
+                                };
                                 let target = ClassTarget { player, unit_type };
                                 self.refresh_units(target, k, Refresh::Area);
                             }
@@ -1805,10 +1839,11 @@ impl EventActor {
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
 pub struct EeScenarioEvGame<'a> {
+    pub(super) native_restore: bool,
     pub(super) scene: super::world_views::ScenarioContext<'a>,
     // Keep the original world's registration alive, but look up the active
     // UI for each dispatch: earlier effects can replace it.
-    pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(super) ui: crate::world::ui_posts::UiTarget,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
@@ -1857,10 +1892,13 @@ impl EvHost for EeScenarioEvGame<'_> {
 /// Snapshot the event actor and its first slot while the technology tree is
 /// borrowed. Dispatch only after publication and sound outputs can be delivered.
 pub(crate) struct PendingEvent {
+    #[cfg(not(test))]
+    native_restore: bool,
     key: EventKey,
     actor: EventActor,
     first: (usize, Option<PreparedStep>),
-    owner: Arc<crate::world::game_hooks::SharedWorld>,
+    ui: crate::world::ui_posts::UiTarget,
+    recording: Arc<crate::app::capture::Recording>,
     publication: crate::world::view::WorldPublication,
 }
 
@@ -1879,26 +1917,23 @@ impl PendingEvent {
             key,
             actor,
             first,
-            owner: world.shared.clone(),
+            ui: world.shared.ui.target(),
+            recording: world.shared.recording.clone(),
+            #[cfg(not(test))]
+            native_restore: world.native_restore,
             publication: crate::world::view::WorldPublication::from_world(world),
         }
     }
 
     #[cfg(not(test))]
     pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-        let Self { key, actor, first, owner, publication } = self;
+        let Self { key, actor, first, ui, recording, publication, native_restore } = self;
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
-            scene: super::world_views::ScenarioContext {
-                owner: Some(arena),
-                view: read.view(),
-                shared: Some(&owner),
-                recording: Some(&owner.recording),
-                calamities: Some(&owner.environment.calamities),
-                ..Default::default()
-            },
-            owner: owner.clone(),
-            recording: owner.recording.clone(),
+            native_restore,
+            scene: super::world_views::ScenarioContext { owner: Some(arena), view: read.view(), ..Default::default() },
+            ui,
+            recording,
             unit_steps: Default::default(),
         };
         Ev { h: &mut host }.trigger(key, actor, first)

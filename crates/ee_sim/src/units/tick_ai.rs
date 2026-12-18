@@ -2,7 +2,10 @@
 //! micro scan and strategy decisions. Every call into Lua, profiling or file
 //! selection happens after the preceding arena edit has released its borrow.
 
-use super::{GameWorld, TickCompletion, TickLog};
+use super::{
+    offline::{Error, Scripts},
+    GameWorld, TickCompletion, TickLog,
+};
 use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
 use crate::ai::manifest::Entry;
 pub use crate::ai::next_game::schedule::Request;
@@ -29,6 +32,29 @@ impl<'w> TickLog<'w> {
             .inspect(|world| Tick::begin_in(world, self.time, log_open, inputs))
             .map(|tick| AiTick { owner, tick });
         (TickCompletion { owner, clock: self.tick.clock }, ai)
+    }
+
+    /// A standalone batch already supplies its script catalog and reply
+    /// tape. Discover the roster, validate the tape and scan the first seat
+    /// in the same edit. The publication token lives until dispatch ends.
+    pub(super) fn advance_ai(
+        self,
+        store: &Arc<WorldStore>,
+        processed: i32,
+        scripts: Option<Scripts<'_>>,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    ) -> Result<TickCompletion<'w>, Error> {
+        let owner = self.tick.owner;
+        check_store(owner, store).map_err(Error::Ai)?;
+        let mut publication = None;
+        let civilizations = scripts.as_ref().map(|s| s.civilizations);
+        let start =
+            Start::Offline { store, publication: &mut publication, time: self.time, processed, scripts, victory };
+        let pending = Decisions { owner, run: None };
+        if let Some(decisions) = pending.begin(start)? {
+            decisions.replay(store, civilizations.expect("admitted script inputs"));
+        }
+        Ok(TickCompletion { owner, clock: self.tick.clock })
     }
 }
 
@@ -58,35 +84,16 @@ impl<'w> AiTick<'w> {
         civilizations: &BTreeMap<Vec<u8>, Civilization>,
         replies: &mut ReplyReplay,
     ) -> Result<(), &'static str> {
-        self.replay_round(store, catalog, civilizations, replies, None)
-    }
-
-    pub(super) fn replay_round(
-        self,
-        store: &Arc<WorldStore>,
-        catalog: &[Entry],
-        civilizations: &BTreeMap<Vec<u8>, Civilization>,
-        replies: &mut ReplyReplay,
-        victory: Option<crate::units::game_over::OfflineVictory>,
-    ) -> Result<(), &'static str> {
-        if !matches!(self.owner.access(std::panic::Location::caller()), Access::Standalone(actual) if std::ptr::eq(actual, store.as_ref()))
-        {
-            return Err("AI replay belongs to another store");
-        }
-        let input = TurnInput::Replay { store, catalog, replies, victory };
+        check_store(self.owner, store)?;
+        let input = TurnInput::Replay { store, catalog, replies, victory: None };
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
-        let Some(mut decisions) = self.start(scripts, input)? else { return Ok(()) };
-        while let Some(request) = decisions.run() {
-            match request {
-                Request::StartProfile => {}
-                Request::EndProfile => decisions.report_profile(0),
-                Request::Civilization { player, path } => {
-                    if let Some(choice) = civilizations.get(path) {
-                        choice.apply(store.as_ref(), player);
-                    }
-                }
-            }
+        let pending = Decisions { owner: self.owner, run: Some(self.tick.start(scripts)) };
+        match pending.begin(Start::Prepared(input)) {
+            Ok(Some(decisions)) => decisions.replay(store, civilizations),
+            Ok(None) => {}
+            Err(Error::Ai(message)) => return Err(message),
+            Err(_) => unreachable!("a sampled turn has script inputs"),
         }
         Ok(())
     }
@@ -101,47 +108,88 @@ impl<'w> AiTick<'w> {
         reply: Option<Delivery>,
     ) -> Option<Decisions<'w, 's>> {
         assert!(std::ptr::addr_eq(self.owner, owner), "AI tick belongs to another world");
-        self.start(ScriptInputs::new(owner, token, catalog), TurnInput::Live(reply))
+        let run = self.tick.start(ScriptInputs::new(owner, token, catalog));
+        Decisions { owner: self.owner, run: Some(run) }
+            .begin(Start::Prepared(TurnInput::Live(reply)))
             .expect("only replay admission can fail")
     }
+}
 
-    /// Consume this tick's reply exactly once before looking for due work.
-    /// An idle scan or skipped seat completes without needing a script VM.
-    fn start<'s>(
-        self,
-        scripts: ScriptInputs<'s>,
-        input: TurnInput<'_>,
-    ) -> Result<Option<Decisions<'w, 's>>, &'static str> {
-        let mut decisions = Decisions { owner: self.owner, run: self.tick.start(scripts) };
-        match decisions.advance(Some(input))? {
-            Advance::Work => Ok(Some(decisions)),
-            Advance::Done => Ok(None),
-            Advance::Profile { .. } => unreachable!("micro scan has no strategy profile"),
-        }
+fn check_store(owner: &dyn GameWorld, store: &WorldStore) -> Result<(), &'static str> {
+    if !matches!(owner.access(std::panic::Location::caller()), Access::Standalone(actual) if std::ptr::eq(actual, store))
+    {
+        return Err("AI replay belongs to another store");
     }
+    Ok(())
+}
+
+enum Start<'s, 'store: 's> {
+    Prepared(TurnInput<'s>),
+    Offline {
+        store: &'store Arc<WorldStore>,
+        publication: &'s mut Option<crate::world::WorldRead<'store>>,
+        time: u32,
+        processed: i32,
+        scripts: Option<Scripts<'s>>,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    },
 }
 
 #[must_use]
 pub struct Decisions<'w, 's> {
     owner: &'w dyn GameWorld,
-    run: Run<'s>,
+    run: Option<Run<'s>>,
 }
 
-impl Decisions<'_, '_> {
-    fn advance(&mut self, initial: Option<TurnInput<'_>>) -> Result<Advance, &'static str> {
+impl<'w, 's> Decisions<'w, 's> {
+    fn begin(mut self, start: Start<'s, '_>) -> Result<Option<Self>, Error> {
+        match self.advance(Some(start))? {
+            Advance::Work => Ok(Some(self)),
+            Advance::Done => Ok(None),
+            Advance::Profile { .. } => unreachable!("micro scan has no strategy profile"),
+        }
+    }
+
+    fn advance(&mut self, initial: Option<Start<'s, '_>>) -> Result<Advance, Error> {
         self.owner.update(|world| {
-            if let Some(input) = initial {
-                self.run.admit_in(world, input)?;
+            if let Some(start) = initial {
+                let input = match start {
+                    Start::Prepared(input) => input,
+                    Start::Offline { store, publication, time, processed, scripts, victory } => {
+                        let Some(tick) = Tick::begin_in(world, time, false, &processed) else {
+                            return Ok(Advance::Done);
+                        };
+                        let Scripts { catalog, replies, .. } = scripts.ok_or(Error::MissingScripts)?;
+                        let token = publication.insert(tick.publication.clone().read_for(store.as_ref()));
+                        self.run = Some(tick.start(ScriptInputs::standalone(store, token, catalog)));
+                        TurnInput::Replay { store, catalog, replies, victory }
+                    }
+                };
+                self.run.as_ref().expect("sampled turn").admit_in(world, input).map_err(Error::Ai)?;
             }
-            Ok(self.run.advance_in(world))
+            Ok(self.run.as_mut().expect("admitted turn").advance_in(world))
         })
+    }
+
+    fn replay(mut self, store: &WorldStore, civilizations: &BTreeMap<Vec<u8>, Civilization>) {
+        while let Some(request) = self.run() {
+            match request {
+                Request::StartProfile => {}
+                Request::EndProfile => self.report_profile(0),
+                Request::Civilization { player, path } => {
+                    if let Some(choice) = civilizations.get(path) {
+                        choice.apply(store, player);
+                    }
+                }
+            }
+        }
     }
 
     /// Run through all internal decisions. Resume only after an external
     /// request returns, including a failed civilization file application.
     pub fn run(&mut self) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.dispatch() {
+            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch() {
                 return request;
             }
             match self.advance(None).expect("already admitted") {

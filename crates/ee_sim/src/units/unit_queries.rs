@@ -73,12 +73,26 @@ impl<'w> Target<'w> {
         f(self.world, unit, class, host)
     }
 
+    /// Actions without an explicit dispatch class use the unit's current
+    /// class. Explicit zero still selects the base action.
+    pub(super) fn current_class(mut self) -> Self {
+        self.dispatch = self
+            .unit()
+            .and_then(|unit| self.world.class(unit.unit.mUnitClass?))
+            .map_or(0, crate::world::UnitClass::as_handle);
+        self
+    }
+
+    pub(super) fn class_handle(&self) -> u64 {
+        self.dispatch
+    }
+
+    pub(crate) fn dispatch_class(&self) -> Option<&'w crate::world::UnitClass> {
+        self.world.unit_classes().by_handle(self.dispatch)
+    }
+
     pub(super) fn dispatch(&self) -> Option<super::rec::ClassUnit<'w>> {
-        Some(super::rec::ClassUnit {
-            world: self.world,
-            class: self.world.unit_classes().by_handle(self.dispatch)?,
-            unit: self.unit(),
-        })
+        Some(super::rec::ClassUnit { world: self.world, class: self.dispatch_class()?, unit: self.unit() })
     }
 }
 
@@ -91,20 +105,18 @@ pub struct UnitMembership {
 }
 
 impl UnitMembership {
-    fn matches(self, target: Target<'_>) -> bool {
-        let kind = target
-            .unit()
-            .and_then(|unit| target.world.class(unit.unit.mUnitClass?))
-            .map_or(0, |class| class.fields.mUnitType);
-        crate::app::unit_sets::contains_in(target.world, self.index, kind)
+    /// UI callers outside a simulation phase need a short read of the current unit and set.
+    pub fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        owner.inspect(|world| self.resolve(world))
     }
 
     pub fn resolve(self, world: &crate::World) -> bool {
-        self.matches(UnitQueries { unit: self.unit, class: 0 }.resolve(world))
-    }
-
-    pub fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        UnitQueries { unit: self.unit, class: 0 }.inspect_target_for(owner, |target| self.matches(target))
+        let kind = world
+            .units()
+            .get_by_handle(self.unit)
+            .and_then(|unit| world.class(unit.unit.mUnitClass?))
+            .map_or(0, |class| class.fields.mUnitType);
+        crate::app::unit_sets::contains_in(world, self.index, kind)
     }
 }
 
@@ -144,7 +156,7 @@ impl UnitQueries {
 }
 
 impl<U: UnitAddress> UnitQueries<U> {
-    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
+    pub(crate) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
         let handle = self.unit.handle(world);
         Target { world, handle, unit: world.units().id_of_handle(handle), dispatch: self.class }
     }
@@ -450,19 +462,16 @@ mod tests {
         assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
         assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
         assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
-        assert_eq!(
-            qa.inspect_target_for(&owner_a, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
-            7
-        );
-        assert_eq!(
-            qb.inspect_target_for(&owner_b, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
-            9
-        );
-
-        // UnitMembership::read_for and Query::InUnitSet isolate set membership per owner.
-        assert!(UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_a));
-        assert!(!UnitMembership { unit: unit_b, index: 0 }.read_for(&owner_b));
-        assert!(!UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_b));
+        // Read membership with the same records as the rest of the caller.
+        qa.inspect_target_for(&owner_a, |t| {
+            assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
+            assert!(UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+        });
+        qb.inspect_target_for(&owner_b, |t| {
+            assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
+            assert!(!UnitMembership { unit: unit_b, index: 0 }.resolve(t.world));
+            assert!(!UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+        });
         assert_eq!(Query::InUnitSet(0).live_in(&owner_a, unit_a), 1);
         assert_eq!(Query::InUnitSet(0).live_in(&owner_b, unit_b), 0);
     }

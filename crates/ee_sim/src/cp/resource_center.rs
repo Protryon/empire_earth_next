@@ -94,42 +94,70 @@ pub fn morale_fill<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> f32 {
 /// `GetCenter`: the free tile nearest the middle of the resource units (or round the single unit or main building),
 /// else the first candidate tile; `out` unchanged when there is nothing to measure.
 pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, out: &mut Tile) {
-    let list = units(h, c);
-    let mut tiles: Vec<Tile> = Vec::new();
-    if list.len() > 1 {
-        let first = h.unit(list[0]).tile;
-        let mut bounds = Rect::point(first);
-        for &u in &list[1..] {
-            let t = h.unit(u).tile;
-            bounds.extend(t);
+    if let Some(tile) = h.center_tile(c) {
+        *out = tile;
+    }
+}
+
+/// Read the whole centre against one tile grid. Stale members of a multi-unit
+/// centre contribute their default tile. A stale singleton has no ring, even
+/// when a live main building exists.
+pub(super) fn center_tile(
+    units: &[u32],
+    main: u32,
+    resolve: impl Fn(u32) -> Option<(Tile, i32)>,
+    free: impl Fn(Tile) -> bool,
+    recording: Option<&crate::app::capture::Recording>,
+) -> Option<Tile> {
+    let mut tiles = Vec::new();
+    if units.len() > 1 {
+        let mut points = units.iter().map(|&id| resolve(id).unwrap_or_default().0);
+        let mut bounds = Rect::point(points.next().expect("multiple units"));
+        for tile in points {
+            bounds.extend(tile);
         }
         let center = bounds.center();
-        let mut radius = (bounds.right - bounds.left) / 2;
-        if radius < 5 {
-            radius = 5;
-        }
-        h.tiles_in_radius(center, radius as u32, true, &mut tiles);
-        sort_by_key(h, &mut tiles, |t| distance_squared(*t, center));
+        let radius = ((bounds.right - bounds.left) / 2).max(5) as u32;
+        center_radius(recording, center, radius, true, &mut tiles);
+        let keys = tiles.iter().map(|&t| distance_squared(t, center)).collect::<Vec<_>>();
+        let order = super::place_world::sort_order(&keys);
+        tiles = order.into_iter().map(|k| tiles[k as usize]).collect();
     } else {
-        let unit = if let Some(&u) = list.first() { u } else { main_unit(h, c) };
-        if unit != 0 {
-            let i = h.unit(unit);
-            h.square_block_ring(i.tile, i.tile_size, &mut tiles);
-        }
+        let (tile, size) = resolve(units.first().copied().unwrap_or(main))?;
+        block_ring(recording, tile, size, &mut tiles);
     }
-    let mut found = false;
-    for &t in &tiles {
-        if found {
-            break;
-        }
-        if h.tile_free(t) == Some(true) {
-            *out = t;
-            found = true;
-        }
+    tiles.iter().copied().find(|&t| free(t)).or_else(|| tiles.first().copied())
+}
+
+pub(super) fn block_ring(
+    recording: Option<&crate::app::capture::Recording>,
+    [x, y]: Tile,
+    size: i32,
+    tiles: &mut Vec<Tile>,
+) {
+    use crate::units::uu_note::{Note, Session};
+    let ring = super::place_host::square_block_ring_all(x, y, size);
+    if let Some(recording) = recording {
+        let n = Note::for_session(22, Some(Session::borrowed(recording)));
+        n.i(1).i(x.into()).i(y.into()).i(size.into()).b(false).t(tiles).t(&ring);
     }
-    if !found && !tiles.is_empty() {
-        *out = tiles[0];
+    *tiles = ring;
+}
+
+pub(super) fn center_radius(
+    recording: Option<&crate::app::capture::Recording>,
+    [x, y]: Tile,
+    radius: u32,
+    inclusive: bool,
+    tiles: &mut Vec<Tile>,
+) {
+    #[cfg(not(test))]
+    if let Some(recording) = recording {
+        return crate::units::uu_ffi::tiles_in_radius(recording, x, y, radius, inclusive, tiles);
     }
+    #[cfg(test)]
+    assert!(recording.is_none());
+    crate::units::uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
 }
 
 /// `FindResourceUnit`: the first unit of the resource type with some left (0: none).
@@ -522,7 +550,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: u64, version: (u32, 
     use super::{lists, place_capture, Selection};
     use crate::units::{ffi::UnitLookup, player_units::UnitQuery};
     let owner = world.player_by_handle(player).expect("registered player");
-    let recording = owner.ai_session().shared.recording.clone();
+    let recording = owner.ai_session().recording.clone();
     let count = owner.computer().expect("computer player").fields.lists().centers.len();
     for index in 0..count {
         let mut scope = place_capture::placement_in(world, &recording, player, lists::EE_CP_PLCE_CENTER_RESTORE);

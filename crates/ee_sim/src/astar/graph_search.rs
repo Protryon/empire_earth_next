@@ -118,7 +118,7 @@ pub struct GraphSearch {
 }
 
 struct Hooks<'a> {
-    notes: &'a Notes,
+    notes: &'a mut Notes,
     m: &'a mut GraphMachineState,
     goal: &'a mut EeAStarGraphGoalRec,
     modifier: Option<&'a GraphPlanner>,
@@ -456,7 +456,7 @@ impl GraphSearch {
         }
         {
             let mut hooks = Hooks {
-                notes: &self.notes,
+                notes: &mut self.notes,
                 m: &mut self.m,
                 goal: &mut self.goal,
                 modifier: self.modifier.as_ref(),
@@ -479,6 +479,7 @@ impl GraphSearch {
             cap.bool(g.flags[FAILED]);
             cap.bool(g.flags[TOOK_NEAREST]);
             capture_graph_storage(cap, &self.st);
+            cap.finish(&mut self.notes);
         }
         self.m.found
     }
@@ -509,6 +510,15 @@ impl GraphSearch {
         (machine.reserve_handle(world), machine)
     }
 
+    /// Prepare the derived table once, whether starting a new search or
+    /// resuming a saved frontier. Expansion only reads the current values.
+    fn bind_planner(&mut self, world: &mut crate::World, planner: Option<GraphPlanner>) {
+        if matches!(planner, Some(GraphPlanner::EnemyAvoidance(_))) && world.standalone_match() {
+            let _ = crate::cp::influence::EeCpInfluence::ensure_installed(world);
+        }
+        self.modifier = planner;
+    }
+
     fn initialize(
         &mut self,
         world: &mut crate::World,
@@ -519,6 +529,7 @@ impl GraphSearch {
         debug_assert_eq!(self.goal.unit, 0);
         self.reset();
         self.bind(world, args.target.unit);
+        self.bind_planner(world, args.modifier);
         let tiles = self.start(args, ends);
         let budget = self.start_budget(world, tiles, args.target.request, requested);
         (tiles, budget)
@@ -568,7 +579,7 @@ impl GraphSearch {
     ) -> Option<FirstRun> {
         let (_, mut search) = world.graph_searches.take(h)?;
         let to = search.set_start_budget(world, args, requested, history);
-        let mut capture = CaptureRun::begin(&search.notes);
+        let mut capture = CaptureRun::begin(&mut search.notes);
         let running = search.expand(world, &mut capture);
         let trace = if capture.on() {
             Some(GraphTrace { search: Box::new(search), capture })
@@ -611,7 +622,6 @@ impl GraphSearch {
         if !args.unlimited {
             self.goal_mut().rev_limit = 0xf;
         }
-        self.modifier = args.modifier;
         let (from, to) = (start.handle, end.handle);
         let (from_center, to_center) = (start.center, end.center);
         let (from_id, to_id) = (start.id, end.id);
@@ -741,9 +751,7 @@ pub struct EeAStarGraphSearchInfo {
 pub(crate) type Searches = Pool<GraphSearch>;
 
 impl Machine for GraphSearch {
-    fn emit(&self, capture: CaptureRun) {
-        capture.commit(TAG_GRAPH_RUN, &self.notes);
-    }
+    const CAPTURE_TAG: u32 = TAG_GRAPH_RUN;
 
     fn pool(world: &mut crate::World) -> &mut Pool<Self> {
         &mut world.graph_searches
@@ -880,7 +888,7 @@ pub(super) struct GraphTrace {
 
 impl GraphTrace {
     pub(super) fn emit(self) -> Box<GraphSearch> {
-        self.search.emit(self.capture);
+        self.capture.commit(TAG_GRAPH_RUN);
         self.search
     }
 }
@@ -1040,6 +1048,7 @@ pub trait GraphMachines {
     fn release_graph(&mut self, h: u64);
     #[cfg(test)]
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget);
+    #[cfg(test)]
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
 }
 impl<T: GraphWorld> GraphMachines for T {
@@ -1064,7 +1073,7 @@ impl<T: GraphWorld> GraphMachines for T {
                         return false;
                     }
                     machine.bind(world, input.unit);
-                    machine.modifier = input.modifier;
+                    machine.bind_planner(world, input.modifier);
                     machine.restore_endpoints(world, input.saved);
                     true
                 });
@@ -1099,7 +1108,7 @@ impl<T: GraphWorld> GraphMachines for T {
                     GraphRun::Complete => search.goal_mut().rev_limit = -1,
                     GraphRun::Resume => {}
                 }
-                let mut cap = CaptureRun::begin(&search.notes);
+                let mut cap = CaptureRun::begin(&mut search.notes);
                 let found = search.expand(world, &mut cap);
                 ((found, i64::from(search.m.steps)), cap)
             },
@@ -1124,6 +1133,7 @@ impl<T: GraphWorld> GraphMachines for T {
         })
         .unwrap_or((args.tiles, GraphBudget::Fixed(0)))
     }
+    #[cfg(test)]
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool {
         match GraphSearch::phase(
             self.session(),
@@ -1412,13 +1422,13 @@ pub(super) mod tests {
 
     fn install_row(world: &mut crate::World, n: usize) -> Vec<Obj> {
         let handles = row_sectors(world, n);
-        crate::astar::world_view::install_manager(world, |mut record| {
+        {
+            let record = crate::astar::world_view::install_manager(world);
             let table = &mut record.tables_mut().tables[crate::astar::cm::EeAStarCmTable::PathSubSectors as usize];
             table.clear();
             table.push(0);
             table.extend(handles.iter().map(|&h| h as u64));
-            Box::into_raw(Box::new(record))
-        });
+        }
         handles
     }
 
@@ -1624,6 +1634,43 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn standalone_route_uses_installed_influence_and_current_diplomacy() {
+        use crate::cp::influence::EeCpInfluence;
+        use crate::ids::PlayerId;
+        use crate::world::{Map, Player};
+
+        let mut world = crate::World::new();
+        let row = row_sectors(&mut world, 2);
+        for slot in [1, 2] {
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(slot);
+            world.set_player(PlayerId::new(slot).unwrap(), player);
+        }
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 36;
+        map.reset_grid(36 * 36);
+        map.init_unit_regions(12, 3);
+        world.install_map(map);
+        let mut search = GraphSearch::new(1, 3);
+        let planner = GraphPlanner::enemy_avoidance(1);
+        search.bind_planner(&mut world, Some(planner));
+        assert_eq!(EeCpInfluence::region_size_in(&world), 0);
+        assert!(world.map().unwrap().standalone_influence.is_none());
+
+        world.set_standalone_rate(16, 1.);
+        assert_eq!(EeCpInfluence::region_size_in(&world), 9);
+        assert!(world.map().unwrap().standalone_influence.is_none());
+        search.bind_planner(&mut world, Some(planner));
+        let table = world.map_mut().unwrap().standalone_influence.as_deref_mut().unwrap();
+        table.add(2, 20, 30, 1);
+        table.add(2, 30, 18, 1);
+        let cost = |world: &crate::World| planner.graph_cost(world, row[0] as u64, row[1] as u64);
+        assert_eq!(cost(&world), 10);
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[2] = 1;
+        assert_eq!(cost(&world), 360);
+    }
+
+    #[test]
     fn a_graph_search_walks_the_row() {
         let mut world = crate::World::new();
         let handles = row_sectors(&mut world, 5);
@@ -1640,9 +1687,9 @@ pub(super) mod tests {
         }
         s.m.tile_x = 50;
         s.m.sector = 5;
-        let mut cap = CaptureRun::begin(&s.notes);
+        let mut cap = CaptureRun::begin(&mut s.notes);
         s.expand(&world, &mut cap);
-        cap.commit(TAG_GRAPH_RUN, &s.notes);
+        cap.commit(TAG_GRAPH_RUN);
         assert_eq!(s.goal().point40, TilePoint { x: 50, y: 0 });
         assert!(s.goal().path_flags[1]);
         let path = s.path();

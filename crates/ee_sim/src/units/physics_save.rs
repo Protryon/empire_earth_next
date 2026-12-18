@@ -10,7 +10,7 @@
 use crate::netmsg::bodies::DaylightCommand;
 use crate::units::save_prim::SaveIo;
 use std::sync::{
-    atomic::{AtomicU32, AtomicU8, Ordering},
+    atomic::{AtomicU32, AtomicU64, Ordering},
     Arc,
 };
 
@@ -108,19 +108,22 @@ pub struct SessionClock {
     // Milliseconds supplied by the game for UI sound throttling and media retirement.
     // This is not physics time and does not enter the save record.
     presentation_ms: AtomicU32,
-    daylight: AtomicU8,
-    observation: std::sync::Mutex<ClockState>,
+    // Input has its own sequence so submission can never wait on a frame.
+    daylight: AtomicU64,
+    observation: arc_swap::ArcSwap<ClockState>,
     published_time: Arc<ee_base::random::PublishedTime>,
     capture_step: Arc<AtomicU32>,
 }
 
-// A snap discards the prefix. After the last snap only toggle parity matters.
-// With no snap the same parity applies to the saved value.
-const SNAPPED: u8 = 2;
-const TOGGLED: u8 = 1;
+// A snap starts a new generation, discarding prior toggles. Only the low
+// bit changes between snaps. A consumed cursor belongs to its World and
+// travels with each observation. A reader never clears another reader's input.
+const TOGGLED: u64 = 1;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ClockState {
+    live: bool,
+    daylight_cursor: u64,
     saved: EeUnitsPhysicsSaved,
     // The save stores the resulting tick length, which cannot reproduce
     // the original multiplier exactly. Standalone restores supply it again.
@@ -128,13 +131,14 @@ pub(crate) struct ClockState {
 }
 
 impl ClockState {
-    fn apply_pending_daylight(&mut self, pending: u8) {
-        if pending & SNAPPED != 0 {
-            self.saved.mTimeOfDayRuns = false;
-        }
-        if pending & TOGGLED != 0 {
+    fn apply_pending_daylight(&mut self, incoming: u64) {
+        let changed = incoming ^ self.daylight_cursor;
+        if changed & !TOGGLED != 0 {
+            self.saved.mTimeOfDayRuns = incoming & TOGGLED != 0;
+        } else if changed != 0 {
             self.saved.mTimeOfDayRuns = !self.saved.mTimeOfDayRuns;
         }
+        self.daylight_cursor = incoming;
     }
 
     fn configure_rate(&mut self, ticks_per_second: u32, speed: f32, standalone: bool) {
@@ -153,8 +157,8 @@ impl ClockState {
         Ok(())
     }
 
-    fn simulation_snapshot(&self, published: bool) -> Option<EeUnitsPhysicsSaved> {
-        (published || self.standalone_speed.is_some()).then_some(self.saved)
+    fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+        (self.live || self.standalone_speed.is_some()).then_some(self.saved)
     }
 }
 
@@ -163,11 +167,8 @@ impl SessionClock {
         Self { capture_step: step.0.clone(), ..Self::default() }
     }
 
-    /// Called under the same guard as publication, restore and tick edits.
-    /// A staged clock is invisible unless a standalone rate was installed.
     fn publish_step(&self, state: &ClockState) {
-        let step =
-            state.simulation_snapshot(self.published_time.game_ms().is_some()).map_or(0, |saved| saved.mNumTicksDone);
+        let step = state.simulation_snapshot().map_or(0, |saved| saved.mNumTicksDone);
         self.capture_step.store(step, Ordering::Release);
     }
 
@@ -185,19 +186,13 @@ impl SessionClock {
         &self.published_time
     }
 
-    pub fn publish(&self) {
-        let state = self.observation.lock().unwrap_or_else(|e| e.into_inner());
-        self.published_time.publish(state.saved.mGameTime);
-        self.publish_step(&state);
-    }
-
-    /// Unpublish a detached clock. Installed worlds retire through
-    /// [crate::World::retire_clock] to cancel pending multiplayer state too.
-    pub fn retire(&self) {
-        // Serialize retirement with publish and update_state.
-        let state = self.observation.lock().unwrap_or_else(|e| e.into_inner());
+    /// Shutdown after the game has replaced the entire World and joined
+    /// this worker. Only observers remain. The replacement owns its own clock.
+    pub fn retire_detached(&self) {
         self.published_time.retire();
-        self.publish_step(&state);
+        let mut last = **self.observation.load();
+        last.live = false;
+        self.publish_step(&last);
     }
 
     /// The worker can be ahead of a network start acknowledgement. Accept
@@ -211,7 +206,7 @@ impl SessionClock {
                 None
             }
             DaylightCommand::Snap => {
-                self.daylight.store(SNAPPED, Ordering::Release);
+                self.daylight.update(Ordering::AcqRel, Ordering::Acquire, |value| (value & !TOGGLED).wrapping_add(2));
                 Some(DaylightCommand::SNAP_HOUR)
             }
         }
@@ -223,7 +218,7 @@ impl SessionClock {
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.read_state(|state| self.published_time.game_ms().is_some().then_some(state.saved))
+        self.read_state(|state| (state.live && self.published_time.game_ms().is_some()).then_some(state.saved))
     }
 
     #[cfg(test)]
@@ -238,11 +233,18 @@ impl SessionClock {
     }
 
     fn read_state<R>(&self, read: impl FnOnce(&ClockState) -> R) -> R {
-        let state = self.observation.lock().unwrap_or_else(|e| e.into_inner());
-        // Sample while commits are excluded. Readers never consume input.
-        let mut sample = *state;
-        sample.apply_pending_daylight(self.daylight.load(Ordering::Acquire));
-        read(&sample)
+        // Commands may arrive during an edit. Recheck the observation
+        // after sampling input, so both values existed at one instant.
+        // The guard keeps its buffer immutable until we release it.
+        loop {
+            let observed = self.observation.load();
+            let incoming = self.daylight.load(Ordering::Acquire);
+            if Arc::ptr_eq(&observed, &self.observation.load()) {
+                let mut sample = **observed;
+                sample.apply_pending_daylight(incoming);
+                return read(&sample);
+            }
+        }
     }
 }
 
@@ -271,7 +273,7 @@ impl crate::World {
     }
 
     pub(crate) fn simulation_clock(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.sampled_timing().simulation_snapshot(self.shared.clock.published_time.game_ms().is_some())
+        self.sampled_timing().simulation_snapshot()
     }
 
     pub(crate) fn update_physics<R>(&mut self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
@@ -283,29 +285,42 @@ impl crate::World {
     }
 
     fn update_timing<R>(&mut self, edit: impl FnOnce(&mut ClockState) -> R) -> R {
-        self.try_update_timing(|state, _| Ok::<_, std::convert::Infallible>(edit(state)))
+        self.try_update_timing(|state| Ok::<_, std::convert::Infallible>(edit(state)))
             .unwrap_or_else(|never| match never {})
     }
 
-    /// Only World owns the running clock. Keep delivery, snapshot readers
-    /// and retirement ordered while consuming inputs and publishing a copy.
-    /// A rejected restore may fold pending inputs, but cannot publish a new
-    /// timestamp or capture step. No callback runs under this guard.
-    fn try_update_timing<R, E>(&mut self, edit: impl FnOnce(&mut ClockState, bool) -> Result<R, E>) -> Result<R, E> {
+    /// Validate the edit before consuming the input prefix. A rejected
+    /// restore leaves the timing record and every publication untouched.
+    fn try_update_timing<R, E>(&mut self, edit: impl FnOnce(&mut ClockState) -> Result<R, E>) -> Result<R, E> {
+        let mut next = self.sampled_timing();
+        let result = edit(&mut next)?;
+        self.timing = next;
+        self.commit_timing();
+        Ok(result)
+    }
+
+    /// Publish only completed edits. Reuse the previous buffer once all
+    /// readers have released it. A slow reader keeps its own immutable Arc
+    /// and cannot delay a frame or force a partial snapshot.
+    fn commit_timing(&mut self) {
         let clock = &self.shared.clock;
-        let mut observation = clock.observation.lock().unwrap_or_else(|e| e.into_inner());
-        let published = clock.published_time.game_ms().is_some();
-        if clock.daylight.load(Ordering::Acquire) != 0 {
-            self.timing.apply_pending_daylight(clock.daylight.swap(0, Ordering::AcqRel));
-        }
-        let result = edit(&mut self.timing, published);
-        *observation = self.timing;
-        let result = result?;
-        if published {
+        let mut next = self.clock_spare.take().unwrap_or_default();
+        *Arc::make_mut(&mut next) = self.timing;
+        if self.timing.live {
             clock.published_time.publish(self.timing.saved.mGameTime);
         }
         clock.publish_step(&self.timing);
-        Ok(result)
+        self.clock_spare = Some(clock.observation.swap(next));
+    }
+
+    /// Make the installed worker visible only after registration.
+    pub fn publish_clock(&mut self) {
+        self.timing.live = true;
+        self.commit_timing();
+    }
+
+    pub(crate) fn clock_is_live(&self) -> bool {
+        self.timing.live
     }
 
     /// The host finishes creating players and their resource centers
@@ -327,10 +342,17 @@ impl crate::World {
 
     /// A validated replay header already contains the complete batch.
     /// No host timer callbacks separate its debt and rate changes.
-    pub(crate) fn admit_replay_batch(&mut self, header: crate::netmsg::batch::TickHeader, ticks_per_second: u32) {
+    pub(crate) fn admit_replay_batch(
+        &mut self,
+        header: crate::netmsg::batch::TickHeader,
+        ticks_per_second: u32,
+        game_speed: Option<f32>,
+    ) {
         self.update_timing(|state| {
             let batch = header.admit(&mut state.saved);
-            state.configure_rate(ticks_per_second, batch.speed, true);
+            // A native timer interval determines the base frequency. Its
+            // independent multiplier is carried by the running scenario.
+            state.configure_rate(ticks_per_second, game_speed.unwrap_or(batch.speed), true);
         })
     }
 
@@ -370,18 +392,14 @@ impl crate::World {
     ) {
         let previous = std::mem::replace(&mut header.mGameSpeed, speed);
         if admitted != Some(0) {
-            let _ = self.try_update_timing(|state, _| state.change_cinematic_speed(admitted, previous, speed));
+            let _ = self.try_update_timing(|state| state.change_cinematic_speed(admitted, previous, speed));
         }
     }
 
     pub(crate) fn set_time_of_day_running(&mut self, enabled: bool) {
-        // Retirement and this live-only edit must agree on publication.
-        let _ = self.try_update_timing(|state, published| {
-            if published {
-                state.saved.mTimeOfDayRuns = enabled;
-            }
-            Ok::<_, std::convert::Infallible>(())
-        });
+        if self.clock_is_live() {
+            self.update_physics(|saved| saved.mTimeOfDayRuns = enabled);
+        }
     }
 
     /// A cycle change preserves any fractional daylight already accrued.
@@ -420,7 +438,9 @@ impl crate::World {
 
     pub fn retire_clock(&mut self) {
         self.loaded_seed = None;
-        self.shared.clock.retire();
+        self.timing.live = false;
+        self.shared.clock.published_time.retire();
+        self.commit_timing();
     }
 
     /// Consume the receiving session's seed before the first deferred edit.
@@ -577,7 +597,7 @@ mod tests {
         let mut replay = crate::World::new();
         let mut source = crate::World::new();
         let live = source.shared.clock.clone();
-        live.publish();
+        source.publish_clock();
         for initial in [true, false] {
             for sequence in 0u32..32 {
                 let seed = EeUnitsPhysicsSaved { mTimeOfDayRuns: initial, ..sample() };
@@ -594,6 +614,58 @@ mod tests {
                 assert_eq!(source.update_physics(|saved| *saved), replay.physics_snapshot(None));
                 assert_eq!(live.saved(), replay.physics_snapshot(None));
             }
+        }
+    }
+
+    #[test]
+    fn retained_readers_see_a_complete_commit_and_the_right_daylight_suffix() {
+        use DaylightCommand::{Snap, Toggle};
+        let mut world = crate::World::new();
+        world.publish_clock();
+        let clock = world.shared.clock.clone();
+        let retained = clock.observation.load_full();
+        assert_eq!(clock.deliver_daylight(Toggle), None);
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let reader = &clock;
+            let during = world.update_physics(|saved| {
+                assert!(saved.mTimeOfDayRuns);
+                saved.mCurrentTick = 99;
+                scope.spawn(move || {
+                    let before = reader.snapshot().unwrap();
+                    assert_eq!(reader.deliver_daylight(Snap), Some(DaylightCommand::SNAP_HOUR));
+                    let snapped = reader.snapshot().unwrap();
+                    tx.send((before, snapped)).unwrap();
+                });
+                let result = rx.recv_timeout(std::time::Duration::from_secs(5));
+                saved.mGameTime = 700;
+                result
+            });
+            let (before, snapped) = during.expect("readers do not need the editing thread");
+            assert_eq!((before.mCurrentTick, before.mGameTime, before.mTimeOfDayRuns), (0, 0, true));
+            assert_eq!((snapped.mCurrentTick, snapped.mGameTime, snapped.mTimeOfDayRuns), (0, 0, false));
+        });
+        let after = clock.snapshot().unwrap();
+        assert_eq!((after.mCurrentTick, after.mGameTime, after.mTimeOfDayRuns), (99, 700, false));
+        assert_eq!(world.saved_physics(), after);
+        world.update_physics(|saved| assert!(!saved.mTimeOfDayRuns));
+        assert_eq!(clock.saved(), after);
+        assert_eq!(retained.saved, EeUnitsPhysicsSaved::default());
+    }
+
+    #[test]
+    fn uncontended_ticks_reuse_both_observation_buffers() {
+        let mut world = crate::World::new();
+        let clock = world.shared.clock.clone();
+        let address = || Arc::as_ptr(&clock.observation.load());
+        let first = address();
+        world.publish_clock();
+        let second = address();
+        assert_ne!(first, second);
+        for tick in 0..64 {
+            world.update_physics(|saved| saved.mCurrentTick = tick);
+            assert_eq!(address(), if tick % 2 == 0 { first } else { second });
+            assert_eq!(clock.saved().mCurrentTick, tick);
         }
     }
 
@@ -653,7 +725,7 @@ mod tests {
         let staged = world.physics_snapshot(Some(-1));
         assert_eq!((staged.mTickStartTime, staged.mPreviousTickStartTime), (-1, -1));
         assert_eq!(world.shared.clock.snapshot(), None);
-        world.shared.clock.publish();
+        world.publish_clock();
         let mut prefix = staged;
         prefix.mGameTime = 271;
         prefix.mNumTicksDone = 9;
@@ -694,11 +766,21 @@ mod tests {
     }
 
     #[test]
+    fn native_timer_interval_and_game_speed_are_independent() {
+        let mut world = crate::World::new();
+        let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 14, speed_divisor: 40 };
+        world.admit_replay_batch(header, 40, Some(2.5));
+        let saved = world.standalone_physics().unwrap();
+        assert_eq!((saved.mTicksToProcess, saved.mTickTime), (14, 62.5));
+        assert_eq!(world.standalone_speed(), Some(2.5));
+    }
+
+    #[test]
     fn empty_replay_batch_installs_wrapping_debt_and_speed_together() {
         let mut world = crate::World::new();
         world.update_physics(|saved| saved.mCurrentTick = u32::MAX);
         let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 3, speed_divisor: 2 };
-        world.admit_replay_batch(header, 16);
+        world.admit_replay_batch(header, 16, None);
         let saved = world.standalone_physics().unwrap();
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
         assert_eq!(saved.mTickTime, 31.25);
@@ -713,10 +795,10 @@ mod tests {
         assert!(world.simulation_clock().is_none());
         world.set_time_of_day_running(true);
         assert!(!clock.saved().mTimeOfDayRuns);
-        clock.publish();
+        world.publish_clock();
         world.set_time_of_day_running(true);
         assert!(clock.snapshot().unwrap().mTimeOfDayRuns);
-        clock.retire();
+        world.retire_clock();
         world.set_time_of_day_running(false);
         assert!(clock.saved().mTimeOfDayRuns);
         assert!(clock.snapshot().is_none());

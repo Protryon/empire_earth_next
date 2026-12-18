@@ -180,11 +180,8 @@ impl CastQueries for Cast<'_> {
             Op::SpaceMap => out.ok = self.world.map().is_some_and(|m| m.terrain.is_space_map()),
             Op::CasterContinent | Op::TileContinent => {
                 let world = self.world;
-                use crate::astar::{
-                    cm_queries::unit_facts_in, continent_grid::TilePoint, world_view::RegisteredManager,
-                };
-                let manager =
-                    RegisteredManager::in_world(world).record().expect("the continent manager's record is registered");
+                use crate::astar::{cm_queries::unit_facts_in, continent_grid::TilePoint};
+                let manager = world.continent_record.as_deref().expect("the continent manager's record is registered");
                 let tile = if c.op == Op::CasterContinent {
                     let (_, x, y) = unit_facts_in(world, self.caster);
                     TilePoint { x, y }

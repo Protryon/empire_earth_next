@@ -587,7 +587,7 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
     ];
     let (id, handle) = world.units_mut().insert(unit, false);
     world.set_physics_rate(2, 1.);
-    world.shared.clock.publish();
+    world.publish_clock();
     let mut h = Mock::default();
     update_orbitals(&mut h, handle);
     assert_eq!(h.edits.len(), 1);

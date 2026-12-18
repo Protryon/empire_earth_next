@@ -304,7 +304,7 @@ fn session_with_module(
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
     if publication.is_some() {
         world.set_physics_rate(2, 1.);
-        world.shared.clock.publish();
+        world.publish_clock();
     } else {
         world.set_standalone_rate(2, 1.);
     }
@@ -550,6 +550,37 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
         .into_iter()
         .filter_map(|output| if let Output::Llm(request) = output { Some(request) } else { None })
         .collect()
+}
+
+#[test]
+fn offline_admission_matches_a_separately_sampled_turn() {
+    let body = "memory.time = ai.time(); memory.draw = ai.random(1000)";
+    let (first, player, _) = session_with_micro(None, Some(body), false);
+    let (second, other, _) = session_with_micro(None, Some(body), false);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let mut replies = ReplyReplay::default();
+    for tick in 1..=2 {
+        let (end, ai) = turn(&first, 0);
+        ai.replay(&first, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(0);
+        assert!(play(&second, tick, &mut replies).is_empty());
+        assert_eq!(script_save(&first, player), script_save(&second, other));
+    }
+    retire(&first, player);
+    retire(&second, other);
+}
+
+#[test]
+fn offline_admission_rejects_missing_scripts_before_advancing_micro() {
+    use ee_sim::units::tick_driver::offline::{advance, Error, Inputs};
+    let (store, player, _) = session_with_micro(None, Some("memory.draw = ai.random(1000)"), false);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+    });
+    let before = script_save(&store, player);
+    assert_eq!(advance(&store, Inputs::default()).err(), Some(Error::MissingScripts));
+    assert_eq!(script_save(&store, player), before);
+    retire(&store, player);
 }
 
 #[test]
@@ -3024,7 +3055,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         };
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
-        world.shared.clock.publish();
+        world.publish_clock();
         Arc::new(WorldStore::new(world))
     }
 

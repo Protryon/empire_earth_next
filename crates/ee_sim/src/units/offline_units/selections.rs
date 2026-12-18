@@ -79,9 +79,11 @@ impl Selection {
     }
 
     fn retained(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
-        self.views.into_iter().flatten().chain(self.slots.iter().flat_map(|g| {
-            g.members.iter().copied().chain(g.order.as_ref().and_then(GroupOrder::attack).map(|a| a.target))
-        }))
+        self.views.into_iter().flatten().chain(
+            self.slots
+                .iter()
+                .flat_map(|g| g.members.iter().copied().chain(g.order.iter().flat_map(GroupOrder::targets))),
+        )
     }
 
     fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {

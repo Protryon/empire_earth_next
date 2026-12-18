@@ -75,11 +75,14 @@ struct Entry {
 // its own location and path phase even after the issuing group disbands.
 // Keep the ordinary location representation unchanged for phase zero.
 const MEMBER_LOCATION: u8 = u8::MAX;
+// The queue already uses every flag bit. Keep ordinary attack bytes unchanged.
+const PROJECTILE_ATTACK: u8 = u8::MAX - 1;
 
 impl Entry {
     fn wire_kind(&self) -> u8 {
         match &self.body {
             Body::Location(g) if g.group_path_state != 0 => MEMBER_LOCATION,
+            Body::Attack(a) if a.projectile => PROJECTILE_ATTACK,
             _ => self.base.kind,
         }
     }
@@ -109,7 +112,7 @@ impl QueuedGoals {
         })
     }
 
-    fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
+    pub(super) fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
         self.queues.iter().flat_map(|(&(id, _), entries)| {
             entries.iter().filter_map(move |entry| match entry.body {
                 Body::Attack(attack) => Some((id, attack)),
@@ -161,7 +164,7 @@ impl QueuedGoals {
         for (owner, attack) in self.attacks().chain(groups.attacks()) {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
-            if attack.nonhuman && world.units().get(key).unwrap().rts.mTileNode.is_some() {
+            if attack.counts_on_target() && world.units().get(key).unwrap().rts.mTileNode.is_some() {
                 *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
             }
             let count = counts.entry(owner.player().ok_or("missing attack player")?).or_insert(0i32);
@@ -553,7 +556,11 @@ impl QueuedGoals {
             let mut entries = Vec::new();
             for _ in 0..f.read_u32()? {
                 let wire_kind = if tagged { f.read_u8()? } else { GOAL_LOCATION };
-                let kind = if wire_kind == MEMBER_LOCATION { GOAL_LOCATION } else { wire_kind };
+                let kind = match wire_kind {
+                    MEMBER_LOCATION => GOAL_LOCATION,
+                    PROJECTILE_ATTACK => GOAL_ATTACK_UNIT,
+                    kind => kind,
+                };
                 let id = f.read_u32()?;
                 let action = f.read_u32()?;
                 let start_time = f.read_u32()?;
@@ -618,7 +625,8 @@ impl QueuedGoals {
                         (Body::Heal { target, location, elapsed }, f.read_u8()?)
                     }
                     GOAL_ATTACK_UNIT => {
-                        let (a, flags) = Attack::read(f)?;
+                        let (mut a, flags) = Attack::read(f)?;
+                        a.projectile = wire_kind == PROJECTILE_ATTACK;
                         (Body::Attack(a), flags)
                     }
                     _ => return Err(Error::Failed),

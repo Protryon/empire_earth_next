@@ -65,6 +65,11 @@ impl PendingReplay {
     }
 
     pub fn resume(&mut self, store: &mut ScenarioStore) -> Option<ScheduledEffect> {
+        let id = self.next_id(store)?;
+        Some(ScheduledEffect::read(store, id))
+    }
+
+    pub(super) fn next_id(&mut self, store: &mut ScenarioStore) -> Option<ScenarioElementId> {
         use super::lists::ScenarioElementKind::Pending;
         let m = store.manager_mut(self.manager)?;
         let slots = self.slots.get_or_insert_with(|| {
@@ -72,7 +77,7 @@ impl PendingReplay {
             0..m.lists.list(Pending).len()
         });
         if let Some(id) = slots.find_map(|i| m.lists.list(Pending).get(i).copied()) {
-            return Some(ScheduledEffect::read(store, id));
+            return Some(id);
         }
         m.fields.mB234 = false;
         None

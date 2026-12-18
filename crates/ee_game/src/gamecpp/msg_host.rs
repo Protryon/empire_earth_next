@@ -202,7 +202,7 @@ impl Network<'_> {
                     Some(PlayerStep::Notice(notice)) => notice.deliver(self),
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
-                        order.finish(self.owner, |_| super::minimap::redraw_if_installed());
+                        order.finish(self.owner, |_| super::minimap::ee_gamecpp_minimap_redraw());
                         announce_stance(sender as P, message as P);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner),

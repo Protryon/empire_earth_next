@@ -15,39 +15,48 @@ impl UpdateTarget {
     }
 }
 
+/// The action and its notes use the identity and session that selected the
+/// class. Retain only a weak session identity across action callbacks.
 #[cfg(not(test))]
-impl UpdateTarget {
-    pub(crate) fn action_changed(
+pub(crate) struct ActionEntry {
+    target: Option<UpdateTarget>,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
+    pub(crate) capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+}
+
+#[cfg(not(test))]
+impl ActionEntry {
+    pub(super) fn read(source: &super::unit_queries::Target<'_>) -> Self {
+        let shared = &source.world.shared;
+        Self {
+            target: source.unit().map(UpdateTarget::from_unit),
+            session: std::sync::Arc::downgrade(shared),
+            capture: shared.recording.active().then(|| shared.recording.clone()),
+        }
+    }
+
+    pub(crate) fn run(
+        &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
         class: u64,
         sequence: crate::units::actions::ActionSequence,
     ) {
-        let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
-        // Installed owners lend the stream for the entire action. A script
-        // enters through a weak owner and needs to pin its initiating stream.
-        let installed = owner.gameplay_random();
-        let snapshot = |t: crate::units::unit_queries::Target<'_>| {
-            (
-                Self::from_unit(t.unit().expect("a live unit")),
-                installed.is_none().then(|| t.world.shared.random.clone()),
-                t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
-            )
-        };
-        let (target, pinned, capture) = host.inspect_target(snapshot);
-        let random = installed.or(pinned.as_deref()).expect("action stream");
+        let target = self.target.expect("a live unit");
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit, class, owner };
+        let Some(session) = self.session.upgrade() else { return };
+        let capture = &self.capture;
         action_scope(
             target,
             |id| {
-                if let Some(owner) = &capture {
+                if let Some(owner) = capture {
                     owner.unit_notes().action_begin(id);
                 }
             },
             |target| {
-                sequence.run(host, owner, random, capture.as_deref(), target.id);
+                sequence.run(host, owner, &session, capture.as_deref(), target.id);
             },
             || {
-                if let Some(owner) = &capture {
+                if let Some(owner) = capture {
                     owner.unit_notes().action_end();
                 }
             },

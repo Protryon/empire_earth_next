@@ -552,6 +552,9 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::Orbitals(unit));
     }
 
+    fn regenerate_power(&mut self, class: u64, unit: u64) {
+        self.building.power = Some((class, unit));
+    }
     fn advance_rot(&mut self, unit: u64) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
         self.rot_time

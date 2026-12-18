@@ -2,7 +2,7 @@
 //! runner supply the same explicit owner. Only the outer driver needs it.
 //! Gameplay phases take fresh World borrows around reentrant operations.
 
-use super::physics_tick::{CivTimer, PhysicsTick, Weather};
+use super::physics_tick::{CivTimer, PhysicsTick, Weather, WeatherSample};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
@@ -44,6 +44,11 @@ pub struct CivilizationInputs {
 }
 
 impl CivilizationInputs {
+    fn consume(self, saved: &mut super::physics_save::EeUnitsPhysicsSaved) -> CivTimer {
+        let can_buy = !self.scenario_editor && !self.scenario_game;
+        saved.civilization(self.server, can_buy, can_buy && self.local_pending)
+    }
+
     /// Copy the decision while the local slot is borrowed. The timer runs
     /// after the caller has released its roster view.
     pub fn with_local(mut self, player: Option<&Player>) -> Self {
@@ -69,6 +74,66 @@ pub struct WeatherStep<'a> {
 pub enum WeatherManager {
     Installed { manager: usize, schedule: StormSchedule },
     ClockOnly { deadline: u32 },
+}
+
+fn resource_delay(data: &SimulationData) -> i32 {
+    data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default().mLongValue
+}
+
+fn weather_deadline(world: &crate::World, manager: Option<WeatherManager>) -> Option<u32> {
+    match manager {
+        Some(WeatherManager::Installed { manager, schedule }) => {
+            (world.storms.enabled_manager() == Some(manager)).then_some(schedule.next_step)
+        }
+        Some(WeatherManager::ClockOnly { deadline }) => Some(deadline),
+        None => None,
+    }
+}
+
+/// With no notices between timers, the final activation edit can commit
+/// all three in order. Wind still draws after the clock has been published.
+pub(crate) struct StandaloneTimers {
+    server: bool,
+    scenario_game: bool,
+    local: Option<crate::ids::PlayerId>,
+    time_of_day: f32,
+    weather: Option<WeatherManager>,
+}
+
+#[derive(Default)]
+pub(crate) struct TimerSample {
+    civilization: CivTimer,
+    resources_due: bool,
+    weather: Option<WeatherDraw>,
+}
+
+struct WeatherDraw {
+    sample: WeatherSample,
+    wind: Option<f32>,
+}
+
+impl WeatherDraw {
+    /// Publish daylight before deciding whether the wind draw can run in
+    /// the same edit. No storm advances until the caller applies the sample.
+    fn prepare(world: &mut crate::World, sample: WeatherSample) -> Self {
+        Self { sample, wind: world.draw_before_delivery() }
+    }
+}
+
+impl StandaloneTimers {
+    pub(crate) fn consume(self, world: &mut crate::World, data: &SimulationData) -> TimerSample {
+        let inputs =
+            CivilizationInputs { server: self.server, scenario_game: self.scenario_game, ..Default::default() }
+                .with_local(self.local.and_then(|id| world.player(id)));
+        let delay = resource_delay(data);
+        let deadline = weather_deadline(world, self.weather);
+        let (civilization, resources_due, sample) = world.update_physics(|saved| {
+            let civilization = inputs.consume(saved);
+            let resources_due = saved.resource_timer_due(delay);
+            (civilization, resources_due, saved.prepare_weather(self.time_of_day, deadline))
+        });
+        TimerSample { civilization, resources_due, weather: Some(WeatherDraw::prepare(world, sample)) }
+    }
 }
 
 struct DueStorms {
@@ -145,24 +210,24 @@ impl<'a> TickDriver<'a> {
     fn admit(
         owner: &'a dyn GameWorld,
         start_ms: u32,
-        local: Option<crate::ids::PlayerId>,
+        inputs: Option<StandaloneTimers>,
         setup: active::TurnSetup<'_>,
-    ) -> Option<(Self, bool)> {
+    ) -> Option<(Self, TimerSample)> {
         let session = owner.tick_session()?;
-        let (active::AdmittedTurn { timing, data }, choice) =
-            active::activate_for_turn(owner, session, start_ms, local, setup)?;
+        let active::AdmittedTurn { timing, data, civilization_enabled, timers } =
+            active::activate_for_turn(owner, session, start_ms, inputs, setup)?;
         Some((
             Self {
                 owner,
                 timing,
-                civilization_enabled: choice.enabled,
+                civilization_enabled,
                 data,
                 clock: &session.clock,
                 random: &session.random,
                 recording: &session.recording,
                 calamities: &session.environment.calamities,
             },
-            choice.pending,
+            timers,
         ))
     }
 
@@ -189,21 +254,15 @@ impl<'a> TickDriver<'a> {
     }
 
     pub fn civilization(self, inputs: CivilizationInputs) -> (ResourceCheck<'a>, CivTimer) {
-        let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
-        self.civilization_timer(inputs.server, can_buy, inputs.local_pending)
-    }
-
-    fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
-        let timer = self.timer(|world| world.civilization_timer(server, can_buy, pending));
+        let timer = self.timer(|world| world.update_physics(|saved| inputs.consume(saved)));
         (ResourceCheck(self), timer)
     }
 }
 
 impl<'a> ResourceCheck<'a> {
     pub fn after_civilization(self) -> WeatherStep<'a> {
-        let delay =
-            self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
-        let resources_due = self.0.timer(|world| world.resource_timer_due(delay.mLongValue));
+        let delay = resource_delay(&self.0.data);
+        let resources_due = self.0.timer(|world| world.update_physics(|saved| saved.resource_timer_due(delay)));
         WeatherStep { tick: self.0, resources_due }
     }
 }
@@ -218,22 +277,38 @@ impl<'a> WeatherStep<'a> {
 
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
         // Resolve the installed manager and consume daylight together.
-        // The wind observer can reenter, so draw after releasing the borrow.
         let sample = self.tick.timer(|world| {
-            let deadline = match manager {
-                Some(WeatherManager::Installed { manager, schedule }) => {
-                    (world.storms.enabled_manager() == Some(manager)).then_some(schedule.next_step)
-                }
-                Some(WeatherManager::ClockOnly { deadline }) => Some(deadline),
-                None => None,
-            };
-            Some(world.prepare_weather(time_of_day, deadline))
+            let deadline = weather_deadline(world, manager);
+            let sample = world.update_physics(|saved| saved.prepare_weather(time_of_day, deadline));
+            Some(WeatherDraw::prepare(world, sample))
         });
-        let Some(sample) = sample else {
+        self.finish_weather(yaw, manager, sample)
+    }
+
+    fn finish_weather(
+        self,
+        yaw: f32,
+        manager: Option<WeatherManager>,
+        sample: Option<WeatherDraw>,
+    ) -> (StormStep<'a>, Weather) {
+        let input = sample.and_then(|WeatherDraw { sample, wind }| {
+            let draw = match wind {
+                Some(draw) => draw,
+                None => {
+                    let session = self.tick.owner.tick_session()?;
+                    if !std::ptr::eq(session.clock.as_ref(), self.tick.clock) {
+                        return None;
+                    }
+                    self.tick.owner.draw_after_delivery(session)?
+                }
+            };
+            Some((sample, draw))
+        });
+        let Some((sample, draw)) = input else {
             // A retired session cannot schedule work on a replacement manager.
             return (StormStep { tick: self.tick, due: None }, Weather::unchanged(yaw));
         };
-        let weather = sample.finish(yaw, self.tick.random.generate());
+        let weather = sample.finish(yaw, draw);
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })

@@ -62,11 +62,9 @@ pub trait CarrierHost: MoveHost {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
     /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
-    fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32>;
-    /// Disable commands and take the height of the route left by path callbacks.
-    fn finish_holding(&mut self, class: u64, unit: u64, side: CircleSide);
+    fn hold(&mut self, class: u64, unit: u64);
     /// Resolve both reachability pairs before any tie-break draw.
-    fn circling_side(&mut self, unit: u64) -> CircleSide;
+    fn circle(&mut self, unit: u64);
 }
 
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
@@ -91,6 +89,52 @@ fn set_position(t: &mut GeTransformation, p: Ge3DPoint) {
     t.m[0][3] = p.x;
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
+}
+
+/// The airplane draws a turn direction after route publication. A spaceship
+/// retains its current order and uses the flight-height store, including signed zero.
+#[derive(Clone, Copy)]
+pub(super) enum RouteHeight {
+    Flight,
+    Holding(CircleSide),
+    Spaceship,
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn holding_route(&mut self, class: u64, from: Ge3DPoint, home: u64) -> bool {
+        if home == 0 {
+            return false;
+        }
+        self.drop_path();
+        let Some(base) = self.world.units().get_by_handle(home) else { return false };
+        let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+        let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
+        RouteEdit::Flight { from: Some(from), to, snap: true }.install(self);
+        true
+    }
+
+    pub(super) fn route_height_point(&mut self, mode: RouteHeight) -> Option<[f32; 3]> {
+        let plane = self.world.units_mut().get_mut(self.key?)?;
+        if let RouteHeight::Holding(side) = mode {
+            side.apply(&mut plane.complex);
+        }
+        if !matches!(mode, RouteHeight::Flight) {
+            plane.complex.mIsCommandable = false;
+        }
+        plane.waypoints.as_deref()?.front().map(|wp| wp.location)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn update_route_height(&mut self, class: u64, mode: RouteHeight) {
+        use super::uc_body::UnitEdit;
+        let Some(point) = self.route_height_point(mode) else { return };
+        let value = super::ucn_noted::height_at_in(self.world, class, self.handle, point);
+        let edit = match mode {
+            RouteHeight::Flight | RouteHeight::Spaceship => UnitEdit::FlightHeight(value),
+            RouteHeight::Holding(_) => UnitEdit::Height(value),
+        };
+        edit.apply_in(self.world, self.handle);
+    }
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -257,15 +301,6 @@ pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool 
     !(deck.distance_to_squared(goal) <= 1.0)
 }
 
-/// Runs `f` mutably on `unit`'s `EeUnitsComplexUnitFields`.
-fn with_cx_mut<H: CarrierHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    f: impl FnOnce(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
-) {
-    h.edit_cx(unit, f);
-}
-
 /// The side determines the aircraft physics order.
 #[derive(Clone, Copy)]
 pub enum CircleSide {
@@ -311,15 +346,13 @@ impl CircleSide {
 
 /// `EEAirplaneCircleSide` rebinds the plane after the random observer.
 pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
-    let side = h.circling_side(unit);
-    with_cx_mut(h, unit, |cx| side.apply(cx));
+    h.circle(unit);
 }
 
 /// `EEAirplaneHoldingPattern`: circles over its home airport at cruising height (a home base found first; killed
 /// when there is none), not commandable.
 pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
-    let Some(draw) = h.start_holding(cls, unit) else { return };
-    h.finish_holding(cls, unit, CircleSide::from_draw(draw));
+    h.hold(cls, unit);
 }
 
 impl crate::units::step::UnitStep<'_> {

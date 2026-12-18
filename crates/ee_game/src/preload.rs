@@ -328,10 +328,10 @@ pub fn ee_preload_construct(
     let (created, done, queue_done) = (Event::new(true), Event::new(true), Event::new(true));
     ee_preload_reset();
     let loader = shared.preload.start(|| {
-        let session = shared.clone();
+        let queue = shared.preload.clone();
         let thread = SCHEDULER
             .spawn(0, move || {
-                ee_preload_main(Dispatch { owner, queue: &session.preload });
+                ee_preload_main(Dispatch { owner, queue: &queue });
             })
             .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })
@@ -374,10 +374,8 @@ pub fn ee_preload_reset() {
 /// If the calling thread currently holds [`crate::sim_world::WorldCell`]'s write lock (as `leave_map` and
 /// `reload_saved_game` do after pausing graphics and physics), temporarily releases it while waiting so queued
 /// class/tech media messages on the pre-loader thread can acquire [`crate::sim_world::WorldCell`] without deadlocking.
-pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
-    let session = crate::sim_world::shared();
-    let Some(loader) = session.preload.current().filter(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p)
-    else {
+pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, p: *mut c_void) -> i64 {
+    let Some(loader) = queue.current().filter(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p) else {
         return i64::from(ee_sim::world::preload::POST_NOT_FOUND);
     };
     let (reads, writes) = crate::sim_world::held_depths();
@@ -386,7 +384,7 @@ pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
         crate::sim_world::write_unlock();
     }
     // Serialize admission with quit, without holding the registry while waiting.
-    let result = i64::from(session.preload.barrier(&loader));
+    let result = i64::from(queue.barrier(&loader));
     if result == 0 {
         let ev = &loader.queue_done;
         ev.wait();
@@ -404,7 +402,31 @@ mod tests {
 
     #[test]
     fn queue_wait_rejects_a_missing_worker_before_releasing_any_locks() {
-        assert_eq!(ee_preload_wait_for_queue(null_mut()), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
+        assert_eq!(
+            ee_preload_wait_for_queue(&PreloadQueue::default(), null_mut()),
+            i64::from(ee_sim::world::preload::POST_NOT_FOUND)
+        );
+    }
+
+    #[test]
+    fn queue_wait_rejects_a_worker_from_another_session() {
+        let first = PreloadQueue::default();
+        let second = PreloadQueue::default();
+        let scheduler = ee_base::ts::Scheduler::new();
+        let thread = scheduler.register_current();
+        let start = || {
+            Ok::<_, ()>(Worker {
+                thread: thread.clone(),
+                created: Event::new(true),
+                done: Event::new(true),
+                queue_done: Event::new(true),
+            })
+        };
+        let old = first.start(start).unwrap();
+        second.start(start).unwrap();
+        let handle = Arc::as_ptr(&old).cast_mut().cast();
+        assert_eq!(ee_preload_wait_for_queue(&second, handle), i64::from(ee_sim::world::preload::POST_NOT_FOUND));
+        scheduler.shutdown();
     }
 
     #[test]

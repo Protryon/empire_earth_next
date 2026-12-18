@@ -6,24 +6,34 @@ use super::outputs::Output;
 use crate::app::capture::Recording;
 use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
+use std::ops::ControlFlow;
 use std::panic::Location;
 use std::sync::Arc;
+
+/// A queued media release must still observe shutdown if it began after
+/// admission. Only the owning session can signal the transition.
+#[derive(Debug, Default)]
+pub(crate) struct Shutdown(std::sync::atomic::AtomicBool);
+
+impl Shutdown {
+    pub(crate) fn started(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
 
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    /// AI and presentation callbacks can read loaded inputs outside an arena borrow.
-    pub(super) data: std::sync::RwLock<Arc<ee_data::tables::SimulationData>>,
-    pub(crate) shutdown: std::sync::atomic::AtomicBool,
+    pub(crate) shutdown: Arc<Shutdown>,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub ui: super::ui_posts::UiRegistration,
-    pub preload: super::preload::PreloadQueue,
+    pub preload: Arc<super::preload::PreloadQueue>,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
@@ -85,10 +95,6 @@ impl SharedWorld {
         Self { recording, ..Default::default() }
     }
 
-    pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
-        self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
     /// The diagnostic holds a weak clock reference and never keeps the session alive.
     pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
         let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time());
@@ -98,11 +104,11 @@ impl SharedWorld {
     /// Signal the end of this session before running teardown callbacks.
     /// Clearing the current map for another game leaves this flag alone.
     pub fn begin_shutdown(&self) {
-        self.shutdown.store(true, std::sync::atomic::Ordering::Release);
+        self.shutdown.0.store(true, std::sync::atomic::Ordering::Release);
     }
 
     pub fn shutting_down(&self) -> bool {
-        self.shutdown.load(std::sync::atomic::Ordering::Acquire)
+        self.shutdown.started()
     }
 }
 
@@ -113,7 +119,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            data: Default::default(),
             shutdown: Default::default(),
             random: Default::default(),
             recording: environment.calamities.recording.clone(),
@@ -138,6 +143,124 @@ impl Default for SharedWorld {
             minimap: Default::default(),
             ghost_units: Default::default(),
         }
+    }
+}
+
+/// One admitted draw that must wait for a callback or earlier outputs.
+/// This identity cannot keep the session alive or draw on its own.
+#[must_use]
+pub(crate) struct PendingDraw(std::sync::Weak<SharedWorld>);
+
+impl PendingDraw {
+    /// Stop the continuation if an earlier callback or the draw observer
+    /// installed a different world, even if it reused the original unit IDs.
+    #[track_caller]
+    pub(crate) fn finish(self, owner: &dyn GameWorld) -> Option<f32> {
+        let session = self.0.upgrade()?;
+        owner.draw_after_delivery(&session)
+    }
+}
+
+/// A shuffle uses the session that supplied the candidates. Only local
+/// slices are rearranged. The host cannot run code inside a swap.
+pub(crate) struct GameplayShuffle(std::sync::Weak<SharedWorld>);
+
+impl GameplayShuffle {
+    /// Dinkum's forward shuffle. Commit consecutive quiet draws together,
+    /// releasing the borrow for each traced draw before the next swap.
+    fn swaps(&self, owner: &dyn GameWorld, count: usize, mut swap: impl FnMut(usize, usize)) -> Option<()> {
+        let session = self.0.upgrade()?;
+        let mut at = 1;
+        let index = |draw, at| ee_base::random::RandomStream::integer_from_draw(draw, 0, at as i32) as usize;
+        while at < count {
+            // An index draw produces no world outputs. In particular, a
+            // preceding read-only probe may have left unrelated ones queued.
+            owner.edit_phase(|world| {
+                if !Arc::ptr_eq(&world.shared, &session) {
+                    return (None, false);
+                }
+                while at < count {
+                    let Some(draw) = world.shared.random.try_unobserved_draw() else { break };
+                    swap(at, index(draw, at));
+                    at += 1;
+                }
+                (Some(()), false)
+            })?;
+            if at < count {
+                let draw = owner.draw_after_delivery(&session)?;
+                swap(at, index(draw, at));
+                at += 1;
+            }
+        }
+        Some(())
+    }
+
+    #[must_use]
+    pub(crate) fn apply<T>(&self, owner: &dyn GameWorld, items: &mut [T]) -> bool {
+        self.swaps(owner, items.len(), |a, b| items.swap(a, b)).is_some()
+    }
+
+    /// A rejected mine list consumes the same draws but only needs slot
+    /// zero. Each new slot is untouched when it first swaps into zero.
+    pub(crate) fn first<T: Copy>(&self, owner: &dyn GameWorld, items: &[T]) -> Option<T> {
+        let mut first = 0;
+        self.swaps(owner, items.len(), |a, b| {
+            if b == 0 {
+                first = a;
+            }
+        })?;
+        items.get(first).copied()
+    }
+}
+
+impl crate::World {
+    /// Construction, loading and the start message all install the raw
+    /// protocol seed, including zero. A stale recipient cannot seed a new game.
+    pub fn install_gameplay_seed(&mut self, recipient: &SharedWorld, seed: u32) -> bool {
+        if !std::ptr::eq(self.shared.as_ref(), recipient) {
+            return false;
+        }
+        self.shared.random.set_seed(seed);
+        true
+    }
+
+    /// The network start message discards its integer result, but still
+    /// advances the series exactly once. Deliver the trace before starting
+    /// the protocol, outside both the session table and World borrow.
+    pub fn advance_start_draw<'a>(&mut self, recipient: &'a SharedWorld) -> Option<ee_base::random::DrawNotice<'a>> {
+        self.begin_gameplay_draw(recipient).map(|(_, notice)| notice)
+    }
+
+    fn begin_gameplay_draw<'a>(
+        &mut self,
+        recipient: &'a SharedWorld,
+    ) -> Option<(f32, ee_base::random::DrawNotice<'a>)> {
+        std::ptr::eq(self.shared.as_ref(), recipient).then(|| recipient.random.begin_draw())
+    }
+
+    pub(crate) fn gameplay_shuffle(&self) -> GameplayShuffle {
+        GameplayShuffle(Arc::downgrade(&self.shared))
+    }
+
+    /// A required callback must precede this draw, even when tracing is off.
+    pub(crate) fn defer_gameplay_draw(&self) -> PendingDraw {
+        PendingDraw(Arc::downgrade(&self.shared))
+    }
+
+    /// Run the quiet path in this edit. Capture session identity only
+    /// when a callback separates the decision to draw from the result.
+    pub(crate) fn try_gameplay_draw(&mut self) -> Result<f32, PendingDraw> {
+        self.draw_before_delivery().ok_or_else(|| self.defer_gameplay_draw())
+    }
+
+    /// Draw while the gameplay phase owns World. A pending output can
+    /// reenter and consume or reset the stream. In that case, or when a
+    /// draw itself has an observer, the driver draws only after release.
+    pub(crate) fn draw_before_delivery(&mut self) -> Option<f32> {
+        if self.has_outputs() {
+            return None;
+        }
+        self.shared.random.try_unobserved_draw()
     }
 }
 
@@ -274,17 +397,33 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// Unit and combat orders may draw after the selection borrow ends. Only an
-    /// active command or driver can lend the stream across that boundary.
+    /// Retry a deferred draw after earlier outputs have run. They may
+    /// have reseeded the series or replaced the entire arena. Advance in
+    /// the receiving World, then release it before tracing the result.
     #[track_caller]
-    pub(crate) fn gameplay_random(&self) -> Option<&ee_base::random::RandomStream> {
-        match self.access(Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session.random),
-            Access::ScriptCommand(command) => Some(&command.resources().random),
-            Access::StandaloneVm(_) => None,
-            #[cfg(any(test, feature = "test-world"))]
-            Access::Fixture => None,
+    pub(crate) fn draw_after_delivery(&self, recipient: &SharedWorld) -> Option<f32> {
+        let (draw, reentrant) = self.commit_draw(recipient)?;
+        if reentrant && !self.inspect(|world| std::ptr::eq(world.shared.as_ref(), recipient)) {
+            return None;
         }
+        Some(draw)
+    }
+
+    /// A choice of area is followed by a fresh lookup. Its result may be
+    /// used for that lookup even if the observer replaced the session.
+    #[track_caller]
+    pub(crate) fn draw_for_reselection(&self, recipient: &SharedWorld) -> Option<f32> {
+        self.commit_draw(recipient).map(|(draw, _)| draw)
+    }
+
+    #[track_caller]
+    fn commit_draw(&self, recipient: &SharedWorld) -> Option<(f32, bool)> {
+        // This edit emits nothing. Leave any outputs queued by a preceding
+        // callback for its next normal dispatch boundary.
+        let (draw, notice) = self.edit_phase(|world| (world.begin_gameplay_draw(recipient), false))?;
+        let reentrant = notice.may_reenter();
+        notice.deliver();
+        Some((draw, reentrant))
     }
 
     #[track_caller]
@@ -306,13 +445,31 @@ impl dyn GameWorld + '_ {
 
     #[track_caller]
     pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.edit_phase(|world| (f(world), true))
+    }
+
+    /// Prepare from live records and apply the resulting edit without releasing
+    /// the world between them. A read-only exit cannot drain pending outputs.
+    #[track_caller]
+    pub(crate) fn prepare_update<R, F: FnOnce(&mut crate::World) -> R>(
+        &self,
+        prepare: impl FnOnce(&crate::World) -> ControlFlow<R, F>,
+    ) -> R {
+        self.edit_phase(|world| match prepare(world) {
+            ControlFlow::Break(result) => (result, false),
+            ControlFlow::Continue(edit) => (edit(world), true),
+        })
+    }
+
+    #[track_caller]
+    fn edit_phase<R>(&self, f: impl FnOnce(&mut crate::World) -> (R, bool)) -> R {
         let caller = Location::caller();
         match self.access(caller) {
-            Access::Standalone(store) => store.write_at(caller, f),
-            Access::ScriptCommand(command) => command.0.write_at(caller, f),
+            Access::Standalone(store) => store.write_at(caller, f).0,
+            Access::ScriptCommand(command) => command.0.write_at(caller, f).0,
             Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
             Access::Connected { store, sink } => {
-                let (result, batch) = store.commit_at(caller, f);
+                let (result, batch) = store.commit_phase(caller, f);
                 if let Some(batch) = batch {
                     sink.deliver(batch);
                 }
@@ -322,7 +479,7 @@ impl dyn GameWorld + '_ {
             Access::Fixture => {
                 let mut f = Some(f);
                 let mut out = None;
-                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w)));
+                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w).0));
                 out.expect("missing fixture write")
             }
         }
@@ -369,6 +526,12 @@ pub struct WorldStore {
 }
 
 impl WorldStore {
+    /// Recover the private candidate once native replay has left all callbacks.
+    #[cfg(not(test))]
+    pub(crate) fn into_world(self) -> crate::World {
+        self.arena.into_inner().world.into_inner()
+    }
+
     pub fn new(world: crate::World) -> Self {
         Self {
             session: world.shared.clone(),
@@ -440,8 +603,19 @@ impl WorldStore {
         caller: &'static Location<'static>,
         f: impl FnOnce(&mut crate::World) -> R,
     ) -> (R, Option<OutputBatch<'_>>) {
+        self.commit_phase(caller, |world| (f(world), true))
+    }
+
+    fn commit_phase<R>(
+        &self,
+        caller: &'static Location<'static>,
+        f: impl FnOnce(&mut crate::World) -> (R, bool),
+    ) -> (R, Option<OutputBatch<'_>>) {
         let guard = self.arena.lock();
-        let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
+        let (result, outputs) = self.edit(&guard, caller, |world| {
+            let (result, edited) = f(world);
+            (result, if edited { world.take_outputs() } else { None })
+        });
         let ready = outputs.and_then(|records| guard.ready_outputs(records));
         (result, ready.map(|records| OutputBatch { _guard: guard, records }))
     }
@@ -647,8 +821,9 @@ pub struct GameSession {
 
 impl Default for GameSession {
     fn default() -> Self {
-        let ai = Arc::new(crate::ai::Session::default());
-        Self { shared: ai.shared.clone(), ai }
+        let shared = Arc::new(SharedWorld::default());
+        let ai = Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
+        Self { shared, ai }
     }
 }
 
@@ -662,12 +837,13 @@ impl GameSession {
 }
 
 #[test]
-fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
+fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
     use std::{sync::mpsc, time::Duration};
     let store = WorldStore::default();
     let other = WorldStore::default();
     let data = Arc::new(ee_data::tables::SimulationData::default());
     store.update(|world| world.install_data(data.clone()));
+    assert_eq!(Arc::strong_count(&data), 2);
     let owner: &dyn GameWorld = &store;
     std::thread::scope(|scope| {
         let (send, receive) = mpsc::channel();
@@ -676,9 +852,75 @@ fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
         let session = receive.recv_timeout(Duration::from_secs(5));
         drop(guard);
         let session = session.expect("session lookup blocked on the world");
-        assert!(Arc::ptr_eq(&data, &session.data()));
+        store.update(|world| world.install_data(Default::default()));
+        assert_eq!(Arc::strong_count(&data), 1);
         assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
+}
+
+#[test]
+fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
+    let store = Arc::new(WorldStore::default());
+    let order = store.inspect(crate::World::gameplay_shuffle);
+    let shared = store.shared();
+    let weak = Arc::downgrade(&store);
+    shared.random.set_trace(Some(Arc::new(move |stream, seed| {
+        stream.set_trace(None);
+        weak.upgrade().unwrap().update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            world.shared.random.set_seed(72);
+        });
+    })));
+    let mut actual = [1, 2, 3, 4, 5, 6, 7, 8];
+    let mut expected = actual;
+    let stream = ee_base::random::RandomStream::default();
+    crate::units::uu_direct::ai_random_shuffle(&mut expected, |lo, hi| {
+        let index = stream.generate_int(lo, hi);
+        if hi == 1 {
+            stream.set_seed(72);
+        }
+        index
+    });
+    assert!(order.apply(store.as_ref(), &mut actual));
+    assert_eq!(actual, expected);
+    assert_eq!(shared.random.seed(), stream.seed());
+
+    let other = WorldStore::default();
+    assert!(!order.apply(&other, &mut actual));
+    assert_eq!(actual, expected);
+    assert_eq!(other.shared().random.seed(), 1);
+}
+
+#[test]
+fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
+    let store = Arc::new(WorldStore::default());
+    let other = WorldStore::default();
+    let first = store.shared();
+    let expected = ee_base::random::RandomStream::default();
+    let wait = store.inspect(crate::World::defer_gameplay_draw);
+    assert!(wait.finish(&other).is_none());
+    assert_eq!(first.random.seed(), expected.seed());
+    assert_eq!(other.shared().random.seed(), expected.seed());
+    let probe = Arc::downgrade(&store);
+    first.random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        probe.upgrade().unwrap().update(|world| *world = crate::World::new());
+    })));
+    let wait = store.update(|world| world.try_gameplay_draw().expect_err("observer requires delivery"));
+    assert_eq!(first.random.seed(), expected.seed());
+    assert!(wait.finish(store.as_ref()).is_none());
+    assert_eq!(store.inspect(|world| world.shared.random.seed()), expected.seed());
+    expected.generate();
+    assert_eq!(first.random.seed(), expected.seed());
+}
+
+#[test]
+fn a_pending_draw_neither_retains_the_session_nor_redirects_to_another_owner() {
+    let wait = crate::World::new().defer_gameplay_draw();
+    assert!(wait.0.upgrade().is_none());
+    let other = WorldStore::default();
+    assert!(wait.finish(&other).is_none());
+    assert_eq!(other.shared().random.seed(), 1);
 }
 
 #[test]
@@ -754,6 +996,28 @@ mod phase_tests {
 
     fn notice(value: u8) -> Output {
         Output::ImprovementRejected(vec![value])
+    }
+
+    #[test]
+    fn read_only_preparation_leaves_pending_output_for_the_next_committed_edit() {
+        let session = Session::default();
+        let owner: &dyn GameWorld = &session;
+        session.store.update(|world| world.improvement_rejected(vec![1]));
+        let apply = |ready: bool| {
+            owner.prepare_update(|_| {
+                if !ready {
+                    return ControlFlow::Break(false);
+                }
+                ControlFlow::Continue(|world: &mut crate::World| {
+                    world.improvement_rejected(vec![2]);
+                    true
+                })
+            })
+        };
+        assert!(!apply(false));
+        assert!(session.delivered.lock().unwrap().is_empty());
+        assert!(apply(true));
+        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1), notice(2)]]);
     }
 
     #[test]

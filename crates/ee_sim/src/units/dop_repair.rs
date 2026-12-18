@@ -182,6 +182,32 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
         || carrier.pending_load_refs().is_some_and(|refs| refs.cargo.contains(&id))
 }
 
+/// Posting research can wake the media worker. Read the player's wonder
+/// entry after that post returns, even when the unit existed before it.
+fn research_post(world: &crate::World, unit: u64) -> Option<super::tech_cases::UnitPreload> {
+    let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
+    (tech != TECH_NONE).then(|| {
+        super::tech_cases::UnitPreload::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
+    })
+}
+
+fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<super::player_units::wonders::Pending> {
+    let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
+    let tech = class.map_or(0, |c| c.fields.mTechnology);
+    let kind = unit
+        .rts
+        .mPlayer
+        .and_then(|id| world.player(id))
+        .and_then(|p| p.objects.mTechnologies)
+        .and_then(|tree| world.tech().tree_get(tree, tech))
+        .and_then(|node| world.tech().node_data(node))
+        .map(|n| n.fields.mKind);
+    let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
+    let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
+    assert_ne!(player, 0, "a player host");
+    Some(super::player_units::wonders::Pending::added(player, handle, loading))
+}
+
 fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {
     (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
 }
@@ -397,10 +423,31 @@ enum RepairTail {
 }
 
 enum TailWork {
-    #[cfg(not(test))]
-    Publish,
     Effects(crate::units::cu_world::EffectWork),
     Pop,
+}
+
+/// A newly decoded unit has no old generated references. Its only
+/// trimmable goals are locations, whose teardown has no external work.
+pub(super) fn stage_effects(
+    world: &mut crate::World,
+    unit: u64,
+    (major, minor): (u32, u32),
+    auto: bool,
+) -> Result<(), &'static str> {
+    use super::cu_world::EffectWork;
+    let version = Version { major, minor };
+    let mut tail = RepairTail::begin(world, unit, version);
+    while let Some(work) = tail.advance(world, unit, version, auto) {
+        match work {
+            TailWork::Effects(EffectWork::Install(owner, template)) => {
+                crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
+            }
+            TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
+            TailWork::Pop => super::goals::pop_restored_waypoint(world, unit)?,
+        }
+    }
+    Ok(())
 }
 
 impl RepairTail {

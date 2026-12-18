@@ -333,7 +333,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     a[0] as u64,
                     0,
                     has_map,
-                    crate::gamecpp::minimap::redraw_if_installed,
+                    crate::gamecpp::minimap::ee_gamecpp_minimap_redraw,
                 );
             }
             0

@@ -83,7 +83,8 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y
 /// The graphic, pose and build progress belong to one unit generation.
 /// Read the graphic library only after releasing the arena borrow.
 pub(crate) struct EffectHeight {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    models: crate::geom::model_library::ModelReader,
     graphic: u64,
     animation: usize,
     frame: u32,
@@ -106,7 +107,8 @@ impl EffectHeight {
             hp as f32 / max as f32
         });
         Self {
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
+            models: world.shared.models.clone(),
             graphic,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             frame: record.map_or(0, |u| u.physical_model.frame),
@@ -118,8 +120,8 @@ impl EffectHeight {
 
     pub(crate) fn resolve(self, current_frame: bool) -> f32 {
         let frame = if current_frame { self.frame } else { 0 };
-        let source = self.assets.graphics.model(self.graphic, self.animation);
-        let top = self.assets.models.frame(source, frame).bounds.top_right_back;
+        let source = self.graphics.model(self.graphic, self.animation);
+        let top = self.models.frame(source, frame).bounds.top_right_back;
         let height = self.scale * self.location.apply_point(top).z;
         self.progress.map_or(height, |fraction| height * fraction)
     }
@@ -308,15 +310,14 @@ pub mod game {
         fn target_point(&mut self, target: u64) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
-            let model =
-                match ops.read(|r| if r.has_complex(target) { Ok(r.model(target)) } else { Err(r.position(target)) }) {
-                    Ok(model) => model,
-                    Err(at) => return TargetPoint::Position(at),
-                };
-            match ops.top_point(model) {
-                Some(top) => TargetPoint::ModelTop(top),
-                None => TargetPoint::Position(ops.read(|r| r.position(target))),
-            }
+            ops.read(|r| {
+                if r.has_complex(target) {
+                    if let Some(top) = r.top_point(target) {
+                        return TargetPoint::ModelTop(top);
+                    }
+                }
+                TargetPoint::Position(r.position(target))
+            })
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
             let loc = crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(

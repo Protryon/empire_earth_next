@@ -103,7 +103,7 @@ impl WorldCell {
         let title = resource(GAME);
         let line = format_result(&reason, name);
         let shared = self.shared();
-        let message = ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
+        let message = ChatMessage::announcement(shared.ui.chat_time(), [1.0; 3], &title, &line);
         shared.ui.post_chat(message);
     }
 
@@ -117,7 +117,7 @@ impl WorldCell {
         };
         let text = adaptation_message(&resource(32900).unwrap_or_default(), &label);
         let shared = self.shared();
-        shared.ui.post_chat(ChatMessage::announcement(&shared.data(), colour, name, &text));
+        shared.ui.post_chat(ChatMessage::announcement(shared.ui.chat_time(), colour, name, &text));
     }
 
     pub(super) fn announce_insurance(&self, colour: [f32; 3], resource: i64, shown: i32) {

@@ -667,6 +667,33 @@ impl AreaEffects {
     }
 }
 impl AreaRecords {
+    /// Attach to a private native-load candidate. No media is loaded
+    /// during staging. As in live construction a disabled slot or an
+    /// unknown effect kind simply contributes no generated reference.
+    pub(crate) fn stage_generated(
+        world: &mut crate::World,
+        unit: u64,
+        variant: AreaVariant,
+    ) -> Result<(), &'static str> {
+        if world.area_templates.is_empty() {
+            return Err("missing native area templates");
+        }
+        if variant.morale.is_none()
+            && variant.template.as_ref().is_some_and(|t| t.fields.mKind == ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS)
+        {
+            return Err("missing native morale variant");
+        }
+        let key = world.units().id_of_handle(unit).ok_or("missing native effect owner")?;
+        let Some(effect) =
+            world.area_effects.construct(variant.template, || variant.morale.expect("checked morale variant"), |_| {})
+        else {
+            return Ok(());
+        };
+        Self::attach_generated(crate::units::step::UnitStep::retained(world, key), effect)
+            .ok_or("cannot attach native generated effect")?;
+        Ok(())
+    }
+
     /// Load media before resolving the live owner. Transfer the constructor's
     /// single reference to the generated list and return its non-owning handle.
     pub fn install_generated(
@@ -1121,7 +1148,7 @@ mod tests {
         use ee_base::math::types::Ge2DPoint;
 
         let mut world = crate::World::new();
-        crate::astar::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
+        crate::astar::world_view::install_manager(&mut world);
         let handle = AreaEffectHandle::from_raw(1).unwrap();
         let candidate = |x| Candidate {
             handle,

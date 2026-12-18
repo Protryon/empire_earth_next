@@ -302,6 +302,51 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
     TargetChange::Replace { old, new }.apply(h, goal);
 }
 
+/// Velocity comes from the parent complex unit. Prediction uses the stored
+/// combat target itself, which can be a separate part with its own transform.
+struct PlanDestination(UpdateDestination);
+
+enum Destination {
+    Lead([u32; 3], GoalObservation),
+    Firing {
+        attacker: u64,
+        target: u64,
+        #[cfg(not(test))]
+        trace: super::captured::FormulaTrace,
+        #[cfg(not(test))]
+        reach: (u64, super::leaves::ReachSample),
+    },
+}
+
+impl GoalMutation for PlanDestination {
+    type Pending = Destination;
+    fn prepare_in(self, world: &mut crate::World) -> Destination {
+        let mut update = self.0;
+        let a = GoalRecord::in_world(world, update.goal).attack();
+        let moving = rec::UnitKey::ComplexOf(a.target).resolve(world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
+        let complex =
+            super::reads::stored_complex(world, a.target).unwrap_or_else(|| rec::complex_handle_in(world, a.target));
+        if moving {
+            let [x, y, z] = update.location.map(f32::from_bits);
+            let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
+            super::leaves::lead_position(world, a.attacker, complex, &mut point);
+            update.location = [point.x, point.y, point.z].map(f32::to_bits);
+            return Destination::Lead(update.location, update.prepare_in(world));
+        }
+        Destination::Firing {
+            attacker: a.attacker,
+            target: a.target,
+            #[cfg(not(test))]
+            trace: super::captured::FormulaTrace::for_session(&world.shared),
+            #[cfg(not(test))]
+            reach: (
+                complex,
+                super::leaves::ReachSample::read(world, a.attacker, a.target, super::leaves::ReachUse::FiringPosition),
+            ),
+        }
+    }
+}
+
 /// `GetDestination(inUnit, out)`: a lead position on a moving target, else a firing position (both for the goal's
 /// attacker) on the caller's point `inout` (the positions may leave parts of it); kept as the goal's location with the
 /// target's tile; the unit's group told. Returns the point and capture to emit after the caller copies the point.
@@ -311,16 +356,38 @@ pub(super) fn destination<H: GoalHost>(
     unit: u64,
     inout: [u32; 3],
 ) -> ([u32; 3], GoalObservation) {
-    let (a, moving) = read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        let moving =
-            rec::UnitKey::ComplexOf(a.target).resolve(record.world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
-        (a, moving)
-    });
-    let mut point = inout.map(f32::from_bits);
-    h.attack_position(a.attacker, a.target, !moving, &mut point);
-    let out = point.map(f32::to_bits);
-    let capture = UpdateDestination { goal, kind, unit, location: out }.commit_for(h.session());
+    let result = PlanDestination(UpdateDestination { goal, kind, unit, location: inout }).commit_for(h.session());
+    let (out, capture) = match result {
+        Destination::Lead(point, observation) => (point, observation),
+        Destination::Firing {
+            attacker,
+            target,
+            #[cfg(not(test))]
+            trace,
+            #[cfg(not(test))]
+            reach,
+        } => {
+            // Range checks, wall spots and retargeting can change the goal.
+            // Publish against its current state only after those calls finish.
+            #[cfg(not(test))]
+            let point = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
+                let [x, y, z] = inout.map(f32::from_bits);
+                let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
+                // The reach sample was read before this query existed. Carry its session trace too.
+                host.trace = Some(trace);
+                super::leaves::firing_position(host, attacker, target, reach, &mut point);
+                [point.x, point.y, point.z]
+            });
+            #[cfg(test)]
+            let point = {
+                let mut point = inout.map(f32::from_bits);
+                h.firing_position(attacker, target, &mut point);
+                point
+            };
+            let out = point.map(f32::to_bits);
+            (out, UpdateDestination { goal, kind, unit, location: out }.commit_for(h.session()))
+        }
+    };
     #[cfg(test)]
     h.tell_group(unit, out);
     (out, capture)
@@ -353,6 +420,7 @@ impl AttackSnapshot {
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
+#[cfg(test)]
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     read_goal(h.session(), goal, checksum_in)
 }

@@ -118,6 +118,9 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        uu_world_ops::drop_point(self, target)
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
     }
@@ -242,21 +245,12 @@ impl UuHost for Session<'_> {
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)
-    }
 }
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
 fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> u64 {
     use crate::astar::cm::EeAStarCmTable;
     manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
-}
-
-impl super::uu_world::InteractionHost for Session<'_> {
-    fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_in_gather_reach(self.0, distance, unit, target)
-    }
 }
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {

@@ -8,10 +8,10 @@ use std::num::NonZeroUsize;
 
 impl EventEffects for EeScenarioEvGame<'_> {
     fn loading(&mut self) -> bool {
-        self.scene.view.is_some_and(|w| w.loading_saved_game())
+        self.scene.view.map_or(self.native_restore, |w| w.loading_saved_game())
     }
-    fn player(&mut self, index: i32) -> u64 {
-        self.scene.player(index as usize).unwrap_or_default()
+    fn published_player(&self, index: i32) -> Option<u64> {
+        Some(self.scene.view?.player(index as usize).map_or(0, |p| p.handle()))
     }
     fn current_player(&mut self) -> u64 {
         self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
@@ -38,17 +38,14 @@ impl EventEffects for EeScenarioEvGame<'_> {
         crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64);
     }
     fn refresh_group(&mut self, group: usize) {
-        if let Some(ui) = self.owner.ui.current() {
+        if let Some(ui) = self.ui.current() {
             ui.saved_group(group as i64);
         }
     }
     fn background(&mut self) {
-        if let Some(ui) = self.owner.ui.current() {
+        if let Some(ui) = self.ui.current() {
             ui.background_media();
         }
-    }
-    fn model(&mut self, index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.owner.data().media_handle(index as usize))
     }
     fn swap_graphic(&mut self, progress: crate::units::cu_life::AnimationProgress, old: u64, model: NonZeroUsize) {
         crate::units::cu_life::swap_graphic(

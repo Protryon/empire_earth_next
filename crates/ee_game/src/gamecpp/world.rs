@@ -320,7 +320,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     {
         super::startup::ee_gamecpp_startup_data_paths();
     }
-    world_unload_media(owner, w);
+    world_unload_media(owner, w, &session.environment);
     {
         let _guard = session.ghost_units.section.lock();
         clear_ghosts(owner);
@@ -538,7 +538,7 @@ pub fn ee_gamecpp_world_set_stance(
         stance: stance as u32,
         map: map() != 0,
     }
-    .apply_with_redraw(owner, super::minimap::redraw_if_installed);
+    .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -562,9 +562,9 @@ pub fn ee_gamecpp_world_dump_media(
     leaks: bool,
 ) {
     let w = w as P;
-    let report = owner.inspect(|world| {
+    let (report, effects) = owner.inspect(|world| {
         let players = (0..num_players()).map(|i| player(w, i) as u64);
-        ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
+        (ee_sim::units::player_rest::MediaReport::capture(world, players, leaks), world.shared.graphic_effects.clone())
     });
     for player in report.players {
         if let Some(row) = player {
@@ -572,7 +572,7 @@ pub fn ee_gamecpp_world_dump_media(
         }
         dump_file_bytes(file, b"\n\n");
     }
-    crate::preload_media::dump_effect_ids(file);
+    crate::preload_media::dump_effect_ids(file, &effects);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file);
@@ -1007,7 +1007,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         #[cfg(not(test))]
         crate::screens::chat_log_ffi::ee_screens_chat_log_clear();
     }
-    world_load_media();
+    world_load_media(environment);
     progress(28);
     direct::prepare_and_apply_pending(&session);
     progress(29);
@@ -1158,11 +1158,11 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
 }
 
 /// EEWorld::LoadMedia: the shared command confirmation effects and button sounds, once per game.
-fn world_load_media() {
+fn world_load_media(environment: &ee_sim::world::environment::Environment) {
     if media_loaded() {
         return;
     }
-    crate::preload_media::effect_batch(LOAD_EFFECTS, true);
+    crate::preload_media::effect_batch(environment, LOAD_EFFECTS, true);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, true);
     }
@@ -1170,7 +1170,11 @@ fn world_load_media() {
 }
 
 /// EEWorld::UnloadMedia: the per-player foundation media, the shared effects and the button sounds.
-fn world_unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
+fn world_unload_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: P,
+    environment: &ee_sim::world::environment::Environment,
+) {
     if media_loaded() != true {
         return;
     }
@@ -1180,7 +1184,7 @@ fn world_unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
             unload_foundations(owner, pl);
         }
     }
-    crate::preload_media::effect_batch(UNLOAD_EFFECTS, false);
+    crate::preload_media::effect_batch(environment, UNLOAD_EFFECTS, false);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, false);
     }

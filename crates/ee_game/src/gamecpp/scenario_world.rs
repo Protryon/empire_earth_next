@@ -2,7 +2,7 @@
 pub(crate) fn present_notice(notice: ee_sim::world::outputs::ScenarioNotice) {
     use ee_sim::world::outputs::ScenarioNotice;
     match notice {
-        ScenarioNotice::RedrawMinimap => super::minimap::redraw_if_installed(),
+        ScenarioNotice::RedrawMinimap => super::minimap::ee_gamecpp_minimap_redraw(),
         ScenarioNotice::SeatOut(slot) => super::world::mark_options_out(slot),
         ScenarioNotice::LocalPlayerOut => super::world::local_player_out(),
         ScenarioNotice::PrepareBriefing => {

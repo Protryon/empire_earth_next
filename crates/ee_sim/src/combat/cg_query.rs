@@ -101,7 +101,6 @@ pub trait Queries {
     #[cfg(test)]
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
-    fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]);
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
     fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
@@ -171,7 +170,7 @@ pub(crate) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     }
 }
 
-struct Measurement {
+pub(crate) struct Measurement {
     accepted: bool,
     tag: u32,
     bytes: Vec<u8>,
@@ -188,10 +187,16 @@ fn measure_for(
         (recording, measure(world, source))
     })
     .expect("a live unit");
-    if let Some(rec) = recording {
-        rec.commit(result.tag, &result.bytes);
+    result.finish(recording.as_deref())
+}
+
+impl Measurement {
+    pub(crate) fn finish(self, recording: Option<&crate::app::capture::Recording>) -> bool {
+        if let Some(rec) = recording {
+            rec.commit(self.tag, &self.bytes);
+        }
+        self.accepted
     }
-    result.accepted
 }
 
 fn distance_squared(world: &crate::World, pair: [u64; 2]) -> f32 {
@@ -393,14 +398,14 @@ impl Facing for Aim {
         self.facts
     }
     fn model_parts(&mut self, _: u64) -> i32 {
-        self.model.assets.graphics.turret_count(self.model.handle) as i32
+        self.model.graphics.turret_count(self.model.handle) as i32
     }
     fn stats_scale(&mut self, _: u64) -> f32 {
         self.scale
     }
     fn turret(&mut self, _: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
         let mut out = crate::combat::reads::EeCombatTurret::default();
-        if let Some(part) = self.model.assets.graphics.turret(self.model.handle, index as usize) {
+        if let Some(part) = self.model.graphics.turret(self.model.handle, index as usize) {
             out.position = part.position;
             out.transformation.copy_from_slice(part.transform.as_flattened());
         }
@@ -450,11 +455,6 @@ mod game {
                 crate::combat::damage::ee_combat_compute_damage(call, unit, target, h)
             })
         }
-        fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
-            with(self.world, (attacker, 0), 0, |h| {
-                crate::combat::leaves::host_attack_position(firing, attacker, target, h, point)
-            })
-        }
         fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
             with(self.world, (unit, 0), 0, |h| crate::combat::leaves::host_find_drop_location(unit, target, h, point))
         }
@@ -496,16 +496,6 @@ pub fn cgq_compute_damage(
         friendly_factor,
         out_amount,
     )
-}
-
-#[cfg(not(test))]
-pub(crate) fn attack_position_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    firing: bool,
-    (attacker, target): (u64, u64),
-    point: &mut [f32; 3],
-) {
-    game::Game::for_owner(owner).attack_position(firing, attacker, target, point)
 }
 
 #[cfg(not(test))]
@@ -727,14 +717,9 @@ pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
-#[cfg(not(test))]
-pub fn cgq_in_gather_reach(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    distance_squared: f32,
-    unit: u64,
-    target: u64,
-) -> bool {
-    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], Some(distance_squared)))
+pub(crate) fn cgq_in_gather_reach(world: &crate::World, distance_squared: f32, unit: u64, target: u64) -> Measurement {
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
+    reach_in(world, source, [unit, target], Some(distance_squared))
 }
 
 #[cfg(test)]
@@ -765,7 +750,6 @@ mod tests {
                 None => false,
             }
         }
-        fn attack_position(&mut self, _: bool, _: u64, _: u64, _: &mut [f32; 3]) {}
         fn find_drop_location(&mut self, _: u64, _: u64, _: &mut [f32; 3]) -> u64 {
             0
         }
@@ -937,12 +921,13 @@ mod tests {
             [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
         );
         world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
-        let gather = reach_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, Some(100.));
+        let gather = cgq_in_gather_reach(&world, 100., pair[0], pair[1]);
         assert_eq!(gather.tag, CBRT);
         assert_eq!(
             words(&gather.bytes),
             [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(gather.accepted)]
         );
+        assert!(!gather.finish(None));
     }
 
     #[test]

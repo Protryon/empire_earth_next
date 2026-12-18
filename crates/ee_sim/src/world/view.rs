@@ -382,7 +382,7 @@ fn retained_header_does_not_extend_the_clock_lifetime() {
     let token = WorldRead::records_only(&publication);
     let view = token.view().unwrap();
     assert!(view.physics().is_none());
-    session.shared.clock.publish();
+    session.publish_clock();
     assert_eq!(view.game_time(), 83);
     drop(session);
     assert!(clock.upgrade().is_none());
@@ -404,13 +404,13 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 35, ..owner.shared.clock.saved() });
     assert!(view.physics().is_none());
     assert_eq!(view.game_time(), 0);
-    clock.publish();
+    owner.publish_clock();
     assert_eq!(view.game_time(), 35);
     let frozen = view.physics().unwrap();
     let mut replacement = crate::World::new();
     let other = PublishedWorld::new(WorldView::fixture(&other).records, &replacement.shared);
     replacement.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 17, ..replacement.shared.clock.saved() });
-    replacement.shared.clock.publish();
+    replacement.publish_clock();
     assert!(view.observes_clock(&clock));
     owner.set_time_of_day_running(true);
     assert!(view.physics().unwrap().mTimeOfDayRuns);

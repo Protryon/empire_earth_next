@@ -36,6 +36,10 @@ pub enum Supplement<'a> {
     #[default]
     None,
     Chat(&'a [u8]),
+    /// Other message strings (including empty ones). These are recorded
+    /// bytes only. A lobby field or filename does not authorize host I/O,
+    /// and a civilization request never implies a successful grant.
+    Text(&'a [u8]),
     /// Captured editor mode. Modes other than 9 and 10 do not edit a sphere.
     CollisionMode(i32),
     /// For a grant, capture the wire name or, when resource is nonzero,
@@ -107,12 +111,24 @@ impl Cursor {
         messages: &mut [Message<'_>],
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
+        self.play_at_speed(store, rules, header, messages, local, None)
+    }
+
+    pub(crate) fn play_at_speed(
+        &mut self,
+        store: &WorldStore,
+        rules: Rules,
+        header: TickHeader,
+        messages: &mut [Message<'_>],
+        local: LocalInputs<'_>,
+        speed: Option<f32>,
+    ) -> Result<(), Error> {
         if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
         let frames =
             (0..header.inputs).zip(messages).map(|(index, message)| (Admission::Batch(Input { index }), message));
-        self.drain(store, rules, local, Some(header), frames)
+        self.drain(store, rules, local, Some((header, speed)), frames)
     }
 
     pub fn execute(
@@ -146,7 +162,7 @@ impl Cursor {
         store: &WorldStore,
         rules: Rules,
         local: LocalInputs<'_>,
-        mut header: Option<TickHeader>,
+        mut header: Option<(TickHeader, Option<f32>)>,
         frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
     ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
@@ -160,8 +176,8 @@ impl Cursor {
         let mut opening = (dialog.is_some() || frames.peek().is_some()).then_some(rules.victory);
         while header.is_some() || dialog.is_some() || pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
-                if let Some(batch) = header.take() {
-                    world.admit_replay_batch(batch, rules.ticks_per_second);
+                if let Some((batch, speed)) = header.take() {
+                    world.admit_replay_batch(batch, rules.ticks_per_second, speed);
                 }
                 // Direct playback can bypass Server::step. Bind once before
                 // admission, never again after a command has reentered.
@@ -372,7 +388,8 @@ impl Message<'_> {
                 let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
                 migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
-            // Only a recorded server approval commits the upgrades.
+            // Legacy requests omit the proposed name. New tapes retain
+            // it as Text. Only an explicit approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
             None if self.kind == t::CIV_UPGRADES_PURCHASED => {
                 let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };

@@ -12,7 +12,6 @@ struct Log {
     capture: Option<(u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
-    attempts: i32,
     id: u32,
     hp: i32,
 }
@@ -37,9 +36,6 @@ impl GoalHost for Log {
         1
     }
 
-    fn path_attempts(&mut self, _: u64) -> i32 {
-        self.attempts
-    }
     fn text_id(&mut self, _: u64) -> u32 {
         self.id
     }
@@ -111,8 +107,8 @@ fn the_ground_goal_through_the_dispatch() {
 
 #[test]
 fn the_attack_goal_through_the_dispatch() {
-    let goal = 0x9101;
     let mut h = Log::default();
+    let goal = h.session().update(|world| world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0).to_raw());
     let mut p = [0.0f32; 3];
     body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, 0, 0, &mut p, &mut h, &mut |_| {});
     let mut x = attack_of_for(&h.session, goal);
@@ -125,7 +121,7 @@ fn the_attack_goal_through_the_dispatch() {
     run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p);
     assert_eq!(attack_of_for(&h.session, goal).sidestep, 0);
     // the path attempts plus one
-    h.attempts = 6;
+    h.session().update(|world| crate::units::goal_obj::goal_set_path_attempts_in(world, goal, 6));
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).0, 7);
     // the owner
     run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);

@@ -28,6 +28,9 @@ use std::fmt::Write as _;
 #[path = "native_header.rs"]
 mod native_header;
 pub use native_header::NativeHeader;
+#[path = "native_chunks.rs"]
+mod native_chunks;
+pub use native_chunks::NativeChunks;
 
 #[path = "native_complex.rs"]
 mod native_complex;
@@ -35,6 +38,10 @@ pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 
 #[path = "native_queues.rs"]
 mod native_queues;
+
+#[path = "native_graphics.rs"]
+mod native_graphics;
+pub use native_graphics::{NativeGraphics, NativeModel};
 
 #[path = "native_player.rs"]
 mod native_player;
@@ -48,11 +55,14 @@ mod native_classes;
 #[path = "native_setup.rs"]
 mod native_setup;
 #[cfg(not(test))]
-pub use native_setup::{NativeSetup, NativeTerrain};
+pub use native_setup::{NativeSample, NativeSession, NativeSetup, NativeTerrain};
 
 #[path = "native_technology.rs"]
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
+
+#[path = "native_limits.rs"]
+mod native_limits;
 
 #[path = "native_events.rs"]
 mod native_events;
@@ -432,6 +442,8 @@ pub struct NativeStart {
     pub speed: f32,
     pub time_of_day: f32,
     pub population_limit: u32,
+    pub wonders_to_win: u32,
+    pub victory_enabled: bool,
     pub units: Pending,
     pub forests: Vec<ForestRenewal>,
     pub schedule: SavedSchedule,
@@ -456,6 +468,7 @@ impl NativeStart {
         // Wonders, daylight, spare byte, zoom, population cap, speed,
         // victory and rule flags, town/herd counters and Carbon flag.
         let settings = file.take::<32>().ok_or("missing world settings")?;
+        let wonders_to_win = u32::from_le_bytes(settings[..4].try_into().unwrap());
         let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
         let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
         let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
@@ -472,7 +485,19 @@ impl NativeStart {
         let paths =
             crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
         *bytes = file.0;
-        Ok(Self { area_ids, teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
+        Ok(Self {
+            area_ids,
+            teams,
+            speed,
+            time_of_day,
+            population_limit,
+            wonders_to_win,
+            victory_enabled: settings[21] != 0,
+            units,
+            forests,
+            schedule,
+            paths,
+        })
     }
 }
 
@@ -652,12 +677,9 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
 }
 
-fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
-    if count != saved.len() {
-        return None;
-    }
+fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
     let mut last_x = i32::MIN;
-    let mut units = Vec::with_capacity(count);
+    let mut units = Vec::with_capacity(saved.len());
     for &id in saved {
         let (unit, x) = lookup(id)?;
         if x < last_x {
@@ -672,7 +694,10 @@ fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u6
 /// Validate against the loading world's own player buckets. No links change
 /// until every saved ID resolves to a placed unit in nondecreasing X order.
 pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
-    let order = checked_chain(placed_units(world).count(), saved, |id| {
+    if placed_units(world).count() != saved.len() {
+        return false;
+    }
+    let order = checked_chain(saved, |id| {
         let handle = restored_unit(world, id);
         let unit = world.units().get_by_handle(handle)?;
         let placed =
@@ -680,12 +705,16 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         placed.then_some((handle, unit.rts.mTileX))
     });
     let Some(order) = order else { return false };
+    link_chain(world, order);
+    true
+}
+
+fn link_chain(world: &mut crate::World, order: Vec<u64>) {
     let mut previous = super::placement::HEAD;
     for handle in order {
         super::placement::link_in(world, handle, previous);
         previous = handle as usize;
     }
-    true
 }
 
 /// Forest renewals and the immediately following AI cursor belong to the
@@ -1103,6 +1132,52 @@ impl StepRestore {
 }
 
 impl Pending {
+    /// The native candidate has owner buckets and detached complex nodes,
+    /// but no initial placement sweep. Validate every row before linking
+    /// anything. A chain entry borrows its node and acquires no holder.
+    pub(super) fn stage_unit_order(self, world: &mut crate::World) -> Result<(), &'static str> {
+        let Self::UnitOrder(chain, lists) = self else { return Err("missing native unit order") };
+        if world.units().first_placed().is_some()
+            || !world.update_order.is_empty()
+            || !world.active_lists.active.is_empty()
+            || !world.active_lists.activate.is_empty()
+            || !world.active_lists.deactivate.is_empty()
+        {
+            return Err("native unit order requires fresh lists");
+        }
+        let order = checked_chain(&chain, |id| {
+            let handle = restored_unit(world, id);
+            let key = world.unit_id_of_handle(handle)?;
+            let unit = world.units().get(key)?;
+            let node = unit.tile_node?;
+            (unit.rts.mIsValid
+                && unit.rts.mTileNode == crate::ids::TileNodeHandle::from_u64(key.to_raw())
+                && node.prev == 0
+                && node.next == 0)
+                .then_some((handle, unit.rts.mTileX))
+        })
+        .ok_or("invalid native unit chain")?;
+        if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
+            return Err("duplicate native chain member");
+        }
+        let mut steps = Vec::with_capacity(lists.len());
+        for (list, ids) in StepList::SAVE_ORDER.into_iter().zip(&lists) {
+            let change = ListChange::begin(world, list, ids, &mut String::new());
+            if change.order.len() != ids.len() {
+                return Err("invalid native stepped unit");
+            }
+            steps.push(change);
+        }
+        link_chain(world, order);
+        // No previous members can require a last release or a callback.
+        for mut change in steps {
+            if change.advance(world).is_some() {
+                return Err("unexpected native unit release");
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply(self, world: &mut crate::World) -> Option<WorldPause> {
         let mut warnings = String::new();
         match self {
@@ -1115,8 +1190,8 @@ impl Pending {
                 return StepRestore::new(lists).advance(world, warnings);
             }
             Self::Forests(forests) => {
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
-                if !restore_forests(world, manager, &forests) {
+                let manager = world.continent_record.clone();
+                if !restore_forests(world, manager.as_deref(), &forests, ForestLayout::Rebuilt) {
                     warnings.push_str(
                         "EEPWorldHelper: a rebuilt forest is not the saved one: its renewal is the saved forest's\n",
                     );
@@ -1154,18 +1229,36 @@ impl Pending {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForestLayout {
+    // Live loading may rebuild a different forest partition. Apply the
+    // timer to each surviving piece and keep the existing size warning.
+    Rebuilt,
+    // A native candidate carries the actual saved continent tables.
+    Saved,
+}
+
 fn restore_forests(
     world: &mut crate::World,
     manager: Option<&crate::astar::cm::EeAStarCmRecord>,
     forests: &[ForestRenewal],
+    layout: ForestLayout,
 ) -> bool {
     use crate::astar::{cm_io, cm_queries::CmArea, continent_grid::TilePoint};
     let Some(manager) = manager else { return forests.is_empty() };
     let mut same = true;
     for (renewal, tiles) in forests {
+        let exact = layout == ForestLayout::Saved;
+        if exact && (*renewal == 0 || tiles.is_empty()) {
+            return false;
+        }
+        let mut seen = std::collections::BTreeSet::new();
         let mut done = Vec::new();
         for &(x, y) in tiles {
             let forest = manager.area_at_in(world, CmArea::Forest, TilePoint { x, y });
+            if exact && (forest == 0 || !seen.insert((x, y)) || done.first().is_some_and(|&first| first != forest)) {
+                return false;
+            }
             if forest == 0 || done.contains(&forest) {
                 continue;
             }

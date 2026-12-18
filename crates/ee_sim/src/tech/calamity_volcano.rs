@@ -1,7 +1,5 @@
 //! Volcano placement, footprint clearance and the shared storm/volcano retirement.
 use super::calamity_class::ClassSnapshot;
-#[cfg(not(test))]
-use super::calamity_record::{DisasterStep, OrderObservation};
 use crate::{
     terrain::TerrainField,
     units::rec,
@@ -57,29 +55,51 @@ pub(super) fn launch(world: &mut crate::World, class: &ClassSnapshot, target: Ge
 }
 
 #[cfg(not(test))]
-fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
-    let mut scan = None;
-    let mut tiles = Vec::new();
-    // Collect the original footprint once. Search through stationary parts
-    // under the same borrow and resume only after a movement callback.
-    while let Some((move_to, mut transform)) = owner.update(|world| {
-        let (site, parts) = scan.get_or_insert_with(|| {
-            let size = world.unit_classes().by_handle(class).expect("live volcano class").fields.mTileSize;
+pub(super) struct Clearance {
+    class: u64,
+    scan: Option<(VolcanoSite, std::vec::IntoIter<u64>)>,
+    tiles: Vec<[i32; 2]>,
+}
+
+#[cfg(not(test))]
+pub(super) struct Move {
+    unit: u64,
+    reset_path: bool,
+    transform: ee_base::math::types::GeTransformation,
+}
+
+#[cfg(not(test))]
+impl Clearance {
+    pub(super) fn new(class: u64) -> Self {
+        Self { class, scan: None, tiles: Vec::new() }
+    }
+
+    // Collect the original footprint once. Resolve each part after any
+    // preceding movement callback and keep stationary parts in this edit.
+    pub(super) fn advance(&mut self, world: &mut crate::World, at: Ge3DPoint) -> Option<Move> {
+        let (site, parts) = self.scan.get_or_insert_with(|| {
+            let size = world.unit_classes().by_handle(self.class).expect("live volcano class").fields.mTileSize;
             let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
             let mut parts = Vec::new();
             site.collect_units(world, &world.shared.recording, &mut parts);
             (site, parts.into_iter())
         });
         parts.find_map(|part| {
-            let displacement = site.displacement(world, part, &mut tiles)?;
-            let location = world.units().get_by_handle(displacement.unit)?.physical_model.location;
-            Some((displacement, location))
+            let displacement = site.displacement(world, part, &mut self.tiles)?;
+            let unit = displacement.unit;
+            let mut transform = world.units().get_by_handle(unit)?.physical_model.location;
+            [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = displacement.point;
+            Some(Move { unit, reset_path: displacement.reset_path, transform })
         })
-    }) {
-        let unit = move_to.unit;
-        [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = move_to.point;
-        u12a_small::game::set_transformation_of(owner, unit, &transform.m, true);
-        if move_to.reset_path {
+    }
+}
+
+#[cfg(not(test))]
+impl Move {
+    pub(super) fn deliver(self, owner: &dyn GameWorld) {
+        let unit = self.unit;
+        u12a_small::game::set_transformation_of(owner, unit, &self.transform.m, true);
+        if self.reset_path {
             waypoints::drop_path(owner, unit);
             cu_body::start_action(
                 &mut cu_body::game::Game::for_owner(owner),
@@ -89,21 +109,6 @@ fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
             uck_kinds::game::current_action(owner, unit, false);
         }
     }
-}
-
-#[cfg(not(test))]
-pub(super) fn create(step: &mut DisasterStep<'_>) -> i32 {
-    use super::calamity_storm::{bind_target, spawn};
-    let created = spawn(step, step.fields.mHeight - 0.9).map(|(class, unit)| {
-        cu_body::game::complete_spawned(step.owner, unit);
-        clear_area(step.owner, class, step.links.mTargetLocation);
-        unit
-    });
-    let result = bind_target(step, created);
-    if step.capture {
-        OrderObservation::CreateVolcano(result).emit(step.owner);
-    }
-    result
 }
 
 /// Both effects are attempted even on failed placement. The lava glow

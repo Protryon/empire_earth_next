@@ -17,7 +17,7 @@ impl EeUnitsComplexDopFields {
 /// the tile together, then deliver media after releasing the world.
 struct RestoreImage;
 impl RecordUpdate for RestoreImage {
-    type Output = (Option<u32>, super::dm_dop::RestoredImage);
+    type Output = (Option<GraphicObjectHandle>, super::dm_dop::RestoredImage);
     fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
@@ -26,7 +26,8 @@ impl RecordUpdate for RestoreImage {
         let player = world.player_at(i64::from(saved.player));
         let (linked, image) = bind_viewer(world, d, player);
         let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
-        (saved.model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
+        let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
+        (model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
     }
 }
 
@@ -164,20 +165,13 @@ pub(crate) mod game {
     use super::*;
     use crate::units::{dm_body, dm_body::game::Game, dm_dop};
 
-    pub fn repair_pointers_in(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        dop: u64,
-        assets: &crate::world::game_hooks::SharedWorld,
-    ) -> Option<ModelRepair> {
+    pub fn repair_pointers_in(owner: &dyn crate::world::game_hooks::GameWorld, dop: u64) -> Option<ModelRepair> {
         let mut host = Game::for_owner(owner);
-        let (index, restored) = RestoreImage.commit_in(owner, dop);
+        let (model, restored) = RestoreImage.commit_in(owner, dop);
         let repaired = dm_dop::repair_pointers(&mut host, dop, restored) == 0;
-        let index = index?;
-        if repaired {
-            let model = GraphicObjectHandle::from_media_index(&assets.data(), index);
-            if !model.is_null() {
-                return Some(ModelRepair { dop, model });
-            }
+        let model = model?;
+        if repaired && !model.is_null() {
+            return Some(ModelRepair { dop, model });
         }
         dm_body::free(&mut host, dop);
         None

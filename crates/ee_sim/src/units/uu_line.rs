@@ -297,7 +297,7 @@ pub(crate) mod game {
         }
         fn weapon(&mut self, model: &Self::Model, sample: WeaponSample) -> WeaponPose {
             let WeaponSample { animation, index, frame } = sample;
-            let mounts = model.assets.graphics.weapons(model.handle, animation);
+            let mounts = model.graphics.weapons(model.handle, animation);
             WeaponPose {
                 count: mounts.list_present().then(|| mounts.len()),
                 has_turrets: mounts.turrets() != 0,
@@ -312,7 +312,7 @@ pub(crate) mod game {
             if model.handle == 0 {
                 return 0;
             }
-            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
+            model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
         }
         fn commit(&mut self, record: &Record) {
             record.commit();

@@ -33,6 +33,8 @@ struct World {
     acts: Vec<String>,
     near: Vec<u64>,
     group: Vec<u64>,
+    replacement_builder: Option<u64>,
+    off_map: Option<u64>,
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
@@ -160,6 +162,10 @@ impl SearchTerrain for World {
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
     }
+    fn drop_point(&mut self, target: u64) -> [f32; 3] {
+        let l = self.u(target).location;
+        [l[0], l[1] + 1.0, l[2]]
+    }
     fn unit_point(&mut self, obj: u64) -> [f32; 3] {
         self.position(obj)
     }
@@ -221,7 +227,7 @@ impl UuHost for World {
             player: u.player,
             tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
             player_id: u.player as i32,
-            on_map: 1,
+            on_map: u8::from(self.off_map != Some(obj)),
             location: u.location,
             has_stats: 1,
             command: u.command,
@@ -322,10 +328,7 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        let l = self.u(target).location;
-        [l[0], l[1] + 1.0, l[2]]
-    }
+
     fn part_left_out(&mut self, _piece: u64) -> bool {
         false
     }
@@ -334,13 +337,6 @@ impl UuHost for World {
     }
     fn gate_ends(&mut self, _gate: u64) -> [[f32; 3]; 2] {
         [[0.0; 3]; 2]
-    }
-}
-
-impl InteractionHost for World {
-    fn gather_reach(&mut self, distance: f32, _unit: u64, _target: u64) -> bool {
-        self.acts.push(format!("reach {distance}"));
-        distance <= 2.0
     }
 }
 
@@ -398,6 +394,9 @@ impl UuWorld for World {
 
     fn add_build_target(&mut self, unit: u64, piece: u64) {
         self.acts.push(format!("build {} {}", h_of(unit), h_of(piece)));
+        if let Some(next) = self.replacement_builder.take() {
+            self.group[1] = next;
+        }
     }
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
@@ -513,9 +512,13 @@ fn the_gather_reach_measures_to_the_targets_point() {
     let unit = w.add(2, 2, 1, 1, |_| {});
     let tree = w.add(2, 3, 2, 0, |_| {});
     // the target's point is a tile above its location (the mock's drop point): 2 tiles away, squared 4
-    assert!(!within_reach(&mut w, unit, tree, None));
-    assert!(within_reach(&mut w, unit, tree, Some([2.5, 4.0, 0.0])));
-    assert_eq!(w.acts, vec!["reach 4", "reach 0.25"]);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, None), 4.0);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 4.0, 0.0])), 0.25);
+    // Unplaced targets use the tile centre, even if their model has moved.
+    w.off_map = Some(tree);
+    w.units[h_of(tree)].location = [5.0, 5.0, 0.0];
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, None), 1.0);
+    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 3.5, 0.0])), 0.0);
     let map = w.map();
     let actor = UuView(w.unit(unit));
     assert!(!footprint_visible(&mut w, actor, map, 1));
@@ -723,11 +726,25 @@ fn the_wall_builders_spread_then_step_along() {
     let pieces: Vec<u64> = (0..5).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     w.units[h_of(w.group[1])].goal = 7;
-    build_wall(&mut w, 9, &pieces);
+    let builders = w.group_len(9);
+    build_wall(&mut w, 9, builders, &pieces);
     assert_eq!(w.acts, vec!["build 5 0", "build 6 2", "build 7 4", "build 5 1", "build 6 1", "build 7 3", "restart 6"]);
     w.acts.clear();
-    build_wall(&mut w, 9, &[]);
+    build_wall(&mut w, 9, builders, &[]);
     assert!(w.acts.is_empty());
+}
+
+#[test]
+fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
+    let mut w = World::new(8, 8);
+    let pieces: Vec<u64> = (0..2).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
+    w.group = (0..2).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
+    let next = w.add(2, 5, 1, 1, |_| {});
+    w.units[h_of(next)].goal = 7;
+    w.replacement_builder = Some(next);
+    let builders = w.group_len(9);
+    build_wall(&mut w, 9, builders, &pieces);
+    assert_eq!(w.acts, vec!["build 2 0", "build 4 1", "restart 4"]);
 }
 
 #[test]
@@ -966,4 +983,16 @@ fn spacing_walk_keeps_row_order_and_duplicate_region_members() {
         units.extend([0, (10 * y + x) as u64]);
     });
     assert_eq!(list, [0, 0, 0, 1, 0, 2, 0, 10, 0, 11, 0, 12, 0, 20, 0, 21, 0, 22]);
+}
+
+#[test]
+fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (key, parent) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (part, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    assert_eq!(Dive::Placement(parent).unit(&world), 0);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(part);
+    assert_eq!(Dive::Placement(parent).unit(&world), complex);
+    assert_eq!(Dive::Motion(complex).unit(&world), complex);
 }

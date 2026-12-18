@@ -36,7 +36,7 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub struct AnimationModel {
     pub(super) handle: u64,
     #[cfg(not(test))]
-    pub(super) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
 }
 
 impl AnimationModel {
@@ -48,7 +48,7 @@ impl AnimationModel {
         Self {
             handle: graphic,
             #[cfg(not(test))]
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
         }
     }
 }
@@ -59,7 +59,7 @@ impl AnimationModel {
         if self.handle == 0 {
             return None;
         }
-        self.assets.graphics.fields(self.handle)
+        self.graphics.fields(self.handle)
     }
 }
 
@@ -481,14 +481,14 @@ pub trait UnitActions {
 /// payment or technology changes, against the queue owner's world.
 pub struct ProductionNotice {
     #[cfg(not(test))]
-    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    target: crate::world::ui_posts::UiTarget,
 }
 
 impl ProductionNotice {
     pub(super) fn for_world(_world: &crate::World) -> Self {
         Self {
             #[cfg(not(test))]
-            owner: _world.shared.clone(),
+            target: _world.shared.ui.target(),
         }
     }
     #[cfg(test)]
@@ -509,7 +509,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     #[cfg(not(test))]
     fn post_jit(&mut self, notice: ProductionNotice) {
-        if let Some(ui) = notice.owner.ui.current() {
+        if let Some(ui) = notice.target.current() {
             ui.refresh_group();
         }
     }
@@ -557,7 +557,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     #[cfg(not(test))]
     fn graphic_components(&mut self, graphic: &AnimationModel) -> crate::units::cu_life::GraphicComponents {
-        graphic.assets.graphics.components(graphic.handle)
+        graphic.graphics.components(graphic.handle)
     }
 
     #[cfg(test)]
@@ -1540,17 +1540,17 @@ impl ProductionPhase {
     }
 }
 
-/// `StartProduction()`: leave the world before drawing, playing research
-/// media or notifying the UI. Resume against the queue those callbacks left.
+/// `StartProduction()`: draw the citizen variant when the decision is made.
+/// Observers, media and UI notices run outside the borrow and can change the queue.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut phase = ProductionPhase::Start;
     loop {
         #[cfg(not(test))]
-        let (action, pinned) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        let (action, citizen_draw) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
             let action = phase.advance(&mut step);
-            let pinned = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
-                .then(|| step.world.shared.random.clone());
-            (action, pinned)
+            let draw = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
+                .then(|| step.world.try_gameplay_draw());
+            (action, draw)
         });
         #[cfg(test)]
         let action = phase.advance(&mut (&mut *h, unit));
@@ -1563,8 +1563,13 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             Some(ProductionPause::Play { mut technology, time, citizen }) => {
                 if citizen {
                     #[cfg(not(test))]
-                    let draw =
-                        h.world_owner().gameplay_random().or(pinned.as_deref()).expect("citizen stream").generate();
+                    let draw = match citizen_draw.expect("citizen roll") {
+                        Ok(draw) => draw,
+                        Err(wait) => {
+                            let Some(draw) = wait.finish(h.world_owner()) else { return };
+                            draw
+                        }
+                    };
                     #[cfg(test)]
                     let draw =
                         f32::from_bits(h.record(super::cu_records::Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32);
@@ -1812,6 +1817,7 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
 
 #[derive(Clone, Copy)]
 enum ActionRecipient {
+    Part(u64),
     Saved(u32),
     Order { id: u32, linked: bool },
     Actor(u64),
@@ -1822,6 +1828,7 @@ impl super::unit_queries::UnitAddress for ActionRecipient {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
             Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            Self::Part(part) => super::rec::complex_handle_in(world, part),
             Self::Actor(unit) => unit,
         }
     }
@@ -1874,6 +1881,7 @@ pub(super) enum CommandChange {
     Special { unit: u64, attack: bool },
     Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
+    Defend { unit: u64, part: u64 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
     Camouflage { unit: u64, command: super::cu_misc::CamouflageCommand },
@@ -1900,6 +1908,7 @@ impl CommandChange {
             Self::Created { unit, .. }
             | Self::Special { unit, .. }
             | Self::Movement { unit, .. }
+            | Self::Defend { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
@@ -1970,6 +1979,14 @@ impl CommandChange {
                         install = Some(super::uc_create::ACTION_IDLE as i32);
                         Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
                     }
+                    Some(Self::Defend { part, .. }) => {
+                        // The selected defender starts the command, but after
+                        // camouflage the hit part may point at a different unit.
+                        recipient = Some(ActionRecipient::Part(part));
+                        let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
+                        install = Some(action as i32);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
                     Some(Self::Start { action, .. }) => {
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
@@ -1983,9 +2000,13 @@ impl CommandChange {
                         let current = CurrentCommand::ForAction.resolve(step.world, actor);
                         if !accepts_action(current, action as u32) {
                             // Dying actors refuse the command but an order still notifies them.
-                            return ControlFlow::Break(
-                                recipient.as_ref().map(|_| super::uck_kinds::ActionChange::for_unit(step.world, actor)),
-                            );
+                            return ControlFlow::Break(match recipient {
+                                Some(ActionRecipient::Part(part)) => {
+                                    Some(super::uck_kinds::ActionChange::for_part(step.world, part))
+                                }
+                                Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
+                                None => None,
+                            });
                         }
                     }
                     if let Some(dot) = step.adjust_camouflage(command) {
@@ -2074,6 +2095,69 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// A class action can start the animation while its actor is still borrowed.
+/// Keep only the goal handle and look up its target after the model and audio callbacks.
+#[derive(Clone, Copy)]
+pub(super) enum ActionAnimation {
+    Heal,
+    Dying,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum AfterAnimation {
+    Heal(u64),
+    Dying,
+}
+
+impl ActionAnimation {
+    pub(super) fn begin(self, step: &mut super::step::UnitStep<'_>) -> Option<AfterAnimation> {
+        match self {
+            Self::Heal => step.begin_heal().map(AfterAnimation::Heal),
+            Self::Dying => {
+                super::uc_body::UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
+                let wall = super::rec::unit_and_class_in(step.world, step.handle)
+                    .and_then(|(_, class)| class)
+                    .is_some_and(|class| class.fields.mIsWall);
+                if wall {
+                    step.finish_dying();
+                    None
+                } else {
+                    Some(AfterAnimation::Dying)
+                }
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let part = match self {
+            Self::Heal => 3,
+            Self::Dying => 4,
+        };
+        AnimationChange { part, requested: -1, paused: false }.switch(
+            &mut game::Game::for_owner(owner),
+            unit,
+            Some(self),
+        );
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    fn finish_dying(&mut self) {
+        super::uc_body::UnitEdit::DisableCommands.apply_in(self.world, self.handle);
+        self.drop_path();
+    }
+}
+
+impl AfterAnimation {
+    fn finish(self, mut step: super::step::UnitStep<'_>) {
+        match self {
+            Self::Heal(goal) => step.install_heal_effect(goal),
+            Self::Dying => step.finish_dying(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct AnimationChange {
     part: i64,
@@ -2095,29 +2179,47 @@ impl AnimationChange {
     /// shortcut and the installed-model path publish the next frame before
     /// stopping the old voice. Its release can change the frame again.
     #[cfg(not(test))]
-    fn switch(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(AnimationModel, bool)> {
+    fn switch(self, h: &mut (impl CuHost + ?Sized), unit: u64, action: Option<ActionAnimation>) {
         let Self { part, requested, paused } = self;
         use super::{cu_small::ModelChange, host_fwd::ModelSource, step::UnitStep};
         use std::ops::ControlFlow;
-        let mut pending = None;
+        enum Phase {
+            Begin,
+            Install(AnimationModel, i64, (crate::ids::UnitId, super::cu_small::ModelPlacement)),
+            Finish(AfterAnimation),
+        }
+        let mut phase = Phase::Begin;
+        let mut after = None;
         loop {
-            let change = UnitStep::for_owner(owner, unit, |mut step| {
-                let (model, frame) = if let Some((model, frame, (id, placement))) = pending.take() {
-                    ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
-                    (model, frame)
-                } else {
-                    let model = AnimationModel::read(step.world, unit);
-                    let frame = if requested == -1 {
-                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
-                    } else {
-                        requested
-                    };
-                    if !step.switch_part(part, paused)? {
-                        if let Some(target) = ModelSource::Part(model.handle, part as usize).resolve(step.world, unit) {
-                            return Some(ControlFlow::Continue((model, frame, target)));
-                        }
+            let change = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+                let (model, frame) = match phase {
+                    Phase::Finish(done) => {
+                        done.finish(step);
+                        return None;
                     }
-                    (model, frame)
+                    Phase::Install(model, frame, (id, placement)) => {
+                        ModelChange::Animation { frame: frame as u32, paused }.install(&mut step, id, placement);
+                        (model, frame)
+                    }
+                    Phase::Begin => {
+                        if let Some(action) = action {
+                            after = Some(action.begin(&mut step)?);
+                        }
+                        let model = AnimationModel::read(step.world, unit);
+                        let frame = if requested == -1 {
+                            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                        } else {
+                            requested
+                        };
+                        if !step.switch_part(part, paused)? {
+                            if let Some(target) =
+                                ModelSource::Part(model.handle, part as usize).resolve(step.world, unit)
+                            {
+                                return Some(ControlFlow::Continue((model, frame, target)));
+                            }
+                        }
+                        (model, frame)
+                    }
                 };
                 let next = self.next_frame(frame, model.fields().as_ref());
                 let has_sound = step.advance_animation(next);
@@ -2125,11 +2227,16 @@ impl AnimationChange {
                     step.stop_sound(true);
                 }
                 Some(ControlFlow::Break((model, has_sound)))
-            })?;
-            match change {
-                ControlFlow::Continue((model, frame, target)) => pending = Some((model, frame, target.replace())),
-                ControlFlow::Break(done) => return Some(done),
-            }
+            });
+            phase = match change {
+                None => return,
+                Some(ControlFlow::Continue((model, frame, target))) => Phase::Install(model, frame, target.replace()),
+                Some(ControlFlow::Break((model, has_sound))) => {
+                    animation_sound(h, unit, part, paused, model, has_sound);
+                    let Some(done) = after else { return };
+                    Phase::Finish(done)
+                }
+            };
         }
     }
 }
@@ -2161,12 +2268,20 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
         (model, h.read_record(unit, Query::Sound) != 0)
     };
+    #[cfg(test)]
+    animation_sound(h, unit, part, paused, model, has_sound);
     #[cfg(not(test))]
-    let request = AnimationChange { part, requested: frame, paused };
-    #[cfg(not(test))]
-    let Some((model, has_sound)) = request.switch(h.world_owner(), unit) else {
-        return;
-    };
+    AnimationChange { part, requested: frame, paused }.switch(h, unit, None);
+}
+
+fn animation_sound(
+    h: &mut (impl CuHost + ?Sized),
+    unit: u64,
+    part: i64,
+    paused: bool,
+    model: AnimationModel,
+    has_sound: bool,
+) {
     if has_sound {
         #[cfg(test)]
         h.stop_sound(unit, true);
@@ -2270,7 +2385,7 @@ struct RefundNotice {
     shown: i32,
     colour: Option<[f32; 3]>,
     #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    sounds: std::sync::Arc<super::audio::Sounds>,
 }
 
 #[cfg(not(test))]
@@ -2279,7 +2394,7 @@ impl RefundNotice {
         if let Some(colour) = self.colour {
             crate::world::outputs::MediaRequest::insurance(colour, self.index as i64 + 2, self.shown).submit(owner);
         }
-        let catalog = &self.assets.sounds;
+        let catalog = &self.sounds;
         let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
         if sound != 0 {
             let volume = catalog.volume(sound as u64);
@@ -2302,7 +2417,7 @@ impl RecordQuery for NextNotice {
             shown,
             colour,
             #[cfg(not(test))]
-            assets: w.shared.clone(),
+            sounds: w.shared.sounds.clone(),
         })
     }
     #[cfg(test)]

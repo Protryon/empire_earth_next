@@ -6,11 +6,9 @@
 
 use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
-use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
-use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
-use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
+use ee_sim::geom::graphic::GraphicGeometry;
 use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
@@ -112,29 +110,19 @@ impl ModelSource {
     }
 
     fn geometry(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Option<GraphicGeometry> {
-        let doc = super::document::parse(&self.source).ok()?;
-        let root = super::import::root_node(&doc)?;
-        // Even a model without tags needs its per-frame box. The importer
-        // derives it from corrected vertices, independent of declared radii.
-        // Keep the previous radius-only fallback for incomplete assets.
-        let has_turrets =
-            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
-        let fallback = if !has_turrets && super::import::weapon_count(&doc, root).is_none() {
-            super::import::declared_radius(&doc, root)
-        } else {
-            None
-        };
         let directory = directory_of(&self.file);
         let mut fetch = |uri: &[u8]| {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
             host.read(&buffer)
         };
-        match super::import::document_to_model(doc, Some(&mut fetch), SharedFrames(shared)) {
-            Ok(model) if model.result.is_ok() => {
+        match ee_models::geometry(&self.source, Some(&mut fetch), SharedFrames(shared))? {
+            ee_models::Geometry::Model(model) => {
                 Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
             }
-            _ => fallback.map(|radius| GraphicGeometry { initial_radius: Some(radius), ..Default::default() }),
+            ee_models::Geometry::Radius(radius) => {
+                Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() })
+            }
         }
     }
 }
@@ -173,9 +161,6 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         model
     }
 
-    /// Each animation without a named model reuses the shared model. A
-    /// missing named model contributes no tags. Turrets always belong to
-    /// the shared model, and only part zero supplies the launch radius.
     pub fn geometry(&mut self, shared: &[u8], parts: [&[u8]; EE_DATA_GRAPHIC_STATES]) -> GraphicGeometry {
         self.for_graphic(shared, parts, &ee_data::tables::graphic_object_default())
     }
@@ -186,29 +171,7 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         parts: [&[u8]; EE_DATA_GRAPHIC_STATES],
         fields: &ee_data::tables::EeDataGraphicObjectFields,
     ) -> GraphicGeometry {
-        let (frames, slots) = crate::gfx::gobj_media::graphic_frames(fields, parts);
-        let mut geometry = self.model(shared, &frames[EE_DATA_GRAPHIC_STATES]);
-        for (slot, name) in parts.into_iter().enumerate() {
-            if name.is_empty() || name == shared {
-                continue;
-            }
-            // A named model is loaded on the first matching slot. Later
-            // slots with the same name share its tag arrays.
-            let first = parts.iter().position(|&part| part == name).unwrap();
-            let map = if fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first] {
-                frames[slots[first] as usize].as_slice()
-            } else {
-                &[]
-            };
-            let model = self.model(name, map);
-            geometry.targets.replace_part(slot, &model.targets);
-            geometry.weapons[slot] = model.weapons[0].clone().for_separate_model(&geometry.layout);
-            geometry.weapon_counts[slot] = model.weapon_counts[0];
-            if slot == 0 {
-                geometry.initial_radius = model.initial_radius;
-            }
-        }
-        geometry
+        GraphicGeometry::assemble(shared, parts, fields, |name, frames| self.model(name, frames))
     }
 }
 
@@ -246,95 +209,7 @@ pub fn find_model_in_path(
     verified(find_model(&FsPathHost(path), name, shared))
 }
 
-/// Converts a decoded [`CemModel`] node into sim-owned [`CollisionModel`] data matching the original's
-/// `GEModel::AllocateInternalData` + `StoreLoaded` (the model cache's store) bit-for-bit (vertex/triangle ordering, shared frames, materials, transforms, radii, boxes).
-pub fn cem_to_collision_model(
-    model: &CemModel,
-    shared: &[(u32, i32)],
-    has_parent: bool,
-    sub_models: Vec<CollisionModelId>,
-) -> Option<CollisionModel> {
-    let counts = model.counts?;
-    let center = model.center;
-
-    let lod_indices = (0..counts.lod)
-        .map(|i| {
-            let lod = model.lods.get(i);
-            let polygons = match lod.and_then(|lod| lod.created) {
-                Some(count) => count,
-                None if i == 0 => counts.polygon,
-                None => 0,
-            };
-            let mut indices = vec![0u16; polygons * 3];
-            for (dst, &index) in indices.iter_mut().zip(lod.map_or(&[][..], |lod| &lod.indices)) {
-                *dst = index as u16;
-            }
-            indices
-        })
-        .collect();
-
-    let materials = (0..counts.material)
-        .map(|i| {
-            let mut mat = CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 0); counts.lod] };
-            if let Some(src) = model.materials.get(i) {
-                for (range, &value) in mat.lod_ranges.iter_mut().zip(&src.lod_ranges) {
-                    *range = value;
-                }
-                mat.vertex_start = src.vertex_start;
-            }
-            mat
-        })
-        .collect();
-
-    let mut sorted = shared.to_vec();
-    sorted.sort_by_key(|e| e.0);
-    sorted.dedup_by_key(|e| e.0);
-
-    let mut vertex_arrays: Vec<Vec<Ge3DPoint>> = Vec::new();
-    let mut frame_slots: Vec<Option<usize>> = vec![None; counts.frame];
-    for (i, slot) in frame_slots.iter_mut().enumerate() {
-        if sorted.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
-            *slot = Some(vertex_arrays.len());
-            vertex_arrays.push(vec![Ge3DPoint::default(); counts.vertex]);
-        }
-    }
-    for &(i, offset) in &sorted {
-        if i as usize >= counts.frame {
-            continue;
-        }
-        let source = (offset as u32).wrapping_add(i);
-        frame_slots[i as usize] = frame_slots.get(source as usize).copied().flatten();
-    }
-
-    let unit_box = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
-    let mut frames: Vec<CollisionFrame> = frame_slots
-        .iter()
-        .map(|&vertex_slot| CollisionFrame {
-            internal_transform: GeTransformation::IDENTITY,
-            radius: 0.0,
-            bbox: unit_box,
-            vertex_slot,
-        })
-        .collect();
-
-    for (i, frame) in model.frames.iter().enumerate().take(counts.frame) {
-        if let Some(Some(slot)) = frame_slots.get(frame.target).copied() {
-            for (dst, point) in vertex_arrays[slot].iter_mut().zip(&frame.points) {
-                *dst = *point;
-            }
-        }
-        frames[i] = CollisionFrame {
-            internal_transform: frame.transform,
-            radius: frame.radius,
-            bbox: frame.bounding_box(),
-            vertex_slot: frames[i].vertex_slot,
-        };
-    }
-
-    // the collision store keeps the GE's 32-bit level count
-    let lod_count = counts.lod as u32;
-    Some(CollisionModel { has_parent, center, lod_count, materials, lod_indices, vertex_arrays, frames, sub_models })
-}
+pub use ee_sim::geom::model_library::cem_to_collision_model;
 
 /// A texture on the game's search path (`FSPath`); no path finds nothing.
 pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {

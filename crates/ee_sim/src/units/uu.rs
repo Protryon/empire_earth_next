@@ -710,6 +710,9 @@ pub trait SearchTerrain: PlacementReader {
     fn tile_continent(&mut self, at: Tile) -> u64;
     fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool;
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool;
+    /// where a unit dropped onto the target stands: a dead complex unit's model top point (scaled, in its frame),
+    /// else `GetPosition`
+    fn drop_point(&mut self, target: u64) -> [f32; 3];
     fn unit_point(&mut self, obj: u64) -> [f32; 3];
     fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
 }
@@ -820,9 +823,6 @@ pub trait UuHost {
     fn stats_range(&mut self, unit: u64) -> f32;
     /// `complex->AddCenterOffset(x, y)`
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
-    /// where a unit dropped onto the target stands: a dead complex unit's model top point (scaled, in its frame),
-    /// else `GetPosition`
-    fn drop_point(&mut self, target: u64) -> [f32; 3];
     /// `piece->mUnitClass->IsPartLeftOut(piece)`
     #[cfg(test)]
     fn part_left_out(&mut self, piece: u64) -> bool;
@@ -1068,10 +1068,6 @@ pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out:
 
 /// `EEGetUnitsOnTiles` (0x24b7e9): appends the units of the tiles' lists, the tiles from the last; when a unit
 /// bigger than a tile was among them, the whole list sorted by descending id and its repeats dropped. Its length.
-pub fn units_on_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    h.read_placement(|reader| units_on_tiles_in(reader, tiles, out))
-}
-
 pub(super) fn units_on_tiles_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
     let map = reader.map_handle();
     if map != 0 {
@@ -1873,23 +1869,7 @@ pub(super) fn is_tile_unblocked(
 /// may anywhere; else the tile on the map, off its edge, of a terrain its class moves on; then a flyer or a space
 /// unit may; a sea unit needs the tile's water side; and no unit on the tile may block it.
 pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
-    stand_with_reservation(h, at, obj, None)
-}
-
-/// The moving-target search still samples the reservation first, even
-/// though it ignores the answer.
-pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
-    h: &mut H,
-    at: Tile,
-    obj: u64,
-    reservation: Option<(u64, [f32; 3])>,
-) -> bool {
-    h.read_placement(|reader| {
-        if let Some((group, point)) = reservation {
-            reader.reservation(group, point);
-        }
-        can_stand_at(reader, at, obj)
-    })
+    h.read_placement(|reader| can_stand_at(reader, at, obj))
 }
 
 pub(super) fn can_stand_at(reader: &mut dyn PlacementReader, at: Tile, obj: u64) -> bool {

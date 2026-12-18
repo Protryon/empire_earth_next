@@ -52,6 +52,31 @@ fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'
 }
 
 impl SimulationData {
+    /// Weapon damage uses every row of dbweapontohit. Reject a partial
+    /// matrix before replacing any factors in this session.
+    pub fn install_hit_factors(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let mut rows = compiled_rows(bytes, std::mem::size_of::<DbToHit>())
+            .filter(|rows| rows.len() == self.hit_factors.len())
+            .ok_or("invalid dbweapontohit table")?;
+        self.hit_factors =
+            std::array::from_fn(|_| to_hit_factors(&DbToHit::from_bytes(rows.next().expect("validated weapon row"))));
+        Ok(())
+    }
+
+    /// Target searches use the same three scoring rows as the loading host.
+    /// Validate the complete compiled table before replacing any weights.
+    pub fn install_targeting(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(bytes, std::mem::size_of::<DbAiTargeting>())
+            .filter(|rows| rows.len() == 3)
+            .ok_or("invalid dbaiunittargeting table")?;
+        let mut weights = [0; 30];
+        for (dest, row) in weights.as_chunks_mut::<10>().0.iter_mut().zip(rows) {
+            *dest = ai_targeting_row(&DbAiTargeting::from_bytes(row));
+        }
+        self.targeting = Some(weights);
+        Ok(())
+    }
+
     /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
     /// tables before binding any classes. Standalone links use the slot
     /// plus one within each table, with zero reserved for absent rows.
@@ -226,14 +251,65 @@ impl SimulationData {
     pub fn button_handle(&self, index: usize) -> usize {
         self.buttons.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
+    pub fn button_ref(&self, handle: usize) -> Option<&Weak<dyn Button>> {
+        Some(&self.buttons.iter().flatten().find(|r| r.0 == handle)?.1)
+    }
     pub fn button(&self, handle: usize) -> Option<Arc<dyn Button>> {
-        self.buttons.iter().flatten().find(|r| r.0 == handle)?.1.upgrade()
+        self.button_ref(handle)?.upgrade()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targeting_rows_keep_load_order_and_reject_partial_updates() {
+        let mut data = SimulationData::default();
+        let other = data.clone();
+        let mut bytes = 3u32.to_le_bytes().to_vec();
+        for i in 0..3 {
+            let mut row = DbAiTargeting::zeroed();
+            row.mUnusedIndex = 2 - i;
+            row.mAttackerBonus = 40 + i;
+            row.mImmobileTargetBonus = -20 - i;
+            row.mUnused1 = 99;
+            row.mMaxValue = 70 + i;
+            bytes.extend(row.to_bytes());
+        }
+        data.install_targeting(&bytes).unwrap();
+        let weights = data.targeting.unwrap();
+        assert_eq!([weights[0], weights[10], weights[20]], [40, 41, 42]);
+        assert_eq!(weights[28..], [-22, 72]);
+        assert_eq!(other.targeting, None);
+        assert!(data.install_targeting(&bytes[..bytes.len() - 1]).is_err());
+        bytes[..4].copy_from_slice(&2u32.to_le_bytes());
+        bytes.truncate(bytes.len() - std::mem::size_of::<DbAiTargeting>());
+        assert!(data.install_targeting(&bytes).is_err());
+        assert_eq!(data.targeting, Some(weights));
+    }
+
+    #[test]
+    fn weapon_rows_are_ordered_complete_and_local_to_the_match() {
+        let mut data = SimulationData::default();
+        let other = data.clone();
+        let mut bytes = 6u32.to_le_bytes().to_vec();
+        for i in 0..6 {
+            let mut row = DbToHit::zeroed();
+            row.mPercents[i] = 100;
+            row.mPercents[(i + 1) % 6] = 150;
+            bytes.extend(row.to_bytes());
+        }
+        data.install_hit_factors(&bytes).unwrap();
+        assert_eq!(data.hit_factors[5], [1.5, 0., 0., 0., 0., 1.]);
+        assert_eq!(other.hit_factors[5], [0.; 6]);
+        let original = data.hit_factors;
+        assert!(data.install_hit_factors(&bytes[..bytes.len() - 1]).is_err());
+        bytes[..4].copy_from_slice(&5u32.to_le_bytes());
+        bytes.truncate(bytes.len() - std::mem::size_of::<DbToHit>());
+        assert!(data.install_hit_factors(&bytes).is_err());
+        assert_eq!(data.hit_factors, original);
+    }
 
     #[test]
     fn class_inputs_keep_sparse_slots_and_animal_order_without_media() {

@@ -89,6 +89,13 @@ impl AreaCheckpoint {
         self.elapsed_ms
     }
 
+    /// Each distinct generated effect retains its source once, regardless of
+    /// how many generated, affecting and manager lists refer to it.
+    #[cfg(not(test))]
+    pub(crate) fn held_sources(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
+        self.effects.iter().map(|effect| effect.owner)
+    }
+
     pub fn capture(world: &World) -> Result<Self, Error> {
         if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
@@ -111,9 +118,9 @@ impl AreaCheckpoint {
                     if let Some(&slot) = slots.get(&handle) {
                         return Ok(slot);
                     }
-                    let (f, template) = records
-                        .effects
-                        .read(handle.raw(), |e| (e.fields, e.template.as_ref().map(|t| t.read(Arc::clone))));
+                    let record = records.effects.objects.get(&handle.raw()).ok_or(Error::InvalidReference)?;
+                    let f = record.fields;
+                    let template = record.template.as_ref().map(|t| t.read(Arc::clone));
                     let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
                     let template = template.ok_or(Error::InvalidTemplate)?;
                     let index = world

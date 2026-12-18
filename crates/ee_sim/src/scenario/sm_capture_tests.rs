@@ -91,9 +91,6 @@ impl CaptureWorld for Table {
     fn scene(&mut self) -> CaptureScene {
         CaptureScene { manager: self.manager, cinematic: self.header.as_ref().is_some_and(|w| w.fields.mInCinematic) }
     }
-    fn player(&mut self, _: usize) -> u64 {
-        0
-    }
     fn player_count(&mut self) -> usize {
         self.players
     }
@@ -726,6 +723,37 @@ fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
     assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
     assert_eq!(&words(&w.committed[0])[..2], &[1, 0]);
     assert_eq!(&record.data[8..], &w.committed[0].data[8..]);
+}
+
+#[test]
+fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
+    let (handle, manager, pending) = write_world(|world| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.saved.mResourceCaps[0] = 72;
+        let handle = world.register_unplaced_player(player);
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let pending = store.new_element(ScenarioElementKind::Effects);
+        store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        (handle, manager, pending)
+    });
+    let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
+    header.rts.mPlayers[2] = handle as *mut _;
+    let mut table = Table { manager: manager.to_raw(), seed: 91, header: Some(header), ..Default::default() };
+    player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0));
+    player_attribute(&mut table, 1, 1, 2, 3, 9, (0, 0));
+    assert_eq!(&words(&table.committed[0])[..8], &[2, 1, 2, 3, 9, 91, 1, 72]);
+    assert_eq!(&words(&table.committed[1])[..7], &[1, 1, 2, 3, 9, 91, 0]);
+    assert!(matches!(table.files.saved.as_slice(),
+        [CaptureSave::Groups(p), CaptureSave::Element(ScenarioElementKind::Effects, a),
+        CaptureSave::Element(ScenarioElementKind::Effects, b)] if (*p, *a, *b) == (handle, pending, pending)
+    ));
+    drop(table);
+    write_world(|world| {
+        world.take_player_by_addr(handle as usize);
+        world.scenario_mut().remove_manager(manager);
+        world.scenario_mut().remove_element(pending);
+    });
 }
 
 #[test]

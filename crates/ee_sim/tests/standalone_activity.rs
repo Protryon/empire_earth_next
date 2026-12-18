@@ -711,3 +711,163 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         assert_eq!([io.i[0], io.i[1]], expected);
     }
 }
+
+#[test]
+fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
+    use ee_data::tables::{EeDataAnimalFields, SimulationData};
+    use ee_sim::{
+        astar::{cm_host, cm_io, continent_grid::TilePoint, world_view::install_manager},
+        cp::herd::NO_UNIT,
+        ids::HerdHandle,
+        units::player_lists::PlayerList,
+    };
+    fn habitat(radius: i32) -> World {
+        let mut world = empty();
+        let mut data = SimulationData::default();
+        data.animals.push((EeDataAnimalFields { mHerdRadius: radius, mHasLeader: true, ..Default::default() }, 0));
+        world.install_data(data.into());
+        world.unit_classes_mut().get_mut(CLASS).unwrap().fields.mAnimalID = 0;
+        install_manager(&mut world).last_serial = 75;
+        world
+    }
+
+    let source = registered_pair(habitat(5), CLASS);
+    let (old, territory) = source.update(|world| {
+        world.area_ids.herd = 37;
+        let owner = world.player_handle(slot());
+        let (_, first) = world.areas_mut().alloc_herd(9);
+        let (_, other) = world.areas_mut().alloc_herd(9);
+        for (h, number) in [(first, 21), (other, 13)] {
+            let herd = world.areas_mut().herd_fields_mut(h).unwrap();
+            herd.mID = number;
+            herd.mPlayer = owner;
+            herd.mAnimal = 1;
+            herd.mIsActive = true;
+            herd.mLeader = NO_UNIT;
+            herd.mTarget = NO_UNIT;
+            herd.mRadiusSquared = 25;
+            herd.mHuntTime = 114;
+            herd.mGrazeAreaID = 75;
+            herd.mMaxUnits = 9;
+            herd.mBirthTimer = 54321;
+            herd.mBounds2.mTop = -2;
+        }
+        let herd = world.areas_mut().herd_fields_mut(first).unwrap();
+        herd.mLists.units = vec![A, B];
+        herd.mLeader = B;
+        herd.mTarget = A;
+        for id in [A, B] {
+            let key = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
+            world.units_mut().get_mut(key).unwrap().complex.mHerd = HerdHandle::from_u64(first);
+            world.units_mut().add_holder(key);
+            world.units_mut().add_holder(key);
+        }
+        world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds] =
+            vec![first, other];
+        cm_host::area_create_in(
+            world,
+            first,
+            &[TilePoint { x: 1, y: 1 }, TilePoint { x: 2, y: 1 }, TilePoint { x: 1, y: 2 }],
+        );
+        let mut territory = cm_io::area_bytes(world, first);
+        territory[..4].copy_from_slice(&75u32.to_le_bytes());
+        assert!(cm_io::read_area_bytes_in(world, first, &territory));
+        let manager = install_manager(world);
+        manager.last_serial = 75;
+        manager.tables_mut().add_area(75, first);
+        (first, territory)
+    });
+    let bytes = save(&source);
+    assert_eq!(&bytes[..4], b"EEUK");
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+    let mut corrupt = bytes.clone();
+    let offset = bytes.windows(territory.len()).position(|w| w == territory).unwrap();
+    corrupt[offset + 4] = 5; // a town cannot supply the herd's territory
+    assert!(UnitArchive::decode(&corrupt).is_err());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut wrong = habitat(6);
+    assert!(archive.install(&mut wrong).is_err());
+    assert!(wrong.units().is_empty());
+    assert_eq!(wrong.areas().herd_count(), 0);
+    let mut occupied = habitat(5);
+    install_manager(&mut occupied).tables_mut().add_area(75, 99);
+    assert!(archive.install(&mut occupied).is_err());
+    assert!(occupied.units().is_empty());
+    let mut fresh = habitat(5);
+    archive.install(&mut fresh).unwrap();
+    let installed = WorldStore::new(fresh);
+    let restored = registered_pair(habitat(5), CLASS);
+    for target in [&installed, &restored] {
+        target.update(|w| archive.restore(w)).unwrap();
+        target.update(|w| archive.restore(w)).unwrap();
+        check(target, [vec![], vec![A, B], vec![]], [4, 4]);
+        target.inspect(|world| {
+            let handles = &world.player(slot()).unwrap().lists.as_deref().unwrap()[PlayerList::Herds];
+            assert_eq!(handles.len(), 2);
+            assert_ne!(handles[0], old);
+            assert_eq!(world.area_ids.herd, 37);
+            assert_eq!(cm_io::area_bytes(world, handles[0]), territory);
+            let first = world.areas().herd_fields(handles[0]).unwrap();
+            assert_eq!((first.mID, world.areas().herd_fields(handles[1]).unwrap().mID), (21, 13));
+            assert_eq!(first.mPlayer, world.player_handle(slot()));
+            assert_eq!((first.mLeader, first.mTarget), (B, A));
+            assert_eq!(first.mLists.units, [A, B]);
+            for id in [A, B] {
+                let unit = world.units().get_by_saved(SavedUnitId::new(id)).unwrap();
+                assert_eq!(unit.complex.mHerd, HerdHandle::from_u64(handles[0]));
+            }
+        });
+        assert_eq!(save(target), bytes);
+    }
+    source.update(|w| {
+        let key = w.units().id_by_saved(SavedUnitId::new(A)).unwrap();
+        w.units_mut().release_holder(key);
+        assert!(UnitArchive::capture(w).is_err());
+        w.units_mut().add_holder(key);
+        w.units_mut().get_mut(key).unwrap().complex.mHerd = None;
+        assert!(UnitArchive::capture(w).is_err());
+    });
+}
+
+#[test]
+fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
+    use ee_sim::{
+        units::{
+            gather::gather_units_in,
+            goal_calls,
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, GroupList},
+        },
+        world::group::GroupKind,
+    };
+    let source = registered();
+    update_active_units(&source);
+    let (owner, [actor, farm]) = source.inspect(|w| {
+        (w.player_handle(slot()), [A, B].map(|id| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle()))
+    });
+    let mut host = GameGroups::for_owner(&source);
+    let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
+    group_obj::add_member(&mut host, group, actor, false);
+    let goal = goal_calls::gather_in(&source, true, farm, farm);
+    group_obj::set_goal(&mut host, group, goal, false);
+    host.player_groups_push(owner, GroupList::Pending, group as u64);
+    let bytes = save(&source);
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = empty();
+    archive.install(&mut dest).unwrap();
+    let installed = WorldStore::new(dest);
+    for store in [&source, &installed] {
+        store.update(|w| archive.restore(w)).unwrap();
+        assert_eq!(save(store), bytes);
+        check(store, [vec![A, B], vec![], vec![]], [4, 5]);
+        let key = store.inspect(|w| {
+            let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
+            let farm = w.units().get_by_saved(SavedUnitId::new(B)).unwrap().as_handle();
+            let goal = w.groups().get_raw(key).unwrap().goal;
+            assert_eq!(gather_units_in(w, goal), (farm, farm));
+            key
+        });
+        group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G);
+        check(store, [vec![A, B], vec![], vec![]], [4, 3]);
+    }
+}

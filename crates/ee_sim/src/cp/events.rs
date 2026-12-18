@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
-use super::place_host::{distance_squared, CitizenTarget, PlaceHost, Tile, CP_NO_TILE};
+use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
 
 /// cbindgen:ignore
@@ -87,8 +87,6 @@ impl PopulationPolicy {
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
-    /// The most frequent nonzero path area among all tiles.
-    fn path_region(&mut self, tiles: &[Tile]) -> u16;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
     fn center_list(&mut self, center: u64, front: bool);
@@ -133,13 +131,6 @@ pub(super) fn population_cap(
     Some(float_to_long(fields.pop_limit_adjustment() * cap as f32).min(own))
 }
 
-/// `GetObjectRegion`: the most frequent path area id round the unit (the lowest id of the most frequent; 0: none).
-pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
-    let t = h.unit(unit).tile;
-    let tiles = h.square_ring_tiles(t, 1);
-    h.path_region(&tiles)
-}
-
 pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
     for id in ids {
@@ -157,59 +148,60 @@ pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     best.map_or(0, |b| b.0)
 }
 
-/// `GetObjectsToGroup`: nature's stone, gold, iron and forage reachable from the town centre (all on island and planet
-/// maps), and the number of fish.
-pub fn objects_to_group<H: PlayerHost + ?Sized>(h: &mut H) -> (Vec<u64>, i32) {
-    let layout = h.layout();
-    let flags = layout.map_flags.unwrap_or_default();
-    let town = layout.town();
-    resources_near_town(h, town, water_map(flags))
-}
-
 fn water_map(flags: u32) -> bool {
     flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
 }
 
-fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool) -> (Vec<u64>, i32) {
+/// Only the selected handles and layout cross the centre callbacks.
+pub struct Resources {
+    pub layout: Layout,
+    pub units: Vec<u64>,
+    pub fish: i32,
+}
+
+/// `GetObjectsToGroup`: count fish and select productive deposits in list
+/// order. Water maps skip the path tests and their capture records entirely.
+pub(super) fn resources_near_town(
+    layout: Layout,
+    resources: impl IntoIterator<Item = (u64, EeCpUnitInfo)>,
+    mut reachable: impl FnMut(Tile, u64, Tile) -> bool,
+) -> Option<Resources> {
+    let town = layout.town();
+    if town.contains(&CP_NO_TILE) {
+        return None;
+    }
+    let any = water_map(layout.map_flags.unwrap_or_default());
     let mut out = Vec::new();
     let mut count = 0;
-    for u in h.nature_units().unwrap_or_default() {
-        let i = h.unit(u);
+    for (u, i) in resources {
         if i.resource_amount <= 0 {
             continue;
         }
-        let rt = i.resource_type;
-        if rt == CP_RESOURCE_STONE || rt == CP_RESOURCE_GOLD || rt == CP_RESOURCE_IRON || i.unit_type == CP_TYPE_FORAGE
+        if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
+            || i.unit_type == CP_TYPE_FORAGE
         {
-            if any {
-                out.push(u);
-                continue;
-            }
-            let id = h.path_region(&[town]);
-            let near = id == object_region(h, u) || h.citizen_connected(town, CitizenTarget::Unit(u));
-            if near {
+            if any || reachable(town, u, i.tile) {
                 out.push(u);
             }
         } else if i.unit_type == CP_TYPE_FISH {
             count += 1;
         }
     }
-    (out, count)
+    Some(Resources { layout, units: out, fish: count })
 }
 
 /// `Regroup`: the resource centres rebuilt round the nature resources, sorted by distance from the town centre, the
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
-pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
-    let layout = h.layout();
+pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, units, fish: count } = resources;
+    if !layout.has_gaia {
+        return;
+    }
     let range = layout.drop_off_distance;
     let flags = layout.map_flags.unwrap_or_default();
     let water = water_map(flags);
     let town = layout.town();
-    if !layout.has_gaia || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
-        return;
-    }
-    let (units, count) = resources_near_town(h, town, water);
     for u in units {
         let mut found = false;
         for c in h.centers() {
@@ -227,15 +219,10 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
         }
     }
     h.centers_sort(town);
-    let mut capitol = 0;
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.unit_type == CP_TYPE_CAPITOL && i.complex != 0 && i.hit_points > 0 {
-            capitol = i.complex;
-            break;
-        }
-    }
-    if capitol != 0 {
+    let capitol =
+        h.owned_placements().into_iter().find(|i| i.unit_type == CP_TYPE_CAPITOL && i.complex != 0 && i.hit_points > 0);
+    if let Some(i) = capitol {
+        let capitol = i.complex;
         let centers = h.centers();
         let mut new = centers.is_empty();
         if !new {
@@ -264,12 +251,9 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
 /// `UpdateGroups`: the ungrouped resources into the centres in whose radius they lie, new inactive centres for the
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
-pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
-    let town = h.layout().town();
-    if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
-        return;
-    }
-    let (mut units, _) = objects_to_group(h);
+pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, mut units, .. } = resources;
+    let town = layout.town();
     let mut kept = Vec::with_capacity(units.len());
     for u in units {
         let mut found = false;
@@ -444,12 +428,12 @@ pub fn civilizations(epoch: i32, waterless: bool, space: bool) -> Vec<usize> {
 }
 
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
-pub fn choose_civilization<H: PlaceHost + ?Sized>(
-    h: &mut H,
+pub fn choose_civilization(
+    random: &ee_base::random::RandomStream,
     epoch: i32,
     waterless: bool,
     space: bool,
-) -> Option<usize> {
+) -> Option<&'static [u8]> {
     if epoch == CP_TECH_NONE {
         return None;
     }
@@ -457,8 +441,9 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
     if list.is_empty() {
         return None;
     }
-    let index = h.random(list.len() as i32 - 1);
-    Some(list[index as usize])
+    let index = random.generate_int(0, list.len() as i32 - 1);
+    let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
+    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
 /// Select every living, obsolete target after the final favorite choice.
@@ -467,6 +452,7 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
 pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
+        None if world.native_restore => return Vec::new(),
         Some(view) if view.loading_saved_game() => return Vec::new(),
         Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
         None => {

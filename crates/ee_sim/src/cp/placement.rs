@@ -200,7 +200,7 @@ pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
 pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: i32) -> i32 {
     let mut n = 0;
     for i in placements {
-        if i.unit_type == unit_type && i.complex && i.hit_points > 0 {
+        if i.unit_type == unit_type && i.complex != 0 && i.hit_points > 0 {
             n += 1;
         }
     }
@@ -1222,18 +1222,10 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
             find_space_site(h, s, class, class_size, tile)
         }
         CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM => {
-            for u in h.own_units() {
-                if result {
-                    break;
-                }
-                let i = h.unit(u);
-                if i.unit_type != class || i.complex == 0 || i.complex_built != 0 || i.complex_hit_points != 1 {
-                    continue;
-                }
-                *tile = i.complex_tile;
-                result = true;
-            }
-            result
+            let mut placements = h.owned_placements().into_iter().filter(|p| p.unit_type == class);
+            let Some(at) = placements.find_map(|p| p.foundation) else { return false };
+            *tile = at;
+            true
         }
         _ => false,
     }

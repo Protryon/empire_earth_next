@@ -1,7 +1,6 @@
 //! The model `GEModel::StoreLoaded` stores ('GEModel Load.cpp'): the counts, names, polygon lists, material ranges,
 //! frames and sub-models, as the original's `.cem` chunk readers left them. The game's models are glTF files only
-//! (docs/RUST_PLAN.md D9): `ee_openformats` decodes one into a [`CemModel`] (`ee_of_find_model`), and the C++
-//! walks it through `model_ffi`'s views. The `.cem` reader that filled it before D9 is gone.
+//! (docs/RUST_PLAN.md D9). The optional glTF decoder fills a [`CemModel`] for both simulation and rendering.
 //!
 //! The lists keep the reader's shape: a model the reader refused has no counts and stores nothing, and a material's
 //! values come in the order the C++ sets them.
@@ -27,7 +26,8 @@ pub struct SharedFrames<'a>(pub &'a [(u32, i32)]);
 
 impl SharedFrames<'_> {
     pub fn get(&self, frame: u32) -> Option<i32> {
-        crate::order::search_by_key(self.0, &frame, |e| e.0).ok().map(|i| self.0[i].1)
+        let first = self.0.partition_point(|&(key, _)| key < frame);
+        self.0.get(first).filter(|&&(key, _)| key == frame).map(|&(_, offset)| offset)
     }
 }
 

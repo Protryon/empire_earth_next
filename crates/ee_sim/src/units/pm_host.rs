@@ -115,7 +115,7 @@ pub(super) fn swim_state(w: &crate::World, obj: u64) -> Option<bool> {
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.assets.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
+    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
         return None;
     }
     const TERRAIN_DEEP_WATER: i64 = 1;
@@ -526,7 +526,7 @@ impl PmHost for Game<'_> {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
+        io.z = crate::units::uu_world::Dive::Motion(obj).sample(self.owner, p).1;
     }
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
         SurfaceImpact::Aircraft(contact).apply(self.owner, obj);
@@ -550,7 +550,7 @@ impl PmHost for Game<'_> {
             let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
             (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
         })?;
-        let mounts = m.assets.graphics.weapons(m.handle, m.animation);
+        let mounts = m.graphics.weapons(m.handle, m.animation);
         if !mounts.list_present() {
             return None;
         }

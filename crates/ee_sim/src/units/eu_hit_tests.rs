@@ -51,15 +51,15 @@ impl Combatant for Mock {
         self.events.push(Attacker(51));
         Some(51)
     }
-    fn apply_hit(&mut self, hit_points: i32, damage: i32, source: Option<u64>) -> (i32, bool) {
+    fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool) {
+        let HealthChange { hit_points, damage, source } = change;
         let result =
             crate::combat::hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points: 100 });
         if result.badly_hurt != 0 {
             self.events.push(BadlyHurt);
         }
-        (result.hit_points, source == Some(51))
-    }
-    fn attack_event(&mut self, hit: Hit, damage: i32, points: i32, complex: bool) -> Damage {
+        let points = result.hit_points;
+        let tracers = source == Some(51);
         let Hit { player, attacker, .. } = hit;
         self.events.push(Taken(player, damage));
         if player > 0 {
@@ -69,13 +69,13 @@ impl Combatant for Mock {
         self.events.push(From(x, y));
         if points > 0 {
             self.events.push(DamageEffect);
-            return Damage::Survived(points);
+            return (Damage::Survived(points), tracers);
         }
         let loss = super::Loss { credited_player: u64::from(player), ..self.loss };
         if let Some((player, series)) = loss.credit(player, complex) {
             self.events.push(Event::Loss(player as u32, series));
         }
-        loss.outcome(points)
+        (loss.outcome(points), tracers)
     }
     fn impact(&mut self, sparks: bool) {
         self.events.push(if sparks { Sparks } else { Blood })
@@ -277,4 +277,35 @@ fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
     old.install(&mut world);
     assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(first));
     assert_eq!(world.units().holders(first), Some(2));
+}
+
+#[test]
+fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
+    use crate::ids::ClassId;
+    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.links.mImpactBloodEffect = GraphicEffectHandle::from_raw(21);
+    class.links.mDamageEffect = GraphicEffectHandle::from_raw(22);
+    let class = world.unit_classes_mut().insert(id, class);
+    let (head, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (tail, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (other, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let record = world.units_mut().get_mut(head).unwrap();
+    record.unit.mComplexUnit = Some(head);
+    record.unit.mUnitClass = Some(id);
+    record.complex.mNextPart = Some(tail);
+    world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(head);
+    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((unit, 21)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((unit, 22)));
+    world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(other);
+    let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
+    links.mDamageEffect = GraphicEffectHandle::from_raw(23);
+    links.mImpactSparksEffect = GraphicEffectHandle::from_raw(24);
+    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((unit, 24)));
+    assert_eq!(Impact::Surface { sparks: false }.read(&world, unit), Some((unit, 21)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((replacement, 23)));
+    world.units_mut().remove(other);
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((0, 23)));
 }

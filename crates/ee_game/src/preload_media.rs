@@ -15,6 +15,7 @@ use ee_data::db_tables::media;
 use ee_data::media::{MediaLock, MediaUse};
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
+use ee_sim::world::environment::Environment;
 
 use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
@@ -542,12 +543,11 @@ pub(crate) fn delete_media_table(session: &ee_sim::world::game_hooks::SharedWorl
 // ---- EEGraphicEffect
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
-pub fn dump_effect_ids(file: FileHandle) {
-    let session = crate::sim_world::shared();
-    let ids = session.graphic_effects.ids();
+pub fn dump_effect_ids(file: FileHandle, effects: &ee_sim::world::graphic_effects::GraphicEffects) {
+    let ids = effects.ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
-        let Some(fields) = session.graphic_effects.fields(id) else { continue };
+        let Some(fields) = effects.fields(id) else { continue };
         let id = fields.mID as i32;
         print(
             file,
@@ -1090,52 +1090,43 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if handle == 0 {
         return 0;
     }
-    if media().contains(handle as u64) {
-        let session = crate::sim_world::shared();
-        return session.graphics.lookup(handle).map_or(0, |row| graphic_request(&session.graphics, row, load));
-    }
-    if let Some(row) = sound_obj(handle) {
-        if load {
-            return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
+    let graphic = media().contains(handle as u64);
+    if !graphic {
+        if let Some(row) = sound_obj(handle) {
+            if load {
+                return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
+            }
+            row.unload_with(unload_sample);
+            return 0;
         }
-        row.unload_with(unload_sample);
-        return 0;
+        let song = catalog().songs.get(&handle).cloned();
+        if let Some(song) = song {
+            return result_code(if load { song.load() } else { song.unload() });
+        }
     }
-    let song = catalog().songs.get(&handle).cloned();
-    if let Some(song) = song {
-        return result_code(if load { song.load() } else { song.unload() });
+    let environment = crate::sim_world::shared().environment.clone();
+    if graphic {
+        let graphics = environment.graphics();
+        return graphics.lookup(handle).map_or(0, |row| graphic_request(graphics, row, load));
     }
-    if load {
-        effect_load(handle, false);
-    } else {
-        effect_unload(handle);
-    }
+    effect_media(&environment, handle, load);
     0
 }
 
 /// Resolve every index after the previous load or release has completed.
-pub(crate) fn effect_batch(indices: impl IntoIterator<Item = i64>, loading: bool) {
-    let session = crate::sim_world::shared();
+pub(crate) fn effect_batch(environment: &Environment, indices: impl IntoIterator<Item = i64>, loading: bool) {
     for i in indices {
-        let handle = session.graphic_effects.get(i as u32);
+        let handle = environment.graphic_effects().get(i as u32);
         if handle != 0 {
-            for row in session.graphic_effects.media_rows(&session.graphics, handle, loading, false) {
-                effect_graphic(&session.graphics, row, loading);
-            }
+            effect_media(environment, handle, loading);
         }
     }
 }
 
-pub fn effect_load(effect: P, on_demand: bool) {
-    let shared = crate::sim_world::shared();
-    for row in shared.graphic_effects.media_rows(&shared.graphics, effect, true, on_demand) {
-        effect_graphic(&shared.graphics, row, true);
-    }
-}
-pub fn effect_unload(effect: P) {
-    let shared = crate::sim_world::shared();
-    for row in shared.graphic_effects.media_rows(&shared.graphics, effect, false, false) {
-        effect_graphic(&shared.graphics, row, false);
+pub(crate) fn effect_media(environment: &Environment, effect: P, loading: bool) {
+    let graphics = environment.graphics();
+    for row in environment.graphic_effects().media_rows(graphics, effect, loading, false) {
+        effect_graphic(graphics, row, loading);
     }
 }
 
@@ -1293,6 +1284,28 @@ mod tests {
     fn the_dump_lines_are_the_printf_texts() {
         assert_eq!(media_count_line(b"a.cem", b" (filename)", 3), b"\ta.cem (filename) has a media count of 3\n");
         assert_eq!(media_count_line(b"boom", b"", -1), b"\tboom has a media count of -1\n");
+    }
+
+    #[test]
+    fn effect_batches_resolve_the_originating_environment() {
+        use ee_sim::world::graphic_effects::EffectRow;
+        let env = Environment::default();
+        let mut table = GraphicTable::default();
+        let row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
+        let object = table.push(row, &CollisionStore::new());
+        drop(env.graphics().replace(table, |_| {}));
+        let graphic = env.graphics().lookup(object).unwrap();
+        // An existing reference avoids device I/O on both transitions.
+        graphic.usage.set_count(1);
+        env.graphic_effects()
+            .replace(vec![None, Some(EffectRow { fields: Default::default(), object, linked: [0; 3] })]);
+        effect_batch(&env, [1], true);
+        assert_eq!(graphic.usage.count(), 2);
+        effect_batch(&Environment::default(), [1], false);
+        assert_eq!(graphic.usage.count(), 2);
+        effect_batch(&env, [1], false);
+        assert_eq!(graphic.usage.count(), 1);
+        graphic.usage.set_count(0);
     }
 
     #[test]

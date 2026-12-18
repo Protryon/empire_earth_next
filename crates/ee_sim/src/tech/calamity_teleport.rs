@@ -97,35 +97,41 @@ impl Launch {
 
 /// Hold repeats SetDisabled with reason zero. Keep the existing reason
 /// when already disabled and read the fallback after any airport callback.
-pub(super) fn hold(owner: &dyn GameWorld, caster: u64) {
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut resume = None;
-    loop {
-        let phase = UnitStep::for_owner(owner, caster, |step| {
-            let key = match resume {
-                Some(key) => key,
-                None => {
-                    let Some(departure) = Departure::begin(step.world, caster, 0) else { return Break(None) };
-                    if let Some(change) = departure.airport {
-                        return Continue((departure.key, change));
-                    }
-                    departure.key
+pub(super) enum Hold {
+    Missing,
+    Airport(crate::ids::UnitId, (u64, i64)),
+    OffMap(u64),
+}
+
+impl Hold {
+    pub(super) fn prepare(world: &mut crate::World, caster: u64, resume: Option<crate::ids::UnitId>) -> Self {
+        let key = match resume {
+            Some(key) => key,
+            None => {
+                let Some(departure) = Departure::begin(world, caster, 0) else { return Self::Missing };
+                if let Some(change) = departure.airport {
+                    return Self::Airport(departure.key, change);
                 }
-            };
-            let Some(unit) = step.world.units_mut().get_mut(key) else { return Break(None) };
-            let location = &unit.physical_model.location;
-            unit.complex.mU0DC.x = location.x();
-            unit.complex.mU0DC.y = location.y();
-            Break(Some(unit.as_handle()))
-        });
-        match phase {
-            Break(None) => return,
-            Break(Some(unit)) => return calamity_placement::off_map(owner, unit, 4),
-            Continue((key, change)) => {
+                departure.key
+            }
+        };
+        let Some(unit) = world.units_mut().get_mut(key) else { return Self::Missing };
+        let location = &unit.physical_model.location;
+        unit.complex.mU0DC.x = location.x();
+        unit.complex.mU0DC.y = location.y();
+        Self::OffMap(unit.as_handle())
+    }
+
+    pub(super) fn deliver(self, owner: &dyn GameWorld) -> Option<crate::ids::UnitId> {
+        match self {
+            Self::Missing => {}
+            Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4),
+            Self::Airport(key, change) => {
                 notify_airport(owner, change, 0);
-                resume = Some(key);
+                return Some(key);
             }
         }
+        None
     }
 }
 
@@ -222,8 +228,10 @@ pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCala
         point = fallback;
     }
     if let Some(key) = original {
-        if let Some(unit) = rec::with_world_unit_in(owner, key, |_, _, unit| unit.as_handle()) {
-            crate::units::unit_calls::game::kill_for(owner, unit, true, false, false);
+        if let Some(unit) = rec::with_world_unit_in(owner, key, |_, _, unit| {
+            crate::units::unit_calls::LifecycleUnit::read(unit.as_handle(), Some(unit))
+        }) {
+            unit.kill(owner, true, false, false);
         }
     }
 }
@@ -261,7 +269,8 @@ mod tests {
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect { request: visual(caster, 89), reserved: None }]
         );
-        hold(owner, caster);
+        let hold = owner.update(|world| Hold::prepare(world, caster, None));
+        assert!(hold.deliver(owner).is_none());
         owner.inspect(|w| {
             let cx = &w.units().get(head).unwrap().complex;
             assert!(cx.mIsDisabled);
@@ -302,6 +311,38 @@ mod tests {
             let departure = Departure::begin(world, caster, 0).unwrap();
             assert!(departure.airport.is_none());
             assert_eq!(world.units().get(key).unwrap().complex.mDisabledReason, 0x10);
+        });
+    }
+
+    #[test]
+    fn hold_after_airport_notification_samples_the_original_complex_generation() {
+        let mut world = crate::World::new();
+        let class = crate::ids::ClassId::new(4);
+        let mut airport = crate::world::UnitClass::new();
+        airport.fields.mAirTrafficType = 1;
+        world.unit_classes_mut().insert(class, airport);
+        let (key, original) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mComplexUnit = Some(key);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mHitPoints = 1;
+        part.unit.mComplexUnit = Some(key);
+        let (part, caster) = world.units_mut().insert(part, false);
+        let hold = Hold::prepare(&mut world, caster, None);
+        assert!(matches!(hold, Hold::Airport(_, (_, 1))));
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let resume = hold.deliver(owner);
+        assert_eq!(resume, Some(key));
+        owner.update(|world| {
+            let (other, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(other);
+            world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 42.;
+            assert!(matches!(Hold::prepare(world,caster,resume),Hold::OffMap(handle) if handle==original));
+            assert_eq!(world.units().get(key).unwrap().complex.mU0DC.x, 42.);
+            world.units_mut().remove(key);
+            assert!(matches!(Hold::prepare(world, caster, resume), Hold::Missing));
         });
     }
 

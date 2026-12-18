@@ -783,14 +783,20 @@ mod live {
             ) as u64
         };
         let scene = host.scene;
+        use std::ops::ControlFlow::{Break, Continue};
         let mut stage = Creation::New;
-        while let Some(action) = scene.edit_unit(unit, stage) {
+        let recipient = loop {
+            let action = scene.edit(|mut phase| match phase.unit(unit.into(), stage) {
+                Some(action) => Continue(action),
+                None => Break(phase.roster_slot(player as usize).unwrap_or_default()),
+            });
             stage = match action {
-                Preparation::FinishBuilding(complex) => {
+                Break(recipient) => break recipient,
+                Continue(Preparation::FinishBuilding(complex)) => {
                     finish_building(scene.owner(), complex);
                     Creation::Completed
                 }
-                Preparation::Orient(Aircraft { size, transform, handle }) => {
+                Continue(Preparation::Orient(Aircraft { size, transform, handle })) => {
                     let s = &mut run.state;
                     let heading = heading_to_center(size, s.mCreateLocation);
                     if let Some(t) = transform {
@@ -801,13 +807,8 @@ mod live {
                     Creation::Oriented
                 }
             };
-        }
-        units::player_units::add_pending_units(
-            scene.owner(),
-            host.scene.player(player as usize).unwrap_or_default(),
-            false,
-            true,
-        );
+        };
+        units::player_units::add_pending_units(scene.owner(), recipient, false, true);
         units::placement::flush_in(scene.owner());
         units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
         let mut source = Some(object);

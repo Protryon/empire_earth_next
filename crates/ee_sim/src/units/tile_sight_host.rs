@@ -202,6 +202,36 @@ enum Notification {
     Display { at: [i32; 2], on: bool },
 }
 
+/// StartGame's reveal visits tiles in row order. Briefly seeing each tile
+/// leaves it explored, creates remembered images and preserves alert counts.
+/// Only the roster and map extent are fixed across image callbacks.
+pub(super) struct NativeReveal {
+    size: i32,
+    players: Vec<u64>,
+}
+
+impl NativeReveal {
+    pub(super) fn prepare(world: &crate::World) -> Option<Self> {
+        if !world.standalone_options.as_ref()?.mRevealMap {
+            return None;
+        }
+        let size = world.map()?.size() as i32;
+        let players = world.players().filter(|(id, _)| id.index() != 0).map(|(_, player)| player.as_handle()).collect();
+        Some(Self { size, players })
+    }
+
+    pub(super) fn run(self, owner: &dyn GameWorld) {
+        let tiles = (0..self.size).flat_map(|y| (0..self.size).map(move |x| [x, y]));
+        let edits = tiles.flat_map(|at| {
+            self.players.iter().flat_map(move |&player| {
+                [true, false].into_iter().map(move |on| Visibility::Tile(Change::player(on, false, player, None, at)))
+            })
+        });
+        let token = crate::world::view::WorldPublication::for_player(None).read_for(owner);
+        OwnedGame { owner, token: &token }.apply(edits, None);
+    }
+}
+
 pub(super) struct SightPublication;
 
 impl super::player::PlayerQuery for SightPublication {
@@ -550,6 +580,33 @@ mod tests {
         assert_eq!(dm_body::game::Game::for_owner(&owner).read(|w| w.visibility(a.tile, 1)), 2);
         with_player_in(&owner, a.player, |g| g.sweep(a.player, Sweep::circle(false, [0.5, 0.5], 2.0)));
         assert!(dm_body::game::Game::for_owner(&owner).read(|w| has_doppelganger(w, a.tile, a.unit)));
+    }
+
+    #[test]
+    fn native_reveal_explores_the_sparse_map_without_keeping_units_visible() {
+        let (owner, a) = build_sight_world(150);
+        let session = &owner as &dyn GameWorld;
+        session.update(|world| {
+            world.native_restore = true;
+            world.set_player(PlayerId::new(0).unwrap(), Box::new(Player::new()));
+            world.standalone_options = Some(Default::default());
+            assert!(NativeReveal::prepare(world).is_none());
+            world.standalone_options.as_mut().unwrap().mRevealMap = true;
+        });
+        session.inspect(NativeReveal::prepare).unwrap().run(session);
+        session.inspect(|world| {
+            let map = world.map().unwrap();
+            assert!(map.tile(1, 1).is_none());
+            let tile = map.tile(0, 0).unwrap();
+            assert_eq!(tile.visibility(0), 0);
+            assert_eq!(tile.visibility(1), 1);
+            assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18), 0);
+        });
+        assert!(dm_body::game::Game::for_owner(session).read(|w| has_doppelganger(w, a.tile, a.unit)));
+
+        player_sight_in(session, a.player, a.tile, [0, 0], false, true);
+        session.inspect(NativeReveal::prepare).unwrap().run(session);
+        assert_eq!(dm_body::game::Game::for_owner(session).read(|w| w.visibility(a.tile, 1)), 2);
     }
 
     #[test]

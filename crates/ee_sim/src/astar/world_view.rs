@@ -13,8 +13,6 @@ use crate::astar::modifiers::{ModView, Skip, Unit};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::world::{Map, TileView, UnitView, WorldView};
-use std::ffi::c_void;
-use std::sync::atomic::Ordering;
 
 // ---- the C++ facts
 
@@ -24,11 +22,17 @@ use crate::units::unit_calls::game::is_passable_by_in as passable_by;
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
 pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
-    view_area_at(world, crate::astar::cm_queries::CmArea::Hill, x, y)
+    view_area_at(world, search_terrain(world), crate::astar::cm_queries::CmArea::Hill, x, y)
 }
 
-fn view_area_at(world: &crate::World, kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
-    search_terrain(world).map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
+fn view_area_at(
+    world: &crate::World,
+    terrain: Option<&EeAStarCmRecord>,
+    kind: crate::astar::cm_queries::CmArea,
+    x: i32,
+    y: i32,
+) -> u64 {
+    terrain.map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 #[cfg(test)]
@@ -64,38 +68,28 @@ impl Default for EeAStarWorldView {
     }
 }
 
-/// Install a fresh manager in the host's permanent storage. The placement
-/// operation only writes the supplied record and returns its stable address.
-pub fn install_manager(world: &mut crate::World, place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmRecord) {
+/// Install the live map's continent tables. No game storage or lifetime
+/// extension is needed, even when the World later moves into a session.
+pub fn install_manager(world: &mut crate::World) -> &mut EeAStarCmRecord {
     let mut record = EeAStarCmRecord::new();
     record.tables_mut().recording = Some(world.shared.recording.clone());
-    *world.continent_record.get_mut() = place(record);
+    std::sync::Arc::get_mut(world.continent_record.insert(std::sync::Arc::new(record))).unwrap()
 }
 
-/// Read the registered manager and its owning tables together. The raw
-/// registration can also be used by exclusive construction passes.
-pub(crate) struct RegisteredManager(*mut EeAStarCmRecord);
-
-impl RegisteredManager {
-    pub(crate) fn in_world(world: &crate::World) -> Self {
-        Self(world.continent_record.load(Ordering::Relaxed))
-    }
-
-    pub(crate) fn record(self) -> Option<&'static EeAStarCmRecord> {
-        // SAFETY: the host registers a live record for the program lifetime
-        // (host contract, unverified: census-laundering.md).
-        (!self.0.is_null()).then(|| unsafe { &*self.0 })
-    }
-}
-
-/// The standalone tables are owned by this session. Never promote the
-/// borrow to the legacy registration's program lifetime.
+/// A staged standalone map can supply its own tables before publication.
 pub(crate) fn search_terrain(world: &crate::World) -> Option<&EeAStarCmRecord> {
+    world.path_manager.as_ref().and_then(|manager| manager.terrain.as_deref()).or(world.continent_record.as_deref())
+}
+
+/// Rebind restored player areas on the same grid used by path queries.
+#[cfg(not(test))]
+pub(crate) fn search_terrain_mut(world: &mut crate::World) -> Option<&mut EeAStarCmRecord> {
     world
         .path_manager
-        .as_ref()
-        .and_then(|manager| manager.terrain.as_deref())
-        .or_else(|| RegisteredManager::in_world(world).record())
+        .as_mut()
+        .and_then(|manager| manager.terrain.as_mut())
+        .or(world.continent_record.as_mut())
+        .map(std::sync::Arc::make_mut)
 }
 
 /// The physics checksum is zero before this world has a continent manager.
@@ -280,14 +274,14 @@ pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
 
 // ---- the reads
 
-fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
+fn note(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
     if v.quiet {
         return answer;
     }
     v.notes.answer(EV_VIEW, [q, x, y, arg, arg2], answer)
 }
 
-fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
+fn note_bool(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {
     note(v, q, x, y, i32::from(answer), arg, arg2) != 0
 }
 
@@ -329,11 +323,11 @@ impl TileFacts {
 }
 
 impl EeAStarWorldView {
-    fn map_in<'w>(&self, world: &'w crate::World) -> Option<&'w Map> {
+    fn map_in<'w>(&self, world: &'w crate::World, standalone: bool) -> Option<&'w Map> {
         if self.map == 0 {
             return None;
         }
-        if WorldView::from_world(world).is_none() && world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some()) {
+        if standalone && WorldView::from_world(world).is_none() {
             return world.map_by_handle(self.map);
         }
         published_map(world)
@@ -341,13 +335,26 @@ impl EeAStarWorldView {
 }
 /// The same borrowed world is used for the search and all its modifiers.
 pub(super) struct SearchView<'a> {
-    view: &'a EeAStarWorldView,
-    world: &'a crate::World,
+    view: &'a mut EeAStarWorldView,
+    pub(super) world: &'a crate::World,
+    terrain: Option<&'a EeAStarCmRecord>,
+    selected_map: Option<&'a Map>,
 }
 
 impl EeAStarWorldView {
-    pub(super) fn bind<'a>(&'a self, world: &'a crate::World) -> SearchView<'a> {
-        SearchView { view: self, world }
+    pub(super) fn bind<'a>(&'a mut self, world: &'a crate::World) -> SearchView<'a> {
+        let standalone = world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some());
+        let selected_map = self.map_in(world, standalone);
+        SearchView { view: self, world, terrain: search_terrain(world), selected_map }
+    }
+
+    /// During a region build the pass owns the evolving grid. Flood queries
+    /// borrow it directly for just this run.
+    pub(super) fn bind_grid<'a>(&'a mut self, world: &'a crate::World, grid: &'a EeAStarCmRecord) -> SearchView<'a> {
+        // A standalone pass has temporarily removed its grid from the
+        // installation. Select its map from the session, not the slot.
+        let selected_map = self.map_in(world, crate::units::rec::standalone_orders(world));
+        SearchView { view: self, world, terrain: Some(grid), selected_map }
     }
     #[cfg(test)]
     pub(super) fn grid(terrain_rows: Vec<Vec<u8>>) -> Self {
@@ -363,9 +370,15 @@ impl std::ops::Deref for SearchView<'_> {
     }
 }
 
+impl std::ops::DerefMut for SearchView<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.view
+    }
+}
+
 impl SearchView<'_> {
     fn tile_facts(&self, x: i32, y: i32) -> Option<TileFacts> {
-        TileFacts::at(self.map_in(self.world)?, x, y)
+        TileFacts::at(self.selected_map?, x, y)
     }
 }
 
@@ -505,7 +518,7 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 /// The manager's inline `GetContinentID(x, y)`.
 fn continent_id(v: &SearchView<'_>, x: i32, y: i32) -> u16 {
     let world = v.world;
-    search_terrain(world).map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+    v.terrain.map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
@@ -534,7 +547,8 @@ impl View for SearchView<'_> {
         if !self.terrain_rows.is_empty() {
             return (x as usize) < self.terrain_rows.len() && (y as usize) < self.terrain_rows.len();
         }
-        note_bool(self, Q_HAS_TILE, x, y, self.tile_facts(x, y).is_some(), 0, 0)
+        let answer = self.tile_facts(x, y).is_some();
+        note_bool(self, Q_HAS_TILE, x, y, answer, 0, 0)
     }
 
     fn terrain(&mut self, x: i32, y: i32) -> i32 {
@@ -551,8 +565,7 @@ impl View for SearchView<'_> {
         if !self.terrain_rows.is_empty() {
             return false;
         }
-        let world = self.world;
-        let a = self.map_in(world).is_some_and(|m| {
+        let a = self.selected_map.is_some_and(|m| {
             let r = &m.rts;
             let (a, b, c): (i32, i32, i32) = (r.mL195608, r.mL19560C, r.mL195610);
             x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
@@ -566,7 +579,8 @@ impl View for SearchView<'_> {
     }
 
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        note(self, Q_CONTINENT_ID, x, y, i32::from(continent_id(self, x, y)), 0, 0) as u16
+        let answer = i32::from(continent_id(self, x, y));
+        note(self, Q_CONTINENT_ID, x, y, answer, 0, 0) as u16
     }
 
     fn choke_tile(&mut self, index: i32) -> Option<u32> {
@@ -588,7 +602,8 @@ impl ModView for SearchView<'_> {
     }
 
     fn tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        note(self, Q_TILE_FLAG, x, y, ee_astar_tile_flag(self.world, x, y), 0, 0)
+        let answer = ee_astar_tile_flag(self.world, x, y);
+        note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
     fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool {
@@ -608,7 +623,7 @@ impl ModView for SearchView<'_> {
             return true;
         }
         let world = self.world;
-        let a = self.map_in(world).and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
+        let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
                 let skipped = match skip {
@@ -649,8 +664,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn unit_region_state(&mut self, x: i32, y: i32) -> i32 {
-        let world = self.world;
-        let Some(m) = self.map_in(world) else { return -1 };
+        let Some(m) = self.selected_map else { return -1 };
         let Some(regions) = m.unit_regions_ref() else { return -1 };
         let size = regions.size();
         let n = regions.region((x / size) as u32, (y / size) as u32).map_or(-1, |r| r.len() as i32);
@@ -696,7 +710,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {
-        view_hill_at(self.world, x, y) != 0
+        view_area_at(self.world, self.terrain, crate::astar::cm_queries::CmArea::Hill, x, y) != 0
     }
 
     fn random_at_most(&mut self, chance: f32) -> bool {
@@ -748,17 +762,22 @@ impl PathView for SearchView<'_> {
         note_bool(self, Q_RANK_PROBE, x, y, blocked, id, i32::from(continent))
     }
 
-    fn can_enter(&mut self, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-        let a = modifier_obj::TileModifier::resolve(self.world, modifier).is_some_and(|m| {
-            let tile = tile_in(self.world, self, x, y).map_or(0, |tl| tl.handle());
-            m.can_enter(tile, x, y, at_goal)
-        });
+    fn can_enter(&mut self, modifier: modifier_obj::TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
+        let a = modifier.query(self.world).can_enter(x, y);
         note_bool(self, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
     }
 
-    fn modifier_cost(&mut self, modifier: *mut c_void, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-        let query = modifier_obj::TileModifier::resolve(self.world, modifier);
-        let cost = query.map_or(0, |m| m.cost(fx, fy, x, y, px, py));
+    fn modifier_cost(
+        &mut self,
+        modifier: modifier_obj::TileModifier,
+        fx: i32,
+        fy: i32,
+        x: i32,
+        y: i32,
+        px: i32,
+        py: i32,
+    ) -> i32 {
+        let cost = modifier.query(self.world).cost(fx, fy, x, y, px, py);
         note(self, Q_MODIFIER_COST, x, y, cost, fx, fy);
         note(self, Q_MODIFIER_COST, x, y, cost, px, py)
     }
@@ -772,7 +791,8 @@ impl AreaView for SearchView<'_> {
 
     fn continent_at(&mut self, x: i32, y: i32) -> EeAStarContinentInfo {
         let world = self.world;
-        let info = search_terrain(world)
+        let info = self
+            .terrain
             .and_then(|r| {
                 let c = r.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
@@ -784,7 +804,7 @@ impl AreaView for SearchView<'_> {
 
     fn tile_value(&mut self, x: i32, y: i32) -> i32 {
         let w = self.world;
-        let a = match search_terrain(w) {
+        let a = match self.terrain {
             Some(r) if r.tile_values.is_some() => {
                 let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
                 // the manager's value grid, as the C++ indexed it
@@ -797,7 +817,7 @@ impl AreaView for SearchView<'_> {
 
     fn path_area_at(&mut self, x: i32, y: i32) -> EeAStarPathAreaInfo {
         let world = self.world;
-        let h = view_area_at(world, crate::astar::cm_queries::CmArea::PathArea, x, y);
+        let h = view_area_at(world, self.terrain, crate::astar::cm_queries::CmArea::PathArea, x, y);
         let info = path_area_info_in(world, h);
         note(self, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
         note(self, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
@@ -807,7 +827,8 @@ impl AreaView for SearchView<'_> {
     fn path_area(&mut self, id: u16) -> EeAStarPathAreaInfo {
         let world = self.world;
         let info = {
-            let h = search_terrain(world)
+            let h = self
+                .terrain
                 .and_then(|r| {
                     r.tables().tables[crate::astar::cm::EeAStarCmTable::PathAreas as usize]
                         .get(usize::from(id))
@@ -826,7 +847,8 @@ impl AreaView for SearchView<'_> {
     }
 
     fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
-        note(self, Q_RESOURCE_KIND, x, y, tile_resource_kind_in(self.world, tile_in(self.world, self, x, y)), 0, 0)
+        let answer = tile_resource_kind_in(self.world, tile_in(self.world, self, x, y));
+        note(self, Q_RESOURCE_KIND, x, y, answer, 0, 0)
     }
 
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {

@@ -276,7 +276,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
         mTickTimeMs: 400,
         ..records.shared.clock.saved()
     });
-    records.shared.clock.publish();
+    records.publish_clock();
     crate::world::game_hooks::GameSession::publish(&mut records, published);
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);
     records.combat_records.put_unit(EeCombatStoredUnit {

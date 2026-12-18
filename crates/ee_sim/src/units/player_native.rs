@@ -6,13 +6,7 @@
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
 pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     OwnedPlayerAreas { owner, player: p }.roster(|roster| {
-        let towns = super::player_lists::with_player_lists_in(roster.world, roster.player, |lists| {
-            lists[PlayerList::Towns].clone()
-        })
-        .expect("live player for mLists");
-        for town in towns.into_iter().rev().filter(|&town| town != 0) {
-            crate::cp::town_game::update_near_water_in(roster.world, town);
-        }
+        super::town_split::restart(roster.world, roster.player);
     });
 }
 
@@ -217,17 +211,20 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
-        let installed = self.owner.gameplay_random();
-        match self.roster(|r| {
-            r.plan_member(kind, unit, pending)
-                .map_continue(|tie| (tie, installed.is_none().then(|| r.world.shared.random.clone())))
-        }) {
-            Break(choice) => choice,
-            Continue((tie, pinned)) => {
-                let random = installed.or(pinned.as_deref()).expect("area membership stream");
-                tie.choose(|hi| random.generate_int(0, hi))
+        let (tie, draw) = match self
+            .roster(|r| r.plan_member(kind, unit, pending).map_continue(|tie| (tie, r.world.try_gameplay_draw())))
+        {
+            Break(choice) => return choice,
+            Continue(pair) => pair,
+        };
+        let draw = match draw {
+            Ok(draw) => draw,
+            Err(wait) => {
+                let Some(draw) = wait.finish(self.owner) else { return Membership::Rejected };
+                draw
             }
-        }
+        };
+        tie.choose(|hi| ee_base::random::RandomStream::integer_from_draw(draw, 0, hi))
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         match kind {

@@ -158,11 +158,10 @@ pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld
     }
 }
 
-/// `EEUnitClass::RegeneratePower(unit)`.
-pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    UnitStep::for_owner(owner, unit, |frame| {
-        let interval = i64::from(frame.world.data.rules.combat.power_regeneration_interval);
-        let clock = clock_in(frame.world);
-        frame.power(class, clock, interval);
-    });
+impl UnitStep<'_> {
+    pub(super) fn regenerate_power(self, class: u64) {
+        let interval = i64::from(self.world.data.rules.combat.power_regeneration_interval);
+        let clock = clock_in(self.world);
+        self.power(class, clock, interval);
+    }
 }

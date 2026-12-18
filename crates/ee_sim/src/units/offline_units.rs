@@ -9,7 +9,8 @@
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
-//! the full match turn. Attached effects remain unsupported.
+//! the full match turn, as do generated and affecting area links. Live
+//! healing, conversion and fire graphic handles remain unsupported.
 //! Full archives retain pooled slot ownership and the free lists used by later creations.
 //! Aircraft without airport links require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
@@ -49,7 +50,15 @@ use resources::Resources;
 
 #[path = "offline_units/active.rs"]
 mod active;
+#[path = "offline_units/herds.rs"]
+mod herds;
+use herds::Herds;
+#[path = "offline_units/contacts.rs"]
+mod contacts;
+#[path = "offline_units/models.rs"]
+mod models;
 use active::Activity;
+use contacts::Contacts;
 
 #[path = "offline_units/install.rs"]
 mod install;
@@ -92,6 +101,9 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
+const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
+const MODELS: u32 = u32::from_le_bytes(*b"EEUG");
+const CONTACTS: u32 = u32::from_le_bytes(*b"EEUF");
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
 const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
 const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
@@ -114,6 +126,10 @@ const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 // EEUC stores the shared routes once, after the nested unit payload.
 const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
+// EEUD adds sparse status rows including optional morale and calamity fields.
+const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
+// EEUE separates tile-only actors from the x chain and permits multi-tile footprints.
+const FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUE");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -146,6 +162,7 @@ struct Binding {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
+    model: Option<models::Key>,
     resources: Resources,
     idle: Option<Idle>,
     binding: Binding,
@@ -162,6 +179,8 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    herds: Herds,
+    contacts: Contacts,
     patrols: Patrols,
     pool: PoolCheckpoint,
     activity: Activity,
@@ -210,6 +229,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.herds.seats().any(|id| !seats[id.index()])
             || self.patrols.seats().any(|id| !seats[id.index()])
             || self.selections.seats().any(|id| !seats[id.index()])
         {
@@ -218,10 +238,13 @@ impl UnitArchive {
         Ok(())
     }
 
-    /// The accompanying server turn restores its own projectile holds
-    /// after unit installation. Independent unit snapshots must still
-    /// reject these references because they carry no projectile section.
-    pub(super) fn capture_for_match(world: &World, scope: super::MatchUnits) -> Result<Option<Self>, &'static str> {
+    /// Only the server turn restores projectile, area and cast holds. Count them
+    /// against the live roster without duplicating them in its unit payload.
+    pub(super) fn capture_for_match(
+        world: &World,
+        scope: super::MatchUnits,
+        effects: &super::checkpoint::TurnEffects,
+    ) -> Result<Option<Self>, &'static str> {
         use super::MatchUnits;
         let (player, roster_only) = match scope {
             MatchUnits::All => (None, false),
@@ -229,13 +252,20 @@ impl UnitArchive {
             MatchUnits::Player(player) => (Some(player), false),
             MatchUnits::External => return Ok(None),
         };
-        let mut projectiles = BTreeMap::new();
+        let ids = UnitsById::read(world);
+        let mut turn_holds = BTreeMap::new();
         for key in world.projectile_holders() {
-            let count = projectiles.entry(key).or_insert(0u32);
+            let count = turn_holds.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
-        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles, player.is_none())
-            .map(Some)
+        if player.is_none() {
+            for source in effects.holders() {
+                let key = ids.resolve(source).map_err(|_| "invalid effect owner")?;
+                let count = turn_holds.entry(key).or_default();
+                *count = count.checked_add(1).ok_or("too many effect holders")?;
+            }
+        }
+        Self::capture_scope(world, player, &ids, roster_only, &turn_holds, player.is_none()).map(Some)
     }
 
     fn capture_scope(
@@ -243,8 +273,8 @@ impl UnitArchive {
         player: Option<PlayerId>,
         ids: &UnitsById,
         roster_only: bool,
-        projectiles: &BTreeMap<UnitId, u32>,
-        with_group_routes: bool,
+        turn_holds: &BTreeMap<UnitId, u32>,
+        complete_turn: bool,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -256,7 +286,10 @@ impl UnitArchive {
         let retained = activity.holders();
         let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
+        let mut contacts = Contacts::default();
+        let mut models = models::Catalog::default();
         let mut placed = std::collections::BTreeSet::new();
+        let mut tile_only = Vec::new();
         for (key, entry) in world.units().entries() {
             if roster_only && Self::detached(world, entry) {
                 continue;
@@ -277,26 +310,37 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let holders = if u.tile_node.is_some() {
+            let handle = u.as_handle();
+            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
+            // A retained native ghost has only the lookup registration.
+            // Its detached tile node is allocated, never in the x chain.
+            let ghost = !r.mIsValid && !r.mInUnitStore && live == handle as usize;
+            if ghost {
+                if !u.is_complex_alloc()
+                    || u.tile_node != Some(Default::default())
+                    || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
+                    || r.mTile.is_some()
+                {
+                    return Err("invalid retained ghost node");
+                }
+            } else if u.tile_node.is_some() {
                 if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
                     return Err("inconsistent unit node");
                 }
                 placed.insert(id);
-                if let Some(pos) = r.mTile {
-                    if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
-                        return Err("inconsistent unit tile");
-                    }
-                    2 // roster plus exactly one tile
-                } else {
-                    1 // the x chain itself does not retain a unit
-                }
-            } else if r.mTileNode.is_none() && r.mTile.is_none() {
-                1
-            } else {
+            } else if r.mTileNode.is_some() {
                 return Err("unattached unit node");
-            };
-            let holders = (holders + retained.get(&id).copied().unwrap_or_default())
-                .checked_add(projectiles.get(&key).copied().unwrap_or_default())
+            } else if r.mTile.is_some() {
+                tile_only.push(id);
+            }
+            if let Some(pos) = r.mTile {
+                if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+                    return Err("inconsistent unit tile");
+                }
+            }
+            // The x chain borrows the unit. Every occupied tile retains it.
+            let holders = (u32::from(!ghost) + retained.get(&id).copied().unwrap_or_default())
+                .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
                 || (entry.pooled && player.is_some())
@@ -305,10 +349,10 @@ impl UnitArchive {
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
                 || u.pending_load_refs.is_some()
-                || !u.contacts().is_empty()
             {
                 return Err("unsupported unit state");
             }
+            contacts.capture(world, ids, id, u.contacts())?;
             if entry.holders > holders || u.complex.mNumAttackers != 0 {
                 extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
             }
@@ -326,7 +370,9 @@ impl UnitArchive {
                     None
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
-                    let idle = Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?)?;
+                    let mut idle =
+                        Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
+                    idle.status.ghost = ghost;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -337,9 +383,6 @@ impl UnitArchive {
                 _ => return Err("unsupported unit allocation or links"),
             };
             let model = &u.physical_model;
-            if model.model.is_some() || !model.collision_model.is_null() || model.built_volumes.is_some() {
-                return Err("unsupported unit model");
-            }
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
@@ -360,9 +403,7 @@ impl UnitArchive {
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
             };
-            let handle = u.as_handle();
-            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
-            if live != if r.mInUnitStore { handle as usize } else { 0 }
+            if live != if r.mInUnitStore || ghost { handle as usize } else { 0 }
                 || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
             {
                 return Err("inconsistent live unit registration");
@@ -382,6 +423,7 @@ impl UnitArchive {
             rows.insert(
                 id,
                 Row {
+                    model: models.capture(world, model)?,
                     idle,
                     resources: Resources {
                         current: u.complex.mGatheredResource.map(linked).transpose()?,
@@ -406,9 +448,18 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
             *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
         }
+        let herds = Herds::capture(world, player)?;
+        for target in herds.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing herd holder")?;
+            *count = count.checked_sub(1).ok_or("missing herd holder")?;
+        }
+        for target in contacts.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing contact reference")?;
+            *count = count.checked_sub(1).ok_or("missing contact reference")?;
+        }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
-        let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
+        let selections = Selections::capture(world, ids, player, &mut extra, complete_turn)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         let patrols = Patrols::capture(world, ids, player)?;
         for (_, goal) in queued.patrol_goals().chain(selections.patrol_goals()) {
@@ -417,14 +468,36 @@ impl UnitArchive {
                 *count = count.checked_sub(1).ok_or("missing patrol target reference")?;
             }
         }
+        let placement = Placement::capture(world, ids, placed, tile_only, player.is_none())?;
+        if let Some(order) = &placement {
+            for id in order.tile_holders() {
+                let (count, _) = extra.get_mut(&id).ok_or("missing tile reference")?;
+                *count = count.checked_sub(1).ok_or("missing tile reference")?;
+            }
+        }
         queued.check_counts(world, ids, &selections, extra)?;
-        let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
-        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self {
+            herds,
+            contacts,
+            patrols,
+            pool,
+            player,
+            roster_only,
+            rows,
+            placement,
+            activity,
+            queued,
+            cargo,
+            selections,
+        };
         if roster_only {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        if let Some(order) = &archive.placement {
+            order.check_footprints(world, &archive.rows)?;
+        }
         archive.flight_controls(world, false)?;
         Ok(archive)
     }
@@ -443,6 +516,9 @@ impl UnitArchive {
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
+        self.validate_ghosts()?;
+        self.herds.validate(self)?;
+        self.contacts.validate(self)?;
         let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
             if let Some(other) = row.last_attacker() {
@@ -528,19 +604,63 @@ impl UnitArchive {
         Ok(())
     }
 
+    fn validate_ghosts(&self) -> Result<(), &'static str> {
+        let mut ghosts = std::collections::BTreeSet::new();
+        for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
+            let b = &row.binding;
+            if self.player.is_some()
+                || row.valid
+                || row.node_freed
+                || b.indexed
+                || b.stored
+                || b.registered
+                || b.first
+                || b.last
+                || b.next.is_some()
+                || b.previous.is_some()
+                || row.last_attacker().is_some()
+            {
+                return Err("invalid retained ghost");
+            }
+            ghosts.insert(id);
+        }
+        if ghosts.is_empty() {
+            return Ok(());
+        }
+        // An ID lookup is not a holder. Every ghost needs at least one
+        // incoming link that the unit archive itself can reconstruct.
+        for target in self.rows.values().filter_map(Row::last_attacker) {
+            ghosts.remove(&target);
+        }
+        for (owner, attack) in self.queued.attacks().chain(self.selections.attacks()) {
+            if !self.rows[&owner].is_ghost() {
+                ghosts.remove(&attack.target);
+            }
+        }
+        if !ghosts.is_empty() {
+            return Err("unretained ghost");
+        }
+        Ok(())
+    }
+
     /// Restore onto the matching roster, preserving its arena keys and handles.
     /// Placed archives require preinstalled terrain with empty unit lists or
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
-        if !self.cargo.accepts(&current.cargo)
+        if self.player.is_none() {
+            self.herds.preflight(world, self, Some(&current.herds))?;
+        }
+        if !self.contacts.accepts(&current.contacts)
+            || !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
             || !self.selections.accepts(&current.selections)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
-                    !row.resources.accepts(other.resources)
+                    row.is_ghost() != other.is_ghost()
+                        || !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
                             (Some(saved), Some(current)) => {
@@ -566,10 +686,12 @@ impl UnitArchive {
         let locks = self.production_locks(world)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
+        let models = models::Plan::resolve(world, &self.rows)?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
             row.apply(u, command);
+            models.apply(id, u);
         }
         if let Some(order) = placement {
             order.attach(world, &ids);
@@ -580,7 +702,7 @@ impl UnitArchive {
             }
             self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
-            self.restore_attackers(world, &ids, Some(&current));
+            self.restore_unit_links(world, &ids, Some(&current));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
             self.pool.restore(world.units_mut());
@@ -595,7 +717,9 @@ impl UnitArchive {
         Ok(())
     }
 
-    fn restore_attackers(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+    fn restore_unit_links(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        self.herds.restore(world, ids, prior.map(|a| &a.herds));
+        self.contacts.restore(world, ids, prior.map(|a| &a.contacts));
         for (&id, row) in &self.rows {
             let Some(saved) = row.last_attacker() else { continue };
             let victim = ids.resolve(id).expect("installed defender");
@@ -613,6 +737,10 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    fn is_ghost(&self) -> bool {
+        self.idle.as_ref().is_some_and(|idle| idle.status.ghost)
+    }
+
     fn last_attacker(&self) -> Option<SavedUnitId> {
         self.idle.as_ref()?.last_attacker
     }
@@ -707,6 +835,7 @@ impl Row {
         Ok((
             id,
             Self {
+                model: None,
                 binding,
                 idle: None,
                 resources: Resources::default(),
@@ -728,6 +857,24 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        let statuses = self.rows.iter().filter_map(|(&id, row)| {
+            let status = row.idle.as_ref()?.status;
+            (status != idle::Status::default()).then_some((id, status))
+        });
+        let status_count = statuses.clone().count() as u32; // bounded by the checked row count
+        let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        if self.herds.present() {
+            file.write_u32(HERDS).map_err(|_| "cannot write herd header")?;
+        }
+        if model_count != 0 {
+            file.write_u32(MODELS).map_err(|_| "cannot write model header")?;
+        }
+        if self.contacts.present() {
+            file.write_u32(CONTACTS).map_err(|_| "cannot write contacts header")?;
+        }
+        if status_count != 0 {
+            file.write_u32(STATUS).map_err(|_| "cannot write unit status header")?;
+        }
         if self.patrols.present() {
             file.write_u32(PATROLS).map_err(|_| "cannot write patrol header")?;
         }
@@ -751,7 +898,9 @@ impl UnitArchive {
         }
         // Preserve the original format byte for byte on ordinary rosters.
         let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
-        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::needs_footprints) {
+            FOOTPRINTS
+        } else if self.placement.as_ref().is_some_and(Placement::has_untiled) {
             CHAIN
         } else if self.placement.is_some() {
             PLACED
@@ -805,12 +954,37 @@ impl UnitArchive {
         if self.patrols.present() {
             self.patrols.write(&mut file)?;
         }
+        if status_count != 0 {
+            file.write_u32(status_count).map_err(|_| "cannot write status count")?;
+            for (id, status) in statuses {
+                file.write_u32(id.raw())
+                    .and_then(|_| status.write(&mut file))
+                    .map_err(|_| "cannot write unit status")?;
+            }
+        }
+        if self.contacts.present() {
+            self.contacts.write(&mut file)?;
+        }
+        if model_count != 0 {
+            models::write(&self.rows, model_count, &mut file).map_err(|_| "cannot write unit models")?;
+        }
+        if self.herds.present() {
+            self.herds.write(&mut file).map_err(|_| "cannot write herd section")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_herds = first == HERDS;
+        let first = if has_herds { file.read_u32().map_err(|_| "missing herd payload")? } else { first };
+        let has_models = first == MODELS;
+        let first = if has_models { file.read_u32().map_err(|_| "missing model payload")? } else { first };
+        let has_contacts = first == CONTACTS;
+        let first = if has_contacts { file.read_u32().map_err(|_| "missing contact payload")? } else { first };
+        let has_status = first == STATUS;
+        let first = if has_status { file.read_u32().map_err(|_| "missing status payload")? } else { first };
         let has_patrols = first == PATROLS;
         let first = if has_patrols { file.read_u32().map_err(|_| "missing patrol payload")? } else { first };
         let has_pool = first == POOL;
@@ -830,7 +1004,7 @@ impl UnitArchive {
         let (mixed, placed) = match version {
             MAGIC => (false, false),
             MIXED => (true, false),
-            PLACED | CHAIN => (true, true),
+            PLACED | CHAIN | FOOTPRINTS => (true, true),
             _ => return Err("unknown unit archive"),
         };
         let scope = file.read_u8().map_err(|_| "missing unit scope")?;
@@ -861,7 +1035,7 @@ impl UnitArchive {
             rows.insert(id, row);
         }
         let placement = if placed {
-            Some(Placement::read(&mut file, rows.len(), version == CHAIN).map_err(|_| "invalid placement")?)
+            Some(Placement::read(&mut file, rows.len(), version).map_err(|_| "invalid placement")?)
         } else {
             None
         };
@@ -901,10 +1075,49 @@ impl UnitArchive {
         } else {
             Patrols::default()
         };
+        if has_status {
+            let count = file.read_u32().map_err(|_| "missing status count")? as usize;
+            if count == 0 || count > rows.len() {
+                return Err("invalid status count");
+            }
+            let mut previous = None;
+            for _ in 0..count {
+                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing status ID")?);
+                let unit =
+                    rows.get_mut(&id).and_then(|row| row.idle.as_mut()).ok_or("missing complex unit for status")?;
+                unit.status = idle::Status::read(&mut file, unit).map_err(|_| "invalid unit status")?;
+                if previous.is_some_and(|last| last >= id) || unit.status == idle::Status::default() {
+                    return Err("noncanonical unit status");
+                }
+                previous = Some(id);
+            }
+        }
+        let contacts = if has_contacts { Contacts::read(&mut file, rows.len())? } else { Contacts::default() };
+        if has_models {
+            models::read(&mut rows, &mut file).map_err(|_| "invalid unit models")?;
+        }
+        let herds = if has_herds {
+            Herds::read(&mut file, rows.len()).map_err(|_| "invalid herd section")?
+        } else {
+            Herds::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self {
+            herds,
+            contacts,
+            patrols,
+            pool,
+            player,
+            roster_only,
+            rows,
+            placement,
+            activity,
+            queued,
+            cargo,
+            selections,
+        };
         archive.validate()?;
         Ok(archive)
     }

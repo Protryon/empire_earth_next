@@ -57,8 +57,8 @@ impl EeHerdPoint {
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct EeHerdLists {
     pub units: Vec<u32>,
-    media: BTreeMap<u32, u64>,
-    pub(super) loaded_tiles: Option<Vec<EeHerdPoint>>,
+    pub(crate) media: BTreeMap<u32, u64>,
+    pub(crate) loaded_tiles: Option<Vec<EeHerdPoint>>,
 }
 
 /// `EEHerd`'s members (+0x68 .. +0xf9 in the original; the media map is in [`EeHerdLists`]).

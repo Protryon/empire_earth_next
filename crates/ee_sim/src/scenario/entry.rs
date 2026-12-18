@@ -207,13 +207,16 @@ pub mod game {
             );
         }
         fn copy_selection(&mut self, index: u32) {
-            v::copy_selection(self.scene, index)
+            let mut pending = None;
+            while let Some(last) = self.transition(|state| state.copy_selection(index as usize, &mut pending)) {
+                last.finish(self.scene.owner());
+            }
         }
     }
     impl objeval::ObjectHost for EeScenarioHost<'_> {
         fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
             let id = elem_id(self.ctx.host().object);
-            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume))
+            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume, self.scene.capturing()))
         }
 
         fn shuffle(&mut self, items: &mut [u32]) {
@@ -260,15 +263,27 @@ pub mod game {
     /// `EESMObject::Evaluate` (with the SMOB record).
     pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
         let seed = scene.capturing().then(|| scene.seed());
-        let start = scene.records(|records| objeval::Start::at(&records.current_lists(), index, seed))?;
-        Some(evaluate_object(scene, start, include_dead))
+        let (start, scan, boundary) = scene.edit(|edit| edit.start_indexed(index, include_dead, seed))?;
+        Some(finish_object(scene, start, include_dead, Some((scan, boundary))))
     }
 
     pub(crate) fn evaluate_object(scene: v::ScenarioContext<'_>, start: objeval::Start, include_dead: bool) -> bool {
+        finish_object(scene, start, include_dead, None)
+    }
+
+    fn finish_object(
+        scene: v::ScenarioContext<'_>,
+        start: objeval::Start,
+        include_dead: bool,
+        first: Option<(objeval::Scan, objeval::Boundary)>,
+    ) -> bool {
         let objeval::Start { id, fields, before } = start;
         let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
         let mut h = host(&mut ctx, scene.for_object());
-        let result = objeval::evaluate_from(&mut h, include_dead, fields);
+        let result = match first {
+            Some((scan, boundary)) => objeval::finish(&mut h, scan, boundary),
+            None => objeval::evaluate_from(&mut h, include_dead, fields),
+        };
         if let Some(before) = before {
             cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
         }
@@ -489,6 +504,13 @@ pub mod game {
                     Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
                     Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
+                    Work::EndCinematic { manager, elapsed } => {
+                        cinematic::finish_end(&mut EeScenarioRoundHost::new(manager, None, scene), elapsed)
+                    }
+                    Work::Weather(Some(change)) => {
+                        crate::scenario::player_effects::finish_weather(scene.owner(), change)
+                    }
+                    Work::Weather(None) => {}
                     Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
@@ -724,12 +746,14 @@ pub mod game {
     struct MediaPreparation {
         manager: crate::ids::ScenarioManagerId,
         cursor: lists::MediaCursor,
+        chosen: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
         loaded: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
     }
 
     #[must_use]
     pub enum StartupStep {
-        Prepare(lists::CreateMedia),
+        Choose(lists::CreateMedia),
+        Load { player: u64, media: crate::scenario::manager::EeScenarioUnitClassMedia },
         Apply(Box<mc::ScheduledEffect>),
     }
 
@@ -761,41 +785,157 @@ pub mod game {
         /// Pin the original manager before releasing its previous media.
         pub fn prepare_media(&mut self) -> mc::MediaRelease {
             let manager = self.scene.manager().expect("live manager");
-            self.media = Some(MediaPreparation { manager, cursor: Default::default(), loaded: None });
+            self.media = Some(MediaPreparation { manager, cursor: Default::default(), chosen: None, loaded: None });
             mc::MediaRelease::prepare(manager)
         }
 
         /// Commit the previous load and continue straight into replay when
         /// preparation finishes. Re-resolve the manager at that transition:
         /// a load can replace it, and each effect can replace a later slot.
-        pub fn resume(&mut self, store: &mut crate::scenario::store::ScenarioStore) -> Option<StartupStep> {
-            if let Some(media) = &mut self.media {
-                if let Some(candidate) = media.cursor.resume(store, media.manager, media.loaded.take()) {
-                    return Some(StartupStep::Prepare(candidate));
-                }
-                self.media = None;
+        pub fn resume(&mut self, world: &mut crate::World) -> Option<StartupStep> {
+            if let Some(step) = self.next_media(world) {
+                return Some(step);
             }
             let replay =
                 self.replay.get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager().expect("live manager")));
-            replay.resume(store).map(|effect| StartupStep::Apply(Box::new(effect)))
+            replay.resume(world.scenario_mut()).map(|effect| StartupStep::Apply(Box::new(effect)))
+        }
+
+        fn next_media(&mut self, world: &mut crate::World) -> Option<StartupStep> {
+            let media = self.media.as_mut()?;
+            loop {
+                let selected = if let Some(chosen) = media.chosen.take() {
+                    chosen
+                } else {
+                    let Some(candidate) = media.cursor.resume(world.scenario_mut(), media.manager, media.loaded.take())
+                    else {
+                        self.media = None;
+                        return None;
+                    };
+                    match candidate.prepare(world, self.scene) {
+                        Ok(Some(selected)) => selected,
+                        Ok(None) => continue,
+                        Err(draw) => return Some(StartupStep::Choose(draw)),
+                    }
+                };
+                if let Some(player) = selected.bind(world, self.scene) {
+                    return Some(StartupStep::Load { player, media: selected });
+                }
+            }
         }
 
         /// Media resolution can draw a player. Loads and effects may reenter
         /// the store, so perform all three after releasing the startup borrow.
         pub fn apply(&mut self, step: StartupStep) {
             match step {
-                StartupStep::Prepare(candidate) => {
-                    let Some(media) = candidate.resolve(&mut host(&mut self.ctx, self.scene)) else { return };
-                    let player = self.scene.view.expect("startup publication").player(media.mPlayer as u32 as usize);
+                StartupStep::Choose(candidate) => {
+                    let chosen = candidate.choose(&mut host(&mut self.ctx, self.scene));
+                    self.media.as_mut().expect("active media preparation").chosen = chosen;
+                }
+                StartupStep::Load { player, media } => {
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
-                        player.map_or(0, |p| p.handle()),
+                        player,
                         media.mUnitClass,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     );
                     self.media.as_mut().expect("active media preparation").loaded = Some(media);
                 }
                 StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false),
+            }
+        }
+    }
+    impl round::OfflineRound {
+        /// Complete the native saved-game startup once, after installing the
+        /// roster and all effect inputs. A checkpoint of a running session
+        /// already includes those effects and must skip this load phase.
+        pub fn start_saved(
+            &mut self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            mut inputs: round::OfflineInputs<'_>,
+        ) -> Result<(), round::RoundError> {
+            use crate::scenario::{effect::TimedEffect, round::RoundError, trigger_members::OfflineTrigger};
+            let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
+            let manager = self.victory.manager;
+            enum SavedWork {
+                Unload { player: u64, class: i32 },
+                Media(StartupStep),
+                Replay(Option<Box<crate::scenario::effect::EffectCall>>),
+            }
+            let scene = v::ScenarioContext {
+                inputs,
+                offline: Some(OfflineTrigger {
+                    manager,
+                    difficulty: self.difficulty,
+                    time_of_day: self.time_of_day,
+                    cinematic: self.victory.cinematic,
+                }),
+                offline_speed: Some(self.speed),
+                offline_local: self.victory.local,
+                owner: Some(owner),
+                shared: Some(shared),
+                recording: Some(&shared.recording),
+                ..Default::default()
+            };
+            let mut startup = Startup { scene, ctx: Default::default(), media: None, replay: None };
+            let mut starting = true;
+            let mut release = Some(startup.prepare_media());
+            let mut replay = mc::PendingReplay::new(manager);
+            let mut pending = None;
+            loop {
+                // Empty media passes lead directly into pending replay. Only
+                // release the world for a player draw, media, effect or output.
+                let call = owner.update(|world| -> Result<_, RoundError> {
+                    let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
+                    if starting {
+                        if !state.fields.mB234 {
+                            return Ok(Break(()));
+                        }
+                        starting = false;
+                        inputs.population = inputs.population.or(world.population_rules);
+                        startup.scene.inputs = inputs;
+                    }
+                    if let Some(cursor) = &mut release {
+                        if let Some(media) = cursor.resume(world.scenario_mut()) {
+                            let player = v::roster_player(world, None, media.mPlayer).map_or(0, |p| p.handle());
+                            return Ok(Continue(SavedWork::Unload { player, class: media.mUnitClass }));
+                        }
+                        release = None;
+                    }
+                    if let Some(step) = startup.next_media(world) {
+                        return Ok(Continue(SavedWork::Media(step)));
+                    }
+                    loop {
+                        world.bind_offline_round(Some(self.victory));
+                        let effect =
+                            pending.take().or_else(|| replay.next_id(world.scenario_mut()).map(TimedEffect::pending));
+                        let Some(effect) = effect else { return Ok(Break(())) };
+                        let next = effect
+                            .advance(
+                                world,
+                                &mut self.victory,
+                                &mut self.time_of_day,
+                                inputs,
+                                Some((self.difficulty, &mut self.speed)),
+                            )
+                            .map_err(RoundError::Effect)?;
+                        if next.is_some() || world.has_outputs() {
+                            return Ok(Continue(SavedWork::Replay(next.map(Box::new))));
+                        }
+                    }
+                })?;
+                match call {
+                    Break(()) => return Ok(()),
+                    Continue(SavedWork::Unload { player, class }) => crate::units::host_fwd::player_class_media(
+                        owner,
+                        player,
+                        class,
+                        crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                    ),
+                    Continue(SavedWork::Media(step)) => startup.apply(step),
+                    Continue(SavedWork::Replay(None)) => {}
+                    Continue(SavedWork::Replay(Some(boundary))) => pending = boundary.run(owner, shared, inputs),
+                }
             }
         }
     }
@@ -831,19 +971,17 @@ pub mod game {
         contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
     }
 
-    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
-        let (point, record) = scene.edit(|edit| {
-            let mut area = edit.area(index).expect("live area");
-            let point = area.center();
-            let record = if scene.capturing() {
-                area.capture(scene.capture_scope, AreaResult::Center(point.0, point.1))
-            } else {
-                None
-            };
-            (point, record)
-        });
+    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
+        let (center, record) = scene.edit(|edit| {
+            let mut area = edit.area(index)?;
+            let center = area.effect_center()?;
+            let (x, y) = center.tile;
+            let record =
+                if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
+            Some((center, record))
+        })?;
         deliver_area(scene, record);
-        point
+        Some(center)
     }
 
     pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {

@@ -7,10 +7,13 @@
 //! The game lends the renderer only the fields touched during a load or unload.
 //! Part lists, model handles, texture IDs and tag storage stay with the allocation.
 
-use std::collections::BTreeMap;
+#[cfg(test)]
+use ee_data::tables::GraphicFramePart;
+pub use ee_sim::geom::graphic::frame_maps;
+use ee_sim::geom::graphic::graphic_frames;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFramePart, EE_DATA_GRAPHIC_STATES};
+use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES};
 
 use crate::gestate::StageOperation;
 use crate::gfx::effect_orbit::is_orbital_name;
@@ -91,19 +94,6 @@ pub struct EeGfxGobjLoad<'a> {
 }
 
 // ---- the decisions (no C++ object)
-
-/// The shared-frame maps of the 14 parts (`std::map<unsigned long, long> theFrames[15]`, the shared model's last):
-/// each slot's entries in frame order, a frame's first value kept (`std::map::insert`); and each part's slot.
-#[allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
-pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
-    let mut maps: Vec<BTreeMap<u32, i32>> = vec![BTreeMap::new(); PARTS + 1];
-    let slots = graphic_frame_maps(parts, |slot, frame, value| {
-        maps[slot as usize].entry(frame).or_insert(value);
-    });
-    let frames =
-        maps.iter().map(|m| m.iter().map(|(&frame, &offset)| (frame as u32, offset as i32)).collect()).collect();
-    (frames, slots)
-}
 
 /// The parts' texture's mip levels to drop: the record's and the settings' sum (unsigned, as the C++'s mixed sum)
 /// while below the record's maximum, else the maximum.
@@ -243,18 +233,6 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
 
 /// `kMipFilterLinear`.
 const MIP_FILTER_LINEAR: u32 = 2;
-
-/// Gameplay attachment points share tag arrays exactly like the renderer.
-pub(crate) fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
-    let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
-        frame_count: f.mFrameCounts[i],
-        shares: f.mSharesFrames[i],
-        start: f.mStartFrames[i],
-        last: f.mLastFrames[i],
-        model: Some(names[i]),
-    });
-    frame_maps(&parts)
-}
 
 impl GraphicMedia<'_> {
     /// Load the shared resources, per-animation resources, sounds and parts.

@@ -1,8 +1,7 @@
 //! `EESMObject::Evaluate`: a scenario object's units rebuilt (a dynamic object's every time, a static one's while it
 //! has none: the parent's units of the owner's players, or the owner's players' units of the object's classes),
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
-//! capped. Resolve each candidate in one borrowed phase and release it
-//! before player selection, area checks and recursive evaluations.
+//! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
 #![allow(clippy::unnecessary_cast)]
 
@@ -159,6 +158,8 @@ pub(super) trait Members {
 
 pub(super) struct Scan {
     include_dead: bool,
+    pub(super) area: u32,
+    near_object: u32,
     rebuilt: bool,
     index: usize,
 }
@@ -188,6 +189,16 @@ pub(super) enum Boundary {
 }
 
 impl Scan {
+    pub(super) fn new(include_dead: bool, fields: &EeScenarioObjectFields) -> Self {
+        Self {
+            include_dead: include_dead || includes_dead(fields),
+            area: fields.mArea,
+            near_object: fields.mNearObject,
+            rebuilt: false,
+            index: 0,
+        }
+    }
+
     pub(super) fn advance(&mut self, object: &mut impl Members, mut resume: Resume) -> Boundary {
         loop {
             let keep = match resume {
@@ -333,23 +344,26 @@ pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -
 }
 
 pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeScenarioObjectFields) -> bool {
-    let include_dead = include_dead || includes_dead(&f);
-    let mut scan = Scan { include_dead, rebuilt: false, index: 0 };
-    let mut resume = Resume::Start(f);
+    let mut scan = Scan::new(include_dead, &f);
+    let first = h.advance(&mut scan, Resume::Start(f));
+    finish(h, scan, first)
+}
+
+pub(super) fn finish<H: ObjectHost>(h: &mut H, mut scan: Scan, mut boundary: Boundary) -> bool {
     let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;
     loop {
-        resume = match h.advance(&mut scan, resume) {
+        let resume = match boundary {
             Boundary::Complete(result) => return result,
             Boundary::Parent(index) => {
-                h.read(ScenarioRead::EvaluateObject(index as i32, include_dead as i32));
+                h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32));
                 Resume::Parent(index as usize)
             }
             Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
             Boundary::Selected(candidate, choice) => Resume::Selected(candidate, players(h, choice)),
             Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
-            Boundary::Area(id) => Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(f.mArea as i32, id))),
+            Boundary::Area(id) => Resume::Area(id, h.read(ScenarioRead::AreaContainsUnit(scan.area as i32, id))),
             Boundary::Near(id, mode) => {
-                let target = f.mNearObject as i32;
+                let target = scan.near_object as i32;
                 let near = if h.read(ScenarioRead::ObjectExists(target)) == 0 {
                     -1
                 } else {
@@ -361,7 +375,8 @@ pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeS
                 h.shuffle(&mut items);
                 Resume::Shuffled(items)
             }
-        }
+        };
+        boundary = h.advance(&mut scan, resume);
     }
 }
 
@@ -612,7 +627,7 @@ mod tests {
             EeScenarioObjectFields { mIsSelectOnMap: true, mSelectedByCheck: 1, mSelectedByPlayer: 7, ..fields() };
         let mut w = world(fields);
         w.list = vec![2, 4, 5, 0, 1]; // only the last two are eligible
-        let mut scan = Scan { include_dead: false, rebuilt: false, index: 0 };
+        let mut scan = Scan::new(false, &fields);
         let Boundary::Selected(candidate, 7) = scan.advance(&mut w, Resume::Start(fields)) else {
             panic!("expected the first eligible unit")
         };

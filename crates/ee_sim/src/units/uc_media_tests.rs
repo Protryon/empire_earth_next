@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
+fn media_snapshot_pins_only_catalogs_and_rechecks_slots_for_unload() {
     use crate::ids::ClassId;
     use crate::world::UnitClass;
     let mut w = crate::World::new();
@@ -10,13 +10,18 @@ fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
     class.links.mModel = GraphicObjectHandle::from_raw(91);
     let slot = ClassId::new(4);
     let handle = w.unit_classes_mut().insert(slot, class);
-    let ClassMediaWork { shared: owner, links, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
-    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
-    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared));
+    let shared = std::sync::Arc::downgrade(&w.shared);
+    let ClassMediaWork { catalog: owner, links, data, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&data, w.data()));
+    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared.areas));
+    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared.areas));
     w.unit_classes_mut().insert(slot, UnitClass::new());
     assert_eq!(links.mModel.raw(), 91);
     assert!(ClassSource::Slot(4).snapshot(&w).unwrap().links.mModel.is_null());
     assert!(ClassSource::Slot(usize::MAX).snapshot(&w).is_none());
+    drop(w);
+    assert!(shared.upgrade().is_none());
+    drop((owner, data));
 }
 
 #[test]
@@ -62,7 +67,7 @@ fn buttons_skip_missing_nodes_and_load_calamities_even_for_computers() {
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
     for human in [true, false] {
         let mut scan = ResearchButtons {
-            data: world.shared.data(),
+            data: world.data().clone(),
             tree: Some(tree),
             human,
             research: vec![8, 0, 0].into_iter(),
@@ -153,7 +158,7 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         panic!()
     };
     assert_eq!(base, class);
-    let Some(ClassMedia::Buttons { tree: selected, research, commands, human }) =
+    let Some(ClassMedia::Buttons(ResearchButtons { tree: selected, research, commands, human, .. })) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
     else {
         panic!()
@@ -164,13 +169,14 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         human,
         super::super::player_kind::kind_of(&world, handle) == super::super::player_kind::EeUnitsPlayerKindTag::Human
     );
-    assert_eq!(research, [9, 3]);
+    assert_eq!(research.as_slice(), [9, 3]);
     assert_eq!(commands[0], 26);
-    let Some(ClassMedia::Buttons { tree, research, commands, .. }) = ClassMedia::resolve(&world, &upgrade, 0, true)
+    let Some(ClassMedia::Buttons(ResearchButtons { tree, research, commands, .. })) =
+        ClassMedia::resolve(&world, &upgrade, 0, true)
     else {
         panic!()
     };
-    assert!(tree.is_none() && research.is_empty());
+    assert!(tree.is_none() && research.as_slice().is_empty());
     assert_eq!(commands[0], 26);
 }
 

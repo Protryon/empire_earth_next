@@ -46,6 +46,9 @@ impl UnitArchive {
         if self.player.is_none() && world.units().active_resource_users().next().is_some() {
             return Err("destination has resource claims");
         }
+        if self.player.is_none() {
+            self.herds.preflight(world, self, None)?;
+        }
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
         if self.patrols.present() {
@@ -69,6 +72,7 @@ impl UnitArchive {
         }
         if let Some(order) = &self.placement {
             order.check_empty(world)?;
+            order.check_footprints(world, &self.rows)?;
         }
         // Validation at capture/decode has already ruled out cycles and
         // cross-seat links. Require a single fully indexed chain per owner,
@@ -103,9 +107,20 @@ impl UnitArchive {
                 plan.push((id, row, row.stats(world)?, row.command(world)?));
             }
         }
+        for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
+            if world.unit_store.contains(id.raw())
+                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                || world.units().id_by_saved(id).is_some()
+            {
+                return Err("conflicting ghost registration");
+            }
+            plan.push((id, row, row.stats(world)?, row.command(world)?));
+        }
         if plan.len() != self.rows.len() {
             return Err("missing owner list head");
         }
+
+        let models = super::models::Plan::resolve(world, &self.rows)?;
 
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
@@ -121,10 +136,21 @@ impl UnitArchive {
             u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
             u.unit.mStats = stats;
             row.apply(&mut u, command);
+            models.apply(id, &mut u);
             let units = world.units_mut();
             let (key, handle) = units.insert(u, false);
             if complex {
                 units.get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            }
+            if row.is_ghost() {
+                // The base reference was temporary during native load.
+                // Rebuild only the incoming references validated above.
+                units.set_holders(key, 0);
+                let unit = units.get_mut(key).unwrap();
+                unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                unit.tile_node = Some(Default::default());
+                world.unit_ids.register(id.raw(), handle as usize);
+                continue;
             }
             if b.registered {
                 units.register_saved_id(id, key);
@@ -158,7 +184,7 @@ impl UnitArchive {
                 }
                 self.selections.restore(world, &ids, &prior);
                 self.cargo.restore(world, &ids, None);
-                self.restore_attackers(world, &ids, None);
+                self.restore_unit_links(world, &ids, None);
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
                 self.pool.restore(world.units_mut());
@@ -195,7 +221,7 @@ impl UnitArchive {
 }
 
 impl Row {
-    fn stats(&self, world: &World) -> Result<Option<StatsHandle>, &'static str> {
+    pub(super) fn stats(&self, world: &World) -> Result<Option<StatsHandle>, &'static str> {
         let seat = world.player(self.binding.owner).ok_or("missing unit seat")?;
         let Some(class) = &self.binding.class else { return Ok(None) };
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;

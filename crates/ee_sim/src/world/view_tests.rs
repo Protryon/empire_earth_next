@@ -998,7 +998,7 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
     assert!(!world.standalone_match());
-    world.shared.clock.publish();
+    world.publish_clock();
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     assert!(!world.standalone_match());
@@ -1034,7 +1034,7 @@ fn weak_lua_access_can_inspect_but_cannot_edit_its_store() {
 }
 
 #[test]
-fn a_script_command_lends_the_original_stream_without_tick_authority() {
+fn a_script_command_draws_on_its_world_without_tick_authority() {
     use crate::world::game_hooks::{GameWorld, WorldStore};
     use std::sync::Arc;
 
@@ -1042,13 +1042,13 @@ fn a_script_command_lends_the_original_stream_without_tick_authority() {
     let weak = Arc::downgrade(&store);
     let token = WorldRead::unpublished().publication().read_for_vm(&weak);
     let vm: &dyn GameWorld = &weak;
-    assert!(vm.gameplay_random().is_none());
     let command = token.script_command(vm).unwrap();
     let owner: &dyn GameWorld = &command;
     assert!(owner.tick_session().is_none());
     let shared = store.shared();
-    let stream = owner.gameplay_random().unwrap();
-    assert!(std::ptr::eq(stream, shared.random.as_ref()));
+    let mut expected = ee_base::random::LcgRandom::default();
+    assert_eq!(owner.draw_after_delivery(&shared), Some(expected.generate()));
+    assert_eq!(shared.random.seed(), expected.seed);
     owner.update(|w| w.set_ai_seed(73));
     assert_eq!(owner.inspect(|w| w.ai_game_seed), 73);
     drop(store);

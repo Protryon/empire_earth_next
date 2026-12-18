@@ -393,15 +393,18 @@ impl Detection {
 }
 
 /// Combat damage and tracer impacts both rock a moving, living space unit.
-/// Only the generational key survives the two physics draws. A trace
-/// observer can replace the victim, even at its original address.
+/// An observer can replace the arena or reuse the victim's original address.
+/// Keep the generation and weak session identity across the two draws.
 pub(crate) struct DamageRoll {
     key: crate::ids::UnitId,
     delta: f32,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
 }
 
 pub(crate) struct Recoil {
     key: crate::ids::UnitId,
+    direction: Option<f32>,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
 }
 
 impl Recoil {
@@ -411,24 +414,51 @@ impl Recoil {
         }
         let key = victim.unit.mComplexUnit?;
         let unit = world.units().get(key)?;
-        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.).then_some(Self { key })
+        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.).then(|| Self {
+            key,
+            direction: None,
+            session: std::sync::Arc::downgrade(&world.shared),
+        })
     }
 
-    pub(crate) fn sample(self, direction: f32, magnitude: f32) -> DamageRoll {
+    /// Finish quiet impacts in the caller's edit. A trace can be installed
+    /// between the draws, so keep any direction already consumed.
+    pub(crate) fn try_apply(mut self, world: &mut crate::World) -> Result<(), Self> {
+        self.direction = world.draw_before_delivery();
+        let Some(direction) = self.direction else { return Err(self) };
+        let Some(magnitude) = world.draw_before_delivery() else { return Err(self) };
+        self.sample(direction, magnitude).apply_in(world);
+        Ok(())
+    }
+
+    /// Release World between steps so the first observer can change the
+    /// second draw's seed. Stop if either delivery replaces this session.
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<DamageRoll> {
+        let session = self.session.upgrade()?;
+        let direction = self.direction.or_else(|| owner.draw_after_delivery(&session))?;
+        let magnitude = owner.draw_after_delivery(&session)?;
+        Some(self.sample(direction, magnitude))
+    }
+
+    fn sample(self, direction: f32, magnitude: f32) -> DamageRoll {
         let (min, max) =
             if direction < 0.5 { (DamageRoll::MIN, DamageRoll::MAX) } else { (-DamageRoll::MAX, -DamageRoll::MIN) };
         let delta = magnitude * (max - min) + min;
-        DamageRoll { key: self.key, delta }
+        DamageRoll { key: self.key, delta, session: self.session }
     }
 }
 
 impl DamageRoll {
     const MIN: f32 = 0.05;
     const MAX: f32 = 0.2;
-    pub(crate) fn apply_in(self, world: &mut crate::World) {
+    pub(crate) fn apply_in(self, world: &mut crate::World) -> bool {
+        if !std::ptr::eq(self.session.as_ptr(), world.shared.as_ref()) {
+            return false;
+        }
         if let Some(unit) = world.units_mut().get_mut(self.key) {
             self.apply_to(unit);
         }
+        true
     }
     fn apply_to(self, unit: &mut crate::world::Unit) {
         let mut value = unit.complex.mRoll + self.delta;
@@ -443,21 +473,18 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
-    let installed = owner.gameplay_random();
     let mut roll: Option<DamageRoll> = None;
     loop {
-        let recoil = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
+        let pending = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
             if let Some(roll) = roll.take() {
                 roll.apply_in(step.world);
                 return None;
             }
             let victim = step.world.units().get(step.key?)?;
-            let recoil = Recoil::prepare(step.world, victim)?;
-            Some((recoil, installed.is_none().then(|| step.world.shared.random.clone())))
+            Recoil::prepare(step.world, victim)?.try_apply(step.world).err()
         });
-        let Some((recoil, pinned)) = recoil else { return };
-        let random = installed.or(pinned.as_deref()).expect("recoil stream");
-        roll = Some(recoil.sample(random.generate(), random.generate()));
+        let Some(drawn) = pending.and_then(|recoil| recoil.finish(owner)) else { return };
+        roll = Some(drawn);
     }
 }
 
@@ -981,6 +1008,36 @@ mod tests {
             assert_eq!(w.shared.random.seed(), expected.seed);
             assert_eq!(w.units().get(complex).unwrap().complex.mRoll, delta);
         });
+    }
+
+    #[test]
+    fn recoil_stops_if_either_observer_replaces_the_world_with_matching_unit_ids() {
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
+        for replace_at in [1, 2] {
+            let (world, complex, victim) = moving_space_unit();
+            let store = Arc::new(WorldStore::new(world));
+            let session = store.shared();
+            let mut expected = ee_base::random::LcgRandom::default();
+            for _ in 0..replace_at {
+                expected.next_in_series();
+            }
+            let weak = Arc::downgrade(&store);
+            session.random.set_trace(Some(Arc::new(move |stream, seed| {
+                if seed == expected.seed {
+                    stream.set_trace(None);
+                    let (replacement, key, _) = moving_space_unit();
+                    assert_eq!(key, complex);
+                    weak.upgrade().unwrap().update(|world| *world = replacement);
+                }
+            })));
+            notify_damage(store.as_ref(), victim);
+            assert_eq!(session.random.seed(), expected.seed);
+            store.inspect(|world| {
+                assert_eq!(world.shared.random.seed(), 1);
+                assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.1);
+            });
+        }
     }
 
     #[test]

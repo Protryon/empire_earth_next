@@ -1291,6 +1291,38 @@ pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> boo
 pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit) {
     run(owner, AtcRef(p), Request::new(airport, unit, None));
 }
+/// A native candidate owns fresh controls, but no published player table.
+/// Check the complete set of saved IDs before taking the first holder.
+/// Unlike live repair, a missing airport or queued aircraft rejects the
+/// archive instead of silently removing the corresponding entry.
+pub(super) fn restore_native(
+    world: &mut crate::World,
+    player: u64,
+    saved: &[EeUnitsAtc; crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC],
+) -> Result<(), &'static str> {
+    let controls = world.player_by_handle(player).ok_or("missing native air traffic owner")?.objects.mAirTraffic;
+    for (control, records) in controls.into_iter().zip(saved) {
+        let current = control.and_then(|id| world.atcs().get(id)).ok_or("missing native air traffic control")?;
+        if !current.slots.is_empty() {
+            return Err("native air traffic already installed");
+        }
+        for slot in &records.slots {
+            let queued = slot.landing.iter().chain(&slot.takeoff).map(|item| item.unit);
+            for handle in std::iter::once(slot.airport).chain(queued) {
+                let saved_id = u32::try_from(handle.raw()).map_err(|_| "invalid native air traffic ID")?;
+                if Planes.resolve(world, saved_id).is_null() {
+                    return Err("unresolved native air traffic unit");
+                }
+            }
+        }
+    }
+    for (control, records) in controls.into_iter().zip(saved) {
+        RestoreControl(control.expect("checked air traffic control"), records.clone()).apply_in(world);
+    }
+    repair_player(world, player);
+    Ok(())
+}
+
 /// Pointer repair only retains units. No callback can change the controls.
 pub(super) fn repair_player(world: &mut crate::World, player: u64) {
     let Some(pl) = world.player_by_handle(player) else { return };

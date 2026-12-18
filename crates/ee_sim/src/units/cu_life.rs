@@ -715,7 +715,7 @@ enum ResetStage {
 enum ResetBoundary {
     Cleanup(crate::ids::UnitId, QueueCleanup),
     Release(UnitEffectList, AreaLinks),
-    Draw { has_class: bool, has_stats: bool },
+    Draw { has_class: bool, has_stats: bool, wait: crate::world::game_hooks::PendingDraw },
     Model(PendingModelRelease),
 }
 
@@ -756,10 +756,15 @@ impl ResetStage {
                     }
                     LifeUpdate::ResetMapState.apply(&mut step.world.units_mut().get_mut(step.key?)?.complex);
                     let (has_class, has_stats) = ResetHeading.resolve(step.world, unit);
-                    if random {
-                        return Some(ResetBoundary::Draw { has_class, has_stats });
-                    }
-                    Self::Record { has_class, has_stats, heading: TWO_PI }
+                    let heading = if random {
+                        match step.world.try_gameplay_draw() {
+                            Ok(draw) => draw * TWO_PI,
+                            Err(wait) => return Some(ResetBoundary::Draw { has_class, has_stats, wait }),
+                        }
+                    } else {
+                        TWO_PI
+                    };
+                    Self::Record { has_class, has_stats, heading }
                 }
                 Self::Record { has_class, has_stats, heading } => {
                     let mut input = EeUnitsComplexResetIn { heading, ..Default::default() };
@@ -858,16 +863,12 @@ impl UnitReset {
         identity: Option<(u64, u64)>,
     ) -> u64 {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
-        let installed = owner.gameplay_random();
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
-            let (unit, pending, random) = records.records(|world| {
+            let (unit, pending) = records.records(|world| {
                 let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
-                let pending = self.advance(world, unit, stage);
-                let random = (installed.is_none() && matches!(pending, Some(ResetBoundary::Draw { .. })))
-                    .then(|| world.shared.random.clone());
-                (unit, pending, random)
+                (unit, self.advance(world, unit, stage))
             });
             let Some(boundary) = pending else { return unit };
             stage = match boundary {
@@ -895,11 +896,10 @@ impl UnitReset {
                     links.release(owner);
                     ResetStage::Effects { released: Some(list) }
                 }
-                ResetBoundary::Draw { has_class, has_stats } => ResetStage::Record {
-                    has_class,
-                    has_stats,
-                    heading: installed.or(random.as_deref()).expect("heading draw").generate() * TWO_PI,
-                },
+                ResetBoundary::Draw { has_class, has_stats, wait } => {
+                    let Some(draw) = wait.finish(owner) else { return 0 };
+                    ResetStage::Record { has_class, has_stats, heading: draw * TWO_PI }
+                }
                 ResetBoundary::Model(reset) => {
                     let cleared = reset.clear_model();
                     ResetStage::Appearance(reset, cleared)
@@ -1052,9 +1052,39 @@ impl InitialPlacement {
     }
 }
 
-fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
-    use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+/// Derived during class initialization and absent from the save stream.
+/// Keep the live placement timing separate from the later citizen flag.
+#[derive(Clone, Copy)]
+pub(super) struct CollisionFlags {
+    collidable: bool,
+    hideable: bool,
+}
 
+impl CollisionFlags {
+    pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+
+        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+        let collidable = k.mIsCollidable
+            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+            && !k.mIsProjectile
+            && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+        let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+            || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+        Self { collidable, hideable }
+    }
+
+    pub(super) fn apply(self, unit: &mut EeUnitsComplexUnitFields) {
+        unit.mIsCollidable = i32::from(self.collidable);
+        unit.mCanBeHidden = self.hideable;
+    }
+}
+
+pub(super) fn citizen_category(category: u32) -> bool {
+    matches!(i64::from(category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+}
+
+fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
     let Some(id) = step.key else { return };
     let class = if class == 0 {
         step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
@@ -1062,16 +1092,9 @@ fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
         step.world.unit_classes().by_handle(class)
     };
     let Some(k) = class.map(|c| &c.fields) else { return };
-    let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-    let collidable = k.mIsCollidable
-        && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
-        && !k.mIsProjectile
-        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-    let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+    let flags = CollisionFlags::read(k);
     if let Some(unit) = step.world.units_mut().get_mut(id) {
-        unit.complex.mIsCollidable = i32::from(collidable);
-        unit.complex.mCanBeHidden = hideable;
+        flags.apply(&mut unit.complex);
     }
 }
 
@@ -1091,7 +1114,7 @@ pub struct AnimationProgress {
     pub(crate) state: u32,
     pub(crate) frame: u32,
     #[cfg(not(test))]
-    pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     #[cfg(not(test))]
     target: Option<super::host_fwd::ModelTarget>,
 }
@@ -1105,7 +1128,7 @@ impl AnimationProgress {
             state: record.map_or(0, |u| u.complex.mAnimation),
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
             #[cfg(not(test))]
             target: {
                 use super::cu_records::RecordQuery;
@@ -1118,7 +1141,7 @@ impl AnimationProgress {
         AnimationModel {
             handle,
             #[cfg(not(test))]
-            assets: self.assets.clone(),
+            graphics: self.graphics.clone(),
         }
     }
 }
@@ -1326,14 +1349,11 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     #[cfg(not(test))]
-    let installed = h.world_owner().gameplay_random();
-    #[cfg(not(test))]
-    let (plan, pinned) =
+    let (plan, shuffle) =
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |mut target| {
             let plan = target.plan(player, class, force);
-            let pinned = (installed.is_none() && matches!(plan, Some(Aside::Move { .. })))
-                .then(|| target.world.shared.random.clone());
-            (plan, pinned)
+            let shuffle = matches!(plan, Some(Aside::Move { .. })).then(|| target.world.gameplay_shuffle());
+            (plan, shuffle)
         });
     #[cfg(test)]
     let plan = S { h, unit }.plan(player, class, force);
@@ -1369,8 +1389,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
     #[cfg(not(test))]
     let goal = {
         use super::goal_obj::GoalMutation;
-        let random = installed.or(pinned.as_deref()).expect("step aside stream");
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+        if !shuffle.expect("move candidates").apply(h.world_owner(), &mut tiles) {
+            return false;
+        }
         let Some(goal) = (AsideTiles { unit, tiles: &tiles }).commit_for(h.world_owner()) else { return false };
         goal
     };
@@ -1475,7 +1496,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
             *v = s.h.fanaticism_param(k as i64 + 1);
         }
         let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit));
-        c = FanaticismColors::sample(now, left, period, p);
+        c = FanaticismColors::sample(now, left, period, p)?;
     }
     s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::Color(c.tint()));
     changed.then_some(c)
@@ -1548,17 +1569,23 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
 }
 
 impl FanaticismColors {
-    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Self {
+    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Option<Self> {
+        // Headless sessions can lack this visual effect. Leave the unit's
+        // color and the last valid palette untouched until a row is loaded.
+        if period <= 0 {
+            return None;
+        }
+        let period = period as u32;
         let cloaked = [p[0], p[1], p[2]];
         let base = [p[3], p[4], p[5]];
-        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
+        let mut phase = left % (period * 2);
         if phase > period {
             phase = period * 2 - phase;
         }
         let fraction = phase as f32 / period as f32;
         let rest = 1.0 - fraction;
         let color = std::array::from_fn(|k| base[k] * rest + cloaked[k] * fraction);
-        Self { cloaked, base, color, time: now }
+        Some(Self { cloaked, base, color, time: now })
     }
 
     fn tint(self) -> ee_base::math::types::GeColor {
@@ -1629,18 +1656,9 @@ impl PulseSample {
         if Some(self.key) != step.key {
             return;
         }
-        let colors = FanaticismColors::sample(self.now, self.left, period, params);
+        let Some(colors) = FanaticismColors::sample(self.now, self.left, period, params) else { return };
         crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
         step.world.fanaticism_colors = colors;
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use crate::units::step::UnitStep;
-    if let Some(sample) = UnitStep::for_owner(owner, unit, PulseSample::live) {
-        let tint = sample.tint();
-        UnitStep::for_owner(owner, unit, |step| tint.apply(step));
     }
 }
 
@@ -1669,7 +1687,7 @@ impl InitialProperties {
         let cx = &mut unit.complex;
         cx.mCargoRoom = self.cargo_room;
         cx.mCollisionRadius = self.collision_radius;
-        cx.mIsCitizen = matches!(i64::from(self.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
+        cx.mIsCitizen = citizen_category(self.category);
         cx.mIsDeletable = self.deletable;
     }
 }

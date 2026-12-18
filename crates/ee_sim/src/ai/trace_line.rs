@@ -93,7 +93,7 @@ impl TraceSample {
             }
             let all = p.player().saved.mResourceCaps;
             let caps = [all[2], all[3], all[4], all[5], all[6]];
-            Some(TraceOutput { caps, current: session.traces.manager(), log: session.shared.log.clone() })
+            Some(TraceOutput { caps, current: session.traces.manager(), log: session.log.clone() })
         });
         Self { time, id, output }
     }

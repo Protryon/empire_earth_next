@@ -60,7 +60,12 @@ pub(super) struct AnimationSnapshot {
 
 impl AnimationSnapshot {
     pub(super) fn sample(world: &crate::World, class: u64, unit: u64) -> Self {
-        let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+        // A published header keeps its own timing even during startup.
+        // Only an explicit standalone rate supplies an unpublished clock.
+        let tick = match crate::world::WorldView::from_world(world) {
+            Some(view) => Some(view.tick_ms() as u32),
+            None => world.standalone_physics().map(|clock| clock.mTickTimeMs as u32),
+        };
         Self::read(world, world.units().get_by_handle(unit), class, tick)
     }
 
@@ -252,20 +257,20 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     #[cfg(not(test))]
-    let (i, pinned) = {
-        // Installed stores keep the same session across animation edits.
-        // A weak owner must retain the first sample's stream through retries.
-        let needs_pin = h.action_owner().gameplay_random().is_none();
-        let mut pinned = None;
+    let (i, idle) = {
+        let mut idle = None;
         let i = AnimationSnapshot::for_tick(|| {
-            h.map_records(|w| {
-                if needs_pin && pinned.is_none() {
-                    pinned = Some(w.shared.random.clone());
+            h.map_records(|world| {
+                let sample = AnimationSnapshot::sample(world, class, unit);
+                // Only a paused idle loop can require a draw. The model
+                // lookup may retry with a different animation.
+                if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
+                    idle = Some(world.defer_gameplay_draw());
                 }
-                AnimationSnapshot::sample(w, class, unit)
+                sample
             })
         });
-        (i, pinned)
+        (i, idle)
     };
     #[cfg(test)]
     let i = animation_fields(h, class, unit);
@@ -287,10 +292,9 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     }
     if o.idle_pick {
         #[cfg(not(test))]
-        let random = pinned
-            .as_deref()
-            .unwrap_or_else(|| h.action_owner().gameplay_random().expect("animation session"))
-            .generate();
+        let Some(random) = idle.expect("paused idle loop").finish(h.action_owner()) else {
+            return o.steps;
+        };
         #[cfg(test)]
         let random = h.idle_draw();
         if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
@@ -528,7 +532,7 @@ impl RippleStep {
         #[cfg(not(test))]
         {
             let Self { model, mut pose, scale, .. } = self;
-            let part = model.assets.graphics.part(
+            let part = model.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),

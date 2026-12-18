@@ -10,7 +10,7 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::{Action, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
+use super::update::{Action, Completion, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
@@ -90,7 +90,30 @@ impl LiveUpdate<'_> {
     }
 }
 
+impl Completion for LiveUpdate<'_> {
+    fn done(&mut self) {
+        self.note(38, 0, 0);
+    }
+}
+
+impl Completion for LiveTick<'_> {
+    fn done(&mut self) {
+        self.timer_note(38);
+    }
+}
+
 impl TickData for LiveTick<'_> {
+    fn regenerate_power(&mut self) {
+        self.timer_note(31);
+        super::step::UnitStep::for_tick(self.world, self.queries.unit).regenerate_power(self.queries.class);
+    }
+    fn fanaticism_color(&mut self) -> Option<super::cu_life::PulseSample> {
+        self.timer_note(32);
+        super::cu_life::PulseSample::live(super::step::UnitStep::for_tick(self.world, self.queries.unit))
+    }
+    fn apply_palette(&mut self, tint: super::cu_life::PulseTint) {
+        tint.apply(super::step::UnitStep::for_tick(self.world, self.queries.unit));
+    }
     fn calamity_camouflage(&self) -> bool {
         self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
     }
@@ -221,7 +244,7 @@ impl TickData for LiveTick<'_> {
         MiningTick {
             mine,
             time: unit.complex.mWorkTimer,
-            elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
+            elapsed: world.unit_clock().map_or(0, |clock| clock.mTickTimeMs),
         }
     }
     fn harvest(&mut self, resource: i32) {
@@ -349,15 +372,8 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-    fn done(&mut self) {
-        self.note(38, 0, 0);
-    }
     fn goal_work(&mut self, heal: Self::Heal) {
         heal.invoke_in(self.owner, (self.queries.unit, 0));
-    }
-    fn regenerate_power(&mut self) {
-        self.note(31, 0, 0);
-        crate::units::cls_status_host::ee_units_st_power_in(self.owner, self.queries.class, self.queries.unit);
     }
     fn refresh_sound(&mut self) {
         self.note(30, 0, 0);
@@ -404,10 +420,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn animate(&mut self) -> u32 {
         self.note(29, 0, 0);
         animate(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.class, self.queries.unit)
-    }
-    fn fanaticism_color(&mut self) {
-        self.note(32, 0, 0);
-        crate::units::cu_life::pulse_live_colors(self.owner, self.queries.unit);
     }
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
         // The trace sign-extends the step count but zero-extends the original frame.

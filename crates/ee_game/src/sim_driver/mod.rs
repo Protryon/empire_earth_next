@@ -25,6 +25,7 @@ pub mod fault;
 pub mod ffi;
 pub mod finite;
 pub mod host;
+pub(crate) mod input_tape;
 pub mod lobby;
 pub mod options;
 pub mod report;

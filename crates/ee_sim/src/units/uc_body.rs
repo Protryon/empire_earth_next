@@ -38,7 +38,8 @@ pub enum TickStart {
 }
 
 #[derive(Clone, Copy)]
-pub enum Decay {
+pub enum CommandTick {
+    Priest { class: u64 },
     Body,
     BodyOrResources,
 }
@@ -211,6 +212,8 @@ pub enum UnitEdit {
     RestoreBehavior,
     GatherBehavior,
     ResourceFrom(u64),
+    LandResources(u64),
+    TurnFarmPiece(f32),
     PowerFromClass,
     LaunchTimers,
     Velocity(f32),
@@ -320,6 +323,26 @@ impl UnitEdit {
             Self::AdvanceOrbitals => {
                 for orb in c.mOrbitals.iter_mut().take(c.mNumOrbitals as usize) {
                     orb.angle = ee_base::math::um::advance_orbital(orb.angle, orb.speed, tick_seconds);
+                }
+            }
+            Self::TurnFarmPiece(yaw) => {
+                // The corner animation can replace the wall's complex part.
+                let part = u.unit.mComplexUnit?;
+                let part = world.units().get(part)?;
+                let mut t = part.physical_model.location;
+                t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
+                let handle = part.as_handle();
+                return Self::Transform(t.m).apply_in(world, handle);
+            }
+            Self::LandResources(class) => {
+                // The creating class supplies resources. A started action
+                // may have changed the current class that supplies power.
+                Self::ResourceFrom(class).apply_in(world, handle);
+                if super::rec::unit_and_class_in(world, handle)
+                    .and_then(|(_, c)| c)
+                    .is_some_and(|c| c.fields.mUnitType == super::ucg_ground::UNIT_TYPE_RADIO_MAN)
+                {
+                    return Self::PowerFromClass.apply_in(world, handle);
                 }
             }
             Self::ResourceFrom(class) => {
@@ -688,6 +711,8 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
 /// Capture the physical frame with the active voice. Camera and model
 /// lookups run after the unit borrow and only on ticks requiring visibility.
 struct SoundView {
+    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
+    models: crate::geom::model_library::ModelReader,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
     model: Option<crate::geom::model_handle::ModelHandle>,
@@ -696,8 +721,10 @@ struct SoundView {
 }
 
 impl SoundView {
-    fn read(model: &crate::world::UnitPhysicalModel) -> Self {
+    fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
+            camera: world.shared.camera.clone(),
+            models: world.shared.models.clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -706,14 +733,14 @@ impl SoundView {
         }
     }
 
-    fn visible(&self, shared: &crate::world::game_hooks::SharedWorld) -> bool {
+    fn visible(&self) -> bool {
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (viewport, ortho) = shared.camera.projection();
+        let (viewport, ortho) = self.camera.projection();
         match &self.built {
             Some(volumes) => volumes_visible(&self.location, self.scale, volumes, &viewport, ortho),
             None => self
                 .model
-                .and_then(|id| shared.models.info(id))
+                .and_then(|id| self.models.info(id))
                 .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, &viewport, ortho)),
         }
     }
@@ -810,23 +837,30 @@ pub trait UcHost {
         panic!("unexpected advance_orbitals for {unit}")
     }
 
-    /// Read the command after callbacks and advance any decay timer in
-    /// that same generation. Firing and conversion run after release.
+    /// After callbacks, regenerate priest power and sample the command
+    /// alongside any decay timer. Firing and conversion run after release.
     #[cfg(not(test))]
-    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32;
+    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32;
     #[cfg(test)]
-    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+    fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
+        if let CommandTick::Priest { class } = policy {
+            self.regenerate_power(class, unit);
+        }
         let command = self.unit_command(unit);
         match command {
             ACTION_UNIT_ROTTING => {
                 self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => self.decay_resources(unit),
+            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
             _ => {}
         }
         command
     }
 
+    #[cfg(test)]
+    fn regenerate_power(&mut self, class: u64, unit: u64) {
+        panic!("unexpected priest power for class {class}, unit {unit}")
+    }
     #[cfg(test)]
     fn advance_rot(&mut self, unit: u64) -> i32 {
         panic!("unexpected advance_rot for {unit}")
@@ -841,6 +875,7 @@ pub trait UcHost {
     fn advance_combat_timers(&mut self, unit: u64) {
         panic!("unexpected advance_combat_timers for {unit}")
     }
+    #[cfg(test)]
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
@@ -853,14 +888,9 @@ pub trait UcHost {
         panic!("unexpected attack model lookup for {unit}")
     }
 
-    /// The wall check follows the physics edit, before the animation callback.
+    #[cfg(test)]
     fn begin_dying_animation(&mut self, unit: u64) -> bool {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
-            !super::rec::unit_and_class_in(step.world, step.handle)
-                .and_then(|(_, c)| c)
-                .is_some_and(|c| c.fields.mIsWall)
-        })
+        panic!("unexpected dying animation for {unit}")
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         #[cfg(not(test))]
@@ -1034,6 +1064,7 @@ pub trait UcHost {
         panic!("unexpected position query on {unit}")
     }
     /// The physical model's translation, without a tile-centre fallback.
+    #[cfg(test)]
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
         let mut m = [[0.; 4]; 4];
         self.read_transform(unit, &mut m);
@@ -1064,6 +1095,7 @@ pub trait UcHost {
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         panic!("unexpected class lookup for {unit}")
     }
+    #[cfg(test)]
     fn passenger_count(&self, unit: u64) -> u32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
@@ -1185,9 +1217,11 @@ pub trait UcHost {
             }
         }
     }
+    #[cfg(test)]
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
+    #[cfg(test)]
     fn paratrooper_bomber(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsParatrooperBomber)
             .unwrap_or_default()
@@ -1264,7 +1298,7 @@ pub trait UcHost {
                 #[cfg(not(test))]
                 model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
                 #[cfg(not(test))]
-                view: SoundView::read(&u.physical_model),
+                view: SoundView::read(target.world, &u.physical_model),
             })
         })
     }
@@ -1458,18 +1492,13 @@ pub trait UnitActionHost: UcHost {
             Some((location, ground, graphic))
         })
     }
+    #[cfg(test)]
     fn start_heal_effect(&mut self, unit: u64, goal: u64) {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.install_heal_effect(goal));
+        panic!("unexpected heal effect for {unit} on goal {goal}")
     }
+    #[cfg(test)]
     fn transfer_passengers(&mut self, from: u64, to: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_body::game::transfer_passengers(self.action_owner(), to, from);
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected transfer_passengers {from:?} {to:?}")
-        }
+        panic!("unexpected transfer_passengers {from:?} {to:?}")
     }
 
     #[cfg(test)]
@@ -1517,13 +1546,12 @@ impl UnitActionHost for game::SessionGame<'_> {
     fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
         use super::eu_more::UnitRecords;
         use super::uc_anim::BreathWeather;
-        let Some((assets, cold)) = self.records.records(|world| {
+        let Some((effects, cold)) = self.records.records(|world| {
             if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
                 return None;
             }
             let model = super::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
             model
-                .assets
                 .graphics
                 .part(
                     model.handle,
@@ -1538,14 +1566,13 @@ impl UnitActionHost for game::SessionGame<'_> {
                 BreathWeather::CheckStorm(tile) => world.storms.in_snow(tile),
                 BreathWeather::MissingUnit => false,
             };
-            Some((model.assets, cold))
+            Some((world.shared.graphic_effects.clone(), cold))
         }) else {
             return;
         };
         if cold && self.seen_by_current(unit) {
             let graphic_effect =
-                assets.graphic_effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
-                    as u64;
+                effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32) as u64;
             self.emit_effect_at(EffectRequest {
                 graphic_effect,
                 place: EffectPlace::BetweenUnits { from: unit, to: unit },
@@ -1558,23 +1585,18 @@ impl UnitActionHost for game::SessionGame<'_> {
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     #[cfg(not(test))]
-    let Some(goal) = super::step::UnitStep::for_owner(h.action_owner(), unit, |step| step.begin_heal()) else {
-        return;
-    };
+    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), unit);
     #[cfg(test)]
-    let goal = {
+    {
         let goal = h.current_goal(unit);
         let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
         h.drop_unit_path(unit);
         if !healing || !h.can_reach_patient(unit, goal) {
             return;
         }
-        goal
-    };
-    h.play_animation(unit, 3);
-    // The animation may have replaced either participant. Resolve the
-    // graphic and target again before reserving the effect.
-    h.start_heal_effect(unit, goal);
+        h.play_animation(unit, 3);
+        h.start_heal_effect(unit, goal);
+    }
 }
 
 fn replacement_heal_effect(created: EffectCreated, old: EffectHandle) -> Option<EffectHandle> {
@@ -1599,7 +1621,7 @@ fn heal_request(
 impl super::step::UnitStep<'_> {
     /// Effect reservation only queues output. Compare and install the result
     /// against the same healer generation after the animation callback.
-    fn install_heal_effect(self, goal: u64) {
+    pub(super) fn install_heal_effect(self, goal: u64) {
         let Some(key) = self.key else { return };
         let Some(class) =
             self.world.units().get(key).and_then(|healer| healer.unit.mUnitClass).and_then(|id| self.world.class(id))
@@ -1624,7 +1646,7 @@ impl super::step::UnitStep<'_> {
         }
     }
 
-    fn begin_heal(mut self) -> Option<u64> {
+    pub(super) fn begin_heal(&mut self) -> Option<u64> {
         let goal = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world).current_goal();
         let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
         let handle = goal.handle;
@@ -1785,7 +1807,7 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let result = crate::units::uc_anim::animate(h, class, unit);
     refresh_sound(h, class, unit);
     if matches!(
-        h.advance_decay(unit, Decay::BodyOrResources),
+        h.advance_command(unit, CommandTick::BodyOrResources),
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
@@ -1812,7 +1834,7 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
     }
     if id % 21 != tick % 21 {
         #[cfg(not(test))]
-        let visible = view.visible(&model.assets);
+        let visible = view.visible();
         #[cfg(test)]
         let visible = h.sound_in_view(unit);
         if !visible {
@@ -1821,7 +1843,7 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
     }
     let sample = h.playing_sample(&audio);
     #[cfg(not(test))]
-    let sounds = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
+    let sounds = model.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
     #[cfg(test)]
     let sounds = h.model_sounds(unit, None);
     if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
@@ -2079,15 +2101,18 @@ pub(crate) mod game {
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
-        fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+        fn advance_command(&mut self, unit: u64, policy: CommandTick) -> u32 {
             use crate::units::ucp_people::game::{resources_rotting, rotting_time};
             self.records.records(|world| {
+                if let CommandTick::Priest { class } = policy {
+                    crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
+                }
                 let command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
                 match command {
                     ACTION_UNIT_ROTTING => {
                         rotting_time(world, unit);
                     }
-                    ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => {
+                    ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
                         resources_rotting(world, unit)
                     }
                     _ => {}
@@ -2157,11 +2182,8 @@ pub(crate) mod game {
             self.records.records(|world| {
                 let sound = if matches!(output.sound, 1 | 2) {
                     let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                    model
-                        .assets
-                        .graphics
-                        .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
-                        .sounds[output.sound as usize - 1]
+                    model.graphics.part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count).sounds
+                        [output.sound as usize - 1]
                 } else {
                     0
                 };

@@ -19,6 +19,22 @@ use ee_sim::{
 };
 
 #[test]
+fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
+    let mut world = World::new();
+    let mut row = [0; std::mem::size_of::<EeAreaEffectData>()];
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    bytes.extend(row);
+    let id = std::mem::offset_of!(EeAreaEffectData, mID);
+    row[id..id + 4].copy_from_slice(&7i32.to_le_bytes());
+    bytes.extend(row);
+    assert!(world.install_native_area_templates(&bytes[..bytes.len() - 1]).is_err());
+    world.install_native_area_templates(&bytes).unwrap();
+    assert!(world.area_template(0).is_none());
+    assert_eq!(world.area_template(1).unwrap().fields.mID, 7);
+    assert!(world.install_native_area_templates(&bytes).is_err());
+}
+
+#[test]
 fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     use ee_sim::units::uu_ffi::units_near_in;
     let mut w = World::new();
@@ -290,7 +306,7 @@ impl Match {
             map.init_unit_regions(1, 1);
             map.unit_regions_mut().unwrap().add(0, 0, handle);
             world.install_map(map);
-            let manager = world.scenario_mut().new_manager();
+            let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
             world.set_standalone_rate(2, 1.);
             (target, manager)
         });
@@ -638,4 +654,290 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
             }
         }
     }
+}
+
+mod match_effects {
+    use super::*;
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        tech::{
+            calamity_class::{ClassSnapshot, EeCalamityClassFields},
+            calamity_record::{CastOrder, CastTarget},
+        },
+        units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Server, UnitArchive},
+        world::{UnitClass, UnitClassUpgrade},
+    };
+
+    fn fixture() -> Match {
+        let mut game = Match::new(0., None);
+        game.round.victory.cinematic = false;
+        game.store.update(|world| {
+            // The global effect needs no synthetic region entry. Both units
+            // are off-map and use the same installed class in each session.
+            world.map_mut().unwrap().init_unit_regions(1, 1);
+            let morale = |handle, positive, delay, lifetime| {
+                let fields = EeCalamityClassFields {
+                    mClassEnum: 13,
+                    mPositive: positive,
+                    mEffectDuration: delay,
+                    mLifeTime: lifetime,
+                    ..Default::default()
+                };
+                Some(ClassSnapshot::read(handle, &fields))
+            };
+            let plague = EeCalamityClassFields {
+                mClassEnum: 7,
+                mClassFlags: ee_sim::tech::calamity_class::class_flags(7),
+                mLifeTime: 10.,
+                mSpreadTime: 1000,
+                ..Default::default()
+            };
+            let cloak = EeCalamityClassFields { mClassEnum: 23, mLifeTime: 10., ..Default::default() };
+            let template = world.shared.areas.template_from_parts(
+                ee_sim::tech::area_effect::EeAreaEffectTemplateFields {
+                    mKind: ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING,
+                    mRadius: 4.,
+                    mShape: 2,
+                    mMode: 1,
+                    ..Default::default()
+                },
+                Default::default(),
+            );
+            world.area_templates.resize(0x2f, None);
+            world.area_templates[0x2e] = Some(template);
+            world.shared.environment.calamities.replace_classes(vec![
+                morale(1, true, 1500, 5000.),
+                morale(2, false, 2500, 7000.),
+                Some(ClassSnapshot::read(3, &plague)),
+                Some(ClassSnapshot::read(4, &cloak)),
+            ]);
+            let id = ClassId::new(5);
+            let mut class = UnitClass::new();
+            class.fields.mIsComplex = 1;
+            class.fields.mIsDeletable = true;
+            world.unit_classes_mut().insert(id, class);
+            let mut stats = UnitClassUpgrade::new(Some(id));
+            stats.fields.mMaxHitPoints = 100;
+            stats.fields.mAreaEffectScale = 1.;
+            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            for key in [game.generator, game.target] {
+                let unit = world.units_mut().get_mut(key).unwrap();
+                unit.unit.mUnitClass = Some(id);
+                unit.unit.mStats = stats;
+            }
+        });
+        game
+    }
+
+    fn save(game: &Match, server: &Server, units: MatchUnits) -> Result<Vec<u8>, &'static str> {
+        let _ = game.store.update(World::take_outputs);
+        let sections = MatchSections { units, round: Some(&game.round), ai: false, terrain: false };
+        MatchArchive::save(&game.store, server, sections)
+    }
+
+    fn resume(bytes: &[u8]) -> (Match, Server) {
+        let mut game = fixture();
+        game.retire();
+        let archive = MatchArchive::decode(bytes).unwrap();
+        game.store.update(|world| archive.units.as_ref().unwrap().restore(world)).unwrap();
+        assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
+        let (server, round) = archive.resume(&game.store, None, None).unwrap();
+        game.round = round.unwrap();
+        assert_eq!(save(&game, &server, MatchUnits::All).unwrap(), bytes);
+        (game, server)
+    }
+
+    #[test]
+    fn complete_match_rebinds_shared_area_effects_until_the_last_retirement_tick() {
+        let mut live = fixture();
+        let server = Server::default();
+        live.interval(16);
+        assert!(live.store.inspect(UnitArchive::capture).is_err());
+        assert!(save(&live, &server, MatchUnits::Player(PlayerId::new(2).unwrap())).is_err());
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (mut replay, replay_server) = resume(&bytes);
+        replay.store.inspect(|world| {
+            let own = world.units().get(replay.generator).unwrap().complex.mAreaEffects.items();
+            assert_eq!(own.len(), 3);
+            assert_eq!(own[1], own[2]);
+            assert_eq!(world.units().get(replay.target).unwrap().complex.mAffectingAreaEffects.items(), &[own[1]]);
+            assert_eq!(world.units().holders(replay.generator), Some(3));
+        });
+        assert_eq!(live.interval(22), replay.interval(22));
+        live.retire();
+        replay.retire();
+        let retiring = save(&live, &server, MatchUnits::All).unwrap();
+        assert_eq!(save(&replay, &replay_server, MatchUnits::All).unwrap(), retiring);
+        let (mut late, _) = resume(&retiring);
+        for game in [&mut live, &mut replay, &mut late] {
+            assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(3));
+            assert!(game.store.inspect(UnitArchive::capture).is_err());
+            assert_eq!(game.interval(22), EeAreaEffectRunning::default());
+            assert_eq!(game.store.inspect(|world| world.units().holders(game.generator)), Some(1));
+            game.store.inspect(UnitArchive::capture).unwrap();
+        }
+    }
+
+    fn tick(game: &Match, elapsed: f32) {
+        use ee_sim::tech::calamity_record::CalamityTick;
+        let shared = game.store.shared();
+        CalamityTick::begin(&shared.environment.calamities, elapsed).advance(game.store.as_ref());
+    }
+
+    #[test]
+    fn cloak_expires_once_without_removing_other_areas_or_camouflage() {
+        let live = fixture();
+        let admission = live.store.update(|world| {
+            world.start_offline_projectiles();
+            let target = &mut world.units_mut().get_mut(live.target).unwrap().complex;
+            target.mIsCloakable = true;
+            target.mIsCloaked = true;
+            target.mCanBeHidden = true;
+            target.mCamouflageTimer = 91;
+            target.mU32C = 103;
+            CastOrder { class: 3, caster: ID, player: 2, target: CastTarget::Global }.issue(world)
+        });
+        assert!(admission.finish(live.store.as_ref()));
+        tick(&live, 7.);
+        let server = Server::default();
+        let (replay, replay_server) = resume(&save(&live, &server, MatchUnits::All).unwrap());
+        for game in [&live, &replay] {
+            tick(game, 2.);
+            game.store.inspect(|world| {
+                let caster = &world.units().get(game.generator).unwrap().complex;
+                assert_eq!(caster.mCloaked, 1);
+                assert_eq!(caster.mAreaEffects.items.len(), 4);
+                assert_eq!(world.units().holders(game.generator), Some(5));
+            });
+            tick(game, 1.);
+            game.store.inspect(|world| {
+                let caster = &world.units().get(game.generator).unwrap().complex;
+                assert_eq!(caster.mCloaked, 0);
+                assert_eq!(caster.mAreaEffects.items.len(), 3);
+                assert_eq!(world.units().holders(game.generator), Some(3));
+                let target = &world.units().get(game.target).unwrap().complex;
+                assert!(target.mCanBeHidden && target.mIsCloakable && target.mIsCloaked);
+                assert_eq!((target.mCamouflageTimer, target.mU32C), (91, 103));
+            });
+        }
+        assert_eq!(
+            save(&live, &server, MatchUnits::All).unwrap(),
+            save(&replay, &replay_server, MatchUnits::All).unwrap()
+        );
+    }
+
+    #[test]
+    fn plague_target_and_helper_hold_separate_references_through_restoration() {
+        let live = fixture();
+        live.retire();
+        let admission = live.store.update(|world| {
+            world.start_offline_projectiles();
+            let target = world.units_mut().get_mut(live.target).unwrap();
+            target.rts.mIsValid = true;
+            target.complex.mCalamityFlags = 0x80;
+            target.complex.mIsDeletable = true;
+            CastOrder { class: 2, caster: ID, player: 2, target: CastTarget::Unit(ID + 1) }.issue(world)
+        });
+        assert!(admission.finish(live.store.as_ref()));
+        let server = Server::default();
+        tick(&live, 9.);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (replay, restored_server) = resume(&bytes);
+        for game in [&live, &replay] {
+            game.store.inspect(|world| {
+                let target = world.units().get(game.target).unwrap();
+                let helper = world.contagions.helper(1).unwrap();
+                assert_eq!(helper.units, [target.as_handle()]);
+                assert_eq!(target.complex.mCalamityFlags, 0x81);
+                assert!(!target.complex.mIsDeletable);
+                assert_eq!(world.units().holders(game.generator), Some(2));
+                assert_eq!(world.units().holders(game.target), Some(3));
+            });
+            tick(game, 1.);
+            game.store.inspect(|world| {
+                let target = world.units().get(game.target).unwrap();
+                assert_eq!(world.contagions.helpers().len(), 0);
+                assert_eq!(target.complex.mCalamityFlags, 0x80);
+                assert!(target.complex.mIsDeletable);
+                assert_eq!(world.units().holders(game.generator), Some(1));
+                assert_eq!(world.units().holders(game.target), Some(1));
+            });
+        }
+        assert_eq!(
+            save(&live, &server, MatchUnits::All).unwrap(),
+            save(&replay, &restored_server, MatchUnits::All).unwrap()
+        );
+    }
+
+    #[test]
+    fn healing_and_overlapping_morale_resume_without_reapplying_or_losing_bonuses() {
+        fn check(game: &Match, counts: [i32; 2], generator: u32, target: u32) {
+            game.store.inspect(|world| {
+                let state = &world.units().get(game.target).unwrap().complex;
+                assert_eq!([state.mPositiveMorale, state.mNegativeMorale], counts);
+                assert_eq!(state.mCalamityFlags, 0x80);
+                assert_eq!(world.units().holders(game.generator), Some(generator));
+                assert_eq!(world.units().holders(game.target), Some(target));
+            });
+        }
+        let mut live = fixture();
+        let server = Server::default();
+        live.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(live.target).unwrap().complex;
+            target.mPositiveMorale = 2;
+            target.mNegativeMorale = 1;
+            target.mCalamityFlags = 0x80;
+        });
+        // The source also generates healing. The negative cast retains its
+        // own target twice, once as caster and once as recipient.
+        for (class, caster) in [(0, ID), (1, ID + 1)] {
+            let order = CastOrder { class, caster, player: 2, target: CastTarget::Unit(ID + 1) };
+            let admission = live.store.update(|world| order.issue(world));
+            assert!(admission.finish(live.store.as_ref()));
+        }
+        live.interval(16);
+        check(&live, [3, 1], 4, 4);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        let (mut early, early_server) = resume(&bytes);
+        check(&early, [3, 1], 4, 4);
+        assert_eq!(live.interval(22), early.interval(22));
+        check(&early, [3, 2], 4, 4);
+        let bytes = save(&live, &server, MatchUnits::All).unwrap();
+        assert_eq!(save(&early, &early_server, MatchUnits::All).unwrap(), bytes);
+        let (mut late, _) = resume(&bytes);
+        for game in [&mut live, &mut early, &mut late] {
+            check(game, [3, 2], 4, 4);
+            game.retire();
+            assert_eq!(game.interval(22), EeAreaEffectRunning::default());
+            check(game, [2, 2], 1, 3);
+            assert!(game.store.inspect(UnitArchive::capture).is_err());
+            game.interval(22);
+            check(game, [2, 1], 1, 1);
+            game.store.inspect(UnitArchive::capture).unwrap();
+        }
+    }
+}
+
+#[test]
+fn area_capture_rejects_dangling_and_uncounted_aliases_without_claiming_a_holder() {
+    use ee_sim::tech::area_records::{AreaCheckpoint, AreaCheckpointError};
+    let (store, source, [morale, heal]) = session(None);
+    let owned = store.update(|world| {
+        // Deliberately omit the corresponding retain.
+        world.active_area_effects.items.push(heal);
+        assert_eq!(AreaCheckpoint::capture(world).unwrap_err(), AreaCheckpointError::InvalidReference);
+        world.active_area_effects.items.clear();
+        assert_eq!(world.units().holders(source), Some(3));
+        std::mem::take(&mut world.units_mut().get_mut(source).unwrap().complex.mAreaEffects.items)
+    });
+    for handle in owned {
+        store.shared().areas.release(&store, handle);
+    }
+    store.update(|world| {
+        world.active_area_effects.items.push(morale);
+        assert_eq!(AreaCheckpoint::capture(world).unwrap_err(), AreaCheckpointError::InvalidReference);
+        world.active_area_effects.items.clear();
+        assert_eq!(world.units().holders(source), Some(1));
+        AreaCheckpoint::capture(world).unwrap();
+    });
 }

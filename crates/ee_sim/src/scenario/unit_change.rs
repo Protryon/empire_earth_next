@@ -57,7 +57,7 @@ pub(super) struct ChangeState {
 }
 
 /// Only work that may re-enter simulation escapes the borrowed edit phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug, Clone, Copy, PartialEq, Eq))]
 pub(super) enum FollowUp {
     HitPoints(i32),
     Kill,

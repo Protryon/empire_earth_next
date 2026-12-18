@@ -235,6 +235,18 @@ impl UcaRust for Flight {
     fn takeoff_animation(&mut self, _: u64) {
         self.events.push(Animation);
     }
+    fn install_holding(&mut self, class: u64, unit: u64, position: [f32; 3]) {
+        let home = self.home(unit);
+        if home == 0 {
+            return;
+        }
+        self.drop_path(unit);
+        let [x, y] = self.tile_xy(home);
+        let z = self.class_profile(class).cruise;
+        self.path_toward(unit, position, [x as f32 + 1.5, y as f32 + 1.5, z], true);
+        self.edit_unit(unit, UnitEdit::Commandable(false));
+        self.update_flight_height(class, unit);
+    }
     fn update_flight_height(&mut self, _: u64, unit: u64) {
         self.edit_unit(unit, UnitEdit::FlightHeight(self.height));
     }

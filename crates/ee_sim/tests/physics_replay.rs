@@ -890,6 +890,100 @@ fn tick_keeps_the_manufacturing_delay_installed_before_the_draw() {
 }
 
 #[test]
+fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
+    struct Connected(WorldStore);
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output {
+                    self.0.update(|world| {
+                        let saved = world.saved_physics();
+                        assert_eq!(saved.mGameTime, 500);
+                        assert_eq!(saved.mTicksToProcess, u32::from(unit_id.raw() == 123));
+                        world.shared.random.set_seed(unit_id.raw());
+                    });
+                }
+            }
+        }
+    }
+
+    let owner = Connected(WorldStore::default());
+    let shared = owner.0.shared();
+    owner.0.update(|world| {
+        world.set_physics_rate(2, 1.);
+        world.admit_live_batch(1);
+        world.request_replant(123);
+    });
+    let tick = TickDriver::begin(&owner, 14).unwrap();
+    let expected = RandomStream::default();
+    expected.set_seed(123);
+    assert_eq!(shared.clock.saved().mTickRandom, ee_base::math::um::lrintf(expected.generate()));
+    assert_eq!(shared.random.seed(), expected.seed());
+
+    let weather = tick.civilization(CivilizationInputs::default()).0.after_civilization();
+    owner.0.update(|world| world.request_replant(456));
+    expected.set_seed(456);
+    let (yaw, wind) = shared.clock.saved().advance_wind(0., &expected);
+    let (storms, sample) = weather.weather(0., 0., None);
+    assert_eq!((sample.yaw, sample.wind), (yaw, wind));
+    assert_eq!(shared.random.seed(), expected.seed());
+    assert!(storms.advance_storms().1.is_none());
+}
+
+#[test]
+fn replacing_the_arena_during_output_cancels_the_pending_draw() {
+    struct Replacing(WorldStore);
+    impl GameWorld for Replacing {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Replacing {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
+                    self.0.update(|world| {
+                        *world = World::new();
+                        world.shared.random.set_seed(72);
+                        world.storms.install_manager(1);
+                    });
+                }
+            }
+        }
+    }
+    for wind in [false, true] {
+        let owner = Replacing(WorldStore::default());
+        let original = owner.0.shared();
+        owner.0.update(|world| {
+            world.set_physics_rate(2, 1.);
+            world.admit_live_batch(1);
+            world.storms.install_manager(1);
+        });
+        let weather = wind.then(|| {
+            let tick = TickDriver::begin(&owner, 14).unwrap();
+            tick.civilization(CivilizationInputs::default()).0.after_civilization()
+        });
+        let seed = original.random.seed();
+        owner.0.update(|world| world.request_replant(123));
+        if let Some(weather) = weather {
+            let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+            let (storms, sample) = weather.weather(0.1, 0.25, Some(manager));
+            assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
+            assert!(storms.advance_storms().1.is_none());
+        } else {
+            assert!(TickDriver::begin(&owner, 14).is_none());
+        }
+        assert_eq!(original.random.seed(), seed);
+        assert_eq!(owner.0.inspect(|world| world.shared.random.seed()), 72);
+    }
+}
+
+#[test]
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
     use std::sync::Arc;
 

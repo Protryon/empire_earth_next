@@ -1,6 +1,6 @@
 //! The screens' calls answered in Rust that were one-statement `ee_screenscpp_*` shims of EEUserInterface.cpp and
-//! EEScreens.cpp (LLE/UI round 8), each a Rust export called on a game global: the physics' posts, the preloading's
-//! wait, the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
+//! EEScreens.cpp (LLE/UI round 8), each a Rust export called on a game global: the physics' posts,
+//! the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
 //! WON object's release and the camera's grab.
 
 use crate::gamecpp::globals::get;
@@ -23,11 +23,6 @@ pub fn physics_init() {
 /// `ee_physics_post(gPhysics, 0x508)` (the dialog shown).
 pub fn sc_mg_show_dialog() -> u32 {
     crate::iced_ui::hud_model::dialog::dismiss()
-}
-
-/// `ee_preload_wait_for_queue(gDataPreLoading)`.
-pub fn ug_wait_preload() {
-    crate::preload::ee_preload_wait_for_queue(get!(gDataPreLoading));
 }
 
 /// `EEUIManager::CreateScenarioEditor` on gUIManager.

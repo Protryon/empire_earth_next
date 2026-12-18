@@ -458,10 +458,7 @@ fn complex_handle(world: &crate::World, handle: u64) -> u64 {
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
-    if rec::standalone_orders(world) {
-        return complex_handle(world, crate::units::uu_cases::scenario_unit_in(world, id));
-    }
-    complex_handle(world, crate::units::uu_cases::world_unit_in(world, id))
+    complex_handle(world, crate::units::uu_cases::saved_order_unit(world, id))
 }
 
 impl TileRequest {
@@ -478,7 +475,7 @@ impl TileRequest {
 impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
-    fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
+    pub(super) fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
         let unit = step.handle;
         let mut resumed = None;
         let (from, to, graph) = match origin {
@@ -543,6 +540,7 @@ pub enum PathDelivery<'a> {
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
+    #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn current_map(&mut self) -> u64;
@@ -558,8 +556,9 @@ impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
         unit_id(self.owner, unit, binding)
     }
+    #[cfg(test)]
     fn held_unit(&mut self, id: u32) -> u64 {
-        UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)
+        self.owner.inspect(|world| resolve(world, id))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
@@ -731,15 +730,15 @@ mod tests {
         entry.rec.id = 1;
         entry.rec.sector = sector;
         entry.tiles.set.create(&[TilePoint { x: 2, y: 3 }]);
-        crate::astar::world_view::install_manager(&mut world, |mut r| {
+        {
+            let r = crate::astar::world_view::install_manager(&mut world);
             r.width = 8;
             r.height = 8;
             r.sector_size = 8;
             r.sectors_x = 1;
             r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = vec![0, sector];
             r.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![0, sub];
-            Box::into_raw(Box::new(r))
-        });
+        }
         let tiles = [(2, 3), (4, 5)];
         let ends = graph_ends(&world, tiles);
         assert_eq!(ends.map(|e| e.tile), tiles);

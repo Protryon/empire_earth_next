@@ -24,6 +24,7 @@ struct Mock {
     ignored: Vec<(u64, u64)>,
     searches: Vec<(u64, u64, [i32; 2], u8)>,
     excluded: Vec<u64>,
+    relink_on_rejection: Option<u64>,
     ends: [u64; 2],
     distances: BTreeMap<u64, f32>,
     placements: BTreeMap<u64, Placement>,
@@ -117,6 +118,7 @@ impl ConstructionHost for Mock {
             assert_eq!(needs_draw, upgrades.len() > 1);
             self.shuffled.push(upgrades.to_vec());
             upgrades.reverse();
+            true
         })
     }
     fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
@@ -263,6 +265,11 @@ impl UbHost for Mock {
     fn action_changed(&mut self, class: u64, unit: u64) {
         self.changed.push((class, unit));
     }
+    fn restart_action(&mut self, unit: u64, action: i64) {
+        self.start_action(unit, action);
+        let class = self.unit_class(unit);
+        self.action_changed(class.handle, unit);
+    }
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
         self.assigned.push((worker, farm, repair_owner));
     }
@@ -276,20 +283,28 @@ impl UbHost for Mock {
     fn ignore_target(&mut self, unit: u64, target: u64) {
         self.ignored.push((unit, target));
     }
-    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-        let (selected, tile, radius) = site.center(
+    type Nearby = (u64, [i32; 2], u8);
+    fn prepare_nearby(records: &Self, _unit: u64, target: u64, site: TargetSite) -> Self::Nearby {
+        site.center(
             target,
             |_| {
-                (self.unit_class(target).category == CATEGORY_GATE)
-                    .then(|| self.ends.map(|end| (end, self.distances[&end])))
+                (records.unit_class(target).category == CATEGORY_GATE)
+                    .then(|| records.ends.map(|end| (end, records.distances[&end])))
             },
-            |u| self.placement(u).tile,
-        );
+            |u| records.placement(u).tile,
+        )
+    }
+
+    fn search_near_old(&mut self, unit: u64, (selected, tile, radius): Self::Nearby) {
         self.searches.push((unit, selected, tile, radius));
     }
 
     fn ignores_part(&mut self, _unit: u64, part: u64) -> bool {
         assert!(!self.excluded.contains(&part));
+        if let Some(next) = self.relink_on_rejection.take() {
+            self.placements.get_mut(&part).unwrap().next = next;
+            return true;
+        }
         false
     }
 
@@ -868,6 +883,19 @@ fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
     h.distances.insert(72, 4.);
     find_new_target_near_old(&mut h, UNIT, 60);
     assert_eq!(h.searches, [(UNIT, 72, [3, 4], 1), (UNIT, 71, [1, 2], 1)]);
+    assert_eq!(h.site_reads.get(), 2);
+}
+
+#[test]
+fn rejected_target_reloads_the_link_before_preparing_the_search() {
+    let mut h = Mock { relink_on_rejection: Some(63), ..Default::default() }
+        .place(60, |p| p.next = 61)
+        .place(61, |p| p.next = 62)
+        .place(62, |p| p.tile = [2, 3])
+        .place(63, |p| p.tile = [7, 8]);
+    find_new_target_near_old(&mut h, UNIT, 60);
+    assert_eq!(h.searches, [(UNIT, 63, [7, 8], 1)]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]
@@ -1211,6 +1239,8 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
     work_farm(&mut h, 60, UNIT as u32);
     assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
     assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
+    assert_eq!(h.site_reads.get(), 2);
+    assert_eq!(h.changed.len(), 2);
 }
 
 #[test]

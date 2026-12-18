@@ -327,6 +327,9 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     assert_eq!(motion.camera, [0.; 3]);
     assert_eq!(motion.velocity, 3.);
     assert!(motion.noted_id.is_none());
+    let session = std::sync::Arc::downgrade(&w.shared);
+    drop(w);
+    assert!(session.upgrade().is_none());
     assert_eq!(air.render(0), [0., 0., 1.]);
 }
 

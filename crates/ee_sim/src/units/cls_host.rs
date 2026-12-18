@@ -149,13 +149,19 @@ impl tr::TransportMap for TransportView<'_> {
         self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
     fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_in_regions_in(self.world, continent, &[id], kind)
-            .into_iter()
-            .map(|(x, y)| [x, y])
-            .collect()
+        crate::astar::area_shore::continent_shore_in_regions_in(
+            self.world,
+            self.manager.expect("transport terrain"),
+            continent,
+            &[id],
+            kind,
+        )
+        .into_iter()
+        .map(|(x, y)| [x, y])
+        .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_next_to(self.world, continent, id)
+        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, continent, id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
@@ -421,9 +427,6 @@ impl CondHost for ClsGame<'_> {
 
     fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState) -> bool {
         active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event))) != 0
-    }
-    fn auto_waypoint(&mut self, unit: u64) -> bool {
-        crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)

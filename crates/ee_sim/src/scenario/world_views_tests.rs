@@ -219,9 +219,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert!(state.manager().is_none());
     assert_eq!(state.time_of_day(), w.fields().get().mTimeOfDay);
     assert_eq!(state.players(), 2);
-    assert_eq!(state.player(0), None);
-    assert_eq!(state.player(1), Some(f.player_addr as u64));
-    assert_eq!(state.player(usize::MAX), None);
+    read_world(|world| {
+        let player = |index| state.roster_slot(index).and_then(|slot| slot.resolve(world));
+        assert_eq!(player(0), None);
+        assert_eq!(player(1), Some(f.player_addr as u64));
+        assert_eq!(player(usize::MAX), None);
+    });
     assert!(w.player(1).is_some() && w.player(0).is_none());
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
@@ -456,10 +459,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     fixture_scene(Some(view)).records(|records| {
         assert!(records.current_lists().manager().is_none());
         assert!(records.lists().manager().is_some());
-        assert!(records.selection(0).is_none());
-        assert!(records.selection(1).is_some());
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [None; 2]);
         assert!(records.geography().tile(-1, -1).is_none());
+    });
+    fixture_scene(Some(view)).edit(|edit| {
+        let state = edit.transition(manager);
+        assert!(state.selection(0).is_none());
+        assert!(state.selection(1).is_some());
     });
     use crate::scenario::store::{ScenarioLists, ScenarioStore};
     let mut current = ScenarioStore::default();
@@ -652,10 +658,10 @@ fn effect_clock_follows_the_retained_session_and_respects_publication() {
     let retained = WorldRead::records_only(&PublishedWorld::new(records, &world.shared));
     let scene = ScenarioContext::from(retained.view().unwrap());
     assert!(!capture_clock(&world, scene, false).running);
-    world.shared.clock.publish();
+    world.publish_clock();
     assert!(capture_clock(&world, scene, false).running);
     assert!(capture_clock(&replacement, scene, false).running);
-    world.shared.clock.retire();
+    world.retire_clock();
     assert!(!capture_clock(&world, scene, false).running);
 
     let offline = ScenarioContext {
@@ -674,4 +680,57 @@ fn effect_clock_follows_the_retained_session_and_respects_publication() {
     }
     let admitted = ScenarioContext { offline_speed: Some(3.), ..offline };
     assert_eq!(capture_clock(&world, admitted, false).speed, 3.);
+}
+
+#[test]
+fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
+    use crate::ids::PlayerId;
+    use crate::scenario::trigger_members::OfflineTrigger;
+    use crate::world::{game_hooks::WorldStore, Player};
+
+    let mut world = crate::World::new();
+    let manager = world.scenario_mut().new_manager();
+    let slot = PlayerId::new(2).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    let owner = WorldStore::new(world);
+    let scene = ScenarioContext {
+        owner: Some(&owner),
+        offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
+        ..Default::default()
+    };
+    let recipient = scene.roster_slot(2).unwrap();
+    let replacement = Box::new(Player::new());
+    let handle = replacement.as_handle();
+    let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
+    assert_ne!(original.as_handle(), handle);
+    assert_eq!(scene.edit(|phase| phase.roster_slot(2)), Some(handle));
+    assert_eq!(owner.inspect(|world| recipient.resolve(world)), Some(handle));
+    assert_eq!(scene.edit(|phase| phase.roster_slot(3)), None);
+}
+
+#[test]
+fn indexed_scan_keeps_fixed_owners_borrowed_but_suspends_for_draws_and_capture() {
+    use crate::scenario::{lists::ScenarioElementKind::Objects, objeval::Boundary, trigger_members::OfflineTrigger};
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let id = store.new_element(Objects);
+    store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
+    let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().mFields;
+    fields.mOwner = 7;
+    fields.mIsDynamic = true;
+    fields.mIsSelectOnMap = false;
+    fields.mParent = 0;
+    fields.mMinCount = 0;
+    let start = |world: &mut crate::World, seed| {
+        let mut phase = ScenarioEdit::new(world, None);
+        phase.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
+        phase.start_indexed(0, false, seed).unwrap()
+    };
+    let (snapshot, _, boundary) = start(&mut world, Some(51));
+    assert!(snapshot.before.is_some());
+    assert!(matches!(boundary, Boundary::Owners { from_parent: false, choice: 7 }));
+    assert!(matches!(start(&mut world, None).2, Boundary::Complete(false)));
+    world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mOwner = 5;
+    assert!(matches!(start(&mut world, None).2, Boundary::Owners { from_parent: false, choice: 5 }));
 }

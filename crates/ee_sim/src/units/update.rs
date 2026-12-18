@@ -3,6 +3,7 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
+use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
 
 use crate::units::store::EeUnitRecord;
@@ -77,8 +78,14 @@ pub(super) struct MiningTick {
     pub mine: Option<u64>,
 }
 
+/// The completion record can precede another edit or follow a callback.
+pub(super) trait Completion {
+    fn done(&mut self);
+}
+
 /// Reads and edits available during one World borrow. No callback can run here.
-pub(super) trait TickData {
+pub(super) trait TickData: Completion {
+    fn regenerate_power(&mut self);
     fn calamity_camouflage(&self) -> bool;
     type Heal;
     fn prepare_heal(&mut self) -> Self::Heal;
@@ -118,6 +125,8 @@ pub(super) trait TickData {
     fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
+    fn fanaticism_color(&mut self) -> Option<PulseSample>;
+    fn apply_palette(&mut self, tint: PulseTint);
     fn clear_conversion_start(&mut self);
     fn set_work_timer(&mut self, time: i32);
     fn set_graze_time(&mut self, time: u32);
@@ -133,15 +142,13 @@ pub(super) trait TickData {
 }
 
 /// Operations which can reenter the simulation run between borrowed phases.
-pub(super) trait UpdateSteps {
+pub(super) trait UpdateSteps: Completion {
     type Heal;
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
     fn release_conversion_effect(&mut self);
     fn start_production(&mut self);
-    fn done(&mut self);
     fn goal_work(&mut self, heal: Self::Heal);
-    fn regenerate_power(&mut self);
     fn refresh_sound(&mut self);
     fn turrets(&mut self);
     fn physics_step(&mut self);
@@ -152,7 +159,6 @@ pub(super) trait UpdateSteps {
     fn update_conversion(&mut self);
     fn camouflage_timer(&mut self);
     fn animate(&mut self) -> u32;
-    fn fanaticism_color(&mut self);
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32);
     fn regenerate(&mut self);
     fn animal(&mut self);
@@ -302,6 +308,7 @@ pub(super) enum Read {
     FlightOrder { state: u32, next: u32, time: i32, left: i32 },
     Timers,
     Attack(u32),
+    AfterPalette(u32, PulseTint),
     Production,
     Medic(u32),
     Regeneration(u32),
@@ -319,11 +326,11 @@ pub(super) enum Action<H> {
     Done,
     Animal,
     Fish,
-    Teleporter,
     Flight(Option<(u32, i32, i32)>),
     FlightReady,
     Move(bool),
     Animate,
+    SamplePalette(u32, PulseSample),
     Attack { steps: u32, fire: bool },
     Production(bool),
     Heal { steps: u32, goal: Option<H> },
@@ -332,7 +339,7 @@ pub(super) enum Action<H> {
     ClearEffects,
     Standing { camouflage: bool },
     Unarmed { step: bool, capitol: bool },
-    Capitol(bool),
+    Capitol,
     Armed,
     Deplete(u64),
 }
@@ -429,7 +436,10 @@ impl<T: TickData> Tick<'_, T> {
             Landable | AirAnimal => Action::Flight(self.flight(kind == Landable)),
             Land if self.herd_or_nature() || self.host.animal_on_map() => Action::Animal,
             Naval if self.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
-            Fortress if self.unit_type() == UNIT_TYPE_TELEPORTER => Action::Teleporter,
+            Fortress if self.unit_type() == UNIT_TYPE_TELEPORTER => {
+                self.host.regenerate_power();
+                self.movement(kind)
+            }
             _ => self.movement(kind),
         }
     }
@@ -517,7 +527,23 @@ impl Read {
                 t.host.combat_timers();
                 Action::Animate
             }
-            Self::Attack(steps) => t.attack(kind, steps),
+            Self::Attack(steps) => {
+                if matches!(kind, UpdateSequence::Land | UpdateSequence::Spaceship) {
+                    t.host.regenerate_power();
+                }
+                // Cached or expired tints finish inside the attack borrow.
+                // Only the first active pulse needs the catalog lock.
+                if kind == UpdateSequence::Land {
+                    if let Some(sample) = t.host.fanaticism_color() {
+                        return Action::SamplePalette(steps, sample);
+                    }
+                }
+                t.attack(kind, steps)
+            }
+            Self::AfterPalette(steps, tint) => {
+                t.host.apply_palette(tint);
+                t.attack(kind, steps)
+            }
             Self::Production => Action::Production(t.host.production_pending()),
             Self::Medic(steps) => {
                 let goal = if t.host.medic() {
@@ -530,6 +556,7 @@ impl Read {
             }
             Self::Regeneration(steps) => Action::Regenerate { steps, enabled: t.regenerates() },
             Self::PriestCommand(steps) => {
+                t.host.regenerate_power();
                 match t.command() {
                     ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
                         return Action::Attack { steps, fire: true }
@@ -545,7 +572,13 @@ impl Read {
             }
             Self::ClearConversion => t.clear_conversion(),
             Self::Building => t.building(),
-            Self::Capitol => Action::Capitol(t.stats_power() > 0),
+            Self::Capitol => {
+                if t.stats_power() > 0 {
+                    t.host.done();
+                    t.host.regenerate_power();
+                }
+                Action::Capitol
+            }
             Self::Farm => {
                 t.farm();
                 if kind == UpdateSequence::MiningBuilding {
@@ -614,12 +647,6 @@ impl UpdateSequence {
         host.camouflage_timer();
         let steps = host.animate();
         host.refresh_sound();
-        if matches!(self, Self::Land | Self::Spaceship) {
-            host.regenerate_power();
-        }
-        if self == Self::Land {
-            host.fanaticism_color();
-        }
         if self == Self::BasicPriest {
             Read::Medic(steps)
         } else {
@@ -635,10 +662,6 @@ impl<H> Action<H> {
             Self::Done => {}
             Self::Animal => host.animal(),
             Self::Fish => host.resource_unit(),
-            Self::Teleporter => {
-                host.regenerate_power();
-                return Some(Read::Step);
-            }
             Self::Flight(flight) => {
                 if let Some((state, time, left)) = flight {
                     let next = host.next_flight_state();
@@ -659,6 +682,7 @@ impl<H> Action<H> {
             }
             Self::Move(step) => return Some(kind.moved(step, host)),
             Self::Animate => return Some(kind.animate(host)),
+            Self::SamplePalette(steps, sample) => return Some(Read::AfterPalette(steps, sample.tint())),
             Self::Attack { steps, fire } => {
                 if fire {
                     host.fire_on_attack_frame(steps, frame);
@@ -693,7 +717,6 @@ impl<H> Action<H> {
                 match kind {
                     BasicPriest => {
                         host.done();
-                        host.regenerate_power();
                         return Some(Read::PriestCommand(steps));
                     }
                     SpaceBuilding => return Some(Read::Building),
@@ -726,11 +749,7 @@ impl<H> Action<H> {
                 host.update_building();
                 return Some(Read::Farm);
             }
-            Self::Capitol(power) => {
-                if power {
-                    host.done();
-                    host.regenerate_power();
-                }
+            Self::Capitol => {
                 host.update_building();
                 return Some(Read::Farm);
             }
@@ -756,6 +775,7 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         phases: usize,
+        palette: Option<PulseSample>,
         animal_on_map: bool,
         physics_model: bool,
         medic: bool,
@@ -845,7 +865,22 @@ mod tests {
     const TRACE_DEPLETE_MINE: i32 = 60;
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
+    impl Completion for Mock {
+        fn done(&mut self) {
+            self.log.push((TRACE_DONE, 0, 0));
+        }
+    }
     impl TickData for Mock {
+        fn regenerate_power(&mut self) {
+            self.log.push((TRACE_REGENERATE_POWER, 0, 0));
+        }
+        fn fanaticism_color(&mut self) -> Option<PulseSample> {
+            self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
+            self.palette.take()
+        }
+        fn apply_palette(&mut self, _: PulseTint) {
+            self.command = ACTION_ATTACK_LOCATION;
+        }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
         }
@@ -1011,14 +1046,8 @@ mod tests {
         fn start_production(&mut self) {
             self.started = true;
         }
-        fn done(&mut self) {
-            self.log.push((TRACE_DONE, 0, 0));
-        }
         fn goal_work(&mut self, (): ()) {
             self.log.push((TRACE_GOAL_WORK, 0, 0));
-        }
-        fn regenerate_power(&mut self) {
-            self.log.push((TRACE_REGENERATE_POWER, 0, 0));
         }
         fn refresh_sound(&mut self) {
             self.log.push((TRACE_REFRESH_SOUND, 0, 0));
@@ -1053,9 +1082,6 @@ mod tests {
                 self.command = c;
             }
             77
-        }
-        fn fanaticism_color(&mut self) {
-            self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
         }
         fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
             self.queued = true;
@@ -1116,6 +1142,24 @@ mod tests {
 
     fn soldier() -> Mock {
         Mock { owner: 2, physics_model: true, ..Default::default() }
+    }
+
+    #[test]
+    fn only_a_fresh_palette_suspends_the_attack_and_preserves_the_animation_steps() {
+        let mut cached = soldier();
+        run(UpdateSequence::Land, &mut cached);
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mCloaked = 10;
+        let (_, handle) = world.units_mut().insert(unit, true);
+        world.fanaticism_colors.time = u32::MAX;
+        let mut fresh = soldier();
+        fresh.palette = PulseSample::live(crate::units::step::UnitStep::for_tick(&mut world, handle));
+        run(UpdateSequence::Land, &mut fresh);
+        assert_eq!(fresh.phases, cached.phases + 1);
+        assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_REGENERATE_POWER).count(), 1);
+        assert_eq!(ops(&fresh).iter().filter(|&&op| op == TRACE_FANATICISM_COLOR).count(), 1);
+        assert!(fresh.log.contains(&(TRACE_FIRE_ON_ATTACK_FRAME, 77, 9)));
     }
 
     #[test]
@@ -1271,6 +1315,15 @@ mod tests {
     }
 
     #[test]
+    fn teleporter_power_and_health_sample_share_the_fortress_opening() {
+        let mut host = soldier();
+        host.unit_type = UNIT_TYPE_TELEPORTER;
+        let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host, &mut || None);
+        assert_eq!(ops(&host), [TRACE_REGENERATE_POWER, TRACE_LAST_HIT_POINTS]);
+        assert!(matches!(movement, Action::Move(true)));
+    }
+
+    #[test]
     fn a_priest_converts_or_clears_its_conversion() {
         let mut m = soldier();
         m.command = ACTION_CONVERT_ENEMY_UNIT;
@@ -1303,7 +1356,8 @@ mod tests {
         host.command = ACTION_ATTACK_LOCATION;
         let kind = UpdateSequence::BasicPriest;
         let fire = Read::PriestCommand(77).prepare(kind, &mut host, &mut || None);
-        assert!(host.log.is_empty());
+        assert_eq!(ops(&host), [TRACE_REGENERATE_POWER]);
+        host.log.clear();
         let next = fire.run(kind, 9, &mut host).unwrap();
         assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME]);
         // The callback may have installed a conversion while the arena was free.

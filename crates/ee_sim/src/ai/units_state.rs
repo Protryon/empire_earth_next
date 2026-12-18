@@ -757,6 +757,14 @@ impl UnitsState {
         }
     }
 
+    /// Copy a contiguous wall prefix without retaining any scratch across Lua calls.
+    pub(super) fn copy_tiles(&self, start: usize, out: &mut [(i32, i32)]) -> (usize, bool) {
+        let rest = &self.tiles[start..];
+        let n = out.len().min(rest.len());
+        out[..n].copy_from_slice(&rest[..n]);
+        (n, n < rest.len())
+    }
+
     /// `EECPUnitsForward`: a swapped unit's id followed (8 steps at most).
     pub fn forward_id(&self, mut id: i32) -> i32 {
         for _ in 0..8 {
@@ -1190,7 +1198,7 @@ impl UnitsState {
 
     /// `ai.route`'s waypoints from `ids` (the cells of the way): where the direction changes, at most 15 (every
     /// second corner goes), into `ids2`.
-    pub fn route_corners(&mut self) {
+    pub fn route_corners(&mut self) -> (i32, [i32; 15], usize) {
         self.ids2.clear();
         let mut k = 1;
         while k + 1 < self.ids.len() {
@@ -1200,13 +1208,17 @@ impl UnitsState {
             }
             k += 1;
         }
-        while self.ids2.len() > 15 {
+        let mut cells = [0; 15];
+        while self.ids2.len() > cells.len() {
             let mut k = 1;
             while k < self.ids2.len() {
                 self.ids2.remove(k);
                 k += 1;
             }
         }
+        let count = self.ids2.len();
+        cells[..count].copy_from_slice(&self.ids2);
+        (self.danger_w, cells, count)
     }
 
     /// The block's state (`EECPUnitsSaveState`).
@@ -1585,6 +1597,20 @@ mod tests {
     }
 
     #[test]
+    fn wall_batches_keep_order_at_exact_and_partial_boundaries() {
+        let mut st = UnitsState::default();
+        let mut batch = [(0, 0); 64];
+        assert_eq!(st.copy_tiles(0, &mut batch), (0, false));
+        st.tiles.extend((0..64).map(|i| (i, -i)));
+        assert_eq!(st.copy_tiles(0, &mut batch), (64, false));
+        st.tiles.push((64, -64));
+        assert_eq!(st.copy_tiles(0, &mut batch), (64, true));
+        assert_eq!(batch, st.tiles[..64]);
+        assert_eq!(st.copy_tiles(64, &mut batch), (1, false));
+        assert_eq!(batch[0], (64, -64));
+    }
+
+    #[test]
     fn missing_and_stale_route_requests_clear_old_tiles_without_losing_other_state() {
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
@@ -1834,8 +1860,26 @@ mod tests {
         assert_eq!(*s.ids.first().unwrap(), 5 * 10);
         assert_eq!(*s.ids.last().unwrap(), 5 * 10 + 9);
         assert!(s.ids.contains(&(9 * 10 + 5)));
-        s.route_corners();
-        assert!(!s.ids2.is_empty());
+        let (width, cells, n) = s.route_corners();
+        assert_eq!(width, 10);
+        assert!(n > 0);
+        assert_eq!(s.ids2, cells[..n]);
+    }
+
+    #[test]
+    fn route_snapshot_stays_bounded_after_multiple_corner_reductions() {
+        let mut s = UnitsState::default();
+        s.danger_begin(160, 160);
+        // Alternate east and south. All 32 interior cells change direction.
+        s.ids = (0..34).map(|i| i / 2 * 41 + i % 2).collect();
+        let (width, cells, n) = s.route_corners();
+        assert_eq!(width, 40);
+        assert_eq!(n, 8);
+        assert_eq!(s.ids2, cells[..n]);
+        s.ids2.clear();
+        assert_eq!(cells[..n], [1, 83, 165, 247, 329, 411, 493, 575]);
+        s.ids = vec![1, 2, 3];
+        assert_eq!(s.route_corners().2, 0);
     }
 
     #[test]

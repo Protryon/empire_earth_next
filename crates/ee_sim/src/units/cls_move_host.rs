@@ -21,6 +21,10 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// A deck correction and its new route belong to the same aircraft generation.
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
+    Circle,
+    Height(u64, super::cls_carrier::RouteHeight),
+    SpaceshipHolding(u64, Ge3DPoint),
+    Holding(u64, super::cls_carrier_host::Holding),
     Dock(u64),
     ReturnToAirport(u64),
     Land(super::cls_carrier::Landing),
@@ -31,39 +35,83 @@ impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         enum FollowUp {
             Dock(super::ucbd_note::Note),
+            Holding(u64, super::cls_carrier_host::HoldingPause),
+            CircleDraw(crate::world::game_hooks::PendingDraw),
             NewGoal(Ge3DPoint),
             Fly(u64, Ge3DPoint),
         }
-        let follow_up = super::step::UnitStep::for_owner(owner, unit, |mut step| {
-            let class = match self {
-                Self::Edit(route) => {
-                    route.install(&mut step);
-                    return None;
+        let mut plan = self;
+        loop {
+            let follow_up = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+                let class = match plan {
+                    Self::Holding(class, phase) => {
+                        return phase.advance(step, class).map(|pause| FollowUp::Holding(class, pause))
+                    }
+                    Self::Edit(route) => {
+                        route.install(&mut step);
+                        return None;
+                    }
+                    Self::Circle => {
+                        if !step.circle_if_reachable() {
+                            let draw = match step.world.try_gameplay_draw() {
+                                Ok(draw) => draw,
+                                Err(wait) => return Some(FollowUp::CircleDraw(wait)),
+                            };
+                            let plane = step.world.units_mut().get_mut(step.key?)?;
+                            super::cls_carrier::CircleSide::from_draw(draw).apply(&mut plane.complex);
+                        }
+                        return None;
+                    }
+                    Self::Height(class, mode) => {
+                        step.update_route_height(class, mode);
+                        return None;
+                    }
+                    Self::SpaceshipHolding(class, from) => {
+                        let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
+                        let home = step.world.units().handle_of_opt(home);
+                        if step.holding_route(class, from, home) {
+                            step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
+                        }
+                        return None;
+                    }
+                    Self::Land(landing) => {
+                        return landing.install(step).map(FollowUp::NewGoal);
+                    }
+                    Self::ReturnToAirport(class) => {
+                        return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
+                    }
+                    Self::Dock(class) => class,
+                    Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
+                };
+                let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
+                let to = super::cls_carrier_host::dock_target(&mut step);
+                mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+                if note.is_on() {
+                    note.s(step.world, unit);
                 }
-                Self::Land(landing) => {
-                    return landing.install(step).map(FollowUp::NewGoal);
+                Some(FollowUp::Dock(note))
+            });
+            match follow_up {
+                Some(FollowUp::Holding(class, pause)) => {
+                    let Some(next) = super::cls_carrier_host::Holding::resume(class, pause, owner, unit) else {
+                        return;
+                    };
+                    plan = next;
+                    continue;
                 }
-                Self::ReturnToAirport(class) => {
-                    return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
+                Some(FollowUp::CircleDraw(wait)) => {
+                    let Some(draw) = wait.finish(owner) else { return };
+                    let side = super::cls_carrier::CircleSide::from_draw(draw);
+                    ClsGame::new(owner).edit_cx(unit, |cx| side.apply(cx));
                 }
-                Self::Dock(class) => class,
-                Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
-            };
-            let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
-            let to = super::cls_carrier_host::dock_target(&mut step);
-            mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
-            if note.is_on() {
-                note.s(step.world, unit);
+                Some(FollowUp::Dock(note)) => note.commit(),
+                Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
+                Some(FollowUp::Fly(class, point)) => {
+                    super::cls_carrier::CarrierHost::fly_to_goal(&mut ClsGame::new(owner), class, point, unit);
+                }
+                None => {}
             }
-            Some(FollowUp::Dock(note))
-        });
-        match follow_up {
-            Some(FollowUp::Dock(note)) => note.commit(),
-            Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
-            Some(FollowUp::Fly(class, point)) => {
-                super::cls_carrier::CarrierHost::fly_to_goal(&mut ClsGame::new(owner), class, point, unit);
-            }
-            None => {}
+            break;
         }
     }
 }

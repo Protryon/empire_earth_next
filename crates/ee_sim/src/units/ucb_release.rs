@@ -81,7 +81,6 @@ pub trait BuildingActions: UcbRust + TickHost {
     #[cfg(test)]
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
-    fn regenerate_power(&mut self, class: u64, unit: u64);
     /// Returns whether regeneration should run after any healing work.
     fn update_healing(&mut self, class: u64, unit: u64) -> bool;
 }
@@ -545,7 +544,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
         h.position_passenger(unit, cargo_id, &mut t, &mut position);
         #[cfg(not(test))]
         if let Some((exit, model)) = passenger {
-            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+            let mounts = model.graphics.weapons(model.handle, model.animation);
             if let Some(tag) = mounts.chain(0, exit.frame) {
                 if let Some(scale) = exit.carrier_scale {
                     crate::geom::graphic::scale(&mut t, scale);
@@ -687,7 +686,7 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit:
     h.advance_combat_timers(unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
-    let command = h.advance_decay(unit, Decay::Body);
+    let command = h.advance_command(unit, CommandTick::Body);
     if is_firing_command(command, true) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     }
@@ -711,8 +710,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     if h.update_healing(class, unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
-    h.regenerate_power(class, unit);
-    let command = h.advance_decay(unit, Decay::Body);
+    let command = h.advance_command(unit, CommandTick::Priest { class });
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
@@ -980,9 +978,6 @@ pub(crate) mod game {
                 false,
             );
             crate::units::atc::cancel_takeoff(self.records.owner, cargo);
-        }
-        fn regenerate_power(&mut self, class: u64, unit: u64) {
-            crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
         }
         fn update_healing(&mut self, class: u64, unit: u64) -> bool {
             use crate::units::eu_more::UnitRecords;

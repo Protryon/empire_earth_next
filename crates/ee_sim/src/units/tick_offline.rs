@@ -69,22 +69,35 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
-    let setup = crate::app::active::TurnSetup::Direct(input.round.as_ref().map(|r| r.victory));
-    let admitted = TickDriver::admit(store.as_ref(), 0, input.local, setup);
-    advance_started(store, input, admitted)
+    advance_started(store, input, false)
 }
 
 fn advance_started(
     store: &Arc<WorldStore>,
-    input: Inputs<'_>,
-    admitted: Option<(TickDriver<'_>, bool)>,
+    mut input: Inputs<'_>,
+    server_turn: bool,
 ) -> Result<Option<Outcome>, Error> {
+    use crate::app::active::TurnSetup;
+    let setup = if server_turn {
+        TurnSetup::Server(input.round.as_mut().map(|round| &mut round.speed))
+    } else {
+        TurnSetup::Direct(input.round.as_ref().map(|r| r.victory))
+    };
+    let timers = super::StandaloneTimers {
+        server: input.authority,
+        scenario_game: input.scenario_game,
+        local: input.local,
+        time_of_day: input.time_of_day,
+        weather: input.weather,
+    };
     // Profiling is disabled during deterministic replay.
-    let Some((tick, pending)) = admitted else { return Ok(None) };
-    let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
-    let step = resources.after_civilization();
-    let resources_due = step.resources_due;
-    let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
+    let Some((tick, super::TimerSample { civilization, resources_due, weather })) =
+        TickDriver::admit(store.as_ref(), 0, Some(timers), setup)
+    else {
+        return Ok(None);
+    };
+    let step = super::WeatherStep { tick, resources_due };
+    let (step, weather) = step.finish_weather(input.yaw, input.weather, weather);
     let (paths, storms) = step.advance_storms();
     let area = paths.after_weather_in(input.round.as_ref().is_some_and(|round| round.victory.cinematic));
     let area_due = area.area_due;
@@ -92,14 +105,10 @@ fn advance_started(
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), units.0.random);
+    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
     let log = units.after_effects().after_calamities();
-    let (completion, ai) = log.after_log(false, &input.processed);
-    if let Some(ai) = ai {
-        let scripts = input.scripts.ok_or(Error::MissingScripts)?;
-        let victory = input.round.as_ref().map(|round| round.victory);
-        ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
-    }
+    let victory = input.round.as_ref().map(|round| round.victory);
+    let completion = log.advance_ai(store, input.processed, input.scripts, victory)?;
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
     let manager = input.round.as_ref().map(|round| round.victory.manager);
     let result = if let Some(round) = input.round {
@@ -121,7 +130,7 @@ pub use server::{Batch, Server, ServerError, Step, Turn};
 
 #[path = "offline_batch.rs"]
 mod batch;
-pub use batch::RestoredBatch;
+pub use batch::{InputTape, RestoredBatch};
 
 #[path = "offline_checkpoint.rs"]
 mod checkpoint;

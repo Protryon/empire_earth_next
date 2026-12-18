@@ -551,6 +551,42 @@ fn landing_waits_for_the_previous_base_release_and_respects_keep() {
 }
 
 #[test]
+fn attack_reset_only_pauses_for_a_final_blocker_release() {
+    use crate::units::step::UnitStep;
+    for last in [false, true] {
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        if !last {
+            world.units_mut().add_holder(blocker);
+        }
+        let actor = world.units_mut().get_mut(key).unwrap();
+        actor.complex.mCollisionResolutionCount = 4.;
+        actor.complex.mCollisionState = 3;
+        actor.complex.mBlockingUnit = Some(blocker);
+        actor.waypoints = Some(Box::default());
+        UnitStep::for_tick(&mut world, unit).append_waypoint([2., 3., 1.], true);
+        let pending = PendingLink::reset_attack_path(&mut world, unit, None);
+        assert_eq!(pending.is_some(), last);
+        if let Some((link, release)) = pending {
+            assert_eq!(release.unit, other);
+            let actor = world.units_mut().get_mut(key).unwrap();
+            assert_eq!(actor.complex.mCollisionResolutionCount, 0.);
+            assert_eq!(actor.complex.mCollisionState, 3);
+            assert_eq!(actor.complex.mBlockingUnit, Some(blocker));
+            assert!(!actor.waypoints.as_ref().unwrap().is_empty());
+            actor.complex.mCollisionResolutionCount = 9.;
+            assert!(PendingLink::reset_attack_path(&mut world, unit, Some(link)).is_none());
+        }
+        let actor = world.units().get(key).unwrap();
+        assert_eq!(actor.complex.mCollisionResolutionCount, 0.);
+        assert_eq!(actor.complex.mCollisionState, 0);
+        assert_eq!(actor.complex.mBlockingUnit, None);
+        assert!(actor.waypoints.as_ref().unwrap().is_empty());
+    }
+}
+
+#[test]
 fn surviving_holder_transfer_is_committed_in_one_step() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();

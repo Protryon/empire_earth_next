@@ -37,6 +37,7 @@ impl Selection for AreaSite {
 pub struct EeCpPlaceCtx {
     /// Placement and trace work can continue after the controller borrow ends.
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -169,14 +170,8 @@ impl PlaceHost for Game<'_> {
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         self.cp.select(Owner::Player(self.cp.me()), pw::owned_placements_in).unwrap_or_default()
     }
-    fn own_units(&mut self) -> Vec<u64> {
-        self.cp.select(Owner::Player(self.cp.me()), players::units).unwrap_or_default()
-    }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type_in(self.cp.owner, unit_type, player_id as i32, units);
-    }
-    fn nature_units(&mut self) -> Option<Vec<u64>> {
-        self.cp.select(Owner::Slot(0), players::units)
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -255,7 +250,7 @@ impl PlaceHost for Game<'_> {
     }
     fn scope_open(&mut self, method: u32, unit: Option<u64>) -> u64 {
         let Some(s) =
-            pc::scope_begin_in(self.cp.owner, &self.cp.session().shared.recording, self.cp.me(), method, false, unit)
+            pc::scope_begin_in(self.cp.owner, &self.cp.session().recording, self.cp.me(), method, false, unit)
         else {
             return 0;
         };
@@ -306,8 +301,23 @@ impl PlaceHost for Game<'_> {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.cp.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
-    fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        self.cp.select(pw::Grid, |_, grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty())).flatten()
+    fn center_tile(&mut self, center: u64) -> Option<Tile> {
+        if center == 0 {
+            return None;
+        }
+        self.cp
+            .select(Owner::Player(self.cp.me()), |world, player| {
+                let record = self
+                    .pending_centers
+                    .iter()
+                    .find(|c| lists::center_addr(c) == center)
+                    .or_else(|| {
+                        player.computer()?.fields.lists().centers.iter().find(|c| lists::center_addr(c) == center)
+                    })
+                    .expect("live resource centre");
+                center_tile(world, record, self.capture().then_some(self.cp.session().recording.as_ref()))
+            })
+            .flatten()
     }
     fn shore_at(&mut self, [x, y]: Tile) -> Vec<Tile> {
         self.cp
@@ -464,37 +474,27 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(&self.cp.session().shared.recording, t[0], t[1], radius);
+            return crate::units::uu_ffi::square_ring_tiles(&self.cp.session().recording, t[0], t[1], radius);
         }
         crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
-        // All four corners are kept. No wall or terrain query is needed.
-        let ring = super::place_host::square_block_ring_all(t[0], t[1], size);
-        if self.capture() {
-            use crate::units::uu_note::{Note, Session};
-            let recording = &self.cp.session().shared.recording;
-            let n = Note::for_session(22, Some(Session::borrowed(recording)));
-            n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).b(false).t(tiles).t(&ring);
-        }
-        *tiles = ring;
+        super::resource_center::block_ring(
+            self.capture().then_some(self.cp.session().recording.as_ref()),
+            t,
+            size,
+            tiles,
+        );
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(&self.cp.session().shared.recording, t[0], t[1], w, h, false);
+            return crate::units::uu_ffi::square_ring(&self.cp.session().recording, t[0], t[1], w, h, false);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], w, h)
     }
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(
-                &self.cp.session().shared.recording,
-                t[0],
-                t[1],
-                size,
-                size,
-                true,
-            );
+            return crate::units::uu_ffi::square_ring(&self.cp.session().recording, t[0], t[1], size, size, true);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
     }
@@ -502,34 +502,26 @@ impl PlaceHost for Game<'_> {
         let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
         if self.capture() {
             use crate::units::uu_note::{Note, Session};
-            let recording = &self.cp.session().shared.recording;
+            let recording = &self.cp.session().recording;
             let n = Note::for_session(25, Some(Session::borrowed(recording)));
             n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).t(&corners);
         }
         corners
     }
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
-        if self.capture() {
-            crate::units::uu_ffi::tiles_in_radius(
-                &self.cp.session().shared.recording,
-                t[0],
-                t[1],
-                radius,
-                inclusive,
-                tiles,
-            );
-            return;
-        }
-        crate::units::uu_tiles::tiles_in_radius(t[0], t[1], radius, inclusive, tiles)
+        super::resource_center::center_radius(
+            self.capture().then_some(self.cp.session().recording.as_ref()),
+            t,
+            radius,
+            inclusive,
+            tiles,
+        );
     }
 }
 
 impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
-    }
-    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
-        self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
@@ -603,7 +595,7 @@ impl Game<'_> {
 
 /// Searches and nested centre callbacks use the same player and world.
 fn game_in<'a>(cp: &'a Cp<'a>) -> Game<'a> {
-    Game { cp, random: &cp.session().shared.random, scopes: Vec::new(), pending_centers: Vec::new() }
+    Game { cp, random: &cp.ctx.random, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
 /// Build replacement site lists without retaining a player borrow during
@@ -624,7 +616,7 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
             shore,
             |[x, y]| {
                 if ctx.capture {
-                    crate::units::uu_ffi::square_ring_tiles(&ctx.session.shared.recording, x, y, 1)
+                    crate::units::uu_ffi::square_ring_tiles(&ctx.session.recording, x, y, 1)
                 } else {
                     crate::units::uu_tiles::square_ring_tiles(x, y, 1)
                 }
@@ -716,23 +708,93 @@ pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, ver
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// `GetCenter` on a default tile (the next engine's view).
-pub(crate) fn center_get_center(cp: &Cp<'_>, center: u64, tile: &mut Tile) {
-    lists::get_center(&mut game_in(cp), center, tile);
+fn center_tile(
+    world: &crate::World,
+    center: &lists::CpCenter,
+    recording: Option<&crate::app::capture::Recording>,
+) -> Option<Tile> {
+    let grid = pw::Terrain::from_world(world);
+    super::resource_center::center_tile(
+        &center.units,
+        center.main,
+        |id| {
+            if id == crate::units::host::EE_UNIT_ID_NONE {
+                return None;
+            }
+            let handle = crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
+            if handle == 0 {
+                return None;
+            }
+            let unit = crate::world::UnitView::from_world_handle(world, handle)
+                .map(|u| pw::unit_info_in(world, u))
+                .unwrap_or_default();
+            Some((unit.tile, unit.tile_size))
+        },
+        |t| grid.map.and_then(|m| pw::tile_in(m, t)).is_some_and(|tile| tile.units().is_empty()),
+        recording,
+    )
+}
+
+/// The strategy asks for a centre with a default output tile. PLCE records
+/// the original ids before any radius or block-ring utility capture.
+pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -> Tile {
+    let owner = world.player_by_handle(player).expect("registered computer player");
+    let center = &owner.computer().expect("computer player").fields.lists().centers[index];
+    let recording = &owner.ai_session().recording;
+    let mut scope = pc::placement_in(world, recording, player, lists::EE_CP_PLCE_CENTER_GET_CENTER);
+    if let Some(s) = &mut scope {
+        s.center_state(center);
+    }
+    let tile = center_tile(world, center, recording.active().then_some(recording.as_ref())).unwrap_or_default();
+    if let Some(mut s) = scope {
+        s.word(tile[0] as u32);
+        s.word(tile[1] as u32);
+        s.finish_placement(None);
+    }
+    tile
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
 
-pub(super) fn regroup_in(cp: &Cp<'_>) {
-    ev::regroup(&mut game_in(cp))
+pub(super) fn group_resources(
+    world: &crate::World,
+    player: &crate::world::Player,
+    recording: &crate::app::capture::Recording,
+    capture: bool,
+) -> Option<ev::Resources> {
+    let me = player.as_handle();
+    let layout = pw::layout_in(world, player);
+    let grid = pw::Terrain::from_world(world);
+    let resources = Owner::Slot(0)
+        .select_in(world)
+        .into_iter()
+        .flat_map(|gaia| crate::world::PlayerView::from_player(gaia).units_in(world))
+        .map(|u| (u.handle(), pw::unit_info_in(world, u)));
+    ev::resources_near_town(layout, resources, |town, unit, [x, y]| {
+        // Keep the town lookup per eligible object, before the ring note
+        // and its PathAreaAt captures. Only different regions need connectivity.
+        let id = grid.path_region(&[town]);
+        let tiles = if capture {
+            crate::units::uu_ffi::square_ring_tiles(recording, x, y, 1)
+        } else {
+            crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+        };
+        id == grid.path_region(&tiles)
+            || pw::citizen_connected(
+                world,
+                search_terrain(world).expect("live continent manager"),
+                me,
+                town,
+                super::place_host::CitizenTarget::Unit(unit),
+            )
+    })
 }
 
-pub(super) fn update_groups_in(cp: &Cp<'_>) {
-    ev::update_groups(&mut game_in(cp))
-}
-
-pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {
-    let index = ev::choose_civilization(&mut game_in(cp), epoch, waterless, space)?;
-    let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
-    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
+pub(super) fn apply_groups(cp: &Cp<'_>, resources: ev::Resources, rebuild: bool) {
+    let mut game = game_in(cp);
+    if rebuild {
+        ev::regroup(&mut game, resources);
+    } else {
+        ev::update_groups(&mut game, resources);
+    }
 }

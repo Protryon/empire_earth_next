@@ -714,11 +714,14 @@ pub trait UbHost {
 
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
+    fn restart_action(&mut self, unit: u64, action: i64);
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>);
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
-    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
+    type Nearby;
+    fn prepare_nearby(records: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby;
+    fn search_near_old(&mut self, unit: u64, search: Self::Nearby);
     fn ignores_part(&mut self, unit: u64, part: u64) -> bool;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
@@ -968,7 +971,7 @@ impl ConversionPlan {
         matches!(&self.adaptation,Some(Adaptation::Upgrades(upgrades)) if upgrades.len()>1)
     }
 
-    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32])) -> Conversion {
+    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32]) -> bool) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
         let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
         note.i(source_id).i(player_index).b(conversion);
@@ -976,7 +979,9 @@ impl ConversionPlan {
             Adaptation::Power { power, category } => Some(Acquisition::Power { power, category }),
             Adaptation::Upgrades(mut upgrades) => {
                 // Shuffle before excluding upgrades already owned by the recipient.
-                shuffle(&mut upgrades);
+                if !shuffle(&mut upgrades) {
+                    return None;
+                }
                 upgrades.into_iter().find(|v| !purchases.upgrades.contains(v)).map(Acquisition::Upgrade)
             }
         });
@@ -1193,9 +1198,7 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32) {
         (target, unit, owner)
     });
     h.assign_farm(unit, target, repair_owner);
-    h.start_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
-    let class = h.read_site(|r| r.unit_class(unit));
-    h.action_changed(class.handle, unit);
+    h.restart_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
@@ -1209,9 +1212,7 @@ fn restart_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, [old, tar
         h.replace_goal_target(goal, [old, target]);
     }
     h.reset_path(unit);
-    h.start_action(unit, ACTION_CHECK_RANGE);
-    let class = h.read_site(|r| r.unit_class(unit));
-    h.action_changed(class.handle, unit);
+    h.restart_action(unit, ACTION_CHECK_RANGE);
 }
 
 /// `EEFindNewTargetNearOld(unit, target)`: another piece of a linked target (wall, gate), else the nearest living
@@ -1220,24 +1221,35 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
     h.ignore_target(unit, target);
     let mut previous = None;
     loop {
-        // The targetability callback may detach or replace the next part.
-        // Re-read the link and its class together after every rejection.
-        let (site, candidate) = h.read_site(|r| {
-            let site = match previous {
+        use std::ops::ControlFlow::{Break, Continue};
+        // Excluded pieces require no callback. Resolve the entire skip and
+        // the final search rectangle under one borrow. A targetability
+        // check can change the chain, so resume from the live successor.
+        let next = h.read_site(|r| {
+            let mut site = match previous {
                 None => r.target_site(target),
                 Some(link) => TargetSite::Linked(r.placement(link).next),
             };
-            let candidate = match site {
-                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.part_left_out(link))),
-                _ => None,
-            };
-            (site, candidate)
+            while let TargetSite::Linked(link) = site {
+                let next = r.placement(link).next;
+                if next == 0 {
+                    break;
+                }
+                if !r.part_left_out(link) {
+                    return Continue(link);
+                }
+                site = TargetSite::Linked(next);
+            }
+            Break(H::prepare_nearby(r, unit, target, site))
         });
-        let Some((link, omitted)) = candidate else {
-            h.search_near_old(unit, target, site);
-            return;
+        let link = match next {
+            Continue(link) => link,
+            Break(search) => {
+                h.search_near_old(unit, search);
+                return;
+            }
         };
-        if !omitted && !h.ignores_part(unit, link) {
+        if !h.ignores_part(unit, link) {
             let (goal, old) = h.read_site(|r| {
                 let goal = r.attack_goal(unit);
                 (goal, r.attack_target(goal))
@@ -1722,17 +1734,13 @@ pub mod game {
         }
 
         fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
-            let installed = self.owner.gameplay_random();
-            let (plan, pinned) = self.read_site(|world| {
+            let (plan, shuffle) = self.read_site(|world| {
                 let plan = ConversionPlan::read(world, unit, player_index);
-                let pinned = (plan.needs_draw() && installed.is_none()).then(|| world.shared.random.clone());
-                (plan, pinned)
+                let shuffle = plan.needs_draw().then(|| world.gameplay_shuffle());
+                (plan, shuffle)
             });
             plan.begin(player_index, conversion, |upgrades| {
-                if upgrades.len() > 1 {
-                    let random = installed.or(pinned.as_deref()).expect("adaptation stream");
-                    crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high));
-                }
+                shuffle.is_none_or(|order| order.apply(self.owner, upgrades))
             })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
@@ -1933,6 +1941,12 @@ pub mod game {
         fn action_changed(&mut self, class: u64, unit: u64) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit)
         }
+        fn restart_action(&mut self, unit: u64, action: i64) {
+            self.start_action(unit, action);
+            // Starting the action may change the unit's class. Resolve the
+            // class and its notification dispatch from one fresh snapshot.
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false);
+        }
         fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
             use crate::units::{goal_calls, goals};
             let goal = if let Some(player) = repair_owner {
@@ -1952,11 +1966,14 @@ pub mod game {
             );
         }
         fn reset_path(&mut self, unit: u64) {
-            use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            self.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
-            cu_world::set_blocking_unit(&mut cu_body::game::Game::for_owner(self.owner), unit, 0);
-            self.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
-            waypoints::drop_path(self.owner, unit);
+            use crate::units::cu_world::PendingLink;
+            let mut resume = None;
+            while let Some((link, last)) =
+                self.records(|world| PendingLink::reset_attack_path(world, unit, resume.take()))
+            {
+                last.finish(self.owner);
+                resume = Some(link);
+            }
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
             crate::units::cu_small::ignore_target(
@@ -1965,13 +1982,16 @@ pub mod game {
                 target,
             );
         }
-        fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-            use crate::units::uu_search;
-            let (search, target, goal) = self.read_site(|world| {
-                let (target, [x, y], radius, goal) = site.search(world, unit, target);
-                (uu_search::game::ScreenedSearch::around(world, (x, y), i32::from(radius)), target, goal)
-            });
-            search.run(self.owner, uu_search::TargetScreen::NearOld { target, range: 25.0 }, goal, unit, true);
+        type Nearby = (crate::units::uu_search::game::ScreenedSearch, crate::units::uu_search::TargetScreen, u64);
+
+        fn prepare_nearby(world: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby {
+            use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};
+            let (target, [x, y], radius, goal) = site.search(world, unit, target);
+            let search = ScreenedSearch::around(world, (x, y), i32::from(radius));
+            (search, TargetScreen::NearOld { target, range: 25.0 }, goal)
+        }
+        fn search_near_old(&mut self, unit: u64, (search, screen, goal): Self::Nearby) {
+            search.run(self.owner, screen, goal, unit, true);
         }
         fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small};

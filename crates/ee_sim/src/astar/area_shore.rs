@@ -21,7 +21,7 @@ fn shore(world: &crate::World, h: u64) -> Vec<EeHullPoint> {
     c.rec.lists().map_or(Vec::new(), |l| l.shore().to_vec())
 }
 
-/// The manager's queries the walk asks (the C++'s `EeShoreCallbacks` over `gContinentManager`).
+/// Keep the terrain selected by the transport search throughout the shore walk.
 struct Manager<'w> {
     world: &'w crate::World,
     record: &'w EeAStarCmRecord,
@@ -48,10 +48,14 @@ impl ShoreHost for Manager<'_> {
 }
 
 /// `GetShoreNextTo(id, out)`: the shore tiles (from the last) next to area `id` (every one for 0).
-pub(crate) fn continent_shore_next_to(world: &crate::World, h: u64, id: u16) -> Vec<(i32, i32)> {
+pub(crate) fn continent_shore_next_to(
+    world: &crate::World,
+    manager: Option<&EeAStarCmRecord>,
+    h: u64,
+    id: u16,
+) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
     let own = shore(world, h);
-    let manager = super::world_view::RegisteredManager::in_world(world).record();
     for t in own.iter().rev() {
         if id == 0 || cm_queries::is_next_to_area(world, manager.expect("the continent manager"), t.x, t.y, id) {
             out.push((t.x, t.y));
@@ -63,14 +67,14 @@ pub(crate) fn continent_shore_next_to(world: &crate::World, h: u64, id: u16) -> 
 /// `GetShoreInRegions(ids, out, kind)`: each shore tile found in `world`.
 pub(crate) fn continent_shore_in_regions_in(
     world: &crate::World,
+    record: &EeAStarCmRecord,
     h: u64,
     ids: &[u16],
     region_type: i32,
 ) -> Vec<(i32, i32)> {
     let own = shore(world, h);
-    let r = super::world_view::RegisteredManager::in_world(world).record().expect("the continent manager");
     let mut tiles = Vec::new();
-    let mut manager = Manager { world, record: r };
+    let mut manager = Manager { world, record };
     area_geom::shore_in_regions(&own, ids, region_type == PATH_SPACE_REGION, &mut manager, &mut tiles);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(&world.shared.recording, Geometry::ShoreInRegions) {
         points(&mut record, &own, false);
@@ -86,9 +90,17 @@ pub(crate) fn continent_shore_in_regions_in(
 }
 
 #[test]
-fn unknown_continents_have_no_shore_in_a_fresh_world() {
+fn transport_shore_preserves_order_without_a_registered_manager() {
     let mut world = crate::World::new();
-    super::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
-    assert!(continent_shore_next_to(&world, 17, 1).is_empty());
-    assert!(continent_shore_in_regions_in(&world, 17, &[1], PATH_WATER_BODY).is_empty());
+    let record = EeAStarCmRecord::new();
+    assert!(continent_shore_next_to(&world, Some(&record), 17, 1).is_empty());
+    assert!(continent_shore_in_regions_in(&world, &record, 17, &[1], PATH_WATER_BODY).is_empty());
+
+    let mut continent = Box::<objects::EeAStarContinentObj>::default();
+    for pt in [EeHullPoint::new(3, 1), EeHullPoint::new(2, 4)] {
+        continent.rec.lists_mut().add_shore_tile(pt);
+    }
+    world.areas_mut().insert_continent_for_test(17, continent);
+    assert_eq!(continent_shore_next_to(&world, None, 17, 0), [(2, 4), (3, 1)]);
+    assert_eq!(continent_shore_in_regions_in(&world, &record, 17, &[0], PATH_WATER_BODY), [(3, 1), (2, 4)]);
 }

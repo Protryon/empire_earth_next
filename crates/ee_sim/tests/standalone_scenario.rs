@@ -126,8 +126,8 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let first = owner.update(|world| {
         let store = world.scenario_mut();
         assert!(release.resume(store).is_none());
-        let step = startup.resume(store).expect("empty media scan starts replay");
-        assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
+        let step = startup.resume(world).expect("empty media scan starts replay");
+        assert_eq!(world.scenario().manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
     startup.apply(first);
@@ -143,7 +143,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         fields.mIsOn = true;
         store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
     });
-    while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
+    while let Some(step) = owner.update(|world| startup.resume(world)) {
         startup.apply(step);
     }
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
@@ -195,7 +195,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
         let publication = publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
-        world.shared.clock.publish();
+        world.publish_clock();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
             player.rts.mPlayerID = slot;
@@ -1141,4 +1141,160 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
         assert_eq!(round.run(&owner), Ok(0));
     }
     assert_eq!(round.time_of_day, 0.25);
+}
+
+#[test]
+fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
+    use ee_sim::world::game_hooks::{Access, GameWorld};
+    use ee_sim::{
+        save_versions::LoadSource,
+        scenario::{
+            round::OfflineRound,
+            stream::{manager_load_bytes, manager_save_bytes, new_offline_manager},
+        },
+        units::game_over::OfflineVictory,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Session {
+        store: WorldStore,
+        accesses: AtomicUsize,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            self.accesses.fetch_add(1, Ordering::Relaxed);
+            Access::Standalone(&self.store)
+        }
+    }
+
+    for (with_pending, weather) in [(false, false), (true, false), (true, true)] {
+        let mut original = World::new();
+        let store = original.scenario_mut();
+        let id = new_offline_manager(store);
+        for (kind, hour) in [(Effects, 12), (Pending, 0)] {
+            if kind == Pending && !with_pending {
+                continue;
+            }
+            let entry = store.new_element(kind);
+            let fields = &mut store.element_mut(entry).unwrap().as_effect_mut().unwrap().mFields;
+            fields.mType = 5;
+            fields.mGameAction = 0;
+            fields.mDaylightHour = hour;
+            store.manager_mut(id).unwrap().lists.list_mut(kind).push(entry);
+        }
+        if weather {
+            let entry = store.new_element(Pending);
+            let fields = &mut store.element_mut(entry).unwrap().as_effect_mut().unwrap().mFields;
+            fields.mType = 5;
+            fields.mGameAction = 6;
+            fields.mIsOn = false;
+            store.manager_mut(id).unwrap().lists.list_mut(Pending).push(entry);
+        }
+        let saved = store.manager_mut(id).unwrap();
+        saved.fields.mTime = 1234.;
+        saved.fields.mTriggerTimer = 127.;
+        saved.timed.add(1, 1500, false);
+        let bytes = manager_save_bytes(store, id).unwrap();
+        let mut restored = World::new();
+        let manager = manager_load_bytes(restored.scenario_mut(), &bytes, LoadSource::SavedGame).unwrap();
+        let victory =
+            OfflineVictory { manager, enabled: true, cinematic: false, scenario: true, local: None, wonders: 1 };
+        let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0.5 };
+        restored.storms.install_manager(1);
+        let owner = Session { store: WorldStore::new(restored), accesses: AtomicUsize::new(0) };
+        round.start_saved(&owner, Default::default()).unwrap();
+        // One session admission and one edit, including both empty media
+        // passes and any pending daylight change. A weather projection
+        // releases the borrow before the replay cursor can finish.
+        assert_eq!(owner.accesses.load(Ordering::Relaxed), 2 + usize::from(weather));
+        assert_eq!(round.time_of_day, if with_pending { 0.75 } else { 0.5 });
+        owner.store.update(|world| {
+            assert_eq!(world.storms.enabled_manager(), (!weather).then_some(1));
+            let state = world.scenario_mut().manager_mut(manager).unwrap();
+            assert_eq!((state.fields.mTime, state.fields.mTriggerTimer), (1234., TRIGGER_INTERVAL));
+            assert!(!state.fields.mB234);
+            assert_eq!(state.lists.list(Pending).len(), usize::from(with_pending) + usize::from(weather));
+            assert_eq!(state.timed.entries[0].mTime, 1500);
+            state.fields.mTriggerTimer = 4.;
+        });
+        round.time_of_day = 0.125;
+        round.start_saved(&owner, Default::default()).unwrap();
+        assert_eq!(round.time_of_day, 0.125);
+        assert_eq!(owner.store.inspect(|w| w.scenario().manager(manager).unwrap().fields.mTriggerTimer), 4.);
+    }
+}
+
+#[test]
+fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
+    use ee_sim::world::{
+        game_hooks::{Access, GameWorld, OutputBatch, OutputSink},
+        outputs::Output,
+    };
+
+    struct Session {
+        store: WorldStore,
+        next: ee_sim::ids::ScenarioElementId,
+    }
+
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            let [Output::ScenarioWeather(change)] = batch.records() else { panic!("expected one weather change") };
+            assert!(!change.enabled);
+            self.store.update(|world| {
+                assert_eq!(world.storms.enabled_manager(), None);
+                assert!(world.saved_physics().mTimeOfDayRuns);
+                let next = world.scenario_mut().element_mut(self.next).unwrap().as_effect_mut().unwrap();
+                next.mFields.mCycleTime = 1;
+            });
+        }
+    }
+
+    let mut header = Box::<Header>::default();
+    let mut world = World::new();
+    let mut human = Box::<Player>::default();
+    human.rts.mPlayerID = 1;
+    human.rts.mObserverMode = false;
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
+    world.set_player(PlayerId::new(1).unwrap(), human);
+    world.storms.install_manager(1);
+    world.publish_clock();
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+    let [_, _, next] = [(1, 1), (6, 0), (1, 0)].map(|(action, cycle)| {
+        let effect = store.new_element(Effects);
+        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = action;
+        fields.mIsOn = false;
+        fields.mCycleTime = cycle;
+        let manager = store.manager_mut(id).unwrap();
+        let index = manager.lists.list(Effects).len();
+        manager.lists.list_mut(Effects).push(effect);
+        manager.timed.entries.push(EeScenarioTimedEntry {
+            mEffectIndex: index as u32,
+            mTime: 100,
+            ..Default::default()
+        });
+        effect
+    });
+    store.manager_mut(id).unwrap().fields.mTriggerTimer = TRIGGER_INTERVAL;
+    let publication = publish(&mut world, &header);
+    let owner = Session { store: WorldStore::new(world), next };
+    let read = WorldRead::from_store(&owner.store, &publication);
+    let shared = owner.store.shared();
+    run_offline_round(id, 1, read.view().unwrap(), &owner, &shared, 1., 0.1);
+    assert!(shared.clock.saved().mTimeOfDayRuns);
+    owner.store.inspect(|world| {
+        assert!(world.scenario().manager(id).unwrap().timed.entries.is_empty());
+        let effect = world.scenario().element(next).unwrap().as_effect().unwrap();
+        assert_eq!(effect.mFields.mCycleTime, 1);
+    });
 }

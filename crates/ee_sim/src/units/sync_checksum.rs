@@ -5,6 +5,20 @@
 use crate::World;
 
 pub const MAP_FLAG: u32 = 4;
+pub const TRACE_FLAGS: u32 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
+
+/// Sample the placed chain for an EE-SIM communications tick trace.
+pub fn placed_units(world: &World) -> (u32, u32) {
+    let mut sum = 0u32;
+    let mut count = 0u32;
+    let mut current = world.units().first_placed();
+    while let Some(unit) = current {
+        sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.as_handle()));
+        count = count.wrapping_add(1);
+        current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
+    }
+    (count, sum)
+}
 
 /// The caller supplies the number of processed input messages from its own replay stream.
 /// Only a map diagnostic advances state, by one 64 x 64 window.

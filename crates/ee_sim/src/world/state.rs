@@ -110,11 +110,14 @@ pub struct World {
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
     /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
+    /// Only true during native save replay without a published game header.
+    pub(crate) native_restore: bool,
     /// The active standalone round owns the cinematic flag. Keep only its
     /// generational manager ID here so nested gameplay sees transitions too.
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
-    /// Templates outlive individual matches. Effects are released by the ordered teardown.
+    /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
+    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
@@ -173,13 +176,12 @@ pub struct World {
     pub(crate) path_waits: crate::astar::request::Waits,
     /// Graph machines keyed by path manager request handles.
     pub(crate) graph_searches: crate::astar::graph_search::Searches,
-    /// Tile searches, their shared bounded machine, and active modifier handles.
+    /// Tile searches and their shared bounded machine.
     pub(crate) tile_searches: crate::astar::path_search::Searches,
-    pub(crate) path_modifiers: crate::astar::modifier_obj::Registry,
     pub(crate) reported_missing_path_unit: bool,
     pub(crate) path_manager: Option<crate::astar::pm::Installed>,
-    /// Non-owning registration. The engine owns the record for its entire lifetime.
-    pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
+    /// Live continent tables belong to this world, including during map changes.
+    pub(crate) continent_record: Option<std::sync::Arc<crate::astar::cm::EeAStarCmRecord>>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
@@ -233,10 +235,10 @@ impl World {
     }
 
     /// Install between database phases, before any tick consumes these rows.
-    /// The same snapshot is published to out-of-arena callbacks and retained
-    /// across match resets. Existing readers can finish on their old snapshot.
+    /// World retains the tables across match resets. Work already admitted
+    /// can finish on its own snapshot. The UI needs only its display interval.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
-        *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = data.clone();
+        self.shared.ui.set_chat_time(super::ui_posts::chat_time(&data));
         self.data = data;
         self.reload_range = None;
     }
@@ -251,10 +253,11 @@ impl World {
         self.standalone_variant = index;
     }
 
-    /// Connect the renderer's existing model table before sharing the session with AI players.
+    /// Install the renderer's model table on the world. AI retains only the output endpoints.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
         let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
-        let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
+        let ai_session =
+            std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
@@ -287,11 +290,13 @@ impl World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            data: shared.data(),
+            data: Default::default(),
             standalone_options: None,
             standalone_variant: 0,
+            native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
+            clock_spare: None,
             shared,
             published_rts: None,
             ai_session,
@@ -324,7 +329,6 @@ impl World {
             path_waits: Default::default(),
             graph_searches: Default::default(),
             tile_searches: Default::default(),
-            path_modifiers: Default::default(),
             reported_missing_path_unit: false,
             path_manager: None,
             continent_record: Default::default(),
@@ -384,6 +388,7 @@ impl World {
         }
         self.standalone_options = None;
         self.standalone_variant = 0;
+        self.native_restore = false;
         self.standalone_cinematic = None;
         self.llm.clear();
         self.goals.clear();
@@ -403,10 +408,10 @@ impl World {
         // with their route requests. No callbacks into the retired manager.
         self.storms = Default::default();
         self.path_manager = None;
+        self.continent_record = None;
         self.path_waits = Default::default();
         self.graph_searches = Default::default();
         self.tile_searches = Default::default();
-        self.path_modifiers = Default::default();
         self.path_requests.clear();
         self.reported_missing_path_unit = false;
         self.cm_loaded_regions.clear();
@@ -1086,17 +1091,16 @@ mod tests {
         let mut second = World::new();
         first.install_data(rows(1.25));
         second.install_data(rows(7.0));
-        let retained = first.shared.data();
+        let retained = first.data().clone();
         let rule = RuleNumber::world(0, 0);
         first.clear();
         assert!(Arc::ptr_eq(&retained, first.data()));
         first.reload_range = Some((1.0, 2.0));
         first.install_data(rows(3.0));
         assert!(first.reload_range.is_none());
-        assert!(Arc::ptr_eq(first.data(), &first.ai_session().shared.data()));
         assert_eq!(retained.rule_float(&rule), 1.25);
-        assert_eq!(first.shared.data().rule_float(&rule), 3.0);
-        assert_eq!(second.ai_session().shared.data().rule_float(&rule), 7.0);
+        assert_eq!(first.data().rule_float(&rule), 3.0);
+        assert_eq!(second.data().rule_float(&rule), 7.0);
     }
 
     #[test]

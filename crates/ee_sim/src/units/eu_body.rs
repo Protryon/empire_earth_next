@@ -396,7 +396,7 @@ impl super::step::UnitStep<'_> {
 }
 
 pub(super) struct CameraRelease {
-    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     pub slot: u32,
     pub id: u32,
     pub unit: u64,
@@ -422,7 +422,9 @@ impl super::step::UnitStep<'_> {
             let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             match release {
                 None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),
-                Some(release) => return Some(CameraRelease { session: world.shared.clone(), slot, id, unit, release }),
+                Some(release) => {
+                    return Some(CameraRelease { camera: world.shared.camera.clone(), slot, id, unit, release })
+                }
             }
         }
         None

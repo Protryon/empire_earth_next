@@ -305,8 +305,7 @@ pub(super) fn try_short_path(
                 host.unit_reference(unit, true);
             }
             let revs = request.revs();
-            host.bounded_window([from, to], BoundedBudget::Short(revs));
-            let size = host.map_extent(spec.map);
+            let (_, size) = host.bounded_window(spec.map, [from, to], BoundedBudget::Short(revs));
             let bounds = bounds_around(from, revs.wrapping_add(1), size);
             let mut rec = Record::new(host, true);
             if rec.on {
@@ -345,28 +344,35 @@ pub(super) fn try_short_path(
     Some(result)
 }
 
-/// `FindPath(unit, map, ...)`: a bounded search of at most 200 steps (a window around `from` when `bounds` is
-/// empty) into the C++ vectors `out_path` and `out_visited` (0: none). `bounds` is bottom, left, right, top.
-#[allow(clippy::too_many_arguments)]
-pub fn find_path(
-    host: &mut dyn PathHost,
-    unit: u64,
+/// Keep the requested map handle (including zero) for machine reuse.
+/// The clamped endpoints drive the search, but its window still grows
+/// from the original start, even when it lies outside the map.
+pub(super) struct BoundedRoute {
     map: u64,
-    from: (i32, i32),
-    to: (i32, i32),
-    bounds: [i32; 4],
-    out_path: &mut Vec<crate::astar::continent_grid::TilePoint>,
-    kind: i64,
-    revs: i64,
-    modifier: Option<crate::astar::modifier_obj::TilePlan>,
-    out_visited: Option<&mut Vec<crate::astar::continent_grid::TilePoint>>,
-) {
-    let (raw_from, _) = (from, to);
-    let mut b = bounds;
-    let [from, to] = host.endpoints(map, [from, to]).tiles;
+    raw_from: (i32, i32),
+    tiles: [(i32, i32); 2],
+}
+
+impl BoundedRoute {
+    pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
+        Self { map, raw_from: tiles[0], tiles: super::pm::Endpoints::read(world, map, tiles).tiles }
+    }
+}
+
+/// Search the admitted route, deriving an empty window from the original
+/// start. Return the path and optional visited tiles before resetting the machine.
+pub(super) fn find_path(
+    host: &mut dyn PathHost,
+    route: BoundedRoute,
+    search: super::pm_entry::WindowSearch,
+) -> (Vec<crate::astar::continent_grid::TilePoint>, Vec<crate::astar::continent_grid::TilePoint>) {
+    let super::pm_entry::WindowSearch { unit, window, kind, revs, modifier, visited, .. } = search;
+    let mut b = [window.bottom, window.left, window.right, window.top];
+    let revs = i64::from(revs);
+    let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map);
-    host.bind_bounded(unit, kind, modifier, None);
-    let revs = host.bounded_window([from, to], BoundedBudget::Find { unit, requested: revs });
+    host.bind_bounded(unit, i64::from(kind), modifier, None);
+    let (revs, size) = host.bounded_window(map, [from, to], BoundedBudget::Find { unit, requested: revs });
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
         b[3] = raw_from.1.wrapping_sub(revs).wrapping_sub(1);
@@ -377,7 +383,7 @@ pub fn find_path(
         if b[1] <= 0 {
             b[1] = 0;
         }
-        let last = host.map_extent(map).wrapping_sub(1);
+        let last = size.wrapping_sub(1);
         b[2] = raw_from.0.wrapping_add(1).wrapping_add(revs);
         if b[2] >= last {
             b[2] = last;
@@ -388,31 +394,23 @@ pub fn find_path(
         }
     }
     if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] })) {
-        return;
+        return Default::default();
     }
-    {
-        let (path, visited) = host.bounded_path(out_visited.is_some());
-        out_path.extend(path);
-        if let Some(v) = out_visited {
-            v.extend(visited);
-        }
-    }
+    let path = host.bounded_path(visited);
     host.reset_bounded();
+    path
 }
 
 /// `FindBoundedPath`: a bounded search within `margin` tiles of `from`; when it reaches `to`, its path (start
 /// first). Returns the path and whether it reached `to`.
-pub fn find_bounded_path(
+pub(super) fn find_bounded_path(
     host: &mut dyn PathHost,
     unit: u64,
-    map: u64,
+    route: BoundedRoute,
     kind: i64,
-    from: (i32, i32),
-    to: (i32, i32),
     margin: i32,
 ) -> (bool, Vec<EePathPoint>) {
-    let raw_from = from;
-    let [from, to] = host.endpoints(map, [from, to]).tiles;
+    let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map);
     let machine = host.prepare_bounded(map);
     let last = host.map_extent(map).wrapping_sub(1);

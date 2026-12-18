@@ -362,8 +362,8 @@ mod tests {
         let session = crate::ai::Session::default();
         session.configure(crate::ai::Inputs { personalities: Some("missing0,missing1".into()), ..Default::default() });
         let mut warnings = Warnings::default();
-        session.resolve_switches(session.shared.data(), &mut warnings);
-        session.resolve_switches(session.shared.data(), &mut warnings);
+        session.resolve_switches(Default::default(), &mut warnings);
+        session.resolve_switches(Default::default(), &mut warnings);
         assert_eq!(warnings.0.len(), 2);
         assert!(warnings.0[0].contains("missing0"));
         assert!(warnings.0[1].contains("missing1"));
@@ -418,7 +418,7 @@ mod tests {
             cheats: Some("none/all".into()),
             ..Default::default()
         });
-        let local = configured.switches_for(configured.shared.data());
+        let local = configured.switches_for(Default::default());
         assert!(!local.demand_split_on(1));
         assert!(local.demand_split_on(2));
         assert_eq!(local.stone_span(1), 22.0);
@@ -426,6 +426,6 @@ mod tests {
         assert_eq!(local.experiment_names(4), c",nomilitia,stone30,");
         assert_eq!(local.switches.cheats, [0, switches::CHEAT_ALL]);
         let other = crate::ai::Session::default();
-        assert_eq!(other.switches_for(other.shared.data()).switches, &switches::Switches::default());
+        assert_eq!(other.switches_for(Default::default()).switches, &switches::Switches::default());
     }
 }

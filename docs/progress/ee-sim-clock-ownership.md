@@ -1,6 +1,6 @@
 # Physics clock ownership
 
-Updated at `5c329429ea`. Paths are relative to `crates/ee_sim/src` unless
+Updated at `eef2e6d97b`. Paths are relative to `crates/ee_sim/src` unless
 marked game (`crates/ee_game/src`) or base (`crates/ee_base/src`).
 
 **World owns the clock.** `World::timing` holds the authoritative
@@ -9,12 +9,19 @@ Changes require a mutable World borrow. Neither the renderer nor a
 retained session can edit this record. See [the clock API and cutover
 sequence](ee-sim-clock.md) for the external operations.
 
-**The observation still has a mutex.** Four direct lock sites in
-`units/physics_save.rs` serialize publication, retirement, reading a
-retained sample and committing a World edit. A reader can still delay
-a writer. `World::saved_physics` reads the borrowed state directly and
-applies pending daylight to a copy. No simulation edit reads its initial
-state back from the shared observation.
+**Readers hold immutable observations.** World also owns the live flag
+and the cursor of its last applied daylight input. The live worker calls
+`World::publish_clock` under the receiving World borrow after registration.
+The clock stays private until this point. Normal retirement cancels the
+receiving World's pending seed and clears visibility in the same edit.
+Shutdown of a detached worker can retire only that worker's observations.
+
+Each committed edit publishes a complete copy via `arc_swap::ArcSwap`.
+There are no observation mutex sites left in `units/physics_save.rs`.
+World reuses the previous buffer if all its readers have finished. If
+one is still reading when its buffer is due for reuse, the next
+publication uses a private copy. The edit never borrows the published
+record as its starting point.
 
 ## Game worker and network ordering
 
@@ -162,8 +169,8 @@ failed restore never commits any clock fields.
 
 Scenario cycle and cinematic speed edits now borrow the World selected
 by the retained scenario view. Both the scenario session and the
-view's clock observation must match. Cycle edits still check publication
-inside the clock guard. A zero admitted frequency still changes the
+view's clock observation must match. Cycle edits check the live flag on the
+borrowed World. A zero admitted frequency still changes the
 header multiplier without modifying saved timing.
 
 Game `physics.rs::apply_daylight` submits a per-session input through
@@ -177,8 +184,9 @@ observation lock.
 Only the last snap and the parity of subsequent toggles affect the
 running flag. Reads include that input without consuming it. An edit
 takes earlier commands before changing the saved fields. Commands
-arriving after the atomic swap or empty read apply to the resulting
-record. This order covers paused saves and commands during legacy I/O.
+arriving after the edit samples its cursor apply to the resulting
+record. A reader holds an immutable observation, samples the cursor,
+and retries if the publication changed between the two reads. This order covers paused saves and commands during legacy I/O.
 Replay applies the prior turn's commands directly to World after turn
 validation and before new input.
 
@@ -186,8 +194,8 @@ validation and before new input.
 
 * EECL samples the World clock between steps. It rejects pending repairs
   and loaded seeds. Restore validates timing and publication before
-  committing. Rejection can fold existing daylight input without changing
-  effective state, seeds, trace time or capture step.
+  committing. Rejection leaves the input cursor, saved state, seeds,
+  trace time and capture step untouched.
 * Live admission and replay install debt through the same saved-state
   operation. Live networking receives both timing averages before the
   speed timer runs. Completion consumes the one-shot start flag alongside
@@ -208,9 +216,11 @@ validation and before new input.
   rate input update above for frame ownership across all callers.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
-  after the last creation. The five calls to `TickDriver::timer` take
-  separate World borrows for civilization, resources, weather, area and
+  after the last creation. The five live calls to `TickDriver::timer`
+  take separate World borrows for civilization, resources, weather, area and
   shift. Each checks the admitting clock again before changing state.
+  Standalone activation incorporates the first three decisions in one
+  saved-state edit before the wind draw.
 
 ## Static site counts
 
@@ -219,8 +229,8 @@ At `5c329429ea`, production game source contains **nine** literal
 macro's eleven local calls gives **19** read sites. This excludes indirect
 users of `PhysicsStatus`, tests and view accessors. Game has zero direct
 `clock.update`, `clock.set_rate` or `clock.set_standalone_rate` calls.
-`units/tick_driver.rs` still has six `clock.saved()` observations across
-phases. Count them separately from the five timer edit callers above.
+At `eef2e6d97b` the driver in `units/tick_driver.rs` retains four
+`clock.saved()` observations across phases. Count them separately from the five timer edit callers above.
 All counts describe source sites, independent of runtime frequency.
 
 ### Historical baseline at `cf881234a9`
@@ -271,8 +281,7 @@ rg -n '\.timer\(|clock\.saved\(' crates/ee_sim/src/units/tick_driver.rs
 
 A staged game can have valid saved fields and no published clock. Ordinary
 `set_physics_rate` updates the standalone multiplier only if standalone mode is already installed.
-`set_standalone_rate` opts in. Keep this distinction even after removing the
-mutex. `combat/captured.rs:515`, `astar/world_view.rs:303`, `units/rec.rs:265`
+`set_standalone_rate` opts in. Preserve this distinction across publication changes. `combat/captured.rs:515`, `astar/world_view.rs:303`, `units/rec.rs:265`
 and `ai/next_scan.rs:73` use standalone availability to decide which roster
 or map is valid. `app/storm_state.rs:45` needs the speed after a draw.
 `scenario/round.rs:134` needs the speed after an immediate cinematic
@@ -299,10 +308,12 @@ would change checkpoint continuation.
 1. `TickDriver::admit` retains the data table before the first draw.
    In `World::start_physics_tick`, zero debt returns without drawing.
    Otherwise advance the f32 clock, derive integer game time, publish it,
-   and remember the pre-draw game-over flag. Release the borrow for
-   `random.generate()`. Resume on the same owner to write mTickRandom,
-   shift start times and subtract one from **current** debt. A terminal
-   tick consumes the draw and debt but skips active units and completion.
+   and remember the pre-draw game-over flag. Take the draw in this edit
+   if `World::draw_before_delivery` succeeds. Otherwise release the borrow,
+   deliver pending outputs and retry through `GameWorld::draw_after_delivery`.
+   Check the session again after the observer runs. Write mTickRandom, shift
+   start times and subtract one from **current** debt. A terminal tick
+   consumes the draw and debt but skips active units and completion.
 2. Active-unit updates precede the civilization timer. Its notice can
    change the resource check. Preserve the strict warning and expiry
    thresholds and the separate one-shot manufacturing check.
@@ -323,9 +334,9 @@ would change checkpoint continuation.
 
 ## Remaining verification
 
-Before changing observation synchronization, test a retained reader
-against a concurrent commit and a daylight command. A reader must never
-pair the pre-edit observation with an already consumed command. Preserve
+The tests in `units/physics_save.rs` check reading during an edit,
+commands on both sides of the input sample and reuse of two observation
+buffers over 64 uncontended edits. Preserve
 the pre-draw timestamp seen by RNG observers, retirement visibility and
 the staged clock rules. Keep publication and snapshot acquisition out of
 worker stop and start acknowledgements.
@@ -335,3 +346,78 @@ Run `standalone_clock`, `standalone_daylight`, `standalone_round`,
 Compare uninterrupted and restored checkpoint bytes and captures,
 including deferred restart, terminal tick debt, unit step numbers,
 RNG times, storm scheduling and scenario speed changes.
+
+## Moving the gameplay random stream into World
+
+The tick and wind draws now run during their respective World edits when
+nothing can observe the boundary. Both still advance the one generator in
+`SharedWorld.random`. Its `Arc<RandomStream>` and state mutex remain until
+the last caller outside World has migrated. Copying the seed into a second
+generator between edits would lose draws or resets made by reentrant code.
+
+A pending output can reseed the generator **before** the next draw. An
+observer receives the advanced seed **after** the draw and can draw again.
+`World::draw_before_delivery` checks pending outputs first. The stream then
+checks for tracing or a test observer while holding the same guard used to
+advance the generator. A refusal consumes nothing. The driver releases
+World before retrying. `GameWorld::draw_after_delivery` verifies the session
+in a new edit, advances the generator there, and delivers diagnostics after
+release. A replacement during output delivery cancels the draw. Tests include
+`pending_output_can_reseed_before_both_tick_and_wind_draws` in
+`ee_sim/tests/physics_replay.rs` and
+`a_borrowed_draw_defers_traced_steps_without_changing_the_series` in
+`ee_base/src/random/mod.rs`.
+
+Construction, RTS restore and the loading message install their raw seed
+through `World::install_gameplay_seed`. This happens as soon as the RTS
+seed word arrives, preserving partial loads. The transport holds only a
+weak session identity for the startup draw. `World::advance_start_draw`
+checks the recipient and advances once. `DrawNotice::deliver` runs after
+releasing World and the transport table, before protocol startup. Tests in
+`gamecpp/session_objs.rs` cover disconnect from the observer and stale
+transport rejection. Tests in `gamecpp/message.rs` cover raw zero and
+stale seed delivery.
+
+Direct hits and both live and standalone tracer impacts share
+`Recoil::try_apply`. Quiet impacts draw direction and magnitude in the same
+edit. If delivery is necessary, retain only the unit key, weak session
+identity and any direction already drawn. The first observer may change
+the seed for the magnitude. The second observer can replace the world or
+reuse the unit address. Tests in `units/cls_status.rs` cover both cases.
+
+Projectile ignition, reload timers, free-unit production, herd ties and
+obstacle waits now attempt the draw in the active edit. An interrupted draw
+returns a single-use `PendingDraw` containing a weak session identity.
+Worker searches, naval waits and conversion attempts also use this when a
+capture or facing change has to run first. Committing this draw dispatches
+no additional outputs. Existing notices keep their original delivery point.
+A reentrant observer requires a session check before resuming.
+
+Heading resets, idle animation and eruption draws use the same ordering.
+`GameplayShuffle` keeps only the candidate session's weak identity. Step
+aside, resource and exploration searches, and conversion upgrades commit
+consecutive quiet swaps in one World edit. A trace splits the sequence
+at the observed draw so a seed reset takes effect before the next swap.
+The rejected-mine fallback tracks only the first shuffled slot.
+
+The eight remaining callers of `GameWorld::gameplay_random` now commit
+draws through World and the stream accessor is gone. Aircraft routing and
+citizen production take the quiet path during the decision. Action sequences,
+group acknowledgements and construction orders check the original session
+when resuming after callbacks. Exploration stops interrupted sparse tile
+sampling. Air exploration first chooses a continent and then resolves its
+current tiles and session, even if the choice observer replaced the arena.
+Direct users of `SharedWorld.random` still need migration.
+
+Remaining ownership work
+
+1. Move gameplay draws into the phases that use their results. Where an
+   output can run first, drain it and revalidate the session before the
+   edit. Use the split draw and delivery path so tracing and test callbacks
+   can run after release.
+2. Once no caller can advance a retained handle, put the generator directly
+   in World. Publish the seed only where an external reader needs it.
+   Preserve raw seed zero on restore and `RandomStream::generate_int`'s
+   wrapping bounds and `lrintf` conversion. The low-level generator's
+   integer conversion differs near the signed upper limit. Keep independent
+   effect streams separate.

@@ -16,6 +16,8 @@ use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
 
 pub(super) struct Shot<'a> {
     pub owner: &'a dyn GameWorld,
+    #[cfg(not(test))]
+    pub action: Option<&'a crate::units::upd_entry::ActionEntry>,
     #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
     pub unit: u64,
@@ -62,7 +64,7 @@ enum Resume {
     #[cfg(not(test))]
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
-    Draw,
+    Draw(crate::world::game_hooks::PendingDraw),
     Cast(crate::tech::calamity_record::CastAdmission),
     Done(i32),
 }
@@ -104,7 +106,11 @@ impl PostFire {
         }
         let flight = Flight::read(w, unit);
         if flight.unit_type == super::shots::TYPE_FLAMING_ARROW && Shot::can_ignite(w, unit) {
-            return Resume::Draw;
+            let draw = match w.try_gameplay_draw() {
+                Ok(value) => value,
+                Err(wait) => return Resume::Draw(wait),
+            };
+            return Self::Roll(IgnitionRoll::from_draw(draw)).advance(step);
         }
         Resume::Done(flight.goal)
     }
@@ -118,10 +124,10 @@ impl Shot<'_> {
         crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u))
             .unwrap_or_default()
     }
-    pub(super) fn impact(&self, source: &Target<'_>) -> Impact {
+    pub(super) fn impact(source: &Target<'_>) -> Impact {
         let w = source.world;
         let u = source.view();
-        let links = w.unit_classes().by_handle(self.class).map(|c| &c.links);
+        let links = source.dispatch_class().map(|c| &c.links);
         Impact {
             tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
             position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
@@ -251,18 +257,8 @@ impl Shot<'_> {
     /// Each callback may replace the shot or its goal before we continue.
     pub(super) fn settle_projectile(&self) -> i32 {
         let mut phase = PostFire::Fired;
-        let installed = self.owner.gameplay_random();
         loop {
-            // A VM only has a weak link to its world. Pin its draw source
-            // for an admitted roll, never across a sight, UI or cast callback.
-            let mut pinned = None;
-            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| {
-                let next = phase.advance(&mut step);
-                if matches!(next, Resume::Draw) && installed.is_none() {
-                    pinned = Some(step.world.shared.random.clone());
-                }
-                next
-            });
+            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| phase.advance(&mut step));
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
@@ -281,9 +277,9 @@ impl Shot<'_> {
                         PostFire::Ignite
                     }
                 }
-                Resume::Draw => {
-                    let random = installed.or(pinned.as_deref()).expect("admitted ignition stream");
-                    PostFire::Roll(IgnitionRoll::from_draw(random.generate()))
+                Resume::Draw(wait) => {
+                    let Some(draw) = wait.finish(self.owner) else { return -1 };
+                    PostFire::Roll(IgnitionRoll::from_draw(draw))
                 }
                 Resume::Cast(admission) => {
                     let _ = admission.finish(self.owner);
@@ -293,8 +289,8 @@ impl Shot<'_> {
             };
         }
     }
-    fn remains_site(&self) -> Option<crate::units::uc_create::RemainsSite> {
-        self.source().inspect_target_for(self.owner, |source| source.projectile_remains())
+    fn remains(&self) -> crate::units::uc_create::RemainsSource {
+        crate::units::uc_create::RemainsSource::Projectile(self.source())
     }
     pub(super) fn target(source: &Target<'_>) -> AttackTarget {
         let w = source.world;
@@ -404,33 +400,21 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        if let Some(site) = self.remains_site() {
-            crate::units::uc_create::spawn_remains(&mut uc_body::game::Game::for_owner(self.owner), self.unit, site);
-        }
+        self.remains().spawn(self.owner);
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
     }
-    pub(super) fn goal_location(&self, goal: u64) -> ([f32; 3], bool) {
-        let mut at = [0.; 3];
-        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, goal, 0, &mut at, true);
-        (
-            at,
-            super::goal_objects::read_goal(self.owner, goal, |record| {
-                crate::units::goal_obj::goal_b1c_in(record.world, goal)
-            }),
-        )
+    pub(super) fn switch_to_ground(&self, previous: u64) {
+        let mut point = [0.; 3];
+        crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, previous, 0, &mut point, true);
+        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit);
     }
-    pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        crate::units::goals::CombatOrder::Ground { point, flag }.assign(self.owner, self.unit);
+    pub(super) fn attack_ground(&self, point: [f32; 3]) {
+        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit);
     }
     pub(super) fn base_action(&self) {
-        crate::units::upd_entry::UpdateTarget::action_changed(
-            self.owner,
-            self.unit,
-            self.class,
-            crate::units::actions::ActionSequence::Base,
-        );
+        self.action.expect("shot action").run(self.owner, self.class, crate::units::actions::ActionSequence::Base);
     }
     pub(super) fn step_physics(&self) {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
@@ -625,14 +609,19 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 9.);
+        let remains = shot.remains();
+        assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
+        let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
+        assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
             w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = 17.;
         });
-        assert!(shot.remains_site().is_none());
+        assert!(owner.inspect(|w| remains.placement(w)).is_none());
+        let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
+        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
-        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 17.);
+        assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }
 
     #[test]
@@ -679,7 +668,7 @@ mod tests {
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 16);
         live.set_physics_rate(10, 1.);
-        live.shared.clock.publish();
+        live.publish_clock();
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 116);
         live.retire_clock();
@@ -802,14 +791,16 @@ mod tests {
         assert_eq!(shot_b.flight().flight_time, 35);
         assert_eq!(shot_a.flight().location[2], 9.0);
         assert_eq!(shot_b.flight().location[2], 29.0);
-        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
-        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
+        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::impact(&source)).splash, 100);
+        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| Shot::impact(&source)).splash, 120);
         assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
         assert_eq!(owner_b.update(|w| Shot::after_fire(&mut UnitStep::retained(w, b.shot_id))), 32.5);
-        assert_eq!(shot_a.remains_site().unwrap().tile, [4, 5]);
-        assert_eq!(shot_b.remains_site().unwrap().tile, [24, 5]);
+        let (p, _) = owner_a.inspect(|w| shot_a.remains().placement(w)).unwrap();
+        assert_eq!([p.x, p.y], [4, 5]);
+        let (p, _) = owner_b.inspect(|w| shot_b.remains().placement(w)).unwrap();
+        assert_eq!([p.x, p.y], [24, 5]);
         assert_eq!(shot_a.settle_projectile(), super::super::shots::GOAL_ATTACK_UNIT);
 
         assert_eq!(

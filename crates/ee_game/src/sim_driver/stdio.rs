@@ -193,7 +193,7 @@ mod tests {
         let game = world.shared.clone();
         let other = ee_sim::world::game_hooks::SharedWorld::default();
         game.trace_draws(path.clone(), 600);
-        game.clock.publish();
+        world.publish_clock();
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 600, ..Default::default() });
         game.random.generate();
         assert!(!path.exists());

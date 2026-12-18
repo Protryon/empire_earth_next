@@ -25,12 +25,12 @@ enum Stage {
 pub(super) enum Delivery {
     Media(ImageMedia),
     Final(FinalRelease),
-    Model(std::sync::Arc<crate::world::game_hooks::SharedWorld>, GraphicObjectHandle),
+    Model(std::sync::Arc<crate::tech::area_records::AreaRecords>, GraphicObjectHandle),
 }
 
 pub(super) struct Retirement<'a> {
     stage: Stage,
-    assets: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
+    assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
     next: Option<Removal<'a>>,
 }
 
@@ -57,7 +57,7 @@ impl RecordUpdate for &mut Retirement<'_> {
 
     fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
         // Both model unloads belong to the original image's session.
-        let assets = self.assets.get_or_insert_with(|| world.shared.clone()).clone();
+        let assets = self.assets.get_or_insert_with(|| world.shared.areas.clone()).clone();
         loop {
             match std::mem::replace(&mut self.stage, Stage::Retire(RetireImage::AfterUnload)) {
                 Stage::Start(footprint) => {

@@ -2,13 +2,15 @@
 //! the answer and the C++'s order of questions.
 
 use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
+use crate::astar::modifier_obj::{TileModifier, TilePlan};
 use crate::astar::modifiers::{self, *};
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
-use std::ffi::c_void;
 
 const W: Unit = 0x10 as Unit;
-const MODIFIER: *mut c_void = 0x20 as *mut c_void;
+fn wall_plan() -> TileModifier {
+    TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new())
+}
 
 /// A map of `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'X' a unit
 /// the walker cannot pass, 'B' a step blocker on land, 'b' a step blocker on shallow water, 'W' a wall, 'T' a tree.
@@ -177,13 +179,13 @@ impl PathView for World {
         self.q.push(format!("probe {continent_id} {x} {y}"));
         self.on(x, y) && self.at(x, y) == b'#'
     }
-    fn can_enter(&mut self, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-        assert_eq!(modifier, MODIFIER);
+    fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
+        assert_eq!(modifier, wall_plan());
         self.q.push(format!("enter {x} {y} {at_goal}"));
         self.enterable
     }
-    fn modifier_cost(&mut self, modifier: *mut c_void, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-        assert_eq!(modifier, MODIFIER);
+    fn modifier_cost(&mut self, modifier: TileModifier, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+        assert_eq!(modifier, wall_plan());
         self.q.push(format!("mcost {fx} {fy} {x} {y} {px} {py}"));
         self.mod_cost
     }
@@ -379,7 +381,7 @@ fn path_goal(bounded: bool, modifier: bool) -> EeAStarPathGoal {
         goal_x: 4,
         goal_y: 4,
         walker: W,
-        modifier: if modifier { MODIFIER } else { std::ptr::null_mut() },
+        modifier: modifier.then(wall_plan),
         continent_id: 3,
         check_corners: true,
         accept_nearest: true,

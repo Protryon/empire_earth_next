@@ -1,29 +1,23 @@
-//! The target searches' world (`search.rs`) over the world views: the unit regions, the unit store's tiles, the
-//! candidates' own values and the plain tests; the other tests and the searching unit's calls through
-//! [`SearchCallbacks`] (the unit utilities' search bodies, units/uu_search.rs, over the C++'s statements). Every handle
-//! a C++ pointer; nothing is kept after a search returns. Tiles come directly from each candidate's RTS record.
+//! Adapt the search walk to its region table and the live unit search.
+//! Candidate reads stay on the caller's side of each gameplay callback.
 
-#[cfg(not(test))]
 use crate::combat::search::*;
-use crate::combat::walks::{EeCombatHandle, TargetCheck};
-#[cfg(not(test))]
-use crate::units::rec;
+use crate::combat::walks::EeCombatHandle;
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
-    #[cfg(not(test))]
-    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
+    fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget;
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
-    fn candidate(&mut self, unit: EeCombatHandle) -> bool;
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
+    fn region_position(&mut self, unit: EeCombatHandle, area: &EeCombatSearchIn) -> Option<(f32, f32)>;
+    fn region_target(&mut self, unit: EeCombatHandle, area: Option<&EeCombatSearchIn>) -> Option<EeCombatSearchTarget>;
     fn visible_target(&mut self, unit: EeCombatHandle, list: bool) -> bool;
     fn priest(&mut self, unit: EeCombatHandle) -> bool;
     fn can_priest_convert(&mut self, unit: EeCombatHandle) -> bool;
     fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
     fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: EeCombatHandle) -> f32;
     fn line_blocked(&mut self, unit: EeCombatHandle) -> bool;
@@ -58,36 +52,19 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
         self.table().region(x as u32, y as u32).map_or(0, |r| r[index as usize])
     }
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
-        rec::with_unit_in(self.calls.world_owner(), unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
+        self.calls.unit_tile(unit)
     }
-    fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
-        rec::with_unit_in(self.calls.world_owner(), rec::UnitKey::ComplexOf(unit), |u| {
-            let p = &u.physical_model.location;
-            (p.x(), p.y())
-        })
-        .expect("a candidate with a complex unit")
+    fn region_position(&mut self, unit: EeCombatHandle, area: &EeCombatSearchIn) -> Option<(f32, f32)> {
+        self.calls.region_position(unit, area)
+    }
+    fn region_target(&mut self, unit: EeCombatHandle, area: Option<&EeCombatSearchIn>) -> Option<EeCombatSearchTarget> {
+        self.calls.region_target(unit, area)
     }
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
         self.calls.list_links(unit)
     }
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         self.calls.dummy_head(unit)
-    }
-    fn candidate(&mut self, t: u64) -> bool {
-        self.calls.candidate(t)
-    }
-    fn nature(&mut self, t: u64) -> bool {
-        rec::with_world_unit_in(self.calls.world_owner(), t, |w, id, _| {
-            crate::world::UnitView::from_world_id(w, id).and_then(|u| u.player_in(w)).expect("an owner").id() == 0
-        })
-        .expect("a candidate")
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.calls.attacked_by(t)
-    }
-    fn wall(&mut self, t: u64) -> bool {
-        rec::with_unit_class_in(self.calls.world_owner(), t, |_, c| c.fields.mIsWall && !c.fields.mIsTower)
-            .expect("a candidate's class")
     }
     fn visible_target(&mut self, t: u64, list: bool) -> bool {
         self.calls.visible_target(t, list)
@@ -107,23 +84,8 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn attacks_unit(&mut self, t: u64) -> bool {
         self.calls.attacks_unit(t)
     }
-    fn list_target(&mut self, t: u64) -> TargetCheck {
-        self.calls.list_target(t)
-    }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
-        // its class's size and type, its stats' attack and maximum velocity
-        rec::with_unit_and_class_in(self.calls.world_owner(), unit, |w, u, class| {
-            let class = &class.expect("a candidate's class").fields;
-            let stats =
-                &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).expect("a candidate's stats").fields;
-            EeCombatSearchTarget {
-                multiple: i32::from(class.mTileSize > 1),
-                unit_type: class.mUnitType as i32,
-                attack: stats.mAttack,
-                max_velocity: stats.mMaxVelocity,
-            }
-        })
-        .expect("a candidate")
+        self.calls.target(unit)
     }
     fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32 {
         self.calls.hit_distance_squared(unit, x, y)

@@ -497,13 +497,13 @@ struct ConversionAttempt {
 }
 
 impl ConversionStep {
-    fn resolve(self, draw: impl FnOnce() -> f32) -> ConversionAttempt {
+    fn resolve(self, draw: impl FnOnce() -> Option<f32>) -> Option<ConversionAttempt> {
         let o = self.trace.conversion(&self.input);
-        if o.due == 0 {
+        Some(if o.due == 0 {
             ConversionAttempt { success: false, timer: o.timer }
         } else {
-            ConversionAttempt { success: draw() <= o.threshold, timer: o.miss_timer }
-        }
+            ConversionAttempt { success: draw()? <= o.threshold, timer: o.miss_timer }
+        })
     }
 
     fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<Self> {
@@ -891,7 +891,7 @@ pub mod game {
         epoch: Option<i32>,
         id: u32,
         data: Arc<ee_data::tables::SimulationData>,
-        assets: Arc<crate::world::game_hooks::SharedWorld>,
+        assets: Arc<crate::tech::area_records::AreaRecords>,
     }
 
     impl RemovalSource {
@@ -902,7 +902,7 @@ pub mod game {
                 .and_then(|u| u.player_in(world))
                 .and_then(|p| p.player().objects.mTechnologies)
                 .map(|id| world.tech().tree_fields(id).mCurrentEpoch);
-            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.clone() }
+            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.areas.clone() }
         }
 
         /// A missing tree uses epoch zero for audio, but does not play that epoch's effects.
@@ -1009,7 +1009,6 @@ pub mod game {
             use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
             // The final warning callback may change the timer or the priest.
-            let installed = self.records.owner.gameplay_random();
             let mut events = None;
             loop {
                 let result = self.records.records(|world| {
@@ -1022,16 +1021,14 @@ pub mod game {
                     }
                     Break(
                         ConversionStep::prepare(queries.resolve(world), target)
-                            .map(|step| (step, installed.is_none().then(|| world.shared.random.clone()))),
+                            .map(|step| (step, world.defer_gameplay_draw())),
                     )
                 });
                 match result {
                     Continue(boundary) => boundary.deliver(self.records.owner),
                     Break(step) => {
-                        return step.map(|(step, pinned)| {
-                            let random = installed.or(pinned.as_deref()).expect("conversion stream");
-                            step.resolve(|| random.generate())
-                        })
+                        let (step, wait) = step?;
+                        return step.resolve(|| wait.finish(self.records.owner));
                     }
                 }
             }

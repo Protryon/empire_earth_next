@@ -1278,6 +1278,32 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
 }
 
 #[test]
+fn tree_removal_needs_an_active_match_and_its_forest_grid() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 2;
+    world.install_map(map);
+    let kind = crate::ids::ClassId::new(0);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsTree = true;
+    world.unit_classes_mut().insert(kind, class);
+    let mut tree = Box::new(crate::world::Unit::new(false));
+    tree.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    tree.unit.mUnitClass = Some(kind);
+    let (_, handle) = world.units_mut().insert(tree, false);
+    world.set_standalone_rate(2, 1.);
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), None);
+    let mut grid = crate::astar::cm::EeAStarCmRecord::new();
+    grid.width = 2;
+    grid.height = 2;
+    crate::astar::pm::install_standalone(&mut world, grid);
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), Some(RemovalCall::Forest));
+    world.class_mut(kind).unwrap().fields.mIsTree = false;
+    assert_eq!(Removal::Forest.advance(&mut world, player, handle), None);
+}
+
+#[test]
 fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass};
@@ -1310,6 +1336,50 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     let pl = world.player_by_handle(player).unwrap();
     assert_eq!(pl.saved.mPopulationCount, 6);
     assert_eq!((pl.fields.mNumHeroes, pl.fields.mNumTeleporters), (0, 0));
+}
+
+#[test]
+fn newborn_placement_requires_an_active_map_and_an_installed_roster() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(id);
+    let placement = |w: &mut crate::World| note_placement(UnitStep::for_tick(w, unit), player);
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    world.set_standalone_rate(2, 1.);
+    assert_eq!(placement(&mut world), None);
+    world.player_by_handle_mut(player).unwrap().lists = Some(Box::default());
+    world.native_restore = true;
+    assert_eq!(placement(&mut world), None);
+    world.native_restore = false;
+    assert_eq!(placement(&mut world), Some((unit, false)));
+}
+
+#[test]
+fn foundation_defers_town_admission_until_completion_on_the_current_roster() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    world.set_standalone_rate(16, 1.);
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    world.player_by_handle_mut(player).unwrap().lists = Some(Box::default());
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mIsFoundation = true;
+    assert_eq!(note_placement(UnitStep::for_tick(&mut world, unit), player), Some((unit, true)));
+
+    world.units_mut().get_mut(id).unwrap().complex.mIsFoundation = false;
+    assert_eq!(placement_work(&world, player), PlacementWork::Roster);
+    world.native_restore = true;
+    assert_eq!(placement_work(&world, player), PlacementWork::Skip);
+    world.native_restore = false;
+    world.player_by_handle_mut(player).unwrap().lists = None;
+    assert_eq!(placement_work(&world, player), PlacementWork::Skip);
 }
 
 #[test]

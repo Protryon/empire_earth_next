@@ -539,24 +539,49 @@ pub fn find_placement_of_in(
     p: &crate::units::uc_produce::FindPlacement,
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    let (search, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        (
-            uu::PlacementSearch::read(reader, *p),
-            session.unit_id(reader.0, p.unit),
-            session.unit_id(reader.0, p.target),
-            session,
-        )
-    });
-    let n = Note::for_session(10, Some(session));
-    let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
-    n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
-    let mut t = GeTransformation { m: *m };
-    let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
-    *m = t.m;
-    n.b(found).m(&t.m);
+    let (found, _, transform) =
+        PlacementSource::At(*p, GeTransformation { m: *m }).place(owner).expect("explicit placement");
+    *m = transform.m;
     found
+}
+
+pub(super) enum PlacementSource {
+    At(super::uc_produce::FindPlacement, GeTransformation),
+    Remains(super::uc_create::RemainsSource),
+}
+
+impl PlacementSource {
+    pub(super) fn place(
+        self,
+        owner: &dyn GameWorld,
+    ) -> Option<(bool, super::uc_produce::FindPlacement, GeTransformation)> {
+        let (p, mut t, search, unit_id, target_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+            let (p, t) = match self {
+                Self::At(p, t) => (p, t),
+                Self::Remains(source) => source.placement(reader.0)?,
+            };
+            let session = Session::from_world(reader.0);
+            Some((
+                p,
+                t,
+                uu::PlacementSearch::read(reader, p),
+                session.unit_id(reader.0, p.unit),
+                session.unit_id(reader.0, p.target),
+                session,
+            ))
+        })?;
+        let n = Note::for_session(10, Some(session));
+        let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+        n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+        n.i(i64::from(p.flags[0]))
+            .i(i64::from(p.flags[1]))
+            .i(i64::from(p.flags[2]))
+            .i(i64::from(p.flags[3]))
+            .i(target_id);
+        let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
+        n.b(found).m(&t.m);
+        Some((found, p, t))
+    }
 }
 
 /// Squared distance from the tile centre to the nearest footprint tile.
@@ -742,28 +767,23 @@ pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) ->
 
 // ---- round 2 (uu_world.rs) ----
 
-pub fn seabed_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let map = reader.map_handle();
-        let id = session.unit_id(reader.0, unit);
-        (uu_world::seabed_depth(reader, unit, map, at), id, session)
-    });
-    let n = Note::for_session(51, Some(session));
-    n.i(id).p(at).p([at[0], at[1], z]);
-    z
-}
-
-pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let map = reader.map_handle();
-        let id = session.unit_id(reader.0, unit);
-        (uu_world::adjust_dive_depth(reader, unit, map, at), id, session)
-    });
-    let n = Note::for_session(52, Some(session));
-    n.i(id).p(at).p([at[0], at[1], z]);
-    z
+impl uu_world::Dive {
+    pub(super) fn sample(self, owner: &dyn GameWorld, at: [f32; 3]) -> (u64, f32) {
+        let (unit, z, tag, id, session) = super::uu_cases::read_records_in(owner, |reader| {
+            let unit = self.unit(reader.0);
+            let session = Session::from_world(reader.0);
+            let map = reader.map_handle();
+            let id = session.unit_id(reader.0, unit);
+            let (z, tag) = match self {
+                Self::Placement(_) => (uu_world::seabed_depth(reader, unit, map, at), 51),
+                Self::Motion(_) => (uu_world::adjust_dive_depth(reader, unit, map, at), 52),
+            };
+            (unit, z, tag, id, session)
+        });
+        let n = Note::for_session(tag, Some(session));
+        n.i(id).p(at).p([at[0], at[1], z]);
+        (unit, z)
+    }
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
@@ -836,20 +856,22 @@ pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3
 
 /// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
 pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
-    // Resolve the worker in the same borrow that starts the capture.
-    let (session, position, ids) = super::uu_cases::read_records_in(owner, |view| {
-        (
-            Session::from_world(view.0),
-            at.is_none().then(|| super::unit_geom::position_of_in(view.0, unit)),
-            [unit, target].map(|u| super::uu_note::unit_id_in(view.0, u)),
-        )
+    // The target's top is installed geometry. Resolve the worker, target and
+    // their classes together, then emit CBRT before completing the UUTL note.
+    let (session, ids, recording, measurement) = super::uu_cases::read_records_in(owner, |view| {
+        let session = Session::from_world(view.0);
+        let ids = [unit, target].map(|u| session.unit_id(view.0, u));
+        let distance = uu_world::gather_distance_squared(view, unit, target, at);
+        let recording = session.active().then(|| view.0.shared.recording.clone());
+        let measurement = crate::combat::cg_query::cgq_in_gather_reach(view.0, distance, unit, target);
+        (session, ids, recording, measurement)
     });
     let n = Note::for_session(if at.is_none() { 60 } else { 61 }, Some(session));
     if let Some(p) = at {
         n.p(p);
     }
     n.i(ids[0]).i(ids[1]);
-    let r = uu_world::within_reach_from(&mut Scoped(owner), unit, target, at, position);
+    let r = measurement.finish(recording.as_deref());
     n.b(r);
     r
 }
@@ -929,7 +951,7 @@ pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64]) {
     });
     let n = Note::for_session(73, Some(session));
     n.i(len.into()).ids(ids.into_iter());
-    uu_world::build_wall(&mut Scoped(owner), group, pieces);
+    uu_world::build_wall(&mut Scoped(owner), group, len, pieces);
 }
 
 pub enum WallSource {
@@ -1077,10 +1099,10 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f32; 3] {
-    let (camera, assets) = super::uu_cases::read_records_in(owner, |view| {
-        (super::audio::sound_camera(view.0, Some(at)), view.0.shared.clone())
+    let (camera, targets, recording) = super::uu_cases::read_records_in(owner, |view| {
+        (super::audio::sound_camera(view.0, Some(at)), view.0.shared.camera.clone(), view.0.shared.recording.clone())
     });
-    super::audio::project_audio(&assets, camera, volume, at)
+    super::audio::project_audio(&targets, &recording, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

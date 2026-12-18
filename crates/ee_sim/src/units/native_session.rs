@@ -1,0 +1,152 @@
+//! Transfer a verified native candidate into its own standalone server.
+//! The session is the sole driver. No caller can replace its World or run
+//! a tick independently of its scenario, clock and weather state.
+use super::{NativeSetup, Phase};
+use crate::{
+    scenario::round::{OfflineInputs, OfflineRound},
+    units::tick_driver::offline::{Batch, RestoredBatch, Scripts, Server, Step, Turn},
+    world::game_hooks::WorldStore,
+};
+use std::sync::Arc;
+
+pub struct NativeSession {
+    pub(super) store: Arc<WorldStore>,
+    pub(super) round: OfflineRound,
+    pub(super) server: Server,
+    counters: [u32; 8],
+}
+
+/// State observed at a batch boundary, with the same fields as EE-SIM.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeSample {
+    pub tick: u32,
+    pub completed: u32,
+    pub ms: i32,
+    pub rng: u32,
+    pub oos: u32,
+    pub units: (u32, u32),
+    pub ai: u32,
+}
+
+impl NativeSession {
+    pub fn sample(&self) -> NativeSample {
+        use crate::units::sync_checksum::{placed_units, ChecksumParts, TRACE_FLAGS};
+        self.store.inspect(|world| {
+            let clock = world.saved_physics();
+            let parts = ChecksumParts::read(world, TRACE_FLAGS, self.server.cursor.processed as u32);
+            NativeSample {
+                tick: clock.mCurrentTick,
+                completed: clock.mNumTicksDone,
+                ms: clock.mGameTime,
+                rng: world.shared.random.seed(),
+                oos: parts.finish_in(world, 0),
+                units: placed_units(world),
+                ai: crate::ai::installed_checksum(world),
+            }
+        })
+    }
+
+    /// Admit one ordered batch or drain one outstanding tick. The session
+    /// owns its local seat, scenario state, clock, weather and AI roster.
+    pub fn step<'a>(
+        &mut self,
+        batch: Option<Batch<'_, '_>>,
+        scripts: Scripts<'a>,
+        scenario: OfflineInputs<'a>,
+        message_fields: &'a [crate::netmsg::bodies::replay::Supplement<'a>],
+        dialog: Option<crate::scenario::round::DialogCompletion>,
+    ) -> Step {
+        let speed = self.round.speed;
+        let turn = Turn {
+            local: self.round.victory.local,
+            scenario_game: self.round.victory.scenario,
+            dialog,
+            message_fields,
+            scripts: Some(scripts),
+            scenario,
+            round: Some(&mut self.round),
+        };
+        self.server.step_at_speed(&self.store, batch, turn, Some(speed))
+    }
+
+    /// Admit an ordered recording against the seat and scenario that were
+    /// actually restored. A zero-tick batch still delivers its commands.
+    /// Return one step per physics tick, or one command-only step when paused.
+    /// Stop at the first failed or terminal step, keeping its output and
+    /// all preceding output in order. Discard a failed session before retrying.
+    pub fn replay_batch(
+        &mut self,
+        recorded: &mut RestoredBatch<'_>,
+        scripts: Scripts<'_>,
+        scenario: OfflineInputs<'_>,
+    ) -> Result<(u8, Vec<Step>), &'static str> {
+        let (batch, turn) = recorded.resume(Turn::default());
+        if turn.local != self.round.victory.local || turn.scenario_game != self.round.victory.scenario {
+            return Err("recorded batch belongs to a different seat or scenario");
+        }
+        let ticks = batch.header.ticks;
+        let mut steps = Vec::with_capacity(usize::from(ticks.max(1)));
+        let mut first = Some(batch);
+        for _ in 0..ticks.max(1) {
+            // Commands and dialog receipts belong only to admission. The
+            // same script reply cursor advances across the entire batch.
+            let (fields, dialog) = if first.is_some() { (turn.message_fields, turn.dialog) } else { (&[][..], None) };
+            let inputs =
+                Scripts { catalog: scripts.catalog, civilizations: scripts.civilizations, replies: scripts.replies };
+            let step = self.step(first.take(), inputs, scenario, fields, dialog);
+            let stop = !matches!(step.tick, Ok(Some(_)));
+            steps.push(step);
+            if stop {
+                break;
+            }
+        }
+        Ok((ticks, steps))
+    }
+
+    pub fn processed_inputs(&self) -> u32 {
+        self.server.cursor.processed as u32
+    }
+
+    /// The saved transport counters are independent of the server's input
+    /// message count, which starts at zero on a native load.
+    pub fn transport_counters(&self) -> [u32; 8] {
+        self.counters
+    }
+}
+
+impl Drop for NativeSession {
+    fn drop(&mut self) {
+        // Lua finalizers may inspect the session. Release the roster edit
+        // before closing any VM, including after a failed saved startup.
+        for vm in self.store.update(crate::ai::next_game::detach_native_strategies) {
+            vm.close();
+        }
+    }
+}
+
+impl NativeSetup {
+    /// Consume a candidate returned by NativeChunks::prepare. Pending
+    /// effects replay once, before accepting the first command batch.
+    /// Default inputs use the installed terrain, rules and population.
+    pub fn into_session(mut self, inputs: OfflineInputs<'_>) -> Result<NativeSession, &'static str> {
+        if self.phase != Phase::Verified {
+            return Err("native session requires verified repairs");
+        }
+        // The archive checksum covers the restored objects, not the
+        // targeting weights that will decide their very next orders.
+        if self.world.data().targeting.is_none() {
+            return Err("missing native targeting weights");
+        }
+        let round = self.round.take().ok_or("missing native scenario")?;
+        let weather = self.weather.take().ok_or("missing native weather")?;
+        let mut session = NativeSession {
+            store: Arc::new(WorldStore::new(std::mem::take(&mut self.world))),
+            round,
+            server: Server { weather: Some(weather), ..Server::default() },
+            counters: self.counters,
+        };
+        session.round.start_saved(session.store.as_ref(), inputs).map_err(|_| "native scenario startup failed")?;
+        session.server.time_of_day = session.round.time_of_day;
+        Ok(session)
+    }
+}

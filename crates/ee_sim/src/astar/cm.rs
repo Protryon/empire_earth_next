@@ -1,11 +1,6 @@
-//! The continent manager's state (`EEAIContinentManager`, `ee/EEAIContinentManager.h`): its counters, the sector
-//! grid's sizes and the four tile grids are `EeAStarCmRecord`, the C++ class's member (its scalars keep a fixed
-//! address: `gMapWidth`, `gContinentManagerClearing` and the others alias them); the tables are Rust behind the
-//! record's `tables`: the serial table of every area (`mAreas`), the objects by id of the eight kinds (continents,
-//! path sectors, sub sectors, forests, path areas, hills, choke points, rectangle areas: the C++ objects' addresses,
-//! 0 for none), the pending sector tiles (`mSectorTiles`), the shore lists and the free ids.
-//!
-//! The objects stay C++ (their classes are the types the AI uses); the tables hold their addresses as handles.
+//! Each world owns the continent manager's counters, sector dimensions,
+//! tile grids and tables. The area tables hold handles into the world's
+//! area store. Zero denotes a missing area.
 //!
 //! RUST_PLAN 2.1: every container keeps the C++'s order: the serial table is `std::map<unsigned long, EEAIArea*>`'s
 //! (sorted by serial; an insert of a present serial keeps the old entry), the pending tiles `std::map<unsigned
@@ -99,8 +94,7 @@ pub struct EeAStarCmTables {
     pub free: [Vec<u16>; 2],
 }
 
-/// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). The C layout: the game's storage
-/// (`gContinentManager`) exports its scalars by their offsets (`gMapWidth`, `gContinentManagerClearing`, ...).
+/// Region data for one live or staged map.
 #[repr(C)]
 #[derive(Clone, Debug, Default)]
 pub struct EeAStarCmRecord {

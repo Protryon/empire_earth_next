@@ -155,7 +155,7 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 pub(crate) fn connected_for_unit_in(world: &crate::World, unit: u64, first: u64, second: u64) -> bool {
     use super::cm_capture::{Kind, Query};
     let (id, flags) = connection_flags(world, unit);
-    let q = Query::in_world(world, Kind::ConnectedForUnit);
+    let mut q = Query::in_world(world, Kind::ConnectedForUnit);
     q.i(id);
     q.area_in(world, first);
     q.area_in(world, second);
@@ -293,7 +293,7 @@ mod game {
     /// End the outer CNTQ only after any footprint and planet edits finish.
     pub(crate) fn can_get_to_in(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
         let input = ReachInput::read(world, unit).expect("a live unit");
-        let query = Query::in_world(world, Kind::CanGetTo);
+        let mut query = Query::in_world(world, Kind::CanGetTo);
         query.i(i64::from(input.id));
         query.tile(i64::from(to.0), i64::from(to.1));
         let result = match input.decide(world, to) {
@@ -327,7 +327,7 @@ mod game {
     }
 
     pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
-        let Some((q, now, queued)) = UnitStep::for_owner(owner, unit, |step| {
+        let Some((mut q, update)) = UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
             let now = request.timing(world, unit)?;
             let u = UnitView::from_world_handle(world, unit);
@@ -339,7 +339,7 @@ mod game {
                     && u.class_in(world)
                         .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
             });
-            let q = Query::in_world(world, Kind::UpdateWallUnit);
+            let mut q = Query::in_world(world, Kind::UpdateWallUnit);
             q.i(id);
             q.i(now as i64);
             if !ready || !blocks {
@@ -348,21 +348,19 @@ mod game {
                         q.state_in(world, r);
                     }
                 }
-                return Some((q, now, false));
+                return Some((q, None));
             }
             let mut tiles = Vec::new();
             let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
             drop(note);
             crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            Some((q, now, true))
+            let update = crate::astar::pm::queue_wall_update(world, now, q.on());
+            Some((q, update))
         }) else {
             return;
         };
-        if !queued {
-            return;
-        }
-        let update = crate::astar::pm::PathCall::SetRegionUpdates { on: true, now };
+        let Some(update) = update else { return };
         if q.on() {
             crate::astar::pm::call_then(
                 owner,

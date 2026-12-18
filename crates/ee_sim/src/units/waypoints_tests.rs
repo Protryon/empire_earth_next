@@ -594,3 +594,42 @@ fn standalone_path_delivery_filters_the_installed_maps_edge() {
     let list = world.units().get(id).unwrap().waypoints.as_ref().unwrap();
     assert_eq!(list.locations(), [[4., 4., 0.]]);
 }
+
+#[test]
+fn advancing_an_auto_goal_observes_the_route_after_the_last_recorded_probe() {
+    use crate::units::{
+        cls_condition::WaypointCheck,
+        goals::EeUnitsGoalQueue,
+        location::{EeUnitsLocationGoal, GOAL_LOCATION},
+    };
+    use WaypointResult::{Answer, Wait};
+
+    let mut world = crate::World::new();
+    crate::astar::pm::install(&mut world);
+    let current = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let next = world.goals_mut().alloc(GOAL_LOCATION, false, 1);
+    let location = EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() };
+    world.goals_mut().set_kind_state(current.to_raw(), crate::world::GoalKind::Location(location));
+    let mut member = Box::new(crate::world::Unit::new(true));
+    member.rts.mUnitID = 13;
+    member.waypoints = Some(Box::default());
+    member.complex.mGoalState = Some(current);
+    member.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![current.to_raw()], ..Default::default() }));
+    let (key, unit) = world.units_mut().insert(member, false);
+    let check = |world: &mut crate::World| UnitStep::for_tick(world, unit).check_waypoints(WaypointCheck::Advance);
+    assert_eq!(check(&mut world), Answer(false));
+    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(next.to_raw());
+    assert_eq!(check(&mut world), Answer(true));
+
+    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+    assert_eq!(check(&mut world), Wait(PathCall::IsPathDone { unit }, AfterPath::CheckAuto));
+    assert_eq!(AfterPath::CheckAuto.resume(UnitStep::for_tick(&mut world, unit), false), Answer(false));
+    assert_eq!(
+        AfterPath::CheckAuto.resume(UnitStep::for_tick(&mut world, unit), true),
+        Wait(PathCall::HasAutoPath { unit }, AfterPath::CheckRoute)
+    );
+    assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), true), Answer(false));
+    assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));
+    world.units_mut().get_mut(key).unwrap().waypoints = None;
+    assert_eq!(AfterPath::CheckRoute.resume(UnitStep::for_tick(&mut world, unit), false), Answer(false));
+}

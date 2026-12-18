@@ -40,6 +40,17 @@ fn get_center_of_one_unit_and_of_many() {
 }
 
 #[test]
+fn borrowed_center_keeps_stale_slots_and_uses_the_first_blocked_tile_as_fallback() {
+    let resolve = |id| (id == 7).then_some(([20, 16], 1));
+    // A missing singleton cannot silently fall back to the main building.
+    assert_eq!(center_tile(&[4], 7, resolve, |_| true, None), None);
+    assert_eq!(center_tile(&[], 7, resolve, |_| false, None), Some([19, 16]));
+    assert_eq!(center_tile(&[], 7, resolve, |t| t == [21, 16], None), Some([21, 16]));
+    // Multi-unit bounds keep an unresolved member at the default origin.
+    assert_eq!(center_tile(&[4, 7], 7, resolve, |_| true, None), Some([10, 8]));
+}
+
+#[test]
 fn area_effects_and_radius() {
     let mut h = Fake::default();
     h.effects.insert((3, 6, 6));

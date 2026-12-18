@@ -289,7 +289,7 @@ pub(crate) mod game {
                     w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
                 });
                 let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
-                    .then(|| crate::units::goals::CombatOrder::Impact(found).begin(w, unit));
+                    .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
                 (out, order, recording)
             });
             if let Some(order) = order {
@@ -361,7 +361,7 @@ pub(crate) mod game {
         // releasing the unit. Animations may replace it before path release.
         let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
         let frames = frames.map_or((0, 0), |(set, model)| {
-            let sound = model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+            let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
             (set, sound)
         });
         goals::step(action, &mut record, &mut ActionContext { owner, unit, goal, turn, frames });

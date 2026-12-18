@@ -10,6 +10,8 @@ use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::BTreeSet;
 
 const MAGIC: u32 = u32::from_le_bytes(*b"PRJ1");
+// PRJ2 adds the saved keep-unit flag and attachment-only lifetimes.
+const ATTACHED: u32 = u32::from_le_bytes(*b"PRJ2");
 const NONE: u32 = u32::MAX;
 
 struct UnitKeys(BTreeMap<SavedUnitId, Option<UnitId>>);
@@ -77,6 +79,7 @@ impl Definition {
 }
 
 struct Restored {
+    binding: Binding,
     handle: u32,
     attachment: UnitId,
     target: Option<UnitId>,
@@ -91,18 +94,15 @@ impl crate::World {
         let session = self.offline_projectiles.as_ref().ok_or(Error::Failed)?;
         let store = &session.store;
         let last = store.last_handle();
-        if self.has_outputs()
-            || store.count() != session.holders.len()
-            || store.count() != store.list_len()
-            || store.count() != store.projectiles.len() + store.icons.len()
-        {
+        if self.has_outputs() || store.count() != session.holders.len() || store.count() != store.list_len() {
             return Err(Error::Failed);
         }
         let units = self.units();
         let ids = UnitKeys::new(units);
         let table = &self.shared.graphic_effects;
         let mut file = MemoryBuffer::new(256, true, 1);
-        file.write_u32(MAGIC)?;
+        let extended = session.holders.values().any(|h| h.binding.keeps_unit || h.binding.attachment.is_some());
+        file.write_u32(if extended { ATTACHED } else { MAGIC })?;
         file.write_u32(last)?;
         file.write_u32(u32::try_from(store.count()).map_err(|_| Error::Failed)?)?;
         let mut key = store.head();
@@ -113,6 +113,7 @@ impl crate::World {
                 (None, Some(icon)) if icon.attachment == Some(held.attachment) && held.target.is_none() => {
                     (icon.handle, None)
                 }
+                (None, None) if held.binding.attachment.is_some() && held.target.is_none() => (held.handle, None),
                 _ => return Err(Error::Failed),
             };
             if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
@@ -127,10 +128,37 @@ impl crate::World {
             }
             file.write_u32(ids.save(units, held.attachment)?)?;
             file.write_u32(held.target.map(|id| ids.save(units, id)).transpose()?.unwrap_or(NONE))?;
-            if let Some(flight) = projectile {
-                flight.write_flight(&mut file, &definition.fields, definition.linked)?;
-            } else if !GraphicKind(definition.fields.mKind).is_area_icon() {
-                return Err(Error::Failed);
+            if extended {
+                file.write_bool(held.binding.keeps_unit)?;
+            }
+            match (projectile, &held.binding.attachment, definition.fields.mKind) {
+                (Some(flight), None, _) => flight.write_flight(&mut file, &definition.fields, definition.linked)?,
+                (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
+                (None, Some(Attachment::Glow), 0xd) | (None, Some(Attachment::Farm), 0x29) => (),
+                (None, Some(Attachment::Emitter { time }), 0x3a) => {
+                    file.write_f32(*time)?;
+                    file.write_bool(definition.fields.mFlag2)?;
+                    file.write_bool(definition.fields.mEndsWithUnitOrDuration)?;
+                }
+                (None, Some(Attachment::Damage { finished, children }), 0x3e) => {
+                    file.write_f32(definition.fields.mParam2)?;
+                    file.write_bool(*finished)?;
+                    file.write_bool(!children.secondary.is_empty())?;
+                    file.write_u32(u32::try_from(children.primary.len()).map_err(|_| Error::Failed)?)?;
+                    for (index, &handle) in children.primary.iter().enumerate() {
+                        file.write_u32(handle)?;
+                        if let Some(&secondary) = children.secondary.get(index) {
+                            file.write_u32(secondary)?;
+                        }
+                    }
+                }
+                (None, Some(Attachment::Particle { age, last_time, duration }), 0x2e)
+                    if definition.fields.mDuration == *duration =>
+                {
+                    file.write_f32(*age)?;
+                    file.write_f32(*last_time)?;
+                }
+                _ => return Err(Error::Failed),
             }
             key = store.next(key);
         }
@@ -149,9 +177,11 @@ impl crate::World {
             return Err(Error::AlreadyExists);
         }
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        if file.read_u32()? != MAGIC {
-            return Err(Error::Failed);
-        }
+        let extended = match file.read_u32()? {
+            MAGIC => false,
+            ATTACHED => true,
+            _ => return Err(Error::Failed),
+        };
         let last = file.read_u32()?;
         let current = self.shared.effect_handles.0.load(std::sync::atomic::Ordering::Relaxed);
         if current != 0 && current != last {
@@ -185,7 +215,47 @@ impl crate::World {
                 NONE => None,
                 id => Some(resolve(id)?),
             };
-            let projectile = if GraphicKind(definition.fields.mKind).is_area_icon() {
+            let keeps_unit = extended && file.read_bool()?;
+            let visual = match definition.fields.mKind {
+                0xd if extended => Some(Attachment::Glow),
+                0x29 if extended => Some(Attachment::Farm),
+                0x3a if extended => {
+                    let time = file.read_f32()?;
+                    if !time.is_finite()
+                        || file.read_bool()? != definition.fields.mFlag2
+                        || file.read_bool()? != definition.fields.mEndsWithUnitOrDuration
+                    {
+                        return Err(Error::Failed);
+                    }
+                    Some(Attachment::Emitter { time })
+                }
+                0x3e if extended => {
+                    if file.read_u32()? != definition.fields.mParam2.to_bits() {
+                        return Err(Error::Failed);
+                    }
+                    let finished = file.read_bool()?;
+                    let paired = file.read_bool()?;
+                    let mut children = crate::world::effect_store::damage::Children::default();
+                    for _ in 0..file.read_u32()? {
+                        children.primary.push(file.read_u32()?);
+                        if paired {
+                            children.secondary.push(file.read_u32()?);
+                        }
+                    }
+                    Some(Attachment::Damage { finished, children })
+                }
+                0x2e if extended => {
+                    let age = file.read_f32()?;
+                    let last_time = file.read_f32()?;
+                    if !age.is_finite() || !last_time.is_finite() {
+                        return Err(Error::Failed);
+                    }
+                    Some(Attachment::Particle { age, last_time, duration: definition.fields.mDuration })
+                }
+                _ => None,
+            };
+            let binding = Binding { keeps_unit, attachment: visual };
+            let projectile = if binding.attachment.is_some() || GraphicKind(definition.fields.mKind).is_area_icon() {
                 if target.is_some() {
                     return Err(Error::Failed);
                 }
@@ -193,7 +263,7 @@ impl crate::World {
             } else {
                 Some(Projectile::read_flight(&mut file, &definition.fields, definition.linked, attachment, target)?)
             };
-            pending.push(Restored { handle, attachment, target, graphic: definition.handle, projectile });
+            pending.push(Restored { binding, handle, attachment, target, graphic: definition.handle, projectile });
         }
         let mut session = Projectiles::default();
         for _ in 0..file.read_u32()? {
@@ -211,7 +281,14 @@ impl crate::World {
             }
             let graphic = Graphic { table: table.clone(), handle: r.graphic };
             session.admit(
-                Holders { attachment: r.attachment, target: r.target, graphic, released_once: false },
+                Holders {
+                    handle: r.handle,
+                    binding: r.binding,
+                    attachment: r.attachment,
+                    target: r.target,
+                    graphic,
+                    released_once: false,
+                },
                 Some(EffectHandle(r.handle)),
                 r.projectile,
             );

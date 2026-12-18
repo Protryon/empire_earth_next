@@ -230,7 +230,7 @@ pub(crate) mod rust {
     }
     /// `mRandom.SetSeed(seed)`
     pub fn set_random_seed(physics: usize, seed: u32) {
-        crate::gamecpp::records::with_physics(physics, |o| o.shared.random.set_seed(seed));
+        crate::gamecpp::records::with_physics(physics, |o| install_gameplay_seed(o.owner, &o.shared, seed));
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -383,8 +383,20 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
     r
 }
 
+/// Preserve the RTS partial-load boundary. The seed takes effect as soon
+/// as its word is read, even if a later field fails to load.
+pub(crate) fn install_gameplay_seed(
+    owner: &crate::sim_world::WorldCell,
+    recipient: &ee_sim::world::game_hooks::SharedWorld,
+    seed: u32,
+) -> bool {
+    let _guard = crate::gamecpp::WorldReadGuard::acquire();
+    owner.update(std::panic::Location::caller(), |world| world.install_gameplay_seed(recipient, seed))
+}
+
 /// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
-pub fn random(physics: usize) -> f32 {
+#[cfg(test)]
+pub(crate) fn random(physics: usize) -> f32 {
     crate::gamecpp::records::with_physics(physics, |o| o.shared.random.generate())
 }
 

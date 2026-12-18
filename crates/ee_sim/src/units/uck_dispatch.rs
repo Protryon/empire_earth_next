@@ -42,6 +42,15 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
     }
 }
 
+/// Tile links made by begin_tiles. A zero-sized footprint still occupies its origin.
+#[cfg(not(test))]
+pub(super) fn footprint_size(class: &crate::world::UnitClass) -> i32 {
+    match tile_placement(class_kinds_of(class.fields.mCategory), true) {
+        TilePlacement::Footprint | TilePlacement::Resource | TilePlacement::Ambient => class.fields.mTileSize.max(1),
+        TilePlacement::Base | TilePlacement::OwnTile | TilePlacement::Submerged => 1,
+    }
+}
+
 pub(super) fn priest_media(kinds: u64) -> bool {
     use crate::units::kinds::*;
     kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
@@ -206,7 +215,9 @@ fn sound_kind(k: u64) -> SoundKind {
 /// Copy the source and listener together. Project camera coordinates after
 /// releasing the world, then run priest visibility after the Doppler note.
 pub(crate) struct SpatialSound {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    targets: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
+    sounds: std::sync::Arc<super::audio::Sounds>,
+    recording: std::sync::Arc<crate::app::capture::Recording>,
     point: [f32; 3],
     camera: Option<[f32; 3]>,
     motion: Option<Motion>,
@@ -265,7 +276,15 @@ impl SpatialSound {
             }
             _ => None,
         };
-        Self { assets: world.shared.clone(), point, camera, motion, visibility }
+        Self {
+            targets: world.shared.camera.clone(),
+            sounds: world.shared.sounds.clone(),
+            recording: world.shared.recording.clone(),
+            point,
+            camera,
+            motion,
+            visibility,
+        }
     }
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
@@ -278,10 +297,11 @@ impl SpatialSound {
 
     fn render(&self, sound: u64) -> [f32; 3] {
         use super::uu_note::{Note, Session};
-        let volume = if sound == 0 { 1. } else { self.assets.sounds.volume(sound) };
-        let [volume, pan, mut pitch] = super::audio::project_audio(&self.assets, self.camera, volume, self.point);
+        let volume = if sound == 0 { 1. } else { self.sounds.volume(sound) };
+        let [volume, pan, mut pitch] =
+            super::audio::project_audio(&self.targets, &self.recording, self.camera, volume, self.point);
         if let Some(motion) = &self.motion {
-            let n = Note::for_session(83, motion.noted_id.map(|_| Session::borrowed(&self.assets.recording)));
+            let n = Note::for_session(83, motion.noted_id.map(|_| Session::borrowed(&self.recording)));
             n.i(motion.noted_id.unwrap_or(-2)).f(volume).f(pitch);
             if let Some(p) = super::uu_world::doppler_pitch(
                 volume,
@@ -563,6 +583,31 @@ pub mod game {
             }
         }
     }
+    fn begin_region(
+        world: &mut crate::World,
+        class: u64,
+        unit: u64,
+        add: bool,
+    ) -> Option<(crate::units::uu::UuView, FootprintNote)> {
+        let kinds = class_kinds(world, class);
+        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
+            if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+                crate::units::uc_anim::region(world, unit, add);
+            }
+            return None;
+        }
+        Some(FootprintNote::begin(world, unit, if add { 69 } else { 70 }))
+    }
+
+    /// Loading rebuilds spatial membership only. A fresh building's
+    /// ambient kills and influence changes have already happened.
+    pub(in crate::units) fn stage_region(world: &mut crate::World, class: u64, unit: u64) {
+        if let Some((record, note)) = begin_region(world, class, unit, true) {
+            crate::units::uu_world::BuildingClearance::register(world, record, true);
+            note.finish(world);
+        }
+    }
+
     pub(crate) fn region_membership(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
@@ -577,14 +622,7 @@ pub mod game {
             let mut state = None;
             let mut advance = |world: &mut crate::World| {
                 if state.is_none() {
-                    let kinds = class_kinds(world, class);
-                    if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
-                        if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-                            crate::units::uc_anim::region(world, unit, add);
-                        }
-                        return None;
-                    }
-                    let (record, note) = FootprintNote::begin(world, unit, if add { 69 } else { 70 });
+                    let (record, note) = begin_region(world, class, unit, add)?;
                     state = Some((note, BuildingClearance::begin(world, record, add)));
                 }
                 let (note, scan) = state.as_mut()?;

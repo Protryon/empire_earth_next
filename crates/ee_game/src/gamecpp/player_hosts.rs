@@ -154,7 +154,7 @@ mod game {
                     );
                 }),
                 PlayerAlert::Ping { x, y } => {
-                    crate::rts::minimap::with_map_mut(|map, _| {
+                    crate::rts::minimap::with_map_mut(|map| {
                         map.mU1216C.x = x as f32;
                         map.mU1216C.y = y as f32;
                         map.mB12185 = true;
@@ -162,7 +162,7 @@ mod game {
                     None
                 }
                 PlayerAlert::StopPing => {
-                    crate::rts::minimap::with_map_mut(|map, _| map.mB12185 = false);
+                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
                     None
                 }
                 PlayerAlert::Text(id) => {

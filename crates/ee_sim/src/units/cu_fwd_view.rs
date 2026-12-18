@@ -406,7 +406,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 }
                 Pause::Release(complex, pending) => {
                     finish_release(self.owner, pending.unit, pending.release);
-                    pending.session.camera.finish_release(pending.slot, pending.id);
+                    pending.camera.finish_release(pending.slot, pending.id);
                     if slots.is_empty() {
                         return !complex;
                     }

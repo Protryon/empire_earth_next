@@ -1,6 +1,5 @@
 use super::*;
 
-use super::super::player::UnusedWorld;
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -330,8 +329,8 @@ fn sight_sharers_and_the_shared_line_of_sight() {
     w.log.clear();
     r.saved.mSharedLOS = true;
     r.run(&mut w, |p| {
-        p.set_shared_los(&UnusedWorld, true);
-        p.set_shared_los(&UnusedWorld, false);
+        p.set_shared_los(true);
+        p.set_shared_los(false);
     });
     assert!(!r.saved.mSharedLOS);
     assert_eq!(w.log, ["sight 0 false false", "events 0 false", "sight 0 true false", "events 0 true"]);

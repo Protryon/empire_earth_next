@@ -25,6 +25,36 @@ pub struct GraphicAllocation {
     pub parts: GraphicParts,
 }
 
+impl GraphicAllocation {
+    /// Scan the resolved part models in animation order, after the caller
+    /// has assigned the shared model to each unnamed part. A missing named
+    /// part stays empty. Native model records live for the whole session.
+    pub fn collect_model_tags(&mut self, models: &super::model_library::ModelReader) {
+        use super::tags::{EeGfxGraphicTags, InstalledModels, ScanPoints};
+        let source = InstalledModels(models);
+        let row = &mut self.record;
+        let mut tags = Box::<EeGfxGraphicTags>::default();
+        let mut points = ScanPoints::default();
+        for (part, &model) in row.mModels.iter().enumerate() {
+            if let Some(model) = model {
+                tags.collect(
+                    &source,
+                    part,
+                    model,
+                    &ee_base::math::types::GeTransformation::IDENTITY,
+                    row.mModels[0],
+                    row.fields.mLastFrames[5],
+                    &mut points,
+                );
+            }
+        }
+        row.mTags = Some(tags);
+        row.mDefaultPoint = points.default_point;
+        row.mTopPoint = points.top;
+        row.mBar = points.bar;
+    }
+}
+
 /// `EETurretPart` (ee/EEGraphicObject.h).
 #[allow(non_snake_case)]
 #[derive(Clone, Copy)]
@@ -404,6 +434,53 @@ mod tests {
             names: Box::new(std::array::from_fn(|_| Box::default())),
             parts: Default::default(),
         }
+    }
+
+    #[test]
+    fn installed_models_share_kind_lists_but_keep_per_animation_mounts() {
+        use crate::geom::{
+            model_info::{self, ModelInfo},
+            model_library::{ModelLibrary, ModelNode},
+        };
+        use ee_base::math::types::Ge3DPoint;
+        let models = ModelLibrary::new();
+        let (model, shared) = model_info::tests::sample();
+        let info = ModelInfo::from_cem(&model, &shared);
+        let child_info = info.sub_models[0].as_ref().unwrap().clone();
+        let (root, child) = {
+            let mut table = models.write();
+            let root = table.insert(ModelNode { info, parent: None, subs: vec![], references: 1, collision: None });
+            let child = table.insert(ModelNode {
+                info: child_info,
+                parent: Some(root),
+                subs: vec![],
+                references: 1,
+                collision: None,
+            });
+            table.get_mut(root).unwrap().subs = vec![Some(child), None];
+            (root, child)
+        };
+        let mut graphic = allocation();
+        graphic.record.mModel = Some(root);
+        graphic.record.mModels[0] = Some(root);
+        graphic.record.mModels[3] = Some(root);
+        graphic.record.fields.mLastFrames[5] = 2;
+        for _ in 0..2 {
+            graphic.collect_model_tags(models.owner());
+            let row = &graphic.record;
+            assert_eq!(row.mDefaultPoint, Ge3DPoint::new(1.5, 0., 0.));
+            assert_eq!(row.mTopPoint, Ge3DPoint::new(7.5, 0., 0.));
+            assert_eq!(row.mBar, Ge3DPoint::new(0.5, 0., 2.));
+            let tags = row.mTags.as_ref().unwrap();
+            assert_eq!(tags.attacks(), &[row.mDefaultPoint; 2]);
+            assert_eq!(tags.find(root, 9).unwrap().len(), 1);
+            assert!(tags.weapon(1).is_none());
+            for part in [0, 3] {
+                let point = tags.weapon(part).unwrap().point(0);
+                assert_eq!((point.model, point.index), (child, 0));
+            }
+        }
+        assert_eq!(models.read().get(child).unwrap().references, 1);
     }
 
     fn row() -> Arc<GraphicRow> {

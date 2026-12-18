@@ -197,12 +197,17 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(1);
     assert!(InfluenceChange::Place.prepare_in(&mut world, handle).is_none());
     assert_eq!(snapshot(&mut world), (7, 0));
+    let matches_placement =
+        |w: &crate::World| w.map().unwrap().standalone_influence.as_ref().unwrap().matches_placement(w);
+    assert!(matches_placement(&world));
     assert!(InfluenceChange::Leave.prepare_in(&mut world, handle).is_none());
+    assert!(!matches_placement(&world));
     assert!(InfluenceChange::Enter(11, 2).prepare_in(&mut world, handle).is_none());
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.rts.mTileX = 11;
     unit.rts.mTile = Some(TilePos::new(11, 2));
     assert_eq!(snapshot(&mut world), (0, 7));
+    assert!(matches_placement(&world));
     world.map_mut().unwrap().init_unit_regions(6, 3);
     assert!(world.map().unwrap().standalone_influence.is_none());
     assert_eq!(snapshot(&mut world), (0, 7));

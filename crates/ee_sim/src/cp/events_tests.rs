@@ -2,7 +2,8 @@
 
 use super::events::*;
 use super::fields::EeCpFields;
-use super::place_host::Tile;
+use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::Fake;
 
 impl Fake {
@@ -18,14 +19,26 @@ impl Fake {
             || self.human_seats(),
         )
     }
+    fn group_resources(&mut self) -> Option<Resources> {
+        let list = self
+            .units
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, u)| (i as u64 + 1, u))
+            .filter(|(id, _)| !self.own.contains(id))
+            .collect::<Vec<_>>();
+        resources_near_town(self.layout(), list, |town, unit, tile| {
+            let region = |tiles: &[Tile]| dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }));
+            region(&[town]) == region(&self.square_ring_tiles(tile, 1))
+                || self.citizen_connected(town, CitizenTarget::Unit(unit))
+        })
+    }
 }
 
 impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
-    }
-    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
-        dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
     }
     fn center_create(&mut self, _unit: u64) -> u64 {
         0
@@ -132,13 +145,55 @@ fn population_cap_scales_and_respects_exemptions() {
 }
 
 #[test]
-fn object_region_counts_the_ring() {
-    let mut h = Fake::default();
-    // the ring round (9, 5): x 8, 9 in area 1 (6 tiles), x 10 in area 2 (3 tiles)
-    let u = h.add(0x61, [9, 5], false);
-    assert_eq!(object_region(&mut h, u), 1);
-    let u = h.add(0x61, [10, 5], false);
-    assert_eq!(object_region(&mut h, u), 2);
+fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
+    let mut h = Fake { town: [1, 1], ..Default::default() };
+    let near = h.add(CP_TYPE_FORAGE, [9, 5], false);
+    h.add(CP_TYPE_FORAGE, [10, 5], false);
+    h.set([9, 5], super::placement_tests::WATER);
+    h.set([10, 5], super::placement_tests::WATER);
+    h.add(CP_TYPE_FISH, [12, 5], false);
+    h.add(CP_TYPE_FISH, [13, 5], false);
+    h.units[3].resource_amount = 0;
+    let Resources { units, fish, .. } = h.group_resources().unwrap();
+    assert_eq!(units, [near]);
+    assert_eq!(fish, 1);
+}
+
+#[test]
+fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
+    let mut h = Fake { town: [1, 1], ..Default::default() };
+    let mut layout = h.layout();
+    layout.map_flags = Some(CP_MAP_ISLANDS);
+    for (fish, expected) in [(10, true), (9, false)] {
+        regroup(&mut h, Resources { layout, units: vec![], fish });
+        assert_eq!(h.rec.mUsesFishing, expected);
+    }
+    layout.has_gaia = false;
+    regroup(&mut h, Resources { layout, units: vec![], fish: 10 });
+    assert!(!h.rec.mUsesFishing);
+}
+
+#[test]
+fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
+    let mut layout = Fake { town: [1, 2], ..Default::default() }.layout();
+    let forage = EeCpUnitInfo { unit_type: CP_TYPE_FORAGE, resource_amount: 10, ..Default::default() };
+    let gold = EeCpUnitInfo { resource_type: CP_RESOURCE_GOLD, ..forage };
+    let resources = [(7, gold), (3, EeCpUnitInfo { resource_amount: 0, ..gold }), (2, forage)];
+    let mut seen = Vec::new();
+    let Resources { units, .. } = resources_near_town(layout, resources, |_, unit, _| {
+        seen.push(unit);
+        unit == 2
+    })
+    .unwrap();
+    assert_eq!(seen, [7, 2]);
+    assert_eq!(units, [2]);
+    for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
+        layout.map_flags = Some(flags);
+        let Resources { units, .. } = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
+        assert_eq!(units, [7, 2]);
+    }
+    layout.center = Some([CP_NO_TILE, 4]);
+    assert!(resources_near_town(layout, resources, |_, _, _| panic!("unplaced town")).is_none());
 }
 
 #[test]
@@ -148,10 +203,13 @@ fn civilizations_by_epoch() {
     assert_eq!(civilizations(8, false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     assert_eq!(civilizations(13, false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     assert!(civilizations(15, false, false).is_empty());
-    let mut h = Fake { random_value: 1, ..Default::default() };
-    assert_eq!(choose_civilization(&mut h, 0, false, false), Some(1));
-    assert_eq!(h.draws, vec![5]);
-    assert_eq!(choose_civilization(&mut h, CP_TECH_NONE, false, false), None);
+    let random = ee_base::random::RandomStream::default();
+    let expected = ee_base::random::RandomStream::default();
+    let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
+    assert_eq!(choose_civilization(&random, 0, false, false), Some(file.as_bytes()));
+    assert_eq!(choose_civilization(&random, CP_TECH_NONE, false, false), None);
+    assert_eq!(choose_civilization(&random, 15, false, false), None);
+    assert_eq!(random.seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
 }
 

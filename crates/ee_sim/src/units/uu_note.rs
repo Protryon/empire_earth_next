@@ -460,7 +460,7 @@ mod tests {
             ..world.shared.clock.saved()
         });
         assert_eq!(recording.unit_step.sample(), 0);
-        world.shared.clock.publish();
+        world.publish_clock();
         assert_eq!(recording.unit_step.sample(), 41);
         world.finish_physics_tick(0);
         assert_eq!(recording.unit_step.sample(), 42);
@@ -541,7 +541,7 @@ mod tests {
                 mNumTicksDone: tick,
                 ..world.shared.clock.saved()
             });
-            world.shared.clock.publish();
+            world.publish_clock();
         });
     }
 

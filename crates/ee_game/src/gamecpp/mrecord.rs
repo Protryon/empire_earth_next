@@ -103,6 +103,30 @@ pub(crate) fn fixed_fields(m: P) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECO
     RECORDS.with(m, |r| r.record)
 }
 
+/// Snapshot the same local fields as execute_body, including strings
+/// stored outside the fixed record and independent of its list.
+pub(crate) struct TapeFields {
+    pub slot: u8,
+    pub fast: u8,
+    pub fields: [u8; MR_RECORD_BYTES],
+    pub list: Arc<[u8]>,
+    pub text: Option<Arc<[u8]>>,
+}
+
+pub(crate) fn tape_fields(m: P) -> TapeFields {
+    RECORDS.with(m, |r| {
+        let class = &CLASSES[ee_netmsg_record_class(r.header.message_type) as usize];
+        let has_text = class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
+        TapeFields {
+            slot: r.header.originating_slot,
+            fast: r.fast_selection_id,
+            fields: r.record,
+            list: r.list.clone(),
+            text: has_text.then(|| r.string.clone()),
+        }
+    })
+}
+
 pub(crate) fn set_fast_id(m: P, value: u8) {
     RECORDS.with(m, |r| r.fast_selection_id = value);
 }
@@ -560,6 +584,12 @@ mod tests {
             let imported = new_record_from(&wire);
             assert_ne!(imported, 0, "{kind:#x}");
             assert_eq!(nemsg::export_msg_bytes(imported), wire, "{kind:#x}");
+            let snapshot = tape_fields(imported);
+            assert_eq!((snapshot.fast, snapshot.slot), (7, 4));
+            assert_eq!(snapshot.fields, fixed_fields(imported));
+            with_list(imported, |live| assert_eq!(&*snapshot.list, live));
+            let live = string(imported);
+            assert_eq!(snapshot.text.as_deref().unwrap_or_default(), &*live, "{kind:#x}");
             nemsg::release(imported);
         }
     }

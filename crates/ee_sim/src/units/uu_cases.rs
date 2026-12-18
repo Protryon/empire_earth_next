@@ -34,8 +34,8 @@ pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, ena
 /// Restoring a save writes the same records as normal play. Only the
 /// resulting gameplay work (rescaling units or searching a region) differs.
 /// Test the published world after the edit, before releasing the borrow.
-fn playing(published: Option<WorldView<'_>>) -> bool {
-    !published.is_some_and(|view| view.loading_saved_game())
+fn playing(published: Option<WorldView<'_>>, native_restore: bool) -> bool {
+    !published.map_or(native_restore, |view| view.loading_saved_game())
 }
 
 pub(super) trait Updates: super::eu_more::UnitRecords {
@@ -48,7 +48,7 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-            add && playing(WorldView::from_world(world))
+            add && playing(WorldView::from_world(world), world.native_restore)
         })
     }
 
@@ -60,7 +60,7 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
             let base = classes.get(up.class_id()?)?.fields.mHitPoints;
             let ratio = super::uu_body::raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)?;
-            playing(WorldView::from_world(world)).then_some(ratio)
+            playing(WorldView::from_world(world), world.native_restore).then_some(ratio)
         })
     }
 }
@@ -79,6 +79,16 @@ pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
                 .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
                 .map_or(0, crate::world::Unit::as_handle)
         }
+    }
+}
+
+/// Saved path walkers and ordered groups use the same player bucket.
+/// A staged live map is not enough to admit a headerless player lookup.
+pub(crate) fn saved_order_unit(world: &World, id: u32) -> u64 {
+    if super::rec::standalone_orders(world) {
+        scenario_unit_in(world, id)
+    } else {
+        world_unit_in(world, id)
     }
 }
 
@@ -185,28 +195,23 @@ impl crate::units::player::PlayerQuery for Visibility {
     }
 }
 
-/// Only the model key and frame survive until the graphics query. In
-/// particular, do not carry the unit's transform across that call.
-pub(crate) struct ModelSource {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    handle: u64,
-    animation: usize,
-    frame: u32,
+impl View<'_> {
+    fn graphic_handle(&self, unit: u64) -> u64 {
+        super::rec::unit_and_class_in(self.0, unit)
+            .map_or(0, |(record, class)| super::uu_body::linked_graphic(self.0, record, class).raw() as u64)
+    }
 }
 
 impl Records for View<'_> {
-    type Model = ModelSource;
-
-    fn model(&mut self, unit: u64) -> Self::Model {
-        let handle = super::rec::unit_and_class_in(self.0, unit)
-            .map_or(0, |(record, class)| super::uu_body::linked_graphic(self.0, record, class).raw() as u64);
+    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
+        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+    }
+    fn box_top(&mut self, unit: u64) -> [f32; 3] {
+        let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
-        ModelSource {
-            assets: self.0.shared.clone(),
-            handle,
-            animation: complex.map_or(0, |u| u.complex.mAnimation as usize),
-            frame: complex.map_or(0, |u| u.physical_model.frame),
-        }
+        let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
+        let frame = complex.map_or(0, |u| u.physical_model.frame);
+        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
@@ -429,8 +434,7 @@ mod game {
     use super::*;
     use crate::units::host_fwd;
     impl crate::units::uu_world_ops::UuOps for OwnedOps<'_> {
-        type Model = ModelSource;
-        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = Self::Model>) -> R) -> R {
+        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
             read_records_in(self.0, |view| f(view))
         }
         fn add_build_target(&mut self, unit: u64, piece: u64) {
@@ -500,16 +504,6 @@ mod game {
                 step.ensure_paid();
             });
         }
-        fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]> {
-            model.assets.graphics.top_point(model.handle)
-        }
-        fn box_top(&mut self, model: Self::Model) -> [f32; 3] {
-            model
-                .assets
-                .graphics
-                .lookup(model.handle as usize)
-                .map_or([0.; 3], |row| row.box_top(model.animation, model.frame))
-        }
         fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
             let shape = read_records_in(self.0, |view| {
                 let complex = view.complex(piece);
@@ -530,10 +524,11 @@ mod tests {
     #[test]
     fn only_saved_game_restoration_suppresses_followup_work() {
         let mut published = crate::world::view_tests::FakeWorld::default();
-        assert!(playing(None));
-        assert!(playing(Some(WorldView::fixture(&published))));
+        assert!(playing(None, false));
+        assert!(!playing(None, true));
+        assert!(playing(Some(WorldView::fixture(&published)), false));
         published.fields.mLoadingSavedGame = true;
-        assert!(!playing(Some(WorldView::fixture(&published))));
+        assert!(!playing(Some(WorldView::fixture(&published)), false));
     }
 
     #[test]

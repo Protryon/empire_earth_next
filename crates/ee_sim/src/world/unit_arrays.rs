@@ -8,6 +8,7 @@ use super::unit_fields::EeUnitsComplexUnitFields;
 /// # Safety
 /// `addr` is the exposed address of an initialized `T` that stays live for `'a` and is reached through no other
 /// reference meanwhile.
+#[cfg(not(test))]
 #[inline]
 pub(crate) unsafe fn mut_at<'a, T>(addr: usize) -> &'a mut T {
     // SAFETY: the caller's contract

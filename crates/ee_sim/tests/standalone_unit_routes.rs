@@ -154,6 +154,8 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"GatherResource",
         b"RepairBuilding",
         b"WaitForTransport",
+        b"ResourcesRotting",
+        b"ResourcesDepleting",
     ] {
         let action = script::action_id(name);
         script.actions.insert(action, Box::new(script::Action::new(action as u32)));
@@ -594,6 +596,52 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
         assert_eq!(w.player(owner()).unwrap().fields.mNumAttacks, 0);
         assert_eq!(w.player(owner()).unwrap().saved.mCombatState, 1);
         UnitArchive::capture(w).unwrap();
+    });
+}
+
+#[test]
+fn projectile_attack_counts_on_player_only_and_rejects_a_different_actor_classification() {
+    use ee_sim::{
+        units::{sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::game_hooks::WorldStore,
+    };
+    fn configure(world: &mut World) {
+        let mut shot = UnitClass::new();
+        shot.fields.mIsComplex = 1;
+        shot.fields.mUnitType = 289;
+        shot.fields.mIsProjectile = true;
+        world.unit_classes_mut().insert(ClassId::new(289), shot);
+    }
+    let source = attack_order(|w| {
+        configure(w);
+        let shooter = w.units().id_by_saved(saved()).unwrap();
+        w.units_mut().get_mut(shooter).unwrap().unit.mUnitClass = Some(ClassId::new(289));
+    });
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    configure(&mut dest);
+    dest.class_mut(ClassId::new(289)).unwrap().fields.mIsProjectile = false;
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    dest.class_mut(ClassId::new(289)).unwrap().fields.mIsProjectile = true;
+    archive.install(&mut dest).unwrap();
+    let victim = dest.units().id_by_saved(victim_id()).unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        assert_eq!(dest.units().holders(victim), Some(2));
+        assert_eq!(dest.units().get(victim).unwrap().complex.mNumAttackers, 0);
+        assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 1);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let actor = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert_eq!(w.units().holders(victim), Some(1));
+        assert_eq!(w.units().get(victim).unwrap().complex.mNumAttackers, 0);
+        assert_eq!(w.player(owner()).unwrap().fields.mNumAttacks, 0);
     });
 }
 
@@ -1685,5 +1733,72 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
         assert!(archive.install(&mut wrong).is_err());
         assert!(wrong.units().get_by_saved(saved()).is_none());
+    }
+}
+
+#[test]
+fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{script, step::resources_rot},
+    };
+    for (name, time) in [(b"ResourcesRotting".as_slice(), 4000), (b"ResourcesDepleting", 0)] {
+        let (mut source, key) = actor();
+        worker_content(&mut source, true);
+        let action = script::action_id(name);
+        let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        unit.complex.mCommand = ActionHandle::from_u64(handle);
+        unit.complex.mRottingAwayTime = time;
+        unit.unit.mResourceAmount = 17;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut target = prepared();
+        worker_content(&mut target, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        let peer = target.units().get_by_saved(saved()).unwrap();
+        assert_eq!(script::registered_command(&target, peer.complex.mCommand), Some(action as u32));
+        assert_ne!(peer.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_eq!(peer.complex.mRottingAwayTime, time);
+        if time == 4000 {
+            assert_eq!(resources_rot(time.into(), peer.unit.mResourceAmount.into(), 1), (1, Some(16)));
+        }
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        source.units_mut().get_mut(key).unwrap().complex.mRottingAwayTime = time + 1;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn portable_units_keep_grazing_deadlines_growth_and_motion_bits() {
+    for initialized in [false, true] {
+        for growth in [0_f32, -0., 0.625, 1.] {
+            let (mut source, key) = actor();
+            if initialized {
+                worker_content(&mut source, true);
+            }
+            let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+            if initialized {
+                cx.mHealEffect.mValue = u32::MAX;
+                cx.mExitingUnitID = -1;
+                cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+            }
+            cx.mGrazeTime = u32::MAX;
+            cx.mGrowTime = 1 << 31;
+            cx.mGrowth = growth;
+            cx.mF21C = -0.;
+            cx.mF24C = 2.25;
+            let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+            let mut dest = prepared();
+            if initialized {
+                worker_content(&mut dest, true);
+            }
+            UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+            let restored = &dest.units().get_by_saved(saved()).unwrap().complex;
+            assert_eq!((restored.mGrazeTime, restored.mGrowTime), (u32::MAX, 1 << 31));
+            assert_eq!(restored.mGrowth.to_bits(), growth.to_bits());
+            assert_eq!(restored.mF21C.to_bits(), (-0_f32).to_bits());
+            assert_eq!(restored.mF24C, 2.25);
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
     }
 }

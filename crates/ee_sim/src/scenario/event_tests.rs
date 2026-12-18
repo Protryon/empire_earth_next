@@ -77,8 +77,8 @@ impl EventEffects for Fake {
     fn loading(&mut self) -> bool {
         false
     }
-    fn player(&mut self, _index: i32) -> u64 {
-        PLAYER
+    fn published_player(&self, _index: i32) -> Option<u64> {
+        Some(PLAYER)
     }
     fn current_player(&mut self) -> u64 {
         PLAYER
@@ -101,9 +101,6 @@ impl EventEffects for Fake {
         self.groups.push(group)
     }
     fn background(&mut self) {}
-    fn model(&mut self, _index: u32) -> Option<NonZeroUsize> {
-        None
-    }
     fn swap_graphic(&mut self, _progress: AnimationProgress, _old: u64, _model: NonZeroUsize) {}
     fn obsolete(&mut self, _target: TreeTarget<i32>) {}
     fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
@@ -158,6 +155,9 @@ impl Fake {
     }
 }
 impl EventRoster for Fake {
+    fn conversion_owner(&self, _: i32, _: u64, published: Option<u64>) -> Option<u64> {
+        published
+    }
     fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
@@ -521,11 +521,49 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     assert_eq!((pending.actor.player_index, pending.actor.player, pending.actor.unit), (2, player, handle));
     assert_eq!(pending.first.0, 0);
     assert!(pending.first.1.is_none());
-    assert!(Arc::ptr_eq(&pending.owner, &world.shared));
+    let session = Arc::downgrade(&world.shared);
+    assert!(Arc::ptr_eq(&pending.recording, &world.shared.recording));
+    let ui = Arc::new(crate::world::ui_posts::UiPosts::default());
+    world.shared.ui.register(&ui);
     assert!(pending.publication.read().view().is_none());
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);
+    drop(world);
+    assert!(session.upgrade().is_none());
+    assert!(Arc::ptr_eq(&pending.ui.current().unwrap(), &ui));
+}
+
+#[test]
+fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_publications() {
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    world.set_standalone_rate(16, 1.);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 203;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mTechnologies = Some(tree);
+    player.objects.upgrades = vec![upgrade, upgrade];
+    world.set_player(slot, player);
+    let actor = EventActor::from_tree(&world, tree, None);
+    let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
+    let plan = |w: &mut crate::World, published| EventMutation::new(w).conversion(&change, &actor, published, 0);
+    let target = plan(&mut world, None).unwrap();
+    assert_eq!(target.player, world.player_handle(slot));
+    assert_eq!(target.queued, Some((class_handle, 203)));
+    let published = world.register_unplaced_player(Box::new(Player::new()));
+    assert_eq!(plan(&mut world, Some(published)).unwrap().player, published);
+    assert_eq!(plan(&mut world, Some(0)).unwrap().player, 0);
+    let _old = world.set_player(slot, Box::new(Player::new()));
+    assert!(plan(&mut world, None).is_none());
+    assert_eq!(world.conversion_owner(1, 0, None), None);
 }
 
 #[test]
@@ -1056,13 +1094,27 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert!(target().read(&world, handle).is_none());
     let tree = world.tech_mut().new_tree();
     world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![171], ..Default::default() }));
     let media = target().read(&world, handle).unwrap();
+    world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![191], ..Default::default() }));
+    assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
+    assert_eq!(target().read(&world, handle).unwrap().model.map(NonZeroUsize::get), Some(191));
     assert_eq!(media.target.class.handle, class_handle);
     assert_eq!(Some(media.upgrade), StatsHandle::from_u64(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), UnitClass::new());
     world.unit_classes_mut().insert(crate::ids::ClassId::new(2), UnitClass::new());
     assert_eq!(target().read(&world, handle).unwrap().target.active, StatsHandle::from_u64(upgrade));
+    world.native_restore = true;
+    let run = |world: &mut crate::World, kind, run_on_load| {
+        let context = world.event_context(handle, 1);
+        assert!(context.loading);
+        let row = EeScenarioEvEffect { mKind: kind, mRunOnLoad: run_on_load, ..effect };
+        EventStep { key: 0, enabled: true, effect: Some(row) }.prepare(world, context, 1000).action
+    };
+    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(m) if m.upgrade.raw_u64() == upgrade));
+    assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
+    assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
     world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
     assert!(target().read(&world, handle).is_none());
 }
@@ -1160,6 +1212,17 @@ fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_
     let mut event = EventButton { node, player, index: 1, classes: Default::default() };
     let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first class") };
     swap.apply();
+    assert_eq!(*log.lock().unwrap(), [(10, false)]);
+    // The old button's callback replaces the object behind the already
+    // selected handle. Only the replacement should receive the load.
+    let replacement: Arc<dyn Button> = Arc::new(Asset(21, log.clone()));
+    owner.update(|world| {
+        let mut data = world.data().as_ref().clone();
+        data.buttons[1] = Some((20, Arc::downgrade(&replacement)));
+        world.install_data(Arc::new(data));
+    });
+    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first load") };
+    load.apply();
     owner.update(|world| {
         let store = world.tech_mut();
         let tree = store.fields(node).mTree.unwrap();
@@ -1171,12 +1234,14 @@ fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_
     });
     let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second class") };
     swap.apply();
+    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second load") };
+    load.apply();
     let ButtonStep::Complete(Some(media)) = owner.update(|world| world.advance_button(&mut event)) else {
         panic!("finished button")
     };
     assert_eq!(media.active, StatsHandle::from_u64(second_upgrade));
     assert_eq!(owner.inspect(|w| w.tech().fields(node).mButton.raw()), 20);
-    assert_eq!(*log.lock().unwrap(), [(10, false), (20, true), (30, false), (20, true)]);
+    assert_eq!(*log.lock().unwrap(), [(10, false), (21, true), (30, false), (21, true)]);
 }
 
 #[test]
@@ -1207,6 +1272,13 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     world.shared.sounds.replace([(27, Arc::downgrade(&row), b"event.wav".as_slice())].into_iter());
     let step = EventStep { key: 0, effect: Some(effect(11, 0)), enabled: true };
     let run = |world: &mut crate::World, loading| step.prepare(world, EventContext { player: 0, loading }, 0).action;
+    world.native_restore = true;
+    let context = world.event_context(0, 0);
+    assert!(context.loading);
+    assert!(matches!(step.prepare(&mut world, context, 0).action, EventAction::Return(9)));
+    assert!(!world.has_outputs());
+    world.native_restore = false;
+    assert!(!world.event_context(0, 0).loading);
     assert!(matches!(run(&mut world, true), EventAction::Return(9)));
     assert!(matches!(run(&mut world, false), EventAction::Return(0)));
     world.shared.sounds.replace(std::iter::empty());

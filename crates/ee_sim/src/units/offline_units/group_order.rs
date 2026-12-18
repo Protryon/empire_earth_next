@@ -1,7 +1,7 @@
 //! Orders owned by the group itself, independent of cloned per-unit goals.
 //! Reserved destinations are keyed by saved unit ID. Outstanding path requests
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
-use super::{attacks::Attack, patrol_goal::PatrolGoal};
+use super::{attacks::Attack, gather::GatherOrder, patrol_goal::PatrolGoal};
 use crate::{
     combat::{
         goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
@@ -11,6 +11,7 @@ use crate::{
     units::{
         ag_fields::EeUnitsActiveGroupFields,
         explore::Explore,
+        gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
         rust_goal::{GOAL_EXPLORE, GOAL_PATROL},
@@ -28,6 +29,7 @@ enum Plan {
     Attack(Attack),
     Ground(GroundGoal),
     Patrol(PatrolGoal),
+    Gather(GatherOrder),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +49,9 @@ impl GroupOrder {
             match &w.goals().get_raw(key).unwrap().state {
                 GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
                 GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
+                GoalKind::Gather(g) if base.kind == GOAL_GATHER => {
+                    Some((base, Plan::Gather(GatherOrder::capture(w, ids, *g)?)))
+                }
                 GoalKind::Patrol(p) if base.kind == GOAL_PATROL => {
                     Some((base, Plan::Patrol(PatrolGoal::capture(w, ids, *p)?)))
                 }
@@ -59,6 +64,15 @@ impl GroupOrder {
             }
         };
         Ok(Self { fields: group.fields, goal, destinations: group.destinations.clone() })
+    }
+    pub fn targets(&self) -> impl Iterator<Item = SavedUnitId> {
+        match self.goal {
+            Some((_, Plan::Attack(a))) => [Some(a.target), None],
+            Some((_, Plan::Gather(g))) => g.links,
+            _ => [None; 2],
+        }
+        .into_iter()
+        .flatten()
     }
     pub fn attack(&self) -> Option<Attack> {
         match self.goal {
@@ -89,6 +103,9 @@ impl GroupOrder {
             && self.goal.as_ref().is_none_or(|(_, plan)| match plan {
                 Plan::Location(g) => g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite(),
                 Plan::Explore(_) | Plan::Patrol(_) => true,
+                Plan::Gather(g) => {
+                    g.validate().is_ok() && !g.links.into_iter().flatten().any(|id| members.contains(&id))
+                }
                 Plan::Ground(g) => g.target.map(f32::from_bits).into_iter().all(f32::is_finite),
                 Plan::Attack(a) => {
                     !members.is_empty()
@@ -104,6 +121,7 @@ impl GroupOrder {
             Plan::Location(g) => GoalKind::Location(*g),
             Plan::Explore(g) => GoalKind::Explore(g.clone()),
             Plan::Ground(g) => GoalKind::AttackGround(*g),
+            Plan::Gather(g) => GoalKind::Gather(g.bind(w, ids, true)),
             Plan::Patrol(p) => GoalKind::Patrol(p.bind(w, ids, true)),
             Plan::Attack(a) => {
                 let actor = w.units().handle_of(ids.resolve(members[0]).unwrap()).unwrap();
@@ -144,6 +162,7 @@ impl GroupOrder {
             Some((_, Plan::Attack(_))) => 3,
             Some((_, Plan::Ground(_))) => 4,
             Some((_, Plan::Patrol(_))) => 5,
+            Some((_, Plan::Gather(_))) => 6,
         })?;
         if let Some((b, ref plan)) = self.goal {
             for v in [b.id, b.action, b.start_time, b.creation_time] {
@@ -173,9 +192,13 @@ impl GroupOrder {
                         f.write_u32(value)?;
                     }
                 }
+                Plan::Gather(g) => {
+                    let flags = g.write(f)?;
+                    f.write_u8(flags)?;
+                }
                 Plan::Attack(a) => {
                     let flags = a.write(f)?;
-                    f.write_u8(flags)?;
+                    f.write_u8(flags | u8::from(a.projectile) << 6)?;
                 }
             }
         }
@@ -222,7 +245,7 @@ impl GroupOrder {
             let path_attempts = f.read_i32()?;
             let point = match tag {
                 1 => Some(([f.read_f32()?, f.read_f32()?, f.read_f32()?], f.read_f32()?)),
-                2..=5 => None,
+                2..=6 => None,
                 _ => return Err(Error::Failed),
             };
             let base = GoalBaseSnapshot {
@@ -231,7 +254,8 @@ impl GroupOrder {
                     2 => GOAL_EXPLORE,
                     3 => GOAL_ATTACK_UNIT,
                     4 => GOAL_ATTACK_GROUND,
-                    _ => GOAL_PATROL,
+                    5 => GOAL_PATROL,
+                    _ => GOAL_GATHER,
                 },
                 id,
                 action,
@@ -256,13 +280,20 @@ impl GroupOrder {
                     })
                 } else if tag == 2 {
                     Plan::Explore(Explore::read_checkpoint(f)?)
+                } else if tag == 6 {
+                    let (g, flags) = GatherOrder::read(f)?;
+                    if flags & !0x18 != 0 {
+                        return Err(Error::Failed);
+                    }
+                    Plan::Gather(g)
                 } else if tag == 5 {
                     Plan::Patrol(PatrolGoal::read(f)?)
                 } else if tag == 4 {
                     Plan::Ground(GroundGoal { target: [f.read_u32()?, f.read_u32()?, f.read_u32()?] })
                 } else {
-                    let (a, flags) = Attack::read(f)?;
-                    if flags & !0x38 != 0 {
+                    let (mut a, flags) = Attack::read(f)?;
+                    a.projectile = flags & 64 != 0;
+                    if flags & !0x78 != 0 {
                         return Err(Error::Failed);
                     }
                     Plan::Attack(a)

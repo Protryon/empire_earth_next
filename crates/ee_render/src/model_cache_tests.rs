@@ -290,15 +290,16 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
 #[test]
 fn collision_tree_and_release_stay_in_the_supplied_registry() {
     let original = CollisionStore::new();
-    let mut nodes = Vec::new();
-    let root = store_collision(&original.shared(), &hierarchy(), &[], false, &mut nodes);
-    let ids: Vec<_> = nodes.iter().map(|node| node.collision.as_ref().unwrap().id()).collect();
-    assert_eq!(ids.len(), 3);
-    assert_eq!(root, ids[0]);
+    let cache = ModelCache::new();
+    let root = cache.store(&original.shared(), b"tree", &hierarchy(), &[]).unwrap();
+    let child = cache.sub_model(root, 0).unwrap();
+    let grandchild = cache.sub_model(child, 0).unwrap();
+    let ids = [root, child, grandchild].map(|h| cache.collision_id(h));
+    assert_eq!(original.len(), 3);
     for pair in ids.windows(2) {
         assert_eq!(original.with_model(pair[0], |model| model.sub_models[0]), Some(pair[1]));
     }
-    drop(nodes);
+    cache.remove(root).unwrap();
     assert!(ids.into_iter().all(|id| !original.contains(id)));
 }
 

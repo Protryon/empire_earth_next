@@ -65,22 +65,14 @@ pub(crate) struct PreparedUpgrade {
     target: i32,
     plan: UpgradePlan,
     before: Option<UpgradeRecord>,
-    #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
 impl PreparedUpgrade {
     fn snapshot(world: &crate::World, buyer: Option<u64>, target: i32, upgrade: u32) -> Self {
         let plan = UpgradePlan::in_world(world, upgrade);
         let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
-        Self {
-            buyer,
-            target,
-            plan,
-            before,
-            #[cfg(not(test))]
-            assets: world.shared.clone(),
-        }
+        Self { buyer, target, plan, before, assets: (!world.native_restore).then(|| world.shared.areas.clone()) }
     }
 
     fn capture(&self) -> Option<&CivilizationFiles> {
@@ -299,7 +291,7 @@ impl Application<'_> {
 struct Session<'a> {
     owner: &'a dyn GameWorld,
     #[cfg(not(test))]
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
 fn research_target(
@@ -596,7 +588,10 @@ impl CivHost for Session<'_> {
         }
     }
     fn load_sound(&mut self, player: i32, id: i64) {
-        let sounds = &self.assets.sounds;
+        let Some(assets) = &self.assets else {
+            return;
+        };
+        let sounds = &assets.sounds;
         let sound = sounds.handle(id as u32);
         if sound != 0 {
             sounds.load_media(self.owner, sound, true);
@@ -604,10 +599,12 @@ impl CivHost for Session<'_> {
         }
     }
     fn load_effect(&mut self, player: i32, id: i64) {
-        let shared = &self.assets;
-        let effect = shared.graphic_effects.get(id as u32);
+        let Some(assets) = &self.assets else {
+            return;
+        };
+        let effect = assets.graphic_effects.get(id as u32);
         if effect != 0 {
-            shared.graphic_effects.load(self.owner, &shared.graphics, effect, true, false);
+            assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false);
             self.add_media(player, effect);
         }
     }
@@ -707,6 +704,20 @@ mod tests {
         let player = world.player_by_handle(buyer).unwrap();
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
         assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Media], [5, 5]);
+    }
+
+    #[test]
+    fn prepared_upgrades_keep_only_the_live_media_catalogs() {
+        use std::sync::Arc;
+        let mut world = crate::World::new();
+        let session = Arc::downgrade(&world.shared);
+        let live = PreparedUpgrade::snapshot(&world, None, 20, 0x10002);
+        assert!(Arc::ptr_eq(live.assets.as_ref().unwrap(), &world.shared.areas));
+        world.native_restore = true;
+        assert!(PreparedUpgrade::snapshot(&world, None, 20, 0x10002).assets.is_none());
+        drop(world);
+        assert!(session.upgrade().is_none());
+        drop(live);
     }
 
     #[test]

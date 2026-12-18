@@ -530,6 +530,11 @@ impl AreaTable {
         None
     }
 
+    /// Every portable herd must be listed by exactly one player.
+    pub fn herd_count(&self) -> usize {
+        self.herds.len()
+    }
+
     /// The herd's record, borrowed from the table that owns the handle.
     pub fn herd_fields(&self, handle: u64) -> Option<&EeHerdFields> {
         let id = *self.herd_by_handle.get(&handle)?;
@@ -673,8 +678,7 @@ pub(crate) fn rebuild_hull_in(
     if h == 0 {
         return;
     }
-    let region =
-        crate::world::WorldView::from_world(world).and_then(|view| view.influence_table()).map_or(0, |(_, size)| size);
+    let region = crate::cp::influence::EeCpInfluence::region_size_in(world);
     let recording = world.shared.recording.clone();
     let Some(base) = AreaMut::resolve(world, h).and_then(AreaMut::base) else { return };
     if let Some(points) = points {
@@ -967,13 +971,19 @@ pub(crate) struct AreaRuntime {
 
 impl AreaRuntime {
     fn read(world: &crate::World, timed: bool) -> Self {
-        crate::world::WorldView::from_world(world).map_or_else(Self::default, |view| {
-            let fields = view.fields().get();
-            Self {
-                transition: (fields.mLoadingSavedGame, fields.mClearing),
-                time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
-            }
-        })
+        let Some(view) = crate::world::WorldView::from_world(world) else {
+            // Standalone herds schedule the next growth from their own
+            // simulation clock, even without a published world header.
+            return Self {
+                time: if timed { world.standalone_physics().map(|clock| clock.mGameTime) } else { None },
+                ..Self::default()
+            };
+        };
+        let fields = view.fields().get();
+        Self {
+            transition: (fields.mLoadingSavedGame, fields.mClearing),
+            time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
+        }
     }
 }
 

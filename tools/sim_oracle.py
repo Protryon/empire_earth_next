@@ -1,12 +1,14 @@
 """TEST ONLY: the simulation oracle for the Rust port (docs/RUST_PLAN.md 2.1, 3): seeded EE-SIM games and their AI traces.
 
-  python -I tools/sim_oracle.py run NAME [--exe EXE] [--seeds 2-7] [--jobs 3] [--data open] [--checksums]
+  python -I tools/sim_oracle.py run NAME [--exe EXE] [--seeds 2-7] [--jobs 3] [--data open] [--checksums] [--input-tape]
                                        [--autosave-ms N]                              -> build/rust_oracle/NAME/
   python -I tools/sim_oracle.py compare BASE NAME [--root DIR]
   python -I tools/sim_oracle.py ticks BASE NAME [--root DIR]
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
-                                        [--compare-only] [--settings oracle,islands,...|all] [--clean]
+                                        [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
+  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
+                                      [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
 
 `run` plays a 2-AI Hard game of 2700 game seconds per seed (no cheats) and keeps its EE-AI trace. `compare` checks the
@@ -14,6 +16,8 @@ decision lines (EE-AI, not EE-AIPROF's timings) of two runs seed by seed and nam
 leave every seed identical; a deliberate change is a rebaseline in its own commit. --root reads BASE from another
 checkout's build/rust_oracle (e.g. the main checkout's reference run `ref`).
 
+--input-tape records the continued game's ordered batches and save markers in inputs-SEED.eeib.
+native --require-tape checks that each save resumes from its recorded input marker, even on packet-free ticks.
 --checksums also writes EE-SIM's per-communications-tick checksum lines (--checksum-trace, ct-SEED.txt: the tick, the
 physics random seed, the out-of-synch checksum, units, AI; docs/RUST_PLAN.md R5a.1). Reading them changes nothing, so
 the EE-AI trace of such a run equals one without. `ticks` compares two runs' checksum lines and names the first
@@ -81,7 +85,7 @@ def seeds(text):
 
 
 def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
-        game_seconds=2700, out=None):
+        game_seconds=2700, out=None, input_tape=False):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
     are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
     OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
@@ -90,6 +94,11 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     tag = f"{seed}{suffix}"
     trace, report = d / f"trace-{tag}.txt", d / f"report-{tag}.json"
     extra = (["--checksum-trace", str(d / f"ct-{tag}.txt")] if checksums else []) + list(extra)
+    # Never pair fresh saves with a recording left by an older run of the same name.
+    tape = d / f"inputs-{tag}.eeib"
+    tape.unlink(missing_ok=True)
+    if input_tape:
+        extra += ["--input-tape", str(tape)]
     if autosave_ms:
         extra += ["--autosave-ms", str(autosave_ms)]
     slot = f"oracle-{name}-{tag}"
@@ -269,6 +278,49 @@ def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
     return bad
 
 
+def native_trace(trace, continued, reload):
+    """Check the standalone post-repair sample and every subsequent batch against both game traces."""
+    def parse(path, loaded):
+        rows = []
+        for i, line in enumerate(path.read_text().splitlines(), 0 if loaded else 1):
+            label = f"CT {i}" if i else "LOADED"
+            if not line.startswith(label + " "):
+                raise ValueError(f"{path}: expected {label}")
+            fields = line[len(label) + 1:].split()
+            data = dict(field.split("=", 1) for field in fields)
+            if len(data) != len(fields) or data.keys() != {"pt", "tick", "ms", "rng", "oos", "units", "ai", "inputs"}:
+                raise ValueError(f"{path}: incomplete or duplicate fields at {label}")
+            rows.append(data)
+        if not rows or (loaded and len(rows) == 1):
+            raise ValueError(f"{path}: missing tick data")
+        return rows
+
+    run = parse(trace, True)
+    game = parse(reload, True)
+    original = parse(continued, False)
+    pt = game[0]["pt"]
+    matches = [i for i, row in enumerate(original) if row["pt"] == pt]
+    if len(matches) != 1:
+        raise ValueError(f"{continued}: expected a unique save tick at PT {pt}")
+    start = matches[0]
+    if len(run) != len(game) or len(run) != len(original) - start:
+        raise ValueError(f"trace lengths differ from PT {pt}: {len(run)}, {len(game)}, {len(original) - start}")
+    base = int(original[start]["inputs"])
+    for i, row in enumerate(run):
+        # The standalone load includes repairs. EE-SIM emits its header before them.
+        expected = original[start + i].copy()
+        expected["inputs"] = str(int(expected["inputs"]) - base)
+        expected["oos"] = f"{(int(expected['oos'], 16) - base) & 0xffffffff:08x}"
+        references = [(continued, expected)]
+        if i:
+            references.append((reload, game[i]))
+        for path, reference in references:
+            if row != reference:
+                key = next(k for k in row if row[k] != reference[k])
+                raise ValueError(f"{path} at CT {i}: expected {key}={reference[key]}, got {row[key]}")
+    return len(run) - 1
+
+
 def selftest():
     """The tick comparison on made-up traces: equal, a field change, an early end, a missing file, the parse."""
     line = "CT {} pt={} tick={} ms={} rng=0000abcd oos={} units=10/00000001 ai=00000002 inputs=3\n"
@@ -278,6 +330,23 @@ def selftest():
         a.mkdir()
         b.mkdir()
         rows = [line.format(k, 14 * k, 14 * k, 350 * k, "00000000") for k in range(1, 6)]
+        trace, full_run, reload = (a / name for name in ("native", "full", "reload"))
+        full_run.write_text("".join(rows))
+        after = "LOADED " + rows[3].split(" ", 2)[2] + rows[4].replace("CT 5 ", "CT 1 ")
+        after = after.replace("inputs=3", "inputs=0").replace("oos=00000000", "oos=fffffffd")
+        trace.write_text(after)
+        reload.write_text(after.replace("rng=0000abcd", "rng=00000000", 1))
+        checks.append(("native repair", native_trace(trace, full_run, reload) == 1))
+        for case, text in [("header", after.replace("inputs=0", "inputs=1", 1)),
+                           ("gap", after.replace("CT 1", "CT 2")),
+                           ("short", after.splitlines()[0]),
+                           ("drift", after.replace("pt=70", "pt=71"))]:
+            trace.write_text(text)
+            try:
+                native_trace(trace, full_run, reload)
+            except ValueError:
+                continue
+            checks.append((f"native {case}", False))
         for seed in (1, 2, 3, 4):
             (a / f"ct-{seed}.txt").write_text("".join(rows))
         (b / "ct-1.txt").write_text("".join(rows))
@@ -342,6 +411,18 @@ def selftest():
         checks.append(("expect", bad == 1 and "x seed 1 3 s: 5 -> 4 WORSE" in text and "10 -> 12 (better" in text))
         out = io.StringIO()
         checks.append(("expect end", expect_check(exp, {"x": {(1, 1): "40"}}, out) == 1))
+        saves = [a / "save-2-1000.ees", b / "save-2-1000.ees", a / "save-2-1900.ees"]
+        (a / "inputs-2.eeib").touch()
+        full = native_saves(b, "trial")
+        checks.append(("eight native saves", len(full) == len(set(full)) == 8))
+        checks.append(("focused native save", native_saves(b, "trial", "late", 1900)
+                       == [b / "rust_oracle" / "trial-late" / "save-2-1900.ees"] == [full[5]]))
+        checks.append(("one profile", native_saves(b, "trial", "next") == [full[3], full[7]]))
+        checks.append(("one time", native_saves(b, "trial", at=1000) == full[:4]))
+        checks.append(("optional tapes", not missing_native_tapes(saves, False)))
+        checks.append(("missing required tape", missing_native_tapes(saves, True) == [b / "inputs-2.eeib"]))
+        (b / "inputs-2.eeib").touch()
+        checks.append(("shared per-seed tapes", not missing_native_tapes(saves, True)))
     for what, ok in checks:
         print(f"selftest {what}: {'ok' if ok else 'FAILED'}")
     return 0 if all(ok for _, ok in checks) else 1
@@ -363,7 +444,7 @@ def saveload(a):
             n, seed = job
             d = OUT / dirs[n]
             return n, *one(dirs[n], a.exe, seed, a.data, True, settings=SETTINGS[n], unstage=True,
-                           extra=[x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")])
+                           input_tape=a.input_tape, extra=[x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")])
 
         def load(job):
             n, seed, t = job
@@ -441,22 +522,56 @@ def expect_check(path, outcomes, out=sys.stdout):
     return bad
 
 
+NATIVE_SETTINGS = ("oracle", "late", "space", "next")
+NATIVE_TIMES = (1000, 1900)
+
+
+def native_saves(build, name, setting=None, at=None):
+    return [build / "rust_oracle" / f"{name}-{profile}" / f"save-2-{second}.ees"
+            for second in NATIVE_TIMES if at is None or second == at
+            for profile in NATIVE_SETTINGS if setting is None or profile == setting]
+
+
+def missing_native_tapes(saves, required):
+    """A continued run shares one tape across both save times. Rust verifies its markers against the saved PTs."""
+    if not required:
+        return []
+    tapes = dict.fromkeys(save.with_name("inputs-2.eeib") for save in saves)
+    return [path for path in tapes if not path.is_file()]
+
+
 def native(a):
     """Exercise native reconstruction on the eight retained seed-2 archives."""
     build = a.root.resolve() / "build"
     data = a.data_root.resolve() if a.data_root else build / "data-root" / "Data"
-    saves = [build / "rust_oracle" / f"{a.name}-{setting}" / f"save-2-{second}.ees"
-             for second in (1000, 1900) for setting in ("oracle", "late", "space", "next")]
-    for path in [data / "ai" / "ais.json", *saves]:
+    saves = native_saves(build, a.name, a.setting, a.at)
+    if not saves:
+        sys.exit("native: no saves selected")
+    if a.through_end:
+        a.require_tape = True
+    if a.batches < 1:
+        sys.exit("native: --batches must be positive")
+    for path in [data / "ai" / "ais.json", *saves, *(save.with_name("ct-2.txt") for save in saves)]:
         if not path.is_file():
             sys.exit(f"native: missing {path}")
-    env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data))
+    missing = missing_native_tapes(saves, a.require_tape)
+    if missing:
+        sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
+    env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
+               EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
+    if a.require_tape:
+        env["EE_SIM_NATIVE_REQUIRE_TAPE"] = "1"
+    else:
+        env.pop("EE_SIM_NATIVE_REQUIRE_TAPE", None)
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "build" / "rust"))
-    cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain", "--", "--nocapture"]
+    cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain"]
+    if a.release:
+        cmd.append("--release")
+    cmd.extend(["--", "--nocapture"])
     # A renamed, filtered or skipped fixture must never produce a green archive check.
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         seen = []
-        marker = b"Checking native mesh and route from "
+        marker = b"Verified native input tape for " if a.require_tape else b"Checking native mesh and route from "
         for line in run.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
@@ -466,7 +581,8 @@ def native(a):
             return 1
     if seen != [str(path).encode() for path in saves]:
         sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
-    print(f"native: PASS ({len(saves)} saves)")
+    goal = "the reported final tick" if a.through_end else f"{a.batches} communications ticks per save"
+    print(f"native: PASS ({len(saves)} saves) through {goal}")
     return 0
 
 
@@ -479,6 +595,7 @@ def main():
     r.add_argument("--seeds", default="2-7")
     r.add_argument("--jobs", type=int, default=3)
     r.add_argument("--data", default="open")
+    r.add_argument("--input-tape", action="store_true", help="record ordered batches in inputs-SEED.eeib")
     r.add_argument("--checksums", action="store_true", help="also the per-CT checksum lines (ct-SEED.txt)")
     r.add_argument("--autosave-ms", type=int, default=0, help="the game's autosave period (default 0: none)")
     for cmd in ("compare", "ticks"):
@@ -487,9 +604,19 @@ def main():
         c.add_argument("name")
         c.add_argument("--root", help="the checkout holding BASE (default: this one)")
         c.add_argument("--seeds", default="2-7")
+    t = sub.add_parser("native-trace", help="compare native_match output with continued and reloaded EE-SIM traces")
+    for path in ("trace", "continued", "reload"):
+        t.add_argument(path, type=pathlib.Path)
     n = sub.add_parser("native", help="check eight retained seed-2 saves with standalone ee_sim")
     n.add_argument("name", help="saveload name for oracle,late,space,next at 1000,1900")
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
+    n.add_argument("--setting", choices=NATIVE_SETTINGS, help="limit replay to one profile of the eight-save set")
+    n.add_argument("--at", choices=NATIVE_TIMES, type=int, help="limit replay to one save time in game seconds")
+    length = n.add_mutually_exclusive_group()
+    length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
+    length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
+    n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
+    n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
     s.add_argument("name")
@@ -498,6 +625,7 @@ def main():
     s.add_argument("--at", default="600,1350,2100", help="the save times in game seconds (comma list)")
     s.add_argument("--jobs", type=int, default=3)
     s.add_argument("--data", default="open")
+    s.add_argument("--input-tape", action="store_true", help="record continued batches in inputs-SEED.eeib")
     s.add_argument("--compare-only", action="store_true", help="compare the files of an earlier run")
     s.add_argument("--settings", default="oracle",
                    help=f"comma list of {', '.join(SETTINGS)} or all; each but a lone oracle goes to NAME-SETTING")
@@ -509,6 +637,13 @@ def main():
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
+    if a.cmd == "native-trace":
+        try:
+            count = native_trace(a.trace, a.continued, a.reload)
+        except (OSError, ValueError) as error:
+            sys.exit(f"native trace: {error}")
+        print(f"native trace: PASS ({count} communications ticks)")
+        return 0
     if a.cmd == "native":
         return native(a)
     if a.cmd == "saveload":
@@ -516,7 +651,8 @@ def main():
     if a.cmd == "run":
         bad = 0
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-            for seed, code, size in ex.map(lambda s: one(a.name, a.exe, s, a.data, a.checksums, a.autosave_ms),
+            for seed, code, size in ex.map(lambda s: one(a.name, a.exe, s, a.data, a.checksums, a.autosave_ms,
+                                                          input_tape=a.input_tape),
                                            seeds(a.seeds)):
                 print(f"{a.name} seed {seed}: exit {code}, trace {size} bytes", flush=True)
                 bad += code != 0 or size <= 0

@@ -277,7 +277,7 @@ impl ScriptCursor {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
     Check { class: u64, trigger: u32 },
     Start(u32),

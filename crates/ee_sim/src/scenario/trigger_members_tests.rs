@@ -318,3 +318,55 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         assert_eq!(w.scenario().trigger_entry(trig_b, Effects, 0).value, 88);
     });
 }
+
+#[test]
+fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_suspend() {
+    use crate::scenario::condition::{EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY};
+    use crate::scenario::world_views::ScenarioContext;
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let mut world = crate::World::new();
+    let mut first = Box::new(crate::world::Player::new());
+    first.saved.mResourceCaps[2..=6].copy_from_slice(&[2, 3, 4, 5, 6]);
+    first.saved.mEnemies[3] = 2;
+    let mut second = Box::new(crate::world::Player::new());
+    second.saved.mScenarioVariables[0] = 20;
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), first);
+    world.set_player(crate::ids::PlayerId::new(3).unwrap(), second);
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let id = store.new_element(ScenarioElementKind::Conditions);
+    store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Conditions).push(id);
+    let trigger = OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false };
+    // No owner is available for a second player or manager lookup.
+    let scene = ScenarioContext { offline: Some(trigger), ..Default::default() };
+    let mut evaluate = |kind, player, other_player, attribute| {
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
+        fields.mType = kind;
+        fields.mPlayer = player;
+        fields.mOtherPlayer = other_player;
+        fields.mAttribute = attribute;
+        fields.mOtherAttribute = 11;
+        fields.mUsesPlayerAttribute = true;
+        fields.mOperator = 2;
+        fields.mDiplomacy = 2;
+        let input = Evaluation {
+            state: EeScenarioTriggerState { is_on: true, ..Default::default() },
+            conditions: vec![EeScenarioConditionEntry::default()],
+            effects: vec![],
+        };
+        TriggerCheck::new(input, 100., false).advance(&world, scene, 0).unwrap()
+    };
+    let Break(sum) = evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, 7, 9, 1) else { panic!("sum") };
+    assert!(sum.state.has_fired);
+    let Break(missing) = evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, 7, 8, 1) else { panic!("empty seat") };
+    assert!(!missing.state.has_fired);
+    let Break(stance) = evaluate(EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY, 7, 9, 0) else { panic!("stance") };
+    assert!(stance.state.has_fired);
+    for (player, other, attribute) in [(5, 9, 1), (7, 2, 1), (7, 9, 0), (7, 9, 8)] {
+        assert!(matches!(
+            evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, player, other, attribute),
+            Continue(TriggerCall::Condition { id: saved, .. }) if saved == id
+        ));
+    }
+}

@@ -100,11 +100,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> u64 {
-            if crate::units::rec::standalone_orders(self) {
-                crate::units::uu_cases::scenario_unit_in(self, id)
-            } else {
-                crate::units::uu_cases::world_unit_in(self, id)
-            }
+            crate::units::uu_cases::saved_order_unit(self, id)
         }
 
         fn player_unit(&self, player: u64, id: u32) -> u64 {
@@ -301,14 +297,14 @@ mod live {
             #[cfg(test)]
             let _ = (unit, points);
         }
-        fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
-            if let Some(ui) = owner.ui.current() {
+        fn post_selection(&mut self, owner: &crate::world::ui_posts::UiTarget) {
+            if let Some(ui) = owner.current() {
                 ui.icon_bar_once();
             }
         }
-        fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
+        fn post_saved_group(&mut self, owner: &crate::world::ui_posts::UiTarget, index: i32) {
             // (the C++ tests `gUserInterface != NULL` first)
-            if let Some(ui) = owner.ui.current() {
+            if let Some(ui) = owner.current() {
                 ui.saved_group(i64::from(index));
             }
         }
@@ -369,10 +365,11 @@ mod live {
             &continents,
             space,
             &mut |x, y| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("the continent manager's record is registered")
-                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+                crate::units::rec::order_terrain(world).expect("continent terrain must be installed").region_id_in(
+                    world,
+                    crate::astar::continent_grid::TilePoint { x, y },
+                    4,
+                )
             },
             &mut runs,
         );

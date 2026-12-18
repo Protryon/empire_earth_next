@@ -417,7 +417,7 @@ impl<'a> TerrainArchive<'a> {
     /// the same borrow that supplies the terrain before omitting those lists.
     pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
         let occupied = units.placement_dimensions().is_some();
-        if occupied && units.recapture(world)? != *units {
+        if (occupied || world.areas().herd_count() != 0) && units.recapture(world)? != *units {
             return Err("occupied terrain requires a matching full unit archive");
         }
         Self::save_grid(world, Some(units))
@@ -533,7 +533,19 @@ impl<'a> TerrainArchive<'a> {
             map.terrain.save(&mut FileFieldIo(&mut mesh)).map_err(|_| "could not save mesh")?;
         }
         put_bytes(&mut out, mesh.contents())?;
-        put_bytes(&mut out, &cm_io::write_regions_in(world, terrain))?;
+        // The terrain is installed before its units. Herd territory and
+        // exact serials are rebound by the complete unit archive.
+        let regions = if world.areas().herd_count() != 0 {
+            if units.is_none_or(|units| units.player().is_some()) {
+                return Err("herd areas require the full unit archive");
+            }
+            let mut grid = terrain.clone();
+            grid.tables_mut().areas.retain(|entry| world.areas().herd_fields(entry.area).is_none());
+            cm_io::write_regions_in(world, &grid)
+        } else {
+            cm_io::write_regions_in(world, terrain)
+        };
+        put_bytes(&mut out, &regions)?;
         if sight {
             for tile in map.terrain.tile_rows().iter().flat_map(|row| &row.items) {
                 out.extend(tile.reference_count.to_le_bytes());
@@ -686,6 +698,7 @@ impl<'a> TerrainArchive<'a> {
             || world.map().is_some()
             || world.path_manager.is_some()
             || !world.areas().is_empty()
+            || world.areas().herd_count() != 0
         {
             return Err("terrain destination already in use");
         }

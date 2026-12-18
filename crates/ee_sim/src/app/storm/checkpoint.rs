@@ -4,10 +4,9 @@
 //! preserve the effect sequence (SH01) and land queue (SL01).
 #[path = "checkpoint_requests.rs"]
 mod requests;
-use super::archive::{load_footprint, save_footprint, StormRecord};
+use super::archive::{load_footprint, save_footprint, StormRecord, WeatherArchive};
 use super::{is_rain, is_snow, StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
-use crate::records::EeEnvironmentFields;
 #[cfg(not(test))]
 use crate::units::tick_driver::offline::GroupRoutes;
 use crate::world::game_hooks::WorldStore;
@@ -121,7 +120,6 @@ impl StormSchedule {
         include_land: bool,
         sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
-        let environment = world.shared.environment.clone();
         let (enabled, records) = world.storms.checkpoint_storms(manager).ok_or(Error::Failed)?;
         self.validate(world, &records)?;
         let land = if include_land { pm::land::capture(world, true)? } else { None };
@@ -145,9 +143,7 @@ impl StormSchedule {
         for record in &records {
             record.write(&mut file)?;
         }
-        let mut fields = EeEnvironmentFields { environment, mInterval: self.interval, ..Default::default() };
-        self.publish(&mut fields);
-        fields.save_weather_fields(&mut file)?;
+        WeatherArchive { schedule: *self, ..Default::default() }.write(&mut file)?;
         for record in records {
             let state = record.state;
             if save_footprint(&mut FileFieldIo(&mut file), &state.tiles, state.center) != 0 {
@@ -179,26 +175,17 @@ impl StormSchedule {
         Self::restore(store, manager, max_storms, bytes, RequestOwners::External)
     }
 
-    fn read_manager(
-        store: &WorldStore,
-        max_storms: i32,
-        file: &mut MemoryBuffer,
-        limit: usize,
-    ) -> Result<(Self, Vec<StormRecord>)> {
+    fn read_manager(max_storms: i32, file: &mut MemoryBuffer, limit: usize) -> Result<(Self, Vec<StormRecord>)> {
         let mut records = Vec::new();
         for _ in 0..file.read_u32()? {
             let mut record = StormRecord { state: StormState::default(), effect: 0 };
             record.read(file, limit)?;
             records.push(record);
         }
-        let shared = store.shared();
-        let mut fields = EeEnvironmentFields {
-            environment: shared.environment.clone(),
-            mMaxStorms: max_storms,
-            ..Default::default()
-        };
-        fields.load_weather_fields(file)?;
-        Ok((Self::from(&fields), records))
+        let mut archive = WeatherArchive::default();
+        archive.schedule.max_storms = max_storms;
+        archive.read(file)?;
+        Ok((archive.schedule, records))
     }
 
     /// Load the native chunk 12 and its matching effect footprints. The
@@ -212,24 +199,45 @@ impl StormSchedule {
         bytes: &[u8],
         footprints: &[super::archive::NativeFootprint<'_>],
     ) -> Result<Self> {
+        let pending = Self::read_native(manager, enabled, max_storms, bytes, footprints)?;
+        // This API accepts a list scoped to one manager. Only a complete
+        // native effect chunk can contain unrelated scenario visuals.
+        if footprints.len() != pending.records.len() {
+            return Err(Error::Failed);
+        }
+        let schedule = pending.weather.schedule;
+        restore_routes(store, Some(pending.weather), pending.records, None, None, RequestOwners::Storms)?;
+        Ok(schedule)
+    }
+
+    pub(crate) fn read_native(
+        manager: usize,
+        enabled: bool,
+        max_storms: i32,
+        bytes: &[u8],
+        footprints: &[super::archive::NativeFootprint<'_>],
+    ) -> Result<NativeWeather> {
         if manager == 0 {
             return Err(Error::Failed);
         }
         let mut file = MemoryBuffer::over(bytes.into(), 2048, true);
-        let (schedule, mut records) = Self::read_manager(store, max_storms, &mut file, bytes.len() / 8)?;
-        if file.position() as usize != bytes.len() || footprints.len() != records.len() {
+        let (schedule, mut records) = Self::read_manager(max_storms, &mut file, bytes.len() / 8)?;
+        if file.position() as usize != bytes.len() {
             return Err(Error::Failed);
         }
+        // A scenario can create visual rain and snow outside the manager.
+        // Only effects referenced by a saved storm become climate state.
         let mut by_id: BTreeMap<_, _> = footprints.iter().map(|p| (p.effect, p)).collect();
+        if by_id.len() != footprints.len() {
+            return Err(Error::Failed);
+        }
         let mut last = 0;
         for record in &mut records {
             let footprint = by_id.remove(&record.effect).ok_or(Error::Failed)?;
             record.state.restore(footprint.center, footprint.tiles);
             last = last.max(record.effect);
         }
-        let weather = WeatherRestore { schedule, manager, enabled, last };
-        restore_routes(store, Some(weather), records, None, None, RequestOwners::Storms)?;
-        Ok(schedule)
+        Ok(NativeWeather { weather: WeatherRestore { schedule, manager, enabled, last }, records })
     }
 
     fn restore(
@@ -261,7 +269,7 @@ impl StormSchedule {
             1 => true,
             _ => return Err(Error::Failed),
         };
-        let (schedule, mut records) = Self::read_manager(store, max_storms, &mut file, bytes.len() / 8)?;
+        let (schedule, mut records) = Self::read_manager(max_storms, &mut file, bytes.len() / 8)?;
         let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
         if sequence.is_some_and(|last| last <= active) {
             return Err(Error::Failed);
@@ -296,6 +304,40 @@ struct WeatherRestore {
     last: u32,
 }
 
+impl WeatherRestore {
+    fn publish(&self, world: &mut crate::World, records: &mut Vec<StormRecord>) -> Result<()> {
+        world
+            .storms
+            .install_checkpoint(
+                self.manager,
+                self.enabled,
+                std::mem::take(records),
+                &world.shared.effect_handles,
+                self.last,
+            )
+            .map_err(|rejected| {
+                *records = rejected;
+                Error::AlreadyExists
+            })
+    }
+}
+
+pub(crate) struct NativeWeather {
+    weather: WeatherRestore,
+    records: Vec<StormRecord>,
+}
+
+#[cfg(not(test))]
+impl NativeWeather {
+    /// StormState::restore defers every in-flight search until the next
+    /// sweep. No path or randomness is consumed while installing a save.
+    pub(crate) fn install(mut self, world: &mut crate::World) -> Result<StormSchedule> {
+        self.weather.schedule.validate(world, &self.records)?;
+        self.weather.publish(world, &mut self.records)?;
+        Ok(self.weather.schedule)
+    }
+}
+
 /// All graph requests share the same queue, including in a match without
 /// a weather manager. Validate the land queue before issuing graph searches,
 /// then resolve its unit links again after any reentrant path work.
@@ -307,23 +349,6 @@ fn restore_routes(
     land: Option<&[u8]>,
     owners: RequestOwners,
 ) -> Result<BTreeMap<u32, u64>> {
-    let shared = store.shared();
-    let publish = |world: &mut crate::World, records: &mut Vec<StormRecord>| {
-        let Some(weather) = &weather else { return Ok(()) };
-        world
-            .storms
-            .install_checkpoint(
-                weather.manager,
-                weather.enabled,
-                std::mem::take(records),
-                &shared.effect_handles,
-                weather.last,
-            )
-            .map_err(|rejected| {
-                *records = rejected;
-                Error::AlreadyExists
-            })
-    };
     let mut restored = BTreeMap::new();
     let needs_world = owners.needs_world();
     #[cfg(not(test))]
@@ -361,7 +386,9 @@ fn restore_routes(
             // Resolve stable unit IDs in the same borrow as publication.
             // Only a graph reissue requires a fresh borrow and a second read.
             let queue = land.map(|bytes| pm::land::Prepared::read(world, bytes, true)).transpose()?;
-            publish(world, &mut records)?;
+            if let Some(weather) = &weather {
+                weather.publish(world, &mut records)?;
+            }
             if let Some(queue) = queue {
                 queue.install(world);
             }
@@ -661,4 +688,31 @@ impl StormSchedule {
         )
         .map(|_| ())
     }
+}
+
+#[test]
+fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
+    use crate::app::storm::{
+        archive::{save_storms, NativeFootprint},
+        new_fields, STORM_SNOW,
+    };
+    let mut file = MemoryBuffer::new(256, true, 1);
+    let mut state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    state.fields.mState = 2;
+    save_storms(&mut file, std::iter::once(StormRecord { effect: 23, state })).unwrap();
+    crate::records::EeEnvironmentFields::default().save_weather_fields(&mut file).unwrap();
+    let footprints = [
+        NativeFootprint { effect: 12, center: [0, 3], tiles: &[[0, 3]] },
+        NativeFootprint { effect: 23, center: [6, 7], tiles: &[[6, 7], [6, 8]] },
+    ];
+    let read = |geometry: &[NativeFootprint<'_>]| StormSchedule::read_native(1, true, 7, file.contents(), geometry);
+    assert!(read(&footprints[..1]).is_err());
+    let pending = read(&footprints).unwrap();
+    assert_eq!(pending.weather.schedule.max_storms, 7);
+    assert_eq!(pending.records.len(), 1);
+    let storm = &pending.records[0];
+    assert_eq!(storm.effect, 23);
+    assert_eq!((storm.state.fields.mType, storm.state.fields.mState), (STORM_SNOW, 8));
+    assert_eq!(storm.state.center, footprints[1].center);
+    assert_eq!(storm.state.tiles, footprints[1].tiles);
 }

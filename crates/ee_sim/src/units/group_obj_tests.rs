@@ -338,10 +338,10 @@ impl GroupHost for World {
             remove_unit(self, group, member);
         }
     }
-    fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
+    fn post_selection(&mut self, _: &crate::world::ui_posts::UiTarget) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
+    fn post_saved_group(&mut self, _: &crate::world::ui_posts::UiTarget, index: i32) {
         self.log.push(format!("post saved {index}"));
         if let Some((slot, group)) = self.switch_on_notice.take() {
             self.hot_keys[slot] = group;
@@ -396,11 +396,7 @@ impl GroupHost for World {
     fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn refresh_outlines(
-        &mut self,
-        group: G,
-        update: SelectionRefresh,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<crate::world::ui_posts::UiTarget> {
         if let SelectionRefresh::Restore = update {
             let saved = self.inspect(|world, records| saved_selection(world, records, group))?;
             set_saved_group_in(self, raw_of(group), saved);
@@ -1348,12 +1344,21 @@ fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
 
 #[test]
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
+    fn acknowledge(w: &mut World, group: u64) {
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(*w.arena.take()));
+        let speaker = sel::acknowledgement_member(&owner, group);
+        w.arena.replace(Box::new(owner.0.into_inner().unwrap()));
+        if let Some(speaker) = speaker {
+            speaker.play(w, PLAYER);
+        }
+    }
+
     use crate::units::selection as sel;
     let mut w = World::default();
     let unit = w.unit(0x10, 1, 7, 0);
     let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections[0] = group as u64;
-    sel::acknowledge_group(&mut w, PLAYER, group as u64, None);
+    acknowledge(&mut w, group as u64);
     assert!(w.log.is_empty());
     add(&mut w, group, unit);
     w.log.clear();
@@ -1361,8 +1366,8 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     let session = w.inspect(|world, _| world.shared.clone());
     let random = session.random.as_ref();
     random.set_seed(42);
-    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
-    sel::acknowledge_group(&mut w, PLAYER, group as u64, Some(random));
+    acknowledge(&mut w, group as u64);
+    acknowledge(&mut w, group as u64);
     let mut expected = ee_base::random::URandom::new(42);
     expected.generate();
     expected.generate();

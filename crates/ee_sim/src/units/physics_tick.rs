@@ -320,24 +320,12 @@ impl PhysicsTick {
 
 #[cfg(not(test))]
 impl crate::World {
-    pub(super) fn civilization_timer(&mut self, server: bool, can_buy: bool, pending: bool) -> CivTimer {
-        self.update_physics(|saved| saved.civilization(server, can_buy, can_buy && pending))
-    }
-
-    pub(super) fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
-        self.update_physics(|saved| saved.resource_timer_due(delay_seconds))
-    }
-
     pub(super) fn area_check_due(&mut self) -> bool {
         self.update_physics(EeUnitsPhysicsSaved::area_check_due)
     }
 
     pub(super) fn shift_check_due(&mut self) -> bool {
         self.update_physics(EeUnitsPhysicsSaved::shift_check_due)
-    }
-
-    pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
-        self.update_physics(|saved| saved.prepare_weather(current, deadline))
     }
 }
 
@@ -527,7 +515,7 @@ mod tests {
         let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
         let session = store.shared();
         let clock = &session.clock;
-        clock.publish();
+        store.update(crate::World::publish_clock);
         let during_start = Arc::downgrade(&store);
         session.random.set_trace(Some(Arc::new(move |_, _| {
             during_start.upgrade().unwrap().update(|world| {

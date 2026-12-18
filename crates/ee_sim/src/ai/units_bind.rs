@@ -1711,20 +1711,20 @@ fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
     }
     let (r, ms) = (l.to_integer(3), l.to_integer(5));
-    if s.with(|st| st.marks.len() >= 64) || !(0..=40).contains(&r) || ms <= 0 || ms > 3_600_000 {
+    if !(0..=40).contains(&r) || ms <= 0 || ms > 3_600_000 {
         l.push_boolean(false);
         return 1;
     }
-    let v = int_at(l, 4);
-    let m = DangerMark {
-        x: int_at(l, 1),
-        y: int_at(l, 2),
-        r: r as i32,
-        value: v.clamp(0, 30000),
-        until: input.time(l) + ms as i32,
-    };
-    s.with_mut(|st| st.mark(m));
-    l.push_boolean(true);
+    let (x, y, value) = (int_at(l, 1), int_at(l, 2), int_at(l, 4).clamp(0, 30000));
+    let now = input.time(l);
+    let accepted = s.with_mut(|st| {
+        if st.marks.len() >= 64 {
+            return false;
+        }
+        st.mark(DangerMark { x, y, r: r as i32, value, until: now + ms as i32 });
+        true
+    });
+    l.push_boolean(accepted);
     1
 }
 
@@ -1760,16 +1760,20 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Seat<'_>, s: StateRef) -> Option<[i3
             };
             danger_build(world, players, &g.me, st, size, g.game_time_in(world) as i32);
         }
+        // Mark only valid requests, before the first Lua charge can raise.
+        st.used = true;
         Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
     })
 }
 
-fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
+fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (Option<i32>, i32) {
     s.scan(|world, st| {
-        let Some(areas) = Areas::in_world(world) else { return (false, 0) };
+        let Some(areas) = Areas::in_world(world) else { return (None, 0) };
         let sea = a[6] != 0;
-        let Some(area) = areas.connected([a[0], a[1], a[2], a[3]], sea) else { return (false, 0) };
-        st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| areas.cell_open(cx, cy, sea, area))
+        let Some(area) = areas.connected([a[0], a[1], a[2], a[3]], sea) else { return (None, 0) };
+        let (found, expanded) =
+            st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| areas.cell_open(cx, cy, sea, area));
+        (found.then(|| st.g[*st.ids.last().expect("successful route") as usize]), expanded)
     })
 }
 
@@ -1779,35 +1783,26 @@ fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, me_ptr);
     let Some(g) = input.command_seat(l) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
-    charge(l, s, 5000);
-    let (found, expanded) = route(s, &a, a[4], a[5]);
-    charge(l, s, expanded as i64 * 10);
-    if !found {
-        return 0;
-    }
-    let (w, goal, n) = s.with_mut(|st| {
-        let w = st.danger_w;
-        let goal = *st.ids.last().unwrap_or(&0);
-        st.route_corners();
-        (w, goal, st.ids2.len())
-    });
+    l.charge(5000);
+    let (cost, expanded) = route(s, &a, a[4], a[5]);
+    l.charge(expanded as i64 * 10);
+    let Some(cost) = cost else { return 0 };
+    // A failed expansion charge leaves the old selection intact. Only
+    // plain stack values cross the Lua allocations that publish the route.
+    let (w, cells, n) = s.with_mut(UnitsState::route_corners);
     l.create_table(n as c_int + 1, 0);
-    for k in 0..=n {
+    let corners = cells[..n]
+        .iter()
+        .map(|cell| ((cell % w) * DANGER_CELL + DANGER_CELL / 2, (cell / w) * DANGER_CELL + DANGER_CELL / 2));
+    for (k, (x, y)) in corners.chain([(a[2], a[3])]).enumerate() {
         l.create_table(2, 0);
-        let (x, y) = if k < n {
-            let cell = s.with(|st| st.ids2[k]);
-            ((cell % w) * DANGER_CELL + DANGER_CELL / 2, (cell / w) * DANGER_CELL + DANGER_CELL / 2)
-        } else {
-            (a[2], a[3])
-        };
         l.push_integer(x as i64);
         l.raw_seti(-2, 1);
         l.push_integer(y as i64);
         l.raw_seti(-2, 2);
         l.raw_seti(-2, k as i64 + 1);
     }
-    let cost = s.with(|st| st.g[goal as usize] as i64);
-    l.push_integer(cost);
+    l.push_integer(i64::from(cost));
     2
 }
 
@@ -1817,13 +1812,10 @@ fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, me_ptr);
     let Some(g) = input.command_seat(l) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
-    charge(l, s, 2000);
-    let (found, expanded) = route(s, &a, 0, 0);
-    charge(l, s, expanded as i64 * 10);
-    if !found {
-        return 0;
-    }
-    let cost = s.with(|st| st.g[*st.ids.last().unwrap_or(&0) as usize]);
+    l.charge(2000);
+    let (cost, expanded) = route(s, &a, 0, 0);
+    l.charge(expanded as i64 * 10);
+    let Some(cost) = cost else { return 0 };
     let len = cost * DANGER_CELL / 10;
     let dx = (a[0] - a[2]).abs();
     let dy = (a[1] - a[3]).abs();
@@ -3118,7 +3110,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }) else {
         return 0;
     };
-    charge(l, s, scanned * COST_SCAN);
+    l.charge(scanned * COST_SCAN);
     l.push_integer(n as i64);
     l.push_integer(hp as i64);
     l.push_integer(attack as i64);
@@ -3179,7 +3171,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }) else {
         return 0;
     };
-    charge(l, s, scanned * COST_SCAN + n_types as i64 * COST_FIELD);
+    l.charge(scanned * COST_SCAN + n_types as i64 * COST_FIELD);
     const DOMAINS: [&CStr; 4] = [c"land", c"sea", c"air", c"space"];
     l.create_table(0, 4);
     set_int(l, c"gatherers", gatherers);

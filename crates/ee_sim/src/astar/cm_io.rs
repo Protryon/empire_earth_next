@@ -103,8 +103,7 @@ fn renewing_forests(areas: &AreaTable, handles: &[u64]) -> Vec<crate::units::wor
 
 #[cfg(not(test))]
 pub fn saved_timers(world: &crate::World) -> crate::units::world_save::SavedTimers {
-    let manager = super::world_view::RegisteredManager::in_world(world);
-    let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
+    let handles = super::world_view::search_terrain(world).map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
     crate::units::world_save::SavedTimers {
         forests: renewing_forests(world.areas(), handles),
         schedule: crate::ai::next_game::schedule::snapshot(world),
@@ -1425,6 +1424,20 @@ pub fn area_bytes(world: &crate::World, h: u64) -> Vec<u8> {
         write_area(&mut o, &base.area, &base.tiles);
     }
     o.bytes
+}
+
+/// Validate a portable herd's territory before allocating any player areas.
+#[cfg(not(test))]
+pub(crate) fn herd_serial(block: &[u8]) -> Option<u32> {
+    let mut input = In { bytes: block, at: 0 };
+    let mut base = crate::astar::objects::EeAStarAreaObj::default();
+    read_area(&mut input, &mut base.area, &mut base.tiles)?;
+    if input.at != block.len() || base.area.area_type != 9 || !base.area.hull_area.is_finite() {
+        return None;
+    }
+    let mut output = Out { bytes: Vec::new(), capture: false };
+    write_area(&mut output, &base.area, &base.tiles);
+    (output.bytes == block).then_some(base.area.serial)
 }
 
 /// `EEReadAreaBytes` in `world`: an area from those bytes; false unless they were exactly one area.

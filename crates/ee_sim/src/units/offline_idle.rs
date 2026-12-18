@@ -2,16 +2,209 @@
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
 use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
-use crate::ids::{ActionHandle, SavedUnitId};
+use crate::ids::{ActionHandle, BehaviorId, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
+
+#[path = "offline_units/scalars.rs"]
+mod scalars;
+use scalars::Scalars;
+
+// Aircraft store growth with their flight state. The initialization flag
+// implies one for workers. Other idle records begin with positive zero.
+fn growth_base(initial_angle: Option<f32>, flight: Option<&Flight>) -> Option<u32> {
+    flight.is_none().then_some(if initial_angle.is_some() { 1f32.to_bits() } else { 0 })
+}
 
 // Both a zero-initialized record and the explicitly cleared research slot
 // occur in running sessions. Preserve the distinction without admitting a job.
 pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
+/// The spell deadline, the two camouflage timers and the visual flags
+/// advance independently. Restoring a generated aura must not restart them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Concealment {
+    cloak: u32,
+    camouflage: u32,
+    end: u32,
+    can_hide: bool,
+    cloakable: bool,
+    cloaked: bool,
+}
+
+impl Concealment {
+    fn write(self, file: &mut MemoryBuffer) -> Result<()> {
+        file.write_u32(self.cloak)?;
+        file.write_u32(self.camouflage)?;
+        file.write_u32(self.end)?;
+        file.write_u8(u8::from(self.can_hide) | u8::from(self.cloakable) << 1 | u8::from(self.cloaked) << 2)
+    }
+
+    fn read(file: &mut MemoryBuffer) -> Result<Self> {
+        let cloak = file.read_u32()?;
+        let camouflage = file.read_u32()?;
+        let end = file.read_u32()?;
+        let flags = file.read_u8()?;
+        let saved = Self {
+            cloak,
+            camouflage,
+            end,
+            can_hide: flags & 1 != 0,
+            cloakable: flags & 2 != 0,
+            cloaked: flags & 4 != 0,
+        };
+        if flags > 7 || saved == Self::default() {
+            return Err(Error::Failed);
+        }
+        Ok(saved)
+    }
+}
+
+/// A unit can override its class behavior. Keep the table slot and all
+/// seven gameplay flags so a different world may supply its own handles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Behavior {
+    id: BehaviorId,
+    flags: u8,
+}
+
+impl Behavior {
+    fn capture(world: &crate::World, id: BehaviorId) -> std::result::Result<Self, &'static str> {
+        use crate::world::unit_fields::{behavior_fields, behavior_id_from_index};
+        let fields =
+            behavior_fields(world, behavior_id_from_index(world, id.index())).ok_or("missing unit behavior")?;
+        let flags = u8::from(fields.mCanMoveFreely)
+            | u8::from(fields.mMeleeCanMoveFreely) << 1
+            | u8::from(fields.mRangedCanMoveFreely) << 2
+            | u8::from(fields.mCanPursuePastInitialContactLOS) << 3
+            | u8::from(fields.mCanTargetEnemies) << 4
+            | u8::from(fields.mReturnsToInitialContactLocation) << 5
+            | u8::from(fields.mCanFlee) << 6;
+        Ok(Self { id, flags })
+    }
+}
+
+/// Gate animation and disable state can outlast the action that set them.
+/// Keep the signed zero of the opening fraction for bitwise comparisons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Status {
+    opening: u32,
+    direction: u32,
+    disabled: bool,
+    reason: u32,
+    tinted: bool,
+    experience: u16,
+    // Counts include both the active casts and any unrelated bonuses.
+    // Restored orders retain their applied flags and must not grant them again.
+    morale: [i32; 2],
+    calamity: u32,
+    concealment: Concealment,
+    scalars: Scalars,
+    behavior: Option<Behavior>,
+    // Native target repair can create a dead complex unit outside every
+    // player list. It survives only while an attack or victim retains it.
+    pub(super) ghost: bool,
+}
+
+impl Status {
+    pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
+        file.write_u32(self.opening)?;
+        file.write_u32(self.direction)?;
+        file.write_u32(self.reason)?;
+        file.write_u16(self.experience)?;
+        let has_scalars = self.scalars != Scalars::default();
+        let has_morale = self.morale != [0; 2];
+        let has_concealment = self.concealment != Concealment::default();
+        file.write_u8(
+            u8::from(self.disabled)
+                | u8::from(self.tinted) << 1
+                | u8::from(has_morale) << 2
+                | u8::from(self.calamity != 0) << 3
+                | u8::from(has_concealment) << 4
+                | u8::from(self.ghost) << 5
+                | u8::from(self.behavior.is_some()) << 6
+                | u8::from(has_scalars) << 7,
+        )?;
+        if has_morale {
+            file.write_i32(self.morale[0])?;
+            file.write_i32(self.morale[1])?;
+        }
+        if self.calamity != 0 {
+            file.write_u32(self.calamity)?;
+        }
+        if has_concealment {
+            self.concealment.write(file)?;
+        }
+        if let Some(behavior) = self.behavior {
+            file.write_u8(behavior.id.raw())?;
+            file.write_u8(behavior.flags)?;
+        }
+        if has_scalars {
+            self.scalars.write(file)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn read(file: &mut MemoryBuffer, idle: &Idle) -> Result<Self> {
+        let opening = file.read_u32()?;
+        let direction = file.read_u32()?;
+        let reason = file.read_u32()?;
+        let experience = file.read_u16()?;
+        let flags = file.read_u8()?;
+        if !f32::from_bits(opening).is_finite() {
+            return Err(Error::Failed);
+        }
+        let morale = if flags & 4 != 0 {
+            let counts = [file.read_i32()?, file.read_i32()?];
+            if counts == [0; 2] {
+                return Err(Error::Failed);
+            }
+            counts
+        } else {
+            [0; 2]
+        };
+        let calamity = if flags & 8 != 0 {
+            let mask = file.read_u32()?;
+            if mask == 0 {
+                return Err(Error::Failed);
+            }
+            mask
+        } else {
+            0
+        };
+        Ok(Self {
+            opening,
+            direction,
+            reason,
+            experience,
+            disabled: flags & 1 != 0,
+            tinted: flags & 2 != 0,
+            morale,
+            calamity,
+            ghost: flags & 32 != 0,
+            concealment: if flags & 16 != 0 { Concealment::read(file)? } else { Concealment::default() },
+            behavior: if flags & 64 != 0 {
+                let id = BehaviorId::new(file.read_u8()?);
+                let flags = file.read_u8()?;
+                if flags > 127 {
+                    return Err(Error::Failed);
+                }
+                Some(Behavior { id, flags })
+            } else {
+                None
+            },
+            scalars: if flags & 128 != 0 {
+                Scalars::read(file, growth_base(idle.initial_angle, idle.flight.as_ref()))?
+            } else {
+                Scalars::default()
+            },
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
+    pub(super) status: Status,
     pub(super) orders: Orders,
     pub(super) flight: Option<Flight>,
     pub(super) worker: Option<Box<Worker>>,
@@ -52,22 +245,57 @@ pub(super) struct Idle {
 }
 
 impl Idle {
+    pub(super) fn check_behavior(&self, world: &crate::World) -> std::result::Result<(), &'static str> {
+        if let Some(saved) = self.status.behavior {
+            if Behavior::capture(world, saved.id)? != saved {
+                return Err("unit behavior mismatch");
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn capture(
         world: &crate::World,
         unit: &crate::world::Unit,
         last_attacker: Option<SavedUnitId>,
+        complete_turn: bool,
     ) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
         let flight = Flight::capture(world, unit)?;
+        if !cx.mOpenFraction.is_finite() {
+            return Err("invalid gate fraction");
+        }
+        let initial_angle = (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
+            .then_some(cx.mF220);
         let idle = Self {
+            status: Status {
+                ghost: false,
+                scalars: Scalars::capture(cx, growth_base(initial_angle, flight.as_ref()))?,
+                behavior: cx.mBehavior.map(|id| Behavior::capture(world, id)).transpose()?,
+                opening: cx.mOpenFraction.to_bits(),
+                direction: cx.mGateDirection,
+                disabled: cx.mIsDisabled,
+                reason: cx.mDisabledReason,
+                tinted: cx.mIsTinted,
+                experience: cx.mExperience,
+                morale: [cx.mPositiveMorale, cx.mNegativeMorale],
+                calamity: cx.mCalamityFlags,
+                concealment: Concealment {
+                    cloak: cx.mCloaked,
+                    camouflage: cx.mCamouflageTimer,
+                    end: cx.mU32C,
+                    can_hide: cx.mCanBeHidden,
+                    cloakable: cx.mIsCloakable,
+                    cloaked: cx.mIsCloaked,
+                },
+            },
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
 
             paused: worker.is_none() && cx.mIsAnimationPaused,
             ai_state: if worker.is_none() { cx.mAIState } else { 0 },
-            initial_angle: (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
-                .then_some(cx.mF220),
+            initial_angle,
             flight,
             worker,
             last_attacker,
@@ -118,6 +346,15 @@ impl Idle {
         restored.mActiveGroup = cx.mActiveGroup;
         // The route catalog validates each point and rebinds its route after installation.
         restored.mPatrolGroup = cx.mPatrolGroup;
+        // The herd archive checks membership in both directions and binds
+        // fresh handles after unit installation. Never serialize the alias.
+        restored.mHerd = cx.mHerd;
+        // The matching AreaCheckpoint validates every list alias and restores
+        // the new handles only after unit installation. No address is encoded.
+        if complete_turn {
+            restored.mAreaEffects.clone_from(&cx.mAreaEffects);
+            restored.mAffectingAreaEffects.clone_from(&cx.mAffectingAreaEffects);
+        }
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
@@ -126,6 +363,22 @@ impl Idle {
 
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
+            mOpenFraction: f32::from_bits(self.status.opening),
+            mGateDirection: self.status.direction,
+            mIsDisabled: self.status.disabled,
+            mDisabledReason: self.status.reason,
+            mIsTinted: self.status.tinted,
+            mExperience: self.status.experience,
+            mPositiveMorale: self.status.morale[0],
+            mNegativeMorale: self.status.morale[1],
+            mCalamityFlags: self.status.calamity,
+            mCloaked: self.status.concealment.cloak,
+            mCamouflageTimer: self.status.concealment.camouflage,
+            mU32C: self.status.concealment.end,
+            mCanBeHidden: self.status.concealment.can_hide,
+            mIsCloakable: self.status.concealment.cloakable,
+            mIsCloaked: self.status.concealment.cloaked,
+            mBehavior: self.status.behavior.map(|behavior| behavior.id),
             mCommand: command,
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
@@ -171,6 +424,7 @@ impl Idle {
         if let Some(flight) = &self.flight {
             flight.apply(&mut fields);
         }
+        self.status.scalars.apply(&mut fields);
         fields
     }
 
@@ -278,6 +532,7 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            status: Status::default(),
             initial_angle: None,
             pending_icons: 0,
             last_attacker: None,

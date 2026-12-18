@@ -116,7 +116,7 @@ fn invalid_inputs_leave_the_destination_empty() {
         let mut invalid = scenario();
         match change {
             0 => invalid.seats[1].slot = 7,
-            1 => invalid.seats[1].slot = 0xfe,
+            1 => invalid.seats[1].slot = 0xfd,
             2 => invalid.seats[1].id = id(1),
             3 => invalid.teams[1].push(id(3)),
             4 => invalid.teams[0].push(id(2)),
@@ -250,4 +250,33 @@ fn admitted_shift_order_and_production_history_survive_until_the_next_command() 
     assert!(!restored.player(id(1)).unwrap().fields.mShiftMode);
     order(&mut live, EEMessageID::kMessageExitShiftMode);
     assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
+}
+
+#[test]
+fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
+    let mut roster = Roster {
+        seats: (0..PlayerId::MAX_SLOTS).map(|n| Seat::human(PlayerId::from_index(n).unwrap())).collect(),
+        teams: vec![vec![id(2), id(1)]],
+    };
+    let gaia = &mut roster.seats[0];
+    gaia.slot = u8::MAX;
+    gaia.next_unit = 123;
+    gaia.saved.mEnemies[1] = 1;
+    roster.seats[1].slot = 0xfe;
+    let decoded = Roster::decode(&roster.encode().unwrap()).unwrap();
+    let mut world = World::new();
+    decoded.install(&mut world).unwrap();
+    assert_eq!(Roster::capture(&world).unwrap(), roster);
+
+    let mut bytes = roster.encode().unwrap();
+    assert_eq!(bytes[4], 5);
+    bytes[4] = 4;
+    assert!(Roster::decode(&bytes).is_err());
+    roster.seats[2].slot = 0xfe;
+    assert!(roster.encode().is_err());
+    roster.seats[2].slot = 2;
+    roster.seats.swap(0, 1);
+    assert!(roster.encode().is_err());
+    roster.seats[0].id = id(0);
+    assert!(roster.encode().is_err());
 }

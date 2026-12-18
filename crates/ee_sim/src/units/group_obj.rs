@@ -23,9 +23,9 @@ use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
-use crate::world::game_hooks::SharedWorld;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
+use crate::world::ui_posts::UiTarget;
 use std::collections::BTreeMap;
 
 /// Opaque handle marker for unit groups stored in [`crate::world::group::Groups`].
@@ -446,7 +446,7 @@ impl MemberBatch {
         if let Self::Copy { source, end, .. } = self {
             match end {
                 CopyEnd::Plain => (),
-                CopyEnd::Assign => return AddedMember::Saved(world.shared.clone(), group_in(world, group).index),
+                CopyEnd::Assign => return AddedMember::Saved(world.shared.ui.target(), group_in(world, group).index),
                 CopyEnd::Select { remember } => {
                     let saved = if *remember { raw_of(*source) } else { 0 };
                     SelectionChange { group: raw_of(group), saved: Some(saved), stamp: true }.apply_in(world);
@@ -464,8 +464,8 @@ impl MemberBatch {
 /// Only effects that can reenter the group need to leave the edit.
 pub enum AddedMember {
     Done,
-    Saved(std::sync::Arc<SharedWorld>, i32),
-    Selected { unit: u64, owner: std::sync::Arc<SharedWorld> },
+    Saved(UiTarget, i32),
+    Selected { unit: u64, owner: UiTarget },
     Admit { unit: u64, departure: Departure },
     RemoveForFill { unit: u64, old: u64 },
     FillAfterRelease { unit: u64, old: u64 },
@@ -567,7 +567,7 @@ impl MemberSource {
                     return Err(Done);
                 }
                 if group.units.is_empty() || group.units.first() == Some(&unit) {
-                    add.after = AddedMember::Saved(world.shared.clone(), group.index);
+                    add.after = AddedMember::Saved(world.shared.ui.target(), group.index);
                 }
             }
             GroupKind::Selected => {
@@ -577,7 +577,7 @@ impl MemberSource {
                 let current = records.current_selection().map_or(0, |(player, _)| player);
                 add.mode = Append::Selection { sort: true };
                 if group.player == current {
-                    add.after = AddedMember::Selected { unit, owner: world.shared.clone() };
+                    add.after = AddedMember::Selected { unit, owner: world.shared.ui.target() };
                 }
             }
             GroupKind::Active => {
@@ -736,8 +736,8 @@ pub trait GroupHost {
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
     /// `gUserInterface->PostMessage424Once()`
-    fn post_selection(&mut self, owner: &SharedWorld);
-    fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
+    fn post_selection(&mut self, owner: &UiTarget);
+    fn post_saved_group(&mut self, owner: &UiTarget, index: i32);
 
     fn resolve_group(&self, world: &World, source: GroupSource) -> G {
         source.resolve(world)
@@ -762,7 +762,7 @@ pub trait GroupHost {
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(world: &World, goal: u64) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
-    fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<std::sync::Arc<SharedWorld>> {
+    fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<UiTarget> {
         self.update_world(|world| update.apply_in(world, group))
     }
 }
@@ -1226,7 +1226,7 @@ impl ClearGroup {
 fn clear_with_notice(h: &mut impl GroupHost, source: GroupSource, button: Option<i32>) -> G {
     let (clear, notice) = h.update_world(|world| {
         let g = h.resolve_group(world, source);
-        let notice = button.map(|button| (world.shared.clone(), button));
+        let notice = button.map(|button| (world.shared.ui.target(), button));
         (ClearGroup::begin(world, g), notice)
     });
     let group = clear.group;
@@ -1328,12 +1328,8 @@ impl RemoveMember {
     }
 }
 
-pub(super) fn selection_owner(
-    world: &World,
-    records: &impl GroupRecords,
-    player: u64,
-) -> Option<std::sync::Arc<SharedWorld>> {
-    (player == records.current_selection().map_or(0, |(local, _)| local)).then(|| world.shared.clone())
+pub(super) fn selection_owner(world: &World, records: &impl GroupRecords, player: u64) -> Option<UiTarget> {
+    (player == records.current_selection().map_or(0, |(local, _)| local)).then(|| world.shared.ui.target())
 }
 
 /// The active selection is fixed before replacing complex units. Hot keys
@@ -1345,7 +1341,7 @@ pub struct GroupSwap {
     replace: Option<bool>,
     hotkeys: std::ops::Range<i64>,
     current: (G, bool),
-    notice: Option<std::sync::Arc<SharedWorld>>,
+    notice: Option<UiTarget>,
 }
 
 impl GroupSwap {
@@ -1399,7 +1395,7 @@ pub enum RemovalSource<'a> {
 }
 
 pub enum Removal {
-    Notify { owner: std::sync::Arc<SharedWorld>, index: i32, unit: u64 },
+    Notify { owner: UiTarget, index: i32, unit: u64 },
     Member { removal: RemoveMember, selection: Option<u64> },
 }
 
@@ -1421,7 +1417,7 @@ impl RemovalSource<'_> {
         };
         let gr = group_in(world, group);
         let plan = if gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0) {
-            Removal::Notify { owner: world.shared.clone(), index: gr.index, unit }
+            Removal::Notify { owner: world.shared.ui.target(), index: gr.index, unit }
         } else {
             Removal::Member {
                 removal: RemoveMember::prepare(world, records, group, unit, gr.kind == GroupKind::Active),
@@ -1809,14 +1805,14 @@ impl SelectionSource {
 
 /// Only the previous selection is frozen. Releasing an old reference can
 /// reenter gameplay and change the source membership before the copy.
-pub(super) struct SelectionCopy {
+pub(crate) struct SelectionCopy {
     pub(super) target: G,
     pub(super) source: G,
     pub(super) previous: std::vec::IntoIter<u64>,
 }
 
 impl SelectionCopy {
-    fn prepare(world: &World, target: G, source: G) -> Self {
+    pub(crate) fn prepare(world: &World, target: G, source: G) -> Self {
         Self { target, source, previous: units(world, target).into_iter() }
     }
 
@@ -1825,7 +1821,7 @@ impl SelectionCopy {
         Self::prepare(world, groups.selected as G, groups.active as G)
     }
 
-    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+    pub(crate) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
         for old in self.previous.by_ref() {
             if let Some(last) = super::cu_records::FinalRelease::take(world, old) {
                 return Some(last);
@@ -2281,7 +2277,7 @@ pub(super) struct GroupValidation {
     fixed: Option<std::array::IntoIter<u64, FIXED_GROUPS>>,
     running: std::vec::IntoIter<u64>,
     retry: Option<(u64, usize)>,
-    button: Option<(std::sync::Arc<SharedWorld>, i32)>,
+    button: Option<(UiTarget, i32)>,
     moved: Option<u64>,
 }
 
@@ -2289,7 +2285,7 @@ pub(super) enum GroupAction {
     Remove { group: u64, unit: u64 },
     Move(u64),
     Finish { group: u64, goal: u64 },
-    Button(std::sync::Arc<SharedWorld>, i32),
+    Button(UiTarget, i32),
 }
 
 impl GroupAction {
@@ -2344,7 +2340,7 @@ impl GroupValidation {
                 Validation::Remove { index, unit, refresh } => {
                     self.retry = Some((group, index));
                     if let Some(button) = refresh {
-                        self.button.get_or_insert_with(|| (world.shared.clone(), button));
+                        self.button.get_or_insert_with(|| (world.shared.ui.target(), button));
                     }
                     return Some(GroupAction::Remove { group, unit });
                 }
@@ -2521,7 +2517,7 @@ pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group:
 }
 
 impl SelectionRefresh {
-    fn apply_in(self, world: &mut World, group: G) -> Option<std::sync::Arc<SharedWorld>> {
+    fn apply_in(self, world: &mut World, group: G) -> Option<UiTarget> {
         if let Self::Restore = self {
             let saved = saved_selection(world, world, group)?;
             live_group(world, group).saved_group = saved;

@@ -90,7 +90,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
         if obsolete {
             let scope = super::place_capture::placement_in(
                 w,
-                &player.ai_session().shared.recording,
+                &player.ai_session().recording,
                 player.as_handle(),
                 ops::plce::COUNT_OWN,
             );

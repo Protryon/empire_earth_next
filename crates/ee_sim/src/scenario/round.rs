@@ -331,16 +331,24 @@ impl Schedule {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Work {
     Dialog,
     Camera,
     Trigger(Trigger),
     TriggerCall(TriggerCall),
     Timed(super::manager_compose::ScheduledEffect, bool),
+    EndCinematic {
+        manager: crate::ids::ScenarioManagerId,
+        elapsed: i32,
+    },
+    #[cfg(not(test))]
+    Weather(Option<crate::world::environment::WeatherChange>),
     CompletedRound,
     Idle,
-    Finished { exit_cinematic: bool },
+    Finished {
+        exit_cinematic: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -749,8 +757,11 @@ impl<'w> EeScenarioRoundHost<'w> {
             );
             // The next trigger may depend on that record's publication or a
             // pending output. Otherwise continue directly under this borrow.
+            if record.is_some() || world.has_outputs() || (matches!(work, Work::Timed(..)) && self.scene.capturing()) {
+                return (work, record);
+            }
             match work {
-                Work::Trigger(selected) if record.is_none() && !world.has_outputs() => {
+                Work::Trigger(selected) => {
                     schedule.start_trigger(selected, self.scene);
                 }
                 // Trigger edits have no external calls. A preceding record or
@@ -761,9 +772,40 @@ impl<'w> EeScenarioRoundHost<'w> {
                         ..
                     },
                     _,
-                ) if record.is_none() && !world.has_outputs() && !self.scene.capturing() => {
+                ) => {
                     if let Some(manager) = super::entry::current_manager_in(world) {
                         super::player_effects::change_trigger_in(world.scenario_mut(), manager, index, changes);
+                    }
+                }
+                Work::Timed(
+                    super::manager_compose::ScheduledEffect { id, action: super::effect::Action::Gameplay(ref fields) },
+                    _,
+                ) if fields.mType == 5 && fields.mGameAction == 5 && self.scene.view.is_some() => {
+                    // As in scene.round(), the retained publication picks
+                    // the manager that must survive audio delivery.
+                    let manager = self.scene.manager().expect("live manager");
+                    let state = super::cinematic::Transition::new(world, manager, self.scene.view);
+                    if let Some(elapsed) = state.timed_end(id) {
+                        return (Work::EndCinematic { manager, elapsed }, None);
+                    }
+                }
+                #[cfg(not(test))]
+                Work::Timed(
+                    super::manager_compose::ScheduledEffect {
+                        action: super::effect::Action::Gameplay(ref fields), ..
+                    },
+                    _,
+                ) if fields.mType == 5 && matches!(fields.mGameAction, 1 | 6) => {
+                    let edit = super::world_views::ScenarioEdit::new(world, self.scene.view);
+                    if fields.mGameAction == 1 {
+                        edit.set_daylight_running(self.scene.session().shared, fields.mCycleTime > 0);
+                    } else {
+                        let cancel = edit.change_weather(fields.mIsOn);
+                        // The projection or a graph cancellation can change
+                        // the next timed slot. Resume only after delivery.
+                        if cancel.is_some() || world.has_outputs() {
+                            return (Work::Weather(cancel), None);
+                        }
                     }
                 }
                 _ => return (work, record),
@@ -1058,6 +1100,52 @@ mod tests {
         let f = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields;
         assert!(f.mIsOn);
         assert_eq!(f.mConditionStartTime, 0);
+    }
+
+    #[test]
+    fn timed_cinematic_exit_rearms_during_dialog_then_stops_at_the_audio_cue() {
+        use crate::scenario::world_views::ScenarioContext;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+
+        let mut header = FakeWorld::default();
+        let mut world = crate::World::new();
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let effect = store.new_element(ScenarioElementKind::Effects);
+        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = 5;
+        let m = store.manager_mut(manager).unwrap();
+        m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
+        m.timed.add(0, 100, true);
+        m.fields.mTime = 550.;
+        m.fields.mCinematicStartTime = 100.;
+        m.fields.mShowingDialog = Some(DialogId(1));
+        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        let mut schedule = Schedule::new(1., 0.1);
+        schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
+        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        header.fields.mInCinematic = true;
+        let view = WorldView::fixture(&header);
+        GameSession::publish(&mut world, view.fixture_records());
+        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
+        let (work, record) = host.resume(&mut world, &mut schedule);
+        assert_eq!(work, Work::CompletedRound);
+        assert!(record.is_none());
+        assert!(!world.has_outputs());
+        let m = world.scenario_mut().manager_mut(manager).unwrap();
+        assert!(!m.timed.entries[0].mHasRun);
+        m.fields.mShowingDialog = None;
+        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
+        let (work, record) = host.resume(&mut world, &mut schedule);
+        assert_eq!(work, Work::EndCinematic { manager, elapsed: 450 });
+        assert!(record.is_none());
+        assert!(world.has_outputs());
+        let m = world.scenario().manager(manager).unwrap();
+        assert!(m.timed.entries[0].mHasRun);
+        assert!(!m.fields.mIsEndingCinematic);
+        assert_eq!(m.fields.mCinematicStartTime, 100.);
     }
 
     #[test]

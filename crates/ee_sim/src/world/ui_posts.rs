@@ -31,13 +31,8 @@ pub struct ChatMessage<'a> {
 }
 
 impl<'a> ChatMessage<'a> {
-    pub fn announcement(
-        data: &ee_data::tables::SimulationData,
-        colour: [f32; 3],
-        name: &'a [u8],
-        text: &'a [u8],
-    ) -> Self {
-        Self { colour, name, text, time: chat_time(data).wrapping_mul(2), kind: 0 }
+    pub fn announcement(display_ms: u32, colour: [f32; 3], name: &'a [u8], text: &'a [u8]) -> Self {
+        Self { colour, name, text, time: display_ms.wrapping_mul(2), kind: 0 }
     }
 
     pub fn insurance(colour: [f32; 3], text: &'a [u8]) -> Self {
@@ -57,6 +52,7 @@ impl From<ChatMessage<'_>> for ChatLogEntry {
 /// payload until dispatch consumes it, even across a UI replacement.
 #[derive(Debug, Default)]
 struct PendingChat {
+    display_ms: u32,
     last: usize,
     entries: std::collections::BTreeMap<usize, ChatLogEntry>,
 }
@@ -73,9 +69,20 @@ impl PendingChat {
 /// complete during teardown, but must not enter the replacement UI's queue.
 #[derive(Debug, Default)]
 pub struct UiRegistration {
-    target: Arc<Endpoint<UiPosts>>,
+    target: UiTarget,
     pending: Mutex<PendingChat>,
     group: RwLock<Weak<PanelReset>>,
+}
+
+/// A delayed post follows the originating UI registration across replacements.
+/// It retains neither the current UI nor any simulation records.
+#[derive(Debug, Clone, Default)]
+pub struct UiTarget(Arc<Endpoint<UiPosts>>);
+
+impl UiTarget {
+    pub(crate) fn current(&self) -> Option<Arc<UiPosts>> {
+        self.0.current()
+    }
 }
 
 /// The current main group owns this flag. An old simulation update can never
@@ -97,7 +104,7 @@ impl PanelReset {
 /// Resolve the current UI on delivery. Reentry can replace it before the
 /// post, and even a disconnected edit must pause at the same point.
 #[derive(Debug)]
-pub struct IconRefresh(Arc<Endpoint<UiPosts>>);
+pub struct IconRefresh(UiTarget);
 
 impl IconRefresh {
     pub(crate) fn deliver(self) {
@@ -108,6 +115,20 @@ impl IconRefresh {
 }
 
 impl UiRegistration {
+    /// Chat can arrive while the game holds a World borrow. Keep the one
+    /// display setting alongside the UI queue, including on database unload.
+    pub(super) fn set_chat_time(&self, display_ms: u32) {
+        self.pending.lock().unwrap().display_ms = display_ms;
+    }
+
+    pub fn chat_time(&self) -> u32 {
+        self.pending.lock().unwrap().display_ms
+    }
+
+    pub(crate) fn target(&self) -> UiTarget {
+        self.target.clone()
+    }
+
     pub(crate) fn icon_refresh(&self) -> IconRefresh {
         IconRefresh(self.target.clone())
     }
@@ -137,11 +158,11 @@ impl UiRegistration {
     }
 
     pub fn register(&self, posts: &Arc<UiPosts>) {
-        self.target.register(posts);
+        self.target.0.register(posts);
     }
 
     pub fn unregister(&self, posts: &Arc<UiPosts>) {
-        self.target.unregister(posts);
+        self.target.0.unregister(posts);
     }
 
     /// Release the registration lock before acquiring either TS queue lock.
@@ -323,8 +344,25 @@ mod tests {
         };
         let old = session(4_000);
         let new = session(9_000);
-        assert_eq!(ChatMessage::announcement(&old.data(), [1.0; 3], b"A", b"won").time, 8_000);
-        assert_eq!(ChatMessage::announcement(&new.data(), [1.0; 3], b"B", b"lost").time, 18_000);
+        assert_eq!(ChatMessage::announcement(old.ui.chat_time(), [1.0; 3], b"A", b"won").time, 8_000);
+        assert_eq!(ChatMessage::announcement(new.ui.chat_time(), [1.0; 3], b"B", b"lost").time, 18_000);
+    }
+
+    #[test]
+    fn chat_settings_follow_table_replacement_and_unload_without_retaining_the_tables() {
+        let mut world = crate::World::new();
+        let shared = world.shared.clone();
+        let mut data = ee_data::tables::SimulationData::default();
+        let row = ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as usize;
+        data.world_entries.resize(row + 1, Default::default());
+        data.world_entries[row].mLongValue = 900;
+        world.install_data(Arc::new(data));
+        world.clear();
+        assert_eq!(shared.ui.chat_time(), 900);
+        let line = ChatMessage::announcement(shared.ui.chat_time(), [1.; 3], b"A", b"notice");
+        world.install_data(Default::default());
+        assert_eq!(line.time, 1800);
+        assert_eq!(shared.ui.chat_time(), 0);
     }
 
     #[test]
@@ -366,6 +404,25 @@ mod tests {
         }
         assert!(ui.pending.lock().unwrap().entries.is_empty());
         scheduler.shutdown();
+    }
+
+    #[test]
+    fn pending_posts_follow_replacement_without_keeping_the_session_alive() {
+        let world = crate::World::new();
+        let session = Arc::downgrade(&world.shared);
+        let target = world.shared.ui.target();
+        assert!(target.current().is_none());
+        let first = Arc::new(UiPosts::default());
+        let second = Arc::new(UiPosts::default());
+        world.shared.ui.register(&first);
+        assert!(Arc::ptr_eq(&target.current().unwrap(), &first));
+        world.shared.ui.register(&second);
+        world.shared.ui.unregister(&first);
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&target.current().unwrap(), &second));
+        drop(second);
+        assert!(target.current().is_none());
     }
 
     #[test]

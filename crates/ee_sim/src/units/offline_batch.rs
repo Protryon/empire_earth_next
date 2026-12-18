@@ -51,6 +51,10 @@ impl Batch<'_, '_> {
                     out.push(1);
                     put_bytes(&mut out, bytes)?;
                 }
+                Supplement::Text(bytes) => {
+                    out.push(4);
+                    put_bytes(&mut out, bytes)?;
+                }
                 Supplement::CollisionMode(mode) => {
                     out.push(2);
                     out.extend(mode.to_le_bytes());
@@ -87,6 +91,7 @@ impl<'a> Reader<'a> {
                 let (can_buy, allow_custom) = self.flags()?;
                 Supplement::Civilization { name: self.bytes()?, resource, can_buy, allow_custom }
             }
+            4 => Supplement::Text(self.bytes()?),
             _ => return Err("unknown command supplement"),
         })
     }
@@ -175,5 +180,82 @@ impl<'a> RestoredBatch<'a> {
             ..turn
         };
         (batch, turn)
+    }
+}
+
+const TAPE_MAGIC: &[u8] = b"EEIT\x01";
+
+/// An ordered recording of admitted batches and successful save markers.
+/// Each entry has a little-endian pre-step physics tick and a length-prefixed
+/// EEIB section. Only an empty section marks a save. A zero-tick batch still
+/// has a header and can carry commands.
+pub struct InputTape<'a> {
+    remaining: &'a [u8],
+}
+
+impl<'a> InputTape<'a> {
+    /// Check the complete recording before replay can mutate the candidate.
+    /// Hold only the bytes after the first matching save, without retaining
+    /// decoded commands for an entire match.
+    pub fn at_save(bytes: &'a [u8], pt: u32) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(TAPE_MAGIC).ok_or("unknown input tape version")?);
+        let mut remaining = None;
+        let mut previous = 0;
+        while !input.0.is_empty() {
+            let tick = u32::from_le_bytes(input.read()?);
+            if tick < previous {
+                return Err("input tape ticks out of order");
+            }
+            previous = tick;
+            let section = input.bytes()?;
+            if section.is_empty() {
+                if tick == pt && remaining.is_none() {
+                    remaining = Some(input.0);
+                }
+            } else {
+                RestoredBatch::restore(section)?;
+            }
+        }
+        Ok(Self { remaining: remaining.ok_or("save boundary not found in input tape")? })
+    }
+
+    /// After a complete run only save markers at the final tick may remain.
+    /// Even a zero-tick packet can carry orders and needs to be replayed.
+    pub fn finish(self, pt: u32) -> Result<(), &'static str> {
+        let mut input = Reader(self.remaining);
+        while !input.0.is_empty() {
+            if u32::from_le_bytes(input.read()?) != pt || !input.bytes()?.is_empty() {
+                return Err("input tape continues past the reported end");
+            }
+        }
+        Ok(())
+    }
+
+    /// Consume exactly one batch at the caller's current physics tick.
+    /// A later save is observational. A clock mismatch leaves the cursor
+    /// unchanged so it cannot silently skip input.
+    pub fn next_batch(&mut self, pt: u32) -> Result<RestoredBatch<'a>, &'static str> {
+        self.next_batch_or_end(pt)?.ok_or("input tape exhausted")
+    }
+
+    /// A runner without a reference trace stops only at the end of the tape.
+    /// Save markers alone cannot advance the clock.
+    pub fn next_batch_or_end(&mut self, pt: u32) -> Result<Option<RestoredBatch<'a>>, &'static str> {
+        let mut input = Reader(self.remaining);
+        while !input.0.is_empty() {
+            let tick = u32::from_le_bytes(input.read()?);
+            let section = input.bytes()?;
+            if tick != pt {
+                return Err("input tape physics tick mismatch");
+            }
+            if section.is_empty() {
+                continue;
+            }
+            let batch = RestoredBatch::restore(section)?;
+            self.remaining = input.0;
+            return Ok(Some(batch));
+        }
+        self.remaining = input.0;
+        Ok(None)
     }
 }

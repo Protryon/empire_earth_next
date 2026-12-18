@@ -20,6 +20,7 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
         let step = ClassUpdate::read(&world, &unit, &class);
         unit.physical_model.frame = 1;
         assert_eq!(step.update, expected);
+        assert!(step.shot.is_none());
         assert_eq!(step.class, class.as_handle());
         assert_eq!((step.target.unit, step.target.id, step.target.frame), (unit.as_handle(), 83, 0xffff_fffb));
     }
@@ -220,4 +221,23 @@ fn water_arrival_preserves_submerged_radius_priority_and_unordered_comparisons()
     assert!(!water_arrival(&world, &u, Arrival::Submerged, 1.));
     u.complex.mCollisionState = 8;
     assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+}
+
+#[test]
+fn shot_selection_respects_explicit_dispatch_and_current_class() {
+    use crate::units::unit_queries::UnitQueries;
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 9;
+    let class = world.unit_classes_mut().insert(class_id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(class_id);
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let explicit_base = ActionChange::read(UnitQueries { unit, class: 0 }.resolve(&world));
+    let current = ActionChange::for_unit(&world, unit);
+    assert_eq!((explicit_base.class, explicit_base.action), (0, action_for(0)));
+    assert_eq!((current.class, current.action), (class, Action::Projectile));
+    let update = ClassUpdate::for_unit(&mut world, unit).unwrap();
+    assert!(update.shot.is_some());
 }

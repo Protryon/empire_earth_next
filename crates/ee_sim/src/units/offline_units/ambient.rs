@@ -1,5 +1,5 @@
-//! The installed class owns its script and command addresses. Only the
-//! identity of a leaf action and the actor's decay clock are portable.
+//! The installed class owns its script and command addresses. Legacy leaf
+//! actions bind by name. Linked actions require the full script signature.
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
@@ -14,8 +14,14 @@ const IDLE: u32 = EEUnitActionID::kActionIdle as u32;
 const ROTTING: u32 = EEUnitActionID::kActionUnitRotting as u32;
 
 #[derive(Clone, Debug, PartialEq)]
+enum Definition {
+    Leaf(Vec<u8>),
+    Linked(u64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Ambient {
-    script: Vec<u8>,
+    script: Definition,
     action: u32,
     complex: i32,
     pub(super) remaining: i32,
@@ -26,13 +32,16 @@ impl Ambient {
         let Some(command) = unit.complex.mCommand else { return Ok(None) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("command without class")?;
         let action = script::registered_command(world, Some(command)).ok_or("unregistered unit command")?;
-        let (name, handle) = script::leaf_command(world, class, action).ok_or("unsupported script action")?;
-        let value = Self {
-            script: name.to_vec(),
-            action,
-            complex: class.fields.mIsComplex,
-            remaining: unit.complex.mRottingAwayTime,
+        let (script, handle) = if let Some((name, handle)) = script::leaf_command(world, class, action) {
+            if name.is_empty() || u16::try_from(name.len()).is_err() {
+                return Err("invalid ambient script name");
+            }
+            (Definition::Leaf(name.to_vec()), handle)
+        } else {
+            let (handle, hash) = script::command_signature(world, class, action).ok_or("unsupported script action")?;
+            (Definition::Linked(hash), handle)
         };
+        let value = Self { script, action, complex: class.fields.mIsComplex, remaining: unit.complex.mRottingAwayTime };
         if handle != command || !value.valid() || class.fields.mCategory != AMBIENT {
             return Err("unsupported ambient command");
         }
@@ -40,9 +49,7 @@ impl Ambient {
     }
 
     fn valid(&self) -> bool {
-        !self.script.is_empty()
-            && u16::try_from(self.script.len()).is_ok()
-            && matches!(self.complex, 0 | 1)
+        matches!(self.complex, 0 | 1)
             && match self.action {
                 IDLE => self.remaining == 0,
                 ROTTING => self.remaining >= 0,
@@ -51,17 +58,34 @@ impl Ambient {
     }
 
     pub(super) fn resolve(&self, world: &World, class: &UnitClass) -> Result<ActionHandle, &'static str> {
-        let (name, command) = script::leaf_command(world, class, self.action).ok_or("missing ambient action")?;
-        if name != self.script || class.fields.mCategory != AMBIENT || class.fields.mIsComplex != self.complex {
+        if class.fields.mCategory != AMBIENT || class.fields.mIsComplex != self.complex {
             return Err("ambient definition mismatch");
         }
-        Ok(command)
+        match &self.script {
+            Definition::Leaf(expected) => script::leaf_command(world, class, self.action)
+                .filter(|(name, _)| *name == expected.as_slice())
+                .map(|(_, command)| command),
+            Definition::Linked(expected) => script::command_signature(world, class, self.action)
+                .filter(|(_, hash)| hash == expected)
+                .map(|(command, _)| command),
+        }
+        .ok_or("ambient definition mismatch")
     }
 
     pub(super) fn write(&self, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
-        file.write_u16(self.script.len() as u16)?;
-        for &byte in &self.script {
-            file.write_u8(byte)?;
+        match &self.script {
+            Definition::Leaf(name) => {
+                file.write_u16(name.len() as u16)?;
+                for &byte in name {
+                    file.write_u8(byte)?;
+                }
+            }
+            Definition::Linked(hash) => {
+                // Zero was never a valid name length in the leaf format.
+                file.write_u16(0)?;
+                file.write_u32(*hash as u32)?;
+                file.write_u32((*hash >> 32) as u32)?;
+            }
         }
         file.write_u32(self.action)?;
         file.write_i32(self.complex)?;
@@ -69,7 +93,10 @@ impl Ambient {
     }
 
     pub(super) fn read(file: &mut MemoryBuffer) -> ee_base::fs::Result<Self> {
-        let script = (0..file.read_u16()?).map(|_| file.read_u8()).collect::<ee_base::fs::Result<_>>()?;
+        let script = match file.read_u16()? {
+            0 => Definition::Linked(u64::from(file.read_u32()?) | (u64::from(file.read_u32()?) << 32)),
+            len => Definition::Leaf((0..len).map(|_| file.read_u8()).collect::<ee_base::fs::Result<_>>()?),
+        };
         let value = Self { script, action: file.read_u32()?, complex: file.read_i32()?, remaining: file.read_i32()? };
         if !value.valid() {
             return Err(Error::Failed);
@@ -80,11 +107,13 @@ impl Ambient {
 
 impl super::Row {
     pub(super) fn command(&self, world: &World) -> Result<Option<ActionHandle>, &'static str> {
-        if let Some(worker) = self.idle.as_ref().and_then(|idle| idle.worker.as_ref()) {
+        let Some(idle) = &self.idle else { return Ok(None) };
+        idle.check_behavior(world)?;
+        if let Some(worker) = &idle.worker {
             let class = self.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing worker class")?;
             return worker.resolve(world, class);
         }
-        let Some(command) = self.idle.as_ref().and_then(|idle| idle.ambient.as_ref()) else {
+        let Some(command) = &idle.ambient else {
             return Ok(None);
         };
         let class = self.binding.class.as_ref().and_then(|c| world.class(c.id)).ok_or("missing ambient class")?;

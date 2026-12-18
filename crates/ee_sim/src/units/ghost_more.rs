@@ -47,7 +47,7 @@ impl crate::app::ghosts::GhostMedia {
         no_media: bool,
     ) -> u64 {
         use super::upgrade_media;
-        let Self { id, placement: initial, owner } = self;
+        let Self { id, placement: initial, queue, .. } = self;
         let g = id.to_raw();
         match Media::load(initial.free_camera, no_media) {
             Media::Immediate => {
@@ -60,7 +60,7 @@ impl crate::app::ghosts::GhostMedia {
                     );
                 }
             }
-            Media::Queued => owner.preload.post_media(
+            Media::Queued => queue.post_media(
                 crate::world::preload::MediaPost::LoadClass,
                 initial.player_id.unwrap_or(0) as i32,
                 class.kind as i32,
@@ -72,16 +72,15 @@ impl crate::app::ghosts::GhostMedia {
 
     pub fn unload(self, world: &dyn crate::world::game_hooks::GameWorld) {
         use super::upgrade_media;
-        let Self { placement: p, owner, .. } = self;
-        let shutdown = owner.shutting_down();
-        match Media::unload(p.free_camera, p.no_media, shutdown) {
+        let Self { placement: p, queue, shutdown, .. } = self;
+        match Media::unload(p.free_camera, p.no_media, shutdown.started()) {
             Media::Immediate => {
                 if let Some(upgrade) = p.upgrade {
                     upgrade_media::game::player_media(world, upgrade, p.player, upgrade_media::Request::Unload);
                 }
             }
             Media::Queued => {
-                owner.preload.post_media(
+                queue.post_media(
                     crate::world::preload::MediaPost::UnloadClass,
                     p.player_id.unwrap_or(0) as i32,
                     p.class.kind as i32,

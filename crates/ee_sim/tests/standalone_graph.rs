@@ -435,3 +435,66 @@ fn native_running_block_preserves_history_repair_and_allocator_through_replay() 
     assert_eq!(pm::land::checkpoint(&target).unwrap(), checkpoint);
     assert!(running.restore_native(&mut target).is_err());
 }
+
+#[test]
+fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
+    use ee_data::tables::SimulationData;
+    use ee_sim::{
+        astar::cm_host,
+        cp::herd::NO_UNIT,
+        ids::PlayerId,
+        units::{player_lists::PlayerList, tick_driver::offline::UnitArchive},
+        world::Player,
+    };
+    let gaia = PlayerId::new(0).unwrap();
+    let setup = |world: &mut World| {
+        let mut data = SimulationData::default();
+        data.animals.push((Default::default(), 0));
+        world.install_data(data.into());
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 0;
+        world.set_player(gaia, player);
+    };
+    let mut source = source_world();
+    setup(&mut source);
+    let mut grid = EeAStarCmRecord::new();
+    let loaded = grid.restore_loaded_in(&mut source, &regions(COLUMNS, false)).unwrap();
+    grid.finish_region_restore(loaded);
+    let stale = UnitArchive::capture(&source).unwrap();
+    let (_, h) = source.areas_mut().alloc_herd(9);
+    cm_host::area_create_in(&mut source, h, &column(0));
+    let mut area = cm_io::area_bytes(&source, h);
+    area[..4].copy_from_slice(&41_u32.to_le_bytes());
+    assert!(cm_io::read_area_bytes_in(&mut source, h, &area));
+    let owner = source.player_handle(gaia);
+    let group = source.areas_mut().herd_fields_mut(h).unwrap();
+    group.mID = 7;
+    group.mPlayer = owner;
+    group.mAnimal = 1;
+    group.mLeader = NO_UNIT;
+    group.mTarget = NO_UNIT;
+    group.mGrazeAreaID = 2;
+    source.area_ids.herd = 8;
+    source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds].push(h);
+    grid.last_serial = 41;
+    grid.tables_mut().add_area(41, h);
+    pm::install_standalone(&mut source, grid);
+    assert!(TerrainArchive::save(&source).is_err());
+    assert!(TerrainArchive::save_with_units(&source, &stale).is_err());
+    let units = UnitArchive::capture(&source).unwrap();
+    let bytes = TerrainArchive::save_with_units(&source, &units).unwrap();
+    let saved = units.encode().unwrap();
+    let mut destination = World::new();
+    setup(&mut destination);
+    let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut destination).unwrap();
+    assert_eq!(terrain.last_serial, 41);
+    assert_eq!(terrain.tables().area(41), 0);
+    check_queries(&destination, &terrain);
+    UnitArchive::decode(&saved).unwrap().install(&mut destination).unwrap();
+    let restored = destination.player(gaia).unwrap().lists.as_ref().unwrap()[PlayerList::Herds][0];
+    assert_ne!(restored, h);
+    assert_eq!(cm_io::area_bytes(&destination, restored), area);
+    let recaptured = UnitArchive::capture(&destination).unwrap();
+    assert_eq!(recaptured.encode().unwrap(), saved);
+    assert_eq!(TerrainArchive::save_with_units(&destination, &recaptured).unwrap(), bytes);
+}

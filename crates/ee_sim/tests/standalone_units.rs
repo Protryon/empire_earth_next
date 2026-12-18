@@ -490,3 +490,291 @@ fn roster_only_excludes_detached_objects_but_never_drops_a_member() {
     source.player_mut(seat()).unwrap().rts.mUnitCount += 1;
     assert!(UnitArchive::capture_roster(&source).is_err());
 }
+
+#[test]
+fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
+    for opening in [0.375_f32, -0.] {
+        let (mut source, [_, old]) = roster(false, true);
+        let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+        cx.mOpenFraction = opening;
+        cx.mGateDirection = 3;
+        cx.mIsDisabled = true;
+        cx.mDisabledReason = 0x10;
+        cx.mIsTinted = true;
+        cx.mExperience = 137;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        assert_eq!(&bytes[..4], b"EEUD");
+        let (mut target, [_, new]) = roster(true, true);
+        UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+        let restored = &target.units().get(new).unwrap().complex;
+        assert_eq!(restored.mOpenFraction.to_bits(), opening.to_bits());
+        assert_eq!(restored, &source.units().get(old).unwrap().complex);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let mut damaged = bytes.clone();
+        *damaged.last_mut().unwrap() = 4;
+        assert!(UnitArchive::decode(&damaged).is_err());
+        let start = bytes.len() - 15;
+        for (offset, word) in [(start, f32::NAN.to_bits()), (start - 4, u32::MAX), (start - 8, 0)] {
+            let mut damaged = bytes.clone();
+            damaged[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+            assert!(UnitArchive::decode(&damaged).is_err());
+        }
+        source.units_mut().get_mut(old).unwrap().complex.mOpenFraction = f32::INFINITY;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}
+
+#[test]
+fn morale_calamity_and_concealment_require_canonical_nonempty_extensions() {
+    let (mut source, [_, old]) = roster(false, true);
+    let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+    cx.mPositiveMorale = i32::MIN;
+    cx.mNegativeMorale = i32::MAX;
+    cx.mCalamityFlags = 0x8000_0080;
+    cx.mCloaked = u32::MAX;
+    cx.mCamouflageTimer = 13;
+    cx.mU32C = 23;
+    cx.mIsCloaked = true;
+    cx.mCanBeHidden = true;
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let (mut target, [_, new]) = roster(true, true);
+    UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+    assert_eq!(source.units().get(old).unwrap().complex, target.units().get(new).unwrap().complex);
+    let concealment = bytes.len() - 13;
+    let start = concealment - 12;
+    for end in start..bytes.len() {
+        assert!(UnitArchive::decode(&bytes[..end]).is_err());
+    }
+    let mut unknown_flag = bytes.clone();
+    *unknown_flag.last_mut().unwrap() |= 8;
+    assert!(UnitArchive::decode(&unknown_flag).is_err());
+    for empty in [start..start + 8, start + 8..concealment, concealment..bytes.len()] {
+        let mut malformed = bytes.clone();
+        malformed[empty].fill(0);
+        assert!(UnitArchive::decode(&malformed).is_err());
+    }
+}
+
+#[test]
+fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() {
+    use ee_sim::{ids::TilePos, unit_ids::EEUnitCategory};
+    fn setup(reverse: bool, size: i32) -> (World, [UnitId; 2]) {
+        let (mut world, keys) = roster(reverse, false);
+        let class = world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryResource as u32;
+        class.fields.mTileSize = size;
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 4;
+        map.reserve_tiles(3);
+        map.reset_grid(16);
+        // The fourth corner lies outside this terrain.
+        for (x, y) in [(2, 1), (3, 1), (2, 2)] {
+            let (index, _) = map.take_next_tile(3.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+        map.init_unit_regions(2, 2);
+        world.install_map(map);
+        (world, keys)
+    }
+    let (mut source, keys) = setup(false, 2);
+    for key in keys {
+        let unit = source.units_mut().get_mut(key).unwrap();
+        unit.rts.mIsValid = true;
+        unit.rts.mTile = Some(TilePos::new(2, 1));
+        unit.rts.mTileX = 2;
+        unit.rts.mTileY = 1;
+        let h = unit.as_handle();
+        let count = if key == keys[0] { 1 } else { 3 };
+        for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
+            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            source.units_mut().add_holder(key);
+        }
+    }
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUE");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut wrong, [_, second]) = setup(true, 1);
+    assert!(archive.restore(&mut wrong).is_err());
+    assert_eq!(wrong.units().holders(second), Some(1));
+    assert!(wrong.units().get(second).unwrap().rts.mTile.is_none());
+    let (mut target, [a, b]) = setup(true, 2);
+    archive.restore(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let first = target.units().get(a).unwrap();
+    let second = target.units().get(b).unwrap();
+    for unit in [first, second] {
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(2, 1)));
+        assert!(unit.rts.mTileNode.is_none() && unit.tile_node.is_none());
+    }
+    assert!(target.units().first_placed().is_none());
+    assert_eq!(target.units().holders(a), Some(2));
+    assert_eq!(target.units().holders(b), Some(4));
+    let map = target.map().unwrap();
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[second.as_handle(), first.as_handle()]);
+    assert_eq!(map.tile(3, 1).unwrap().units(), &[second.as_handle()]);
+    assert_eq!(map.tile(2, 2).unwrap().units(), &[second.as_handle()]);
+    assert!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().is_empty());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    source.units_mut().release_holder(keys[1]);
+    assert!(UnitArchive::capture(&source).is_err());
+    let h = source.units().handle_of(keys[1]).unwrap();
+    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(h);
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn unresolved_native_unit_links_still_block_a_portable_checkpoint() {
+    let (mut source, [_, old]) = roster(false, true);
+    source.units_mut().get_mut(old).unwrap().pending_load_refs_mut().last_attacker = 42;
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() {
+    use ee_sim::units::ffi::UnitLookup;
+    let (mut source, [_, victim]) = roster(false, true);
+    let attacker = SavedUnitId::from_parts(seat(), 8);
+    // Form a dead, unindexed actor and mark its wire status as a
+    // native ghost. Only installation can create its lookup-only ID.
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mUnitID = attacker.raw();
+    unit.rts.mPlayer = Some(seat());
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(ClassId::new(5));
+    unit.unit.mHitPoints = -5;
+    unit.complex.mExperience = 12;
+    let (dead, _) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(dead).unwrap().unit.mComplexUnit = Some(dead);
+    let mut orphan = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    *orphan.last_mut().unwrap() |= 32;
+    assert!(UnitArchive::decode(&orphan).is_err());
+    source.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(dead);
+    source.units_mut().add_holder(dead);
+    let mut bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUD");
+    *bytes.last_mut().unwrap() |= 32;
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut replay, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    replay.set_player(seat(), owner);
+    archive.install(&mut replay).unwrap();
+    archive.restore(&mut replay).unwrap();
+    let victim = SavedUnitId::from_parts(seat(), 2);
+    let key = replay.units().get_by_saved(victim).unwrap().complex.mLastAttacker.unwrap();
+    let ghost = replay.units().get(key).unwrap();
+    assert_eq!(ghost.rts.mUnitID, attacker.raw());
+    assert_eq!(ghost.reference_count, 1);
+    assert!(!ghost.rts.mIsValid && ghost.tile_node == Some(Default::default()));
+    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.as_handle() as usize);
+    assert!(replay.units().first_placed().is_none());
+    assert!(replay.units().get_by_saved(attacker).is_none());
+    assert_eq!(replay.player(seat()).unwrap().rts.mUnitCount, 2);
+    UnitArchive::capture_roster(&replay).unwrap();
+    assert_eq!(UnitArchive::capture(&replay).unwrap().encode().unwrap(), bytes);
+    replay.units_mut().add_holder(key);
+    assert!(UnitArchive::capture(&replay).is_err());
+}
+
+#[test]
+fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edge() {
+    fn fixture(reverse: bool) -> (World, UnitId, [UnitId; 2]) {
+        let (mut world, [_, actor]) = roster(reverse, true);
+        let peers = [7, 9].map(|n| {
+            let mut unit = Box::new(Unit::new(true));
+            let id = SavedUnitId::from_parts(seat(), n);
+            unit.rts.mUnitID = id.raw();
+            unit.rts.mPlayer = Some(seat());
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mUnitClass = Some(ClassId::new(5));
+            let (key, _) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().register_saved_id(id, key);
+            key
+        });
+        (world, actor, peers)
+    }
+    let (mut source, actor, peers) = fixture(false);
+    for key in peers {
+        let handle = source.units().handle_of(key).unwrap();
+        source.units_mut().get_mut(actor).unwrap().add_contact_head(handle);
+        source.units_mut().add_holder(key);
+    }
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUF");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, other, [first, second]) = fixture(true);
+    let expected = [second, first].map(|key| target.units().handle_of(key).unwrap());
+    for _ in 0..2 {
+        archive.restore(&mut target).unwrap();
+        assert_eq!(target.units().get(other).unwrap().contacts(), expected);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    }
+    let end = bytes.len();
+    for bad in [2, 9, 99] {
+        let mut corrupt = bytes.clone();
+        corrupt[end - 4..].copy_from_slice(&SavedUnitId::from_parts(seat(), bad).raw().to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    assert!(UnitArchive::decode(&bytes[..end - 1]).is_err());
+    source.units_mut().get_mut(actor).unwrap().clear_contacts();
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_before_install() {
+    use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
+    use ee_sim::ids::BehaviorId;
+
+    fn behavior(world: &mut World, handle: usize, can_flee: bool) {
+        let mut data = SimulationData::default();
+        let fields = EeDataUnitBehaviorFields {
+            mCanFlee: can_flee,
+            mCanTargetEnemies: true,
+            mCanPursuePastInitialContactLOS: true,
+            ..Default::default()
+        };
+        data.behaviors = vec![Some((handle, fields)), None, Some((handle + 1, fields))];
+        world.install_data(data.into());
+        world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap().links.mBehavior = Some(BehaviorId::new(2));
+    }
+
+    let (mut source, [_, actor]) = roster(false, true);
+    behavior(&mut source, 0x1234, true);
+    source.units_mut().get_mut(actor).unwrap().complex.mBehavior = Some(BehaviorId::new(1));
+    assert!(UnitArchive::capture(&source).is_err());
+    let id = BehaviorId::new(0);
+    source.units_mut().get_mut(actor).unwrap().complex.mBehavior = Some(id);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut bad = bytes.clone();
+    *bad.last_mut().unwrap() |= 128;
+    assert!(UnitArchive::decode(&bad).is_err());
+    assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+
+    let (mut fresh, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    fresh.set_player(seat(), owner);
+    assert!(archive.install(&mut fresh).is_err());
+    assert!(fresh.units().is_empty());
+    behavior(&mut fresh, 0x5678, false);
+    assert!(archive.install(&mut fresh).is_err());
+    assert!(fresh.units().is_empty());
+    behavior(&mut fresh, 0x5678, true);
+    archive.install(&mut fresh).unwrap();
+    let installed = fresh.units().get_by_saved(SavedUnitId::from_parts(seat(), 2)).unwrap();
+    assert_eq!(installed.complex.mBehavior, Some(id));
+    assert_eq!(fresh.data().behavior_handle(id.index()), 0x5678);
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+
+    let (mut target, [first, second]) = roster(true, true);
+    target.units_mut().get_mut(first).unwrap().unit.mHitPoints = 3;
+    behavior(&mut target, 0x9000, false);
+    assert!(archive.restore(&mut target).is_err());
+    assert_eq!(target.units().get(first).unwrap().unit.mHitPoints, 3);
+    behavior(&mut target, 0x9000, true);
+    archive.restore(&mut target).unwrap();
+    assert_eq!(target.units().get(second).unwrap().complex.mBehavior, Some(id));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}

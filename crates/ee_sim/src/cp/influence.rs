@@ -20,7 +20,7 @@ use ee_base::random::float_to_long;
 use crate::world::{PlayerView, WorldView};
 
 /// The table (the C++ shim's `mTable`).
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct EeCpInfluence {
     regions_x: u32,
     regions_y: u32,
@@ -244,34 +244,62 @@ impl InfluenceChange {
 }
 
 impl EeCpInfluence {
+    const INSTALLED_SIZE: i32 = 9;
+
+    /// Area geometry can be rebuilt before the first influence query.
+    /// Use the same region width without eagerly indexing the unit roster.
+    pub(crate) fn region_size_in(world: &crate::World) -> i32 {
+        if let Some(view) = WorldView::from_world(world) {
+            return view.influence_table().map_or(0, |(_, size)| size);
+        }
+        if !world.standalone_match() {
+            return 0;
+        }
+        world
+            .map()
+            .filter(|map| map.unit_regions_ref().is_some())
+            .map_or(0, |map| map.standalone_influence.as_deref().map_or(Self::INSTALLED_SIZE, Self::region_size))
+    }
+
     /// Rebuild at the first standalone query. Both new and restored maps start
     /// empty. Walk the arena in slot order and exclude units still off the map.
     pub(crate) fn ensure_installed(world: &mut crate::World) -> Option<()> {
-        use crate::ids::PlayerId;
-        let map = world.map()?;
-        if map.standalone_influence.is_none() {
-            map.unit_regions_ref()?;
-            let side = u32::try_from(map.size()).ok()?;
-            if side == 0 || (side as usize).checked_mul(side as usize)? > map.grid_len() {
-                return None;
-            }
-            // WCreateInfluenceTable uses nine tiles per region. Include empty
-            // player slots so sparse rosters keep their original indices.
-            let mut table = Self::new(side, 9, PlayerId::MAX_SLOTS as u32);
-            for (id, record) in world.units().iter() {
-                if record.rts.mTileNode.is_none() || record.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
-                    continue;
-                }
-                let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
-                    continue;
-                };
-                if let Some(change) = InfluenceChange::Place.read(world, unit).filter(|v| v.player < table.players()) {
-                    change.apply(&mut table);
-                }
-            }
+        if world.map()?.standalone_influence.is_none() {
+            let table = Self::from_placement(world)?;
             world.map_mut()?.standalone_influence = Some(Box::new(table));
         }
         Some(())
+    }
+
+    /// A checkpoint may omit the cache only between complete movements.
+    /// A pending leave/enter pair can temporarily disagree with placement.
+    pub(crate) fn matches_placement(&self, world: &crate::World) -> bool {
+        Self::from_placement(world).as_ref() == Some(self)
+    }
+
+    fn from_placement(world: &crate::World) -> Option<Self> {
+        use crate::ids::PlayerId;
+        let map = world.map()?;
+        map.unit_regions_ref()?;
+        let side = u32::try_from(map.size()).ok()?;
+        if side == 0 || (side as usize).checked_mul(side as usize)? > map.grid_len() {
+            return None;
+        }
+        // WCreateInfluenceTable uses nine tiles per region. Include empty
+        // player slots so sparse rosters keep their original indices.
+        let mut table = Self::new(side, Self::INSTALLED_SIZE, PlayerId::MAX_SLOTS as u32);
+        for (id, record) in world.units().iter() {
+            if record.rts.mTileNode.is_none() || record.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
+                continue;
+            }
+            let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
+                continue;
+            };
+            if let Some(change) = InfluenceChange::Place.read(world, unit).filter(|v| v.player < table.players()) {
+                change.apply(&mut table);
+            }
+        }
+        Some(table)
     }
 
     pub(crate) fn installed_enemy_sum(&self, world: &crate::World, player: u32, r: EeCpRect) -> i32 {

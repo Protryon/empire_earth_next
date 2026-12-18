@@ -152,7 +152,7 @@ struct ObserveUnit {
 }
 
 impl RecordUpdate for ObserveUnit {
-    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>);
+    type Output = (std::sync::Arc<crate::tech::area_records::AreaRecords>, Option<GraphicObjectHandle>);
     fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         RecordEdit::PackAmount(unit).apply(world, dop);
@@ -173,11 +173,11 @@ impl RecordUpdate for ObserveUnit {
         } else {
             let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
             let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let map = rec::MapSource::Order.select(world).expect("terrain map");
             let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
             Appearance::Simple { scale, position }
         };
-        (world.shared.clone(), Observation { unit, model, appearance }.apply(world, dop))
+        (world.shared.areas.clone(), Observation { unit, model, appearance }.apply(world, dop))
     }
 }
 
@@ -197,7 +197,7 @@ impl RecordUpdate for PlaceImage {
 
 pub(super) enum PreparedImage {
     Simple(super::dm_dop::ImageMedia, PlaceImage),
-    Complex((std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>)),
+    Complex((std::sync::Arc<crate::tech::area_records::AreaRecords>, Option<GraphicObjectHandle>)),
 }
 
 impl super::dop_records::CreatedImage {

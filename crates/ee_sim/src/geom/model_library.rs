@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+#[path = "model_tree.rs"]
+mod model_tree;
+pub use model_tree::{cem_to_collision_model, ModelTree, PreparedModel};
+
 /// Geometry must be removed from the same registry that issued its ID.
 pub struct ModelCollision {
     store: CollisionStore,
@@ -191,8 +195,47 @@ impl ModelReader {
         }
     }
 
+    /// Only standalone roots stay registered across changes of placement.
+    /// Check store identity before treating a registry-local collision ID as ours.
+    #[cfg(not(test))]
+    pub(crate) fn standalone_root(
+        &self,
+        handle: ModelHandle,
+        store: &CollisionStore,
+    ) -> Option<(Arc<ModelInfo>, CollisionModelId)> {
+        let table = self.0.table.read().unwrap();
+        let node = table.get(handle)?;
+        if node.parent.is_some()
+            || table.by_name.values().any(|&named| named == handle)
+            || node.collision.as_ref().is_some_and(|c| !c.store.shares_storage(store))
+        {
+            return None;
+        }
+        Some((node.info.clone(), node.collision_id()))
+    }
+
     pub fn info(&self, handle: ModelHandle) -> Option<Arc<ModelInfo>> {
         self.0.table.read().unwrap().get(handle).map(|n| Arc::clone(&n.info))
+    }
+
+    /// `GetParentModel()`.
+    pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.parent)
+    }
+
+    /// `mSubModels`: the sub-model slots (none for an empty one).
+    pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
+        self.0.table.read().unwrap().get(h).map(|n| n.subs.clone()).unwrap_or_default()
+    }
+
+    /// `GetSubModel(i)`.
+    pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
+    }
+
+    /// The node's collision geometry in the world's store (NULL for none or a stale handle).
+    pub fn collision_id(&self, h: ModelHandle) -> CollisionModelId {
+        self.0.table.read().unwrap().get(h).map_or(CollisionModelId::NULL, ModelNode::collision_id)
     }
 
     pub fn reference(&self, h: ModelHandle) -> CollisionModelId {
@@ -252,13 +295,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn world_startup_binds_the_render_table_before_sharing_it_with_ai() {
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world_and_gameplay_stream() {
         let models = ModelLibrary::new();
         let mut world = crate::World::with_models(models.reader());
         assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
-        assert!(Arc::ptr_eq(&world.shared, &world.ai_session().shared));
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let stream = Arc::downgrade(&world.shared.random);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
         world.clear();
-        assert!(Arc::ptr_eq(&models.owner().0, &world.ai_session().shared.models.0));
+        assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(stream.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
     }
 
     #[test]

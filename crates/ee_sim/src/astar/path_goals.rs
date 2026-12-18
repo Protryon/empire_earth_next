@@ -2,9 +2,9 @@
 //! searches also check the search window. Each hook reads the current goal
 //! because its modifier can move the destination between calls.
 
+use super::modifier_obj::TileModifier;
 use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip, Unit};
 use crate::astar::storage::AStarRect;
-use std::ffi::c_void;
 
 /// The path goals' further view queries (`ee/EEAIAStarView.h`).
 pub trait PathView: ModView {
@@ -14,12 +14,12 @@ pub trait PathView: ModView {
     fn ignores_formation(&mut self, walker: Unit) -> bool;
     fn rank_probe_blocked(&mut self, walker: Unit, continent_id: u16, x: i32, y: i32) -> bool;
     /// the modifier's `CanEnter` (one noted query)
-    fn can_enter(&mut self, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool;
+    fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool;
     /// the modifier's `GetCost` (one noted query; the parent -10000, -10000 when there is none)
     #[allow(clippy::too_many_arguments)]
     fn modifier_cost(
         &mut self,
-        modifier: *mut c_void,
+        modifier: TileModifier,
         from_x: i32,
         from_y: i32,
         x: i32,
@@ -42,8 +42,8 @@ pub struct EeAStarPathGoal {
     pub goal_y: i32,
     /// `mUnit`
     pub walker: Unit,
-    /// `mModifier` (null: the default tests and costs)
-    pub modifier: *mut c_void,
+    /// `mModifier` (absent for default tests and costs)
+    pub modifier: Option<TileModifier>,
     /// `mContinentID`
     pub continent_id: u16,
     /// the machine's `mCheckCorners`
@@ -59,8 +59,8 @@ pub struct EeAStarPathGoal {
 
 /// 0x19a3f / 0x1990c: the modifier decides, else not a map edge, terrain the walker can move on, every unit passable.
 fn accept_on_map<V: PathView + ?Sized>(goal: &EeAStarPathGoal, view: &mut V, x: i32, y: i32, at_goal: bool) -> bool {
-    if !goal.modifier.is_null() {
-        return view.can_enter(goal.modifier, x, y, at_goal);
+    if let Some(modifier) = goal.modifier {
+        return view.can_enter(modifier, x, y, at_goal);
     }
     if view.is_edge(x, y) {
         return false;
@@ -122,11 +122,11 @@ pub fn get_cost<V: PathView + ?Sized>(
     y: i32,
     parent: Option<(i32, i32)>,
 ) -> i32 {
-    if goal.modifier.is_null() {
+    let Some(modifier) = goal.modifier else {
         return default_cost(goal, view, from_x, from_y, x, y);
-    }
+    };
     let (px, py) = parent.unwrap_or((-10000, -10000));
-    view.modifier_cost(goal.modifier, from_x, from_y, x, y, px, py)
+    view.modifier_cost(modifier, from_x, from_y, x, y, px, py)
 }
 
 /// 0x191d1 / 0xeb14 (`IsGoalNode`, without the bounded goal's `CheckNode`, which the C++ calls after): no node, the

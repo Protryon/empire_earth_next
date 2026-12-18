@@ -4,12 +4,13 @@
 //! The game resolves the owning upgrade again after host callbacks. No
 //! world borrow crosses a database lock, loader wait, or call into another host.
 
-use crate::world::game_hooks::{GameWorld, SharedWorld};
+use crate::world::environment::Environment;
+use crate::world::game_hooks::GameWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[cfg(not(test))]
-impl SharedWorld {
+impl crate::tech::area_records::AreaRecords {
     pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
         load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
     }
@@ -32,6 +33,35 @@ pub(crate) fn load_object(
         graphic.load_media(owner, load);
     } else if !sounds.try_load_media(owner, handle, load) {
         effects.load(owner, graphics, handle, load, false);
+    }
+}
+
+/// Resolve one button in the same catalog as its handle. An outstanding
+/// request cannot keep the device object alive after database teardown.
+#[derive(Debug)]
+pub struct ButtonAsset {
+    pub(crate) handle: ButtonHandle,
+    row: Option<std::sync::Weak<dyn ee_data::db_tables::Button>>,
+}
+
+impl PartialEq for ButtonAsset {
+    fn eq(&self, other: &Self) -> bool {
+        self.handle == other.handle
+            && match (&self.row, &other.row) {
+                (Some(a), Some(b)) => a.ptr_eq(b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl ButtonAsset {
+    pub(crate) fn read(data: &ee_data::tables::SimulationData, handle: ButtonHandle) -> Self {
+        Self { handle, row: data.button_ref(handle.raw()).cloned() }
+    }
+
+    pub fn apply(self, load: bool) -> i32 {
+        self.row.and_then(|button| button.upgrade()).map_or(0, |button| button.load_media(load))
     }
 }
 
@@ -76,15 +106,10 @@ impl MediaSlot {
     }
 }
 
-/// What a media's load or unload is (the object's kind).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Media {
-    /// a sound (`EESoundObject::LoadMedia`, `UnloadMedia`)
-    Sound,
-    /// the model (`EEModel::LoadMedia`, `UnloadMedia`)
-    Model,
-    /// the button (`EEButtonObject::Acquire`, `Release`)
-    Button,
+enum Media {
+    Sound(u64),
+    Model(u64),
+    Button(ButtonAsset),
 }
 
 /// The two locks (`sDatabaseLock`, the unit's own `sUnitClassUpgradeLock`).
@@ -270,11 +295,11 @@ impl Members {
     }
 }
 
-fn kind_of(slot: MediaSlot) -> Media {
+fn member(world: &crate::World, slot: MediaSlot, object: u64) -> Media {
     match slot {
-        MediaSlot::Button => Media::Button,
-        MediaSlot::Model => Media::Model,
-        _ => Media::Sound,
+        MediaSlot::Button => Media::Button(ButtonAsset::read(world.data(), ButtonHandle::from_raw(object as usize))),
+        MediaSlot::Model => Media::Model(object),
+        _ => Media::Sound(object),
     }
 }
 
@@ -313,7 +338,7 @@ enum Work {
     Unlock,
     Join(LoadKind),
     Relock,
-    Member { kind: Media, object: u64, load: bool },
+    Member { asset: Media, load: bool },
     Template { template: crate::tech::area_effect::EeAreaEffectTemplateLinks, load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
     Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
@@ -376,8 +401,8 @@ impl MediaCursor {
                     let next = scan.advance(|slot| current.map_or(0, |u| u.links.media_slot(slot)));
                     if let Some((slot, object)) = next {
                         self.stage = Stage::Members { scan, load, destroying };
-                        let kind = kind_of(slot);
-                        if kind == Media::Sound {
+                        let asset = member(world, slot, object);
+                        if let Media::Sound(object) = asset {
                             if load && current.is_none_or(|upgrade| upgrade.pending_media.is_none()) {
                                 continue;
                             }
@@ -394,7 +419,7 @@ impl MediaCursor {
                             world.sound_media(object as usize, load);
                             return Work::SoundQueued;
                         }
-                        return Work::Member { kind, object, load };
+                        return Work::Member { asset, load };
                     }
                     // Destruction omits the button, templates and class dependencies.
                     if destroying {
@@ -462,14 +487,14 @@ impl MediaCursor {
                     let Some(u) = world.upgrade(key) else { return Work::Done };
                     let old = u.links.media_slot(slot);
                     if u.fields.mMediaCount > 0 && old != 0 {
-                        return Work::Member { kind: kind_of(slot), object: old, load: false };
+                        return Work::Member { asset: member(world, slot, old), load: false };
                     }
                 }
                 Stage::Install(slot, value) => {
                     let Some(u) = world.upgrade_mut(key) else { return Work::Done };
                     u.links.set_media_slot(slot, value);
                     if u.fields.mMediaCount > 0 && value != 0 {
-                        return Work::Member { kind: kind_of(slot), object: value, load: true };
+                        return Work::Member { asset: member(world, slot, value), load: true };
                     }
                 }
                 Stage::Remove => return Work::Removed(world.remove_upgrade(key)),
@@ -616,7 +641,7 @@ enum MediaSource {
 pub(super) struct MediaSession {
     upgrade: crate::ids::StatsHandle,
     player: u64,
-    assets: Arc<SharedWorld>,
+    assets: Arc<Environment>,
     locks: Arc<UpgradeLocks>,
 }
 
@@ -631,7 +656,7 @@ impl PartialEq for MediaSession {
 
 impl MediaSession {
     fn new(world: &crate::World, player: u64, upgrade: crate::ids::StatsHandle) -> Self {
-        Self { upgrade, player, assets: world.shared.clone(), locks: world.upgrade_locks.clone() }
+        Self { upgrade, player, assets: world.shared.environment.clone(), locks: world.upgrade_locks.clone() }
     }
 
     /// Class count is frozen at the start. Slot contents are read after
@@ -808,7 +833,7 @@ impl UpgradeRequest {
 /// loader section or dispatching assets. The signal belongs to one load.
 struct MediaJob {
     cursor: MediaCursor,
-    assets: Arc<SharedWorld>,
+    assets: Arc<Environment>,
     locks: Arc<UpgradeLocks>,
     domain: Option<LoadKind>,
     signal: Option<Arc<Completion>>,
@@ -922,12 +947,12 @@ pub mod game {
     use super::*;
 
     impl Media {
-        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, object: u64, load: bool) {
+        fn apply(self, owner: &dyn GameWorld, assets: &crate::tech::area_records::AreaRecords, load: bool) {
             match self {
-                Self::Model => assets.object_media(owner, object as usize, load),
-                Self::Sound => assets.sounds.load_media(owner, object as usize, load),
-                Self::Button => {
-                    ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load);
+                Self::Model(object) => assets.object_media(owner, object as usize, load),
+                Self::Sound(object) => assets.sounds.load_media(owner, object as usize, load),
+                Self::Button(button) => {
+                    button.apply(load);
                 }
             }
         }
@@ -951,10 +976,10 @@ pub mod game {
                 }
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
-                Work::Member { kind, object, load } => kind.apply(owner, assets, object, load),
+                Work::Member { asset, load } => asset.apply(owner, &assets.areas, load),
                 Work::Template { template, load } => assets.areas.template_media(owner, template, load),
                 Work::Class { assets: class, load } => {
-                    if let Some(buttons) = class.apply(owner, assets, cursor.player, load) {
+                    if let Some(buttons) = class.apply(owner, &assets.areas, cursor.player, load) {
                         cursor.stage = Stage::Research { buttons, load };
                     }
                 }
@@ -1018,7 +1043,7 @@ mod tests {
         let (job, buttons) = request.prepare(&mut world);
         assert!(buttons.is_none());
         let mut job = job.unwrap();
-        assert!(Arc::ptr_eq(&job.assets, &world.shared));
+        assert!(Arc::ptr_eq(&job.assets, &world.shared.environment));
         assert!(job.take_signal().is_none());
         job.enter();
         assert!(matches!(job.cursor.advance(&mut world), Work::Done));
@@ -1026,10 +1051,7 @@ mod tests {
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
         let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
         let mut driver = UpgradeDriver::new(release);
-        assert!(matches!(
-            driver.advance(&mut world),
-            Some(Work::Member { kind: Media::Model, object: 55, load: false })
-        ));
+        assert!(matches!(driver.advance(&mut world), Some(Work::Member { asset: Media::Model(55), load: false })));
         assert!(world.is_live_upgrade(key));
         assert!(matches!(driver.advance(&mut world), Some(Work::Removed(Some(_)))));
         assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&mut world).0.is_none());
@@ -1063,7 +1085,7 @@ mod tests {
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
         let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
-        assert!(Arc::ptr_eq(&session.assets, &w.shared));
+        assert!(Arc::ptr_eq(&session.assets, &w.shared.environment));
         assert!(Arc::ptr_eq(&session.locks, &w.upgrade_locks));
         let Work::Removed(Some(owner)) = cursor.advance(&mut w) else { panic!("expected original upgrade") };
         assert_eq!(owner.fields.mMediaCount, 2);
@@ -1073,6 +1095,10 @@ mod tests {
         assert!(matches!(cursor.advance(&mut w), Work::Removed(None)));
         assert!(MediaSession::next_release(&mut w, player, &mut (0..1)).is_none());
         assert!(!w.is_live_upgrade(new));
+        let shared = Arc::downgrade(&w.shared);
+        drop(w);
+        assert!(shared.upgrade().is_none());
+        drop(session);
     }
 
     #[test]
@@ -1259,7 +1285,11 @@ mod tests {
         assert_eq!(handle.load_media(&first, true), 42);
         assert_eq!(handle.load_media(&second, true), 0);
         assert_eq!(handle.load_media(&first, false), -42);
+        let pending = ButtonAsset::read(&first, handle);
+        let expired = ButtonAsset::read(&first, handle);
+        assert_eq!(pending.apply(false), -42);
         drop(button);
+        assert_eq!(expired.apply(true), 0);
         assert_eq!(handle.load_media(&first, true), 0);
     }
 
@@ -1393,7 +1423,7 @@ mod tests {
     fn human_research_delivers_commands_once_before_relocking_buttons() {
         use super::super::uc_media::{ResearchAsset, ResearchButtons};
         let (mut world, mut cursor) = fixture(Stage::Done);
-        let catalog = world.shared.data();
+        let catalog = world.data().clone();
         let buttons = ResearchButtons::new(catalog.clone(), true, None, vec![], [7; 9]);
         cursor.stage = Stage::Research { buttons, load: true };
         let Work::Research { asset, data, load } = cursor.advance(&mut world) else { panic!("commands") };
@@ -1431,7 +1461,7 @@ mod tests {
         assert!(u.pending_media.is_some() && u.pending_buttons.is_some());
         assert!(matches!(
             second.advance(&mut world),
-            Work::Class { assets: super::super::uc_media::ClassMedia::Buttons { .. }, load: true }
+            Work::Class { assets: super::super::uc_media::ClassMedia::Buttons(_), load: true }
         ));
         assert!(matches!(second.advance(&mut world), Work::Relock));
         assert!(matches!(second.advance(&mut world), Work::Done));
@@ -1466,8 +1496,10 @@ mod tests {
             }
         }
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::AcknowledgeFirst), 5);
-        assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 77, load: true }));
-        assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Button, object: 1, load: true }));
+        assert!(matches!(cursor.advance(&mut world), Work::Member { asset: Media::Model(77), load: true }));
+        assert!(
+            matches!(cursor.advance(&mut world), Work::Member { asset: Media::Button(button), load: true } if button.handle.raw() == 1)
+        );
         world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates = [4, 3, 2, 1];
         let areas = world.shared.areas.clone();
         let fixture_template = |id| {
@@ -1503,11 +1535,10 @@ mod tests {
             assert!(matches!(events.pop(),Some(Output::SoundMedia{handle,load:false}) if handle==expected));
             assert!(events.is_empty());
         }
-        for expected in [77, 1] {
-            assert!(
-                matches!(cursor.advance(&mut world), Work::Member { object, load: false, .. } if object == expected)
-            );
-        }
+        assert!(matches!(cursor.advance(&mut world), Work::Member { asset: Media::Model(77), load: false }));
+        assert!(
+            matches!(cursor.advance(&mut world), Work::Member { asset: Media::Button(button), load: false } if button.handle.raw() == 1)
+        );
         for expected in [4, 9, 2, 1] {
             assert!(
                 matches!(cursor.advance(&mut world), Work::Template { template, load:false } if template.mMedia.unwrap().raw()==expected)
@@ -1525,7 +1556,7 @@ mod tests {
         let u = world.upgrade_mut(key).unwrap();
         u.fields.mMediaCount = 1;
         u.links.set_media_slot(MediaSlot::Model, 44);
-        assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 44, load: false }));
+        assert!(matches!(cursor.advance(&mut world), Work::Member { asset: Media::Model(44), load: false }));
         world.upgrade_mut(key).unwrap().fields.mMediaCount = 0;
         assert!(matches!(cursor.advance(&mut world), Work::Done));
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 45);

@@ -87,11 +87,6 @@ pub struct EeUnitsUuSoundView {
     pub zoom: f32,
 }
 
-pub trait InteractionHost: UuHost {
-    /// `EEIsInGatherReach(distance, unit, target)` (ee_combat's reach over the classes)
-    fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool;
-}
-
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: PlacementReader {
     fn valid_ground(&mut self, at: Tile) -> bool;
@@ -170,6 +165,23 @@ fn zero_or_normalize(v: &mut GeVector) {
 }
 
 // ---- the submarines' depth ----
+
+/// Initial placement starts with the newly created parent. Subsequent
+/// motion already has the complex part and takes a single depth step.
+#[derive(Clone, Copy)]
+pub(super) enum Dive {
+    Placement(u64),
+    Motion(u64),
+}
+
+impl Dive {
+    pub(super) fn unit(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Placement(parent) => super::rec::complex_handle_in(world, parent),
+            Self::Motion(unit) => unit,
+        }
+    }
+}
 
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
@@ -366,26 +378,16 @@ pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
 /// `EEIsWithinReach` (0x24745d, `at` None: from the unit's position) and `EEIsWithinReachOf` (0x2475a0, from `at`):
 /// the 2D distance to the target's point (a dead complex unit's model top, else its position; an unplaced target's
 /// tile centre) against `EEIsInGatherReach`.
-pub fn within_reach<H: InteractionHost + SearchHost + ?Sized>(
-    h: &mut H,
+pub(super) fn gather_distance_squared(
+    reader: &mut dyn super::uu::SearchTerrain,
     unit: u64,
     target: u64,
     at: Option<[f32; 3]>,
-) -> bool {
-    let unit_position = if at.is_none() { Some(h.position(unit)) } else { None };
-    within_reach_from(h, unit, target, at, unit_position)
-}
-
-pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    target: u64,
-    at: Option<[f32; 3]>,
-    unit_position: Option<[f32; 3]>,
-) -> bool {
-    let t = view(h, target);
-    let distance = if t.on_map() {
-        let p = h.drop_point(target);
+) -> f32 {
+    let unit_position = at.is_none().then(|| reader.unit_point(unit));
+    let t = reader.record(target);
+    if t.on_map() {
+        let p = reader.drop_point(target);
         let from = at.or(unit_position).unwrap_or_default();
         Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: from[0], y: from[1] })
     } else {
@@ -393,12 +395,11 @@ pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
         match at {
             Some(l) => Ge2DPoint { x: l[0], y: l[1] }.distance_to_squared(tile),
             None => {
-                let l = h.unit(unit).location;
+                let l = reader.record(unit).0.location;
                 (l[0] - tile.x) * (l[0] - tile.x) + (l[1] - tile.y) * (l[1] - tile.y)
             }
         }
-    };
-    h.gather_reach(distance, unit, target)
+    }
 }
 
 /// `EEIsFootprintVisibleTo` (0x24793c): whether the player sees a tile of the unit's footprint (its own tile for a
@@ -623,12 +624,16 @@ pub(super) struct BuildingClearance {
 }
 
 impl BuildingClearance {
-    pub(super) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
+    pub(super) fn register(world: &mut crate::World, u: UuView, add: bool) -> bool {
         use super::uu_cases::Updates;
-        let class = u.class();
-        if !u.on_map() || !world.change_footprint([u.tile_x(), u.tile_y()], class.tile_size(), u.0.complex, add) {
+        u.on_map() && world.change_footprint([u.tile_x(), u.tile_y()], u.class().tile_size(), u.0.complex, add)
+    }
+
+    pub(super) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
+        if !Self::register(world, u, add) {
             return None;
         }
+        let class = u.class();
         if matches!(class.category(), UU_CATEGORY_NAVAL_BUILDING | UU_CATEGORY_SPACE_BUILDING)
             && class.air_traffic_type() != 0
         {
@@ -802,9 +807,9 @@ impl SiteClearance {
 /// builder at the first piece, the last at the last), then every builder steps along (the first forward, the last
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
+/// Use the builder count sampled with the piece IDs for capture. Membership itself stays live.
+pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, units: i32, pieces: &[u64]) {
     let n = pieces.len() as i32;
-    let units = h.read_search(|reader| reader.group_len(group));
     if units <= 0 || n == 0 {
         return;
     }

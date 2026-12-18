@@ -186,8 +186,16 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
 ) {
     if owner.update(std::panic::Location::caller(), |world| id.complete(world, manager)) {
+        if let Some(tape) = crate::sim_driver::input_tape::current() {
+            tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
+        }
         present_dialog(owner, &owner.shared(), view, manager);
     }
+}
+
+fn dialog_paused() -> bool {
+    !g::have!(gCommunications)
+        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
 }
 
 fn present_dialog(
@@ -197,9 +205,7 @@ fn present_dialog(
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
     use ee_sim::scenario::round::{Dialog, DialogAction::*};
-    if !g::have!(gCommunications)
-        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
-    {
+    if dialog_paused() {
         return;
     }
     let mut dialog = Dialog::Choose;
@@ -324,7 +330,7 @@ pub(crate) fn prepare_and_apply_pending(
     if prepare {
         release_media(owner, startup.prepare_media());
     }
-    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
+    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world)) {
         startup.apply(step);
     }
 }
@@ -339,11 +345,14 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
     }
 }
 
-pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic) {
+pub(crate) fn present_graphic(
+    environment: &ee_sim::world::environment::Environment,
+    action: ee_sim::world::outputs::ScenarioGraphic,
+) {
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
-        Load(id) => return crate::preload_media::effect_load(id, false),
-        Unload(id) => return crate::preload_media::effect_unload(id),
+        Load(id) => return crate::preload_media::effect_media(environment, id, true),
+        Unload(id) => return crate::preload_media::effect_media(environment, id, false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
         Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),

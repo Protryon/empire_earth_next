@@ -122,7 +122,6 @@ pub struct Recording {
     unit_notes: Mutex<crate::units::notes::Notes>,
     pub(crate) utilities: crate::units::uu_note::Utilities,
     astar_events: std::sync::atomic::AtomicBool,
-    pub(crate) path_query: std::sync::atomic::AtomicBool,
     pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
     stream: OnceLock<Mutex<CaptureStream<Sink>>>,

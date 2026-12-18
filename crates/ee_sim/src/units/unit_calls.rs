@@ -21,7 +21,7 @@ pub(crate) fn unit_is_passable_by(
     let Some(class) = class else { return false };
     let class = &class.fields;
     !class.mBlocksTile
-        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
+        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as u32)
         || (class.mResourceType == EEResourceType::kResourceWood as i32
             && crate::world::UnitView::from_world_handle(world, other)
                 .and_then(|o| o.stats())
@@ -31,12 +31,12 @@ pub(crate) fn unit_is_passable_by(
 /// The receiver of the next lifecycle callback. Never carry this choice
 /// across another callback, since a destructor can change the object kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct LifecycleUnit {
+pub(crate) struct LifecycleUnit {
     pub handle: u64,
     complex: bool,
 }
 impl LifecycleUnit {
-    pub(super) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
+    pub(crate) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
         Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
     }
 }

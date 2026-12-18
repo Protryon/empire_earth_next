@@ -1,26 +1,23 @@
 //! Set EE_SIM_TERRAIN_SAVE to one or more current EE-SIM oracle saves
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
-//! request uses all saved terrain kinds. Texture rules, building images,
-//! unit placement and town installation are outside this fixture.
+//! request uses all saved terrain kinds. With a catalog, verify the saved
+//! tile and combat-region lists against newly allocated units.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
-use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
-use ee_data::tables::SimulationData;
+//! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
+#[path = "support/native_reference.rs"]
+mod native_reference;
+use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
 use ee_sim::{
-    ai::{json, manifest},
+    ai::manifest,
     app::storm::StormSchedule,
     astar::{
         cm::EeAStarCmRecord,
         pm,
         request::{take_completed, EePathAsgFlags},
     },
-    units::{
-        map_save::diamond_rows,
-        script::{self, UnitScripts},
-        tick_driver::offline::TerrainArchive,
-        world_save,
-    },
+    units::{map_save::diamond_rows, script, tick_driver::offline::TerrainArchive, world_save},
     world::{game_hooks::WorldStore, Map},
     World,
 };
@@ -28,10 +25,6 @@ use std::sync::Arc;
 
 #[path = "support/advance_paths.rs"]
 mod advance_paths;
-
-fn buffer(bytes: &[u8]) -> MemoryBuffer {
-    MemoryBuffer::over(bytes.into(), 1024, true)
-}
 
 // In current native saves TileTypes is the last variable-length world
 // section. Work back from the six fixed trailer bytes so an unrelated
@@ -53,7 +46,7 @@ fn terrain_types(world: &[u8], side: u32) -> Vec<i32> {
 }
 
 struct Native {
-    map: Box<MemoryBuffer>,
+    map: MemoryBuffer,
     regions: Vec<u8>,
     types: Vec<i32>,
     header: world_save::NativeStart,
@@ -61,103 +54,106 @@ struct Native {
     weather: Vec<u8>,
 }
 
-struct Catalog {
-    objects: world_save::NativeCatalog,
-    tech: world_save::NativeTechnologies,
-    events: Vec<u8>,
-    effects: Vec<u8>,
-    area_effects: Vec<u8>,
-    engines: Vec<manifest::Entry>,
-    data: Arc<SimulationData>,
-    families: Vec<u8>,
-    sets: Vec<u8>,
-    scripts: UnitScripts,
-    powers: Vec<u8>,
-    categories: Vec<u8>,
-}
+// EE-SIM starts with display weather disabled. This runtime setting is
+// absent from the archive and determines whether the manager draws storms.
+const DISPLAY_WEATHER: bool = false;
 
-impl Catalog {
-    fn world(&self) -> World {
-        use ee_sim::tech::civ::CivDatabase;
-        let mut world =
-            self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
-        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
-            .unwrap()
-            .install_in(world.tech_mut());
-        world.install_native_area_templates(&self.area_effects).unwrap();
-        let price = &self.data.rules.civ_builder.powers_cost;
-        let cost = if price.world_row < 0 {
-            price.long
+#[path = "../examples/support/native_catalog.rs"]
+mod native_catalog;
+use native_catalog::Catalog;
+
+fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeRoster) {
+    use world_save::Pending;
+    let map = setup.map().unwrap();
+    let table = map.unit_regions_ref().unwrap();
+    let handle = |&id: &u32| {
+        if id == u32::MAX {
+            0
         } else {
-            let entry = self.data.world_entry(price.world_row as u32).unwrap();
-            match price.world_value {
-                0 => entry.mFloatValue as i32,
-                1 => entry.mFloatValue2 as i32,
-                2 => entry.mLongValue,
-                _ => entry.mLongValue2 as i32,
-            }
-        };
-        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
-        let categories = CivDatabase::categories(cost, &self.data.rules);
-        assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
-        assert_eq!(world.tech().epoch_count(), self.tech.epochs());
-        assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
-        assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());
-        let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
-        assert_eq!(citizen.ai_script_name_str(), "Citizen");
-        assert!(citizen.links.mBehavior.is_some());
-        assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
-        assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);
-        assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
-        world
+            setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
+        }
+    };
+    let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
+        panic!("unexpected native placement sections");
+    };
+    for (index, ids) in tiles {
+        let tile = map.tile_by_grid_index(*index as usize).unwrap();
+        assert!(tile.units().iter().copied().eq(ids.iter().map(handle)), "tile {index}");
+    }
+    for (index, ids) in regions {
+        let region = table.at(*index as usize).unwrap();
+        assert!(region.iter().copied().eq(ids.iter().map(handle)), "region {index}");
     }
 }
 
-fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
-    assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
-    let mut chunks = &save[4..];
-    let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
-    let mut file = buffer(chunks);
-    let mut map = None;
-    let mut player_chunk = None;
-    let mut world = None;
-    let mut physics = None;
-    let mut weather = None;
-    let mut remaining = directory.tags.clone();
-    while !remaining.is_empty() {
-        let mut chunk = Chunk::new();
-        chunk.load_from_file(&mut file).unwrap();
-        let index = remaining.iter().position(|&tag| tag == chunk.tag).unwrap();
-        remaining.swap_remove(index);
-        match chunk.tag {
-            4 => map = chunk.data,
-            5 => player_chunk = chunk.data,
-            7 => world = chunk.data,
-            8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
-            12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
-            _ => {}
+// Shared sight can send an alert to a different seat. Exclude every
+// active alert tile, then check the remaining sources of live visibility.
+fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
+    let map = setup.map().unwrap();
+    let alerts: std::collections::BTreeSet<_> = setup
+        .pending()
+        .players
+        .iter()
+        .flat_map(|(state, _)| &state.events)
+        .filter(|event| event.active)
+        .filter_map(|event| map.tile(event.x.into(), event.y.into()))
+        .map(|tile| tile.as_handle())
+        .collect();
+    (0..map.grid_len()).filter_map(|i| map.tile_by_grid_index(i)).any(|tile| {
+        !alerts.contains(&tile.as_handle()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
+    })
+}
+
+// Late starts omit researched technologies from earlier epochs unless
+// obsolete. The purchased powers must reconstruct those flags and any
+// replacement upgrades they grant, independently for every player.
+fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
+    use ee_data::generated::rules_gen::K_POWER_RESEARCH_IF_RESEARCHED;
+    use ee_sim::{tech::civ, tech_consts::EECivPowerID::*};
+
+    let rules = &source.data().rules;
+    for (state, _) in &linked.pending().players {
+        let player = state.staged.player.player;
+        let purchased = state.civilization.mPurchasedUpgrades.as_slice();
+        let researched = |id| linked.technology(player, id).unwrap().mIsResearched;
+        for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
+            let id = power as i32;
+            if !civ::has_power(rules, purchased, id) {
+                continue;
+            }
+            let tech = source.tech().civ_tables().power(id).unwrap().mTechnology;
+            assert!(researched(tech), "missing power technology {tech} for {player:?}");
+            let Some(rule) = civ::find_power_rule(rules, id - kCivPowerFlamingArrows as i32) else { continue };
+            for effect in &rule.effects {
+                if effect.action == K_POWER_RESEARCH_IF_RESEARCHED && researched(effect.if_tech) {
+                    assert!(researched(effect.tech), "missing power upgrade {} for {player:?}", effect.tech);
+                }
+            }
         }
     }
-    let player_chunk = player_chunk.unwrap();
-    let mut players = player_chunk.contents();
+}
+
+fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
+    let chunks = world_save::NativeChunks::read(save).unwrap();
+    assert!(world_save::NativeChunks::read(&save[..save.len() - 1]).is_err());
+    let directory = &chunks.header;
+    let mut players = chunks.players.as_slice();
     let seats = world_save::NativeSeats::read(&mut players).unwrap();
-    assert!(!players.is_empty());
-    assert_eq!(seats.maximum, directory.maximum);
-    let world = world.unwrap();
-    let mut tail = world.contents();
-    let header = world_save::NativeStart::read(&mut tail).unwrap();
-    let roster = world_save::NativeRoster::read(&mut tail, directory.version, seats).unwrap();
+    assert_eq!(seats, chunks.seats);
+    let header = &chunks.start;
+    let roster = &chunks.roster;
+    let side = u32::from_le_bytes(roster.continents[8..12].try_into().unwrap());
     let ids: std::collections::BTreeSet<u32> = roster.players.iter().flatten().map(|id| id.raw()).collect();
     let world_save::Pending::UnitOrder(chain, steps) = &header.units else { unreachable!() };
     assert!(!chain.is_empty());
     assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
-    assert!(!tail.is_empty());
+    assert!(!chunks.terrain_types().unwrap().is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
         let load = |data: &[u8], engines: &[manifest::Entry]| {
-            world_save::NativePlayers::read(data, &directory, catalog, &database.tech, &roster, engines)
+            world_save::NativePlayers::read(data, directory, catalog, &database.tech, roster, engines)
         };
-        let chunk = player_chunk.contents();
+        let chunk = chunks.players.as_slice();
         let all = load(chunk, &database.engines).unwrap();
         assert_eq!(all.seats, seats);
         assert_eq!(all.players.len(), seats.count);
@@ -176,7 +172,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 catalog,
                 &database.tech,
                 owner,
-                &roster,
+                roster,
             )
             .unwrap();
             assert_eq!(state.staged.player.player, decoded.staged.player.player);
@@ -205,6 +201,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(base.complex, record.is_some());
                 if let Some(record) = record {
                     assert!(record.scale.is_finite());
+                    assert_eq!(record.fields.mFormationSlot, 1);
                     if record.action != 0 && record.action != u32::MAX {
                         assert_ne!(
                             script::class_action(source, class, record.action as i32),
@@ -238,7 +235,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 catalog,
                 &database.tech,
                 owner,
-                &roster
+                roster
             )
             .is_err());
             assert_eq!(short.len(), len);
@@ -259,30 +256,53 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         assert!(players.is_empty());
         assert_eq!(
-            load(chunk, &database.engines).unwrap().stage(World::new(), &directory, &header, &[]).err(),
+            load(chunk, &database.engines).unwrap().stage(World::new(), directory, header, &[]).err(),
             Some("native players require a fresh class world")
         );
-        let terrain = world_save::NativeTerrain::decode(map.as_ref().unwrap().contents(), tail).unwrap();
-        let side = terrain.map().size();
-        let setup = all
-            .stage(database.world(), &directory, &header, physics.as_deref().unwrap())
-            .unwrap()
-            .stage_terrain(terrain, &roster, &header)
-            .unwrap()
-            .stage_units(&roster)
-            .unwrap();
-        assert_eq!(setup.map().unwrap().size(), side);
+        let setup =
+            chunks.stage(database.world(), catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
+        assert!(setup.weather().is_some());
+        let world_save::SavedOrder::Units { chain: installed, steps: active } = setup.unit_order() else {
+            unreachable!()
+        };
+        assert_eq!(&installed, chain);
+        assert_eq!(&active, steps);
+        assert_eq!(setup.map().unwrap().size(), i64::from(side));
+        let scenario = setup.scenario_round().unwrap();
+        assert_eq!(scenario.victory.enabled, header.victory_enabled);
+        assert_eq!(scenario.victory.scenario, directory.options.mIsScenarioGame);
+        assert_eq!(scenario.victory.local, Some(seats.local));
+        assert_eq!(scenario.victory.wonders, header.wonders_to_win);
+        assert_eq!(scenario.difficulty, directory.options.mDifficulty as i32);
+        assert_eq!((scenario.time_of_day, scenario.speed), (header.time_of_day, header.speed));
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
-        assert_eq!(
-            setup.transport_counters()[7],
-            u32::from_le_bytes(physics.as_ref().unwrap().last_chunk().copied().unwrap())
-        );
+        assert_eq!(setup.transport_counters()[7], u32::from_le_bytes(chunks.physics.last_chunk().copied().unwrap()));
+        let active = setup
+            .pending()
+            .players
+            .iter()
+            .skip(1)
+            .filter(|(state, _)| !state.staged.observer || state.saved.mGameResult != 0)
+            .count() as u32;
+        let rules = setup.population_rules();
+        assert_eq!(rules.player_limit, header.population_limit.checked_div(active).unwrap_or_default() as i32);
+        assert_eq!(rules.wonders_to_win, header.wonders_to_win);
+        assert_eq!(rules.lobby_difficulty, directory.options.mDifficulty);
+        assert_eq!(rules.deathmatch, directory.options.mResources == 4 && !directory.options.mIsScenarioGame);
+        if !header.teams.is_empty()
+            && header.teams.iter().flatten().all(|&slot| (slot as usize) < setup.pending().seats.count)
+        {
+            assert_eq!(setup.teams(), header.teams);
+        }
+        check_placement(&setup, roster);
         eprintln!("Restored {} native tile images", setup.staged_image_count());
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;
             let id = input.player;
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
+            assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
+            assert!(player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Media].is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();
@@ -356,10 +376,24 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(upgrade.total_cost, saved.saved_cost);
             }
         }
+        let had_unit_sight = sees_outside_alerts(&setup);
         let linked = setup.stage_links().unwrap();
+        assert!(!sees_outside_alerts(&linked), "saved unit visibility carried into alert replay");
+        check_power_research(&linked, source);
         let mut clock = World::new();
-        clock.restore_native_clock(physics.as_deref().unwrap(), header.speed).unwrap();
+        clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
         let now = clock.saved_physics().mGameTime as u32;
+        for (state, _) in &linked.pending().players {
+            let id = state.staged.player.player;
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(linked.research(id).unwrap().mCurrentEpoch, research.current);
+            for &(index, saved_sol) in &research.saved.sols {
+                let epoch = linked.epoch(id, index).unwrap();
+                assert!(epoch.mIsCountingSOL);
+                assert_eq!(epoch.mCurrentSOL, saved_sol);
+            }
+            assert_eq!(linked.player(id).unwrap().stats_store.as_ref(), &state.statistics);
+        }
         for (state, controller) in &linked.pending().players {
             if let Some(ai) = controller {
                 let player = linked.player(state.staged.player.player).unwrap();
@@ -460,15 +494,33 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         assert!(linked.pending_event_sight().is_empty());
         let finished = linked.finish_units().unwrap();
+        if had_unit_sight {
+            assert!(sees_outside_alerts(&finished), "placed units did not restart sight");
+        }
         for (state, _) in &finished.pending().players {
             let owner = state.staged.player.player;
-            for (base, _) in &state.staged.units {
+            for (base, complex) in &state.staged.units {
                 let unit = finished.unit(base.id).unwrap();
-                let maximum = finished.upgrade(owner, base.class).unwrap().fields.mMaxHitPoints;
+                let stats = &finished.upgrade(owner, base.class).unwrap().fields;
+                let maximum = stats.mMaxHitPoints;
                 let mut expected = unit.unit;
                 expected.mHitPoints = base.hit_fraction.to_bits() as i32;
                 ee_sim::units::unit_load::finish_hit_points(&mut expected, maximum);
                 assert_eq!(unit.unit.mHitPoints, expected.mHitPoints, "unit {:?}", base.id);
+                if let Some(cx) = complex {
+                    let limits = ee_sim::units::unit_load::EeUnitsFinishLoadIn {
+                        max_hit_points: maximum,
+                        flight_time: stats.mFlightTime,
+                        garrison_capacity: source.class(base.class).unwrap().fields.mGarrisonCapacity,
+                        power: stats.mPower,
+                    };
+                    let mut fields = cx.fields.clone();
+                    ee_sim::units::unit_load::finish_fractions(&mut fields, &limits);
+                    assert_eq!(unit.complex.mLastHitPoints, fields.mLastHitPoints);
+                    assert_eq!(unit.complex.mFlightTime, fields.mFlightTime);
+                    assert_eq!(unit.complex.mGarrisonCount, fields.mGarrisonCount);
+                    assert_eq!(unit.complex.mPower, fields.mPower);
+                }
             }
         }
         let restored = finished.apply_unit_overrides().unwrap();
@@ -481,12 +533,151 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(unit.complex.mTurretAngles, cx.fields.mTurretAngles);
             }
         }
-        assert_eq!(restored.stage_links().err(), Some("native links require fresh installed units"));
+        assert_eq!(restored.ai_schedule(), world_save::SavedSchedule::default());
+        assert_eq!(*restored.ai_timers(), ee_sim::cp::timers::Timers::ZERO);
+        let repaired = restored.apply_first_tick_repairs().unwrap();
+        for (state, _) in &repaired.pending().players {
+            for (base, complex) in &state.staged.units {
+                if complex.is_some() {
+                    assert!(repaired.unit(base.id).unwrap().pending_load_refs.is_none());
+                }
+            }
+        }
+        let actual = repaired.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap();
+        assert_eq!(actual, chunks.checksum, "native save checksum after first-tick repairs");
+        assert_eq!(repaired.ai_schedule(), header.schedule);
+        assert_eq!(*repaired.ai_timers(), roster.timers);
+        for (state, ai) in &repaired.pending().players {
+            let Some(ai) = ai else { continue };
+            let seat = state.staged.player.player;
+            let fields = &repaired.player(seat).unwrap().computer().unwrap().fields;
+            assert!(fields.mIsStarted);
+            assert_eq!(fields.lists().zones, roster.zones[seat.index()]);
+            assert_eq!(fields.lists().history, ai.fields.lists().history);
+            assert_eq!(fields.mRegroupPending, ai.running.regroup_pending);
+            assert_eq!(fields.mNextPopulationTime, ai.running.next_population_time);
+        }
+        assert_eq!(repaired.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(repaired.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(
+            repaired.apply_first_tick_repairs().err(),
+            Some("native repairs require terrain and unit overrides")
+        );
+
+        // Exercise the same archive independently of the per-phase
+        // diagnostics above. The candidate must already be fully repaired.
+        let mut candidate = database.world();
+        database.ai.install(&mut candidate, chunks.seed);
+        let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
+        assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
+        assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(prepared.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(prepared.ai_schedule(), header.schedule);
+        assert!(prepared.weather().is_some());
+        let world_save::SavedOrder::Units { chain: ready, steps: lists } = prepared.unit_order() else {
+            unreachable!()
+        };
+        assert_eq!(&ready, chain);
+        assert_eq!(&lists, steps);
+        let mut session = prepared.into_session(Default::default()).unwrap();
+        let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok();
+        let count = match required.as_deref() {
+            Some("end") => None,
+            Some(n) => Some(n.parse::<usize>().expect("native batch count")),
+            None => Some(1),
+        };
+        let bytes = native_reference::tape(path);
+        let require_tape = count.is_none() || std::env::var_os("EE_SIM_NATIVE_REQUIRE_TAPE").is_some();
+        let pt = clock.saved_physics().mNumTicksDone;
+        let mut tape = native_reference::open_tape(bytes.as_deref(), pt, require_tape)
+            .unwrap_or_else(|error| panic!("{} at PT {pt}: {error}", path.display()));
+        let trace =
+            native_reference::continued(path, &clock.saved_physics(), header.speed, count, tape.is_some()).unwrap();
+        assert!(
+            trace.is_some() || (required.is_none() && !require_tape),
+            "missing continuation for {}",
+            path.display()
+        );
+        let mut replies = ee_sim::ai::llm::ReplyReplay::default();
+        let trace = trace.unwrap_or_default();
+        let batches = trace.len();
+        let mut end = pt;
+        for expected in trace {
+            assert_eq!(
+                session.sample(),
+                expected.loaded,
+                "loaded state before communications tick {} in {}",
+                expected.ct,
+                path.display()
+            );
+            let remaining = expected.header.ticks;
+            if let Some(tape) = &mut tape {
+                loop {
+                    let mut recording = tape.next_batch(expected.loaded.completed).unwrap();
+                    let (ticks, steps) = session
+                        .replay_batch(
+                            &mut recording,
+                            database.ai.scripts(&database.engines, &mut replies),
+                            Default::default(),
+                        )
+                        .unwrap();
+                    for result in &steps {
+                        assert!(result.skipped_dumps.is_empty());
+                        assert_eq!(result.tick.as_ref().unwrap().is_some(), ticks != 0);
+                    }
+                    assert_eq!(steps.len(), usize::from(ticks.max(1)), "partial batch at CT {}", expected.ct);
+                    if ticks != 0 {
+                        assert_eq!(ticks, remaining, "recorded physics batch length at CT {}", expected.ct);
+                        break;
+                    }
+                }
+            } else {
+                for index in 0..remaining {
+                    let mut messages = [];
+                    let batch = (index == 0).then_some(ee_sim::units::tick_driver::offline::Batch {
+                        header: expected.header,
+                        messages: &mut messages,
+                        ticks_per_second: expected.ticks_per_second,
+                        cheats_enabled: false,
+                    });
+                    let result = session.step(
+                        batch,
+                        database.ai.scripts(&database.engines, &mut replies),
+                        Default::default(),
+                        &[],
+                        None,
+                    );
+                    assert!(result.skipped_dumps.is_empty());
+                    assert!(result.tick.unwrap().is_some());
+                }
+            }
+            assert_eq!(session.processed_inputs(), expected.processed, "processed commands at CT {}", expected.ct);
+            assert_eq!(
+                session.sample(),
+                expected.resumed,
+                "continued communications tick {} in {}",
+                expected.ct,
+                path.display()
+            );
+            end = expected.resumed.completed;
+        }
+        if count.is_none() {
+            tape.expect("full trace requires a tape").finish(end).unwrap();
+        }
+        if require_tape {
+            eprintln!("Matched {batches} communications ticks from PT {pt} to {end}");
+            eprintln!("Verified native input tape for {}", path.display());
+        }
     }
-    let regions = roster.continents;
-    let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
-    let types = terrain_types(world.contents(), side);
-    Native { map: map.unwrap(), regions, types, header, physics: physics.unwrap(), weather: weather.unwrap() }
+    let types = terrain_types(&chunks.world, side);
+    Native {
+        map: MemoryBuffer::over(chunks.map.into_boxed_slice(), 1024, true),
+        regions: chunks.roster.continents,
+        types,
+        header: chunks.start,
+        physics: chunks.physics,
+        weather: chunks.weather,
+    }
 }
 
 fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
@@ -578,94 +769,35 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
 #[test]
 fn native_diamond_path_resumes_from_a_saved_match() {
     let Some(paths) = std::env::var_os("EE_SIM_TERRAIN_SAVE") else { return };
-    let catalog = std::env::var_os("EE_SIM_DATA_ROOT").map(|root| {
-        use ee_data::{
-            content::{text_extension, Content},
-            spec::find_table,
-        };
-        let root = std::path::PathBuf::from(root);
-        let ai = root.join("ai");
-        let document = std::fs::read(ai.join("ais.json")).unwrap();
-        let manifest =
-            manifest::read(json::parse(&document, serde_json::from_slice), b"Data/ai/ais.json", &mut |module| {
-                let module = std::str::from_utf8(module).unwrap().replace('.', "/");
-                ai.join(module).with_extension("lua").is_file()
-            });
-        assert!(manifest.listed && !manifest.entries.is_empty());
-        let db = root.join("db");
-        let mut content = Content::new(Box::new(move |name| {
-            let extension = text_extension(name.as_bytes())?;
-            std::fs::read(db.join(format!("{name}{extension}"))).ok()
-        }));
-        let mut compile = |name: &[u8]| content.compile(find_table(name).unwrap()).unwrap();
-        let objects = world_save::NativeCatalog::decode(&compile(b"dbobjects")).unwrap();
-        let tech = world_save::NativeTechnologies::decode(&compile(b"dbtechtree")).unwrap();
-        let mut data = SimulationData::default();
-        data.install_world_entries(&compile(b"dbworld")).unwrap();
-        data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
-        data.install_computer_inputs(
-            &compile(b"dbcpbehavior"),
-            &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
-        )
-        .unwrap();
-        data.install_game_variants(&compile(b"dbgamevariant")).unwrap();
-        let area_effects = compile(b"dbareaeffect");
-        let events = compile(b"dbevents");
-        let effects = compile(b"dbeffects");
-        let families = compile(b"dbfamily");
-        let sets = compile(b"dbunitset");
-        let powers = compile(b"dbcivpowers");
-        let categories = compile(b"dbcivilization");
-        data.rules.load(&mut content).unwrap();
-        let data = Arc::new(data);
-        let mut scripts = UnitScripts::default();
-        assert_eq!(
-            objects.build_world(&tech, data.clone(), &families, &sets, &scripts).err(),
-            Some("missing unit script")
-        );
-        for entry in std::fs::read_dir(root.join("Unit AI Scripts")).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tai")) {
-                scripts
-                    .insert(path.file_stem().unwrap().to_str().unwrap().as_bytes(), std::fs::read(&path).unwrap())
-                    .unwrap();
-            }
-        }
-        // The first non-empty set includes itself. Reject before any
-        // membership lookup can follow the recursive chain.
-        let mut bad = sets.clone();
-        let link = 4
-            + std::mem::size_of::<ee_sim::app::unit_sets::DbUnitSet>()
-            + std::mem::offset_of!(ee_sim::app::unit_sets::DbUnitSet, mIncludedSet);
-        bad[link..link + 4].copy_from_slice(&1i32.to_le_bytes());
-        assert_eq!(
-            objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),
-            Some("cyclic native unit set")
-        );
-        Catalog {
-            objects,
-            tech,
-            events,
-            effects,
-            area_effects,
-            engines: manifest.entries,
-            data,
-            families,
-            sets,
-            scripts,
-            powers,
-            categories,
-        }
-    });
-    for path in std::env::split_paths(&paths) {
+    let catalog = std::env::var_os("EE_SIM_DATA_ROOT").map(|root| Catalog::read(std::path::Path::new(&root)));
+    for (index, path) in std::env::split_paths(&paths).enumerate() {
         eprintln!("Checking native mesh and route from {}", path.display());
-        replay(&std::fs::read(path).unwrap(), catalog.as_ref());
+        let bytes = std::fs::read(&path).unwrap();
+        replay(&path, &bytes, catalog.as_ref());
+        if let Some(db) = catalog.as_ref().filter(|_| index == 0) {
+            // The same repaired state cannot be handed off against an
+            // inconsistent checksum, even when every section decodes.
+            let mut altered = world_save::NativeChunks::read(&bytes).unwrap();
+            // A correct save checksum cannot detect missing search weights.
+            let mut candidate = db.world();
+            let mut data = db.data.clone();
+            Arc::make_mut(&mut data).targeting = None;
+            candidate.install_data(data);
+            db.ai.install(&mut candidate, altered.seed);
+            let prepared = altered.prepare(candidate, &db.objects, &db.tech, &db.engines, DISPLAY_WEATHER).unwrap();
+            assert_eq!(prepared.into_session(Default::default()).err(), Some("missing native targeting weights"));
+            altered.checksum.add_value(1);
+            assert_eq!(
+                altered.prepare(db.world(), &db.objects, &db.tech, &db.engines, DISPLAY_WEATHER).err(),
+                Some("native save checksum mismatch")
+            );
+        }
     }
 }
 
-fn replay(bytes: &[u8], catalog: Option<&Catalog>) {
+fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
-    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog, &source);
+    let Native { mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
     let speed = header.speed;
     let handle = source.install_map(terrain(&mut map));
     world_save::restore_terrain(&mut source, handle, &types);
@@ -869,8 +1001,10 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
     let mut input = &bytes[..];
     let header = NativeStart::read(&mut input).unwrap();
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
+    assert!(header.victory_enabled);
     assert_eq!((header.area_ids.town, header.area_ids.herd), (19, 8));
     assert_eq!(header.teams, [vec![1, 3], vec![2]]);
+    assert_eq!(header.wonders_to_win, 3);
     assert_eq!((header.time_of_day, header.population_limit, header.speed), (0.625, 1200, 2.5));
     assert_eq!(header.units, Pending::UnitOrder(vec![7, 5], [vec![5], vec![7], vec![]]));
     assert_eq!(header.forests, [(300, vec![(5, 4), (8, 1)])]);

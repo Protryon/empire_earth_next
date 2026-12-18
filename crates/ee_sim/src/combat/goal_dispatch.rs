@@ -6,7 +6,7 @@ use crate::combat::goal_objects::{
     goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, EeCombatGoalIo,
     EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
-use crate::units::goal_obj::GoalMutation;
+use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::GoalAction;
 
 /// `kGoalAttackUnit`, `kGoalAttackGround`.
@@ -14,11 +14,64 @@ pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
 use crate::combat::goals::CombatGoal;
 
-/// Missing or unknown kinds use the attack-unit handler, as in body().
-pub(crate) fn checksum_in(record: crate::units::goal_obj::GoalRecord<'_>) -> i64 {
-    i64::from(match record.base.map(|g| g.kind) {
-        Some(GOAL_HEAL_UNIT) => heal::checksum_in(record),
-        Some(GOAL_ATTACK_GROUND) => record.ground().checksum(),
+/// These queries need only the goal and its linked units. Keep the answer
+/// with the generation selected by the caller, including the patient's
+/// current position. A heal goal with no patient preserves the input point.
+pub(crate) enum CombatAnswer {
+    Number(i64),
+    Point(Option<[u32; 3]>),
+}
+
+impl CombatAnswer {
+    pub(crate) fn apply(self, point: &mut [f32]) -> i64 {
+        match self {
+            Self::Number(value) => value,
+            Self::Point(location) => {
+                if let Some(at) = location {
+                    point[..3].copy_from_slice(&floats(at));
+                }
+                0
+            }
+        }
+    }
+}
+
+fn is_read(action: GoalAction) -> bool {
+    matches!(action, GoalAction::Checksum | GoalAction::Location | GoalAction::MaxPathAttempts)
+}
+
+/// Unknown kinds in the combat dispatcher inherit the attack-unit handler.
+fn answer(record: GoalRecord<'_>, kind: u8, action: GoalAction) -> CombatAnswer {
+    use CombatAnswer::{Number, Point};
+    match action {
+        GoalAction::Checksum => Number(checksum(record, kind)),
+        GoalAction::Location => Point(match kind {
+            GOAL_HEAL_UNIT => (record.heal().target != 0).then(|| heal::current_location(record, [0; 3])),
+            GOAL_ATTACK_GROUND => Some(record.ground().target),
+            _ => Some(record.attack().location),
+        }),
+        GoalAction::MaxPathAttempts => Number(match kind {
+            GOAL_HEAL_UNIT | GOAL_ATTACK_GROUND => 3,
+            _ => i64::from(record.attempts) + 1,
+        }),
+        _ => unreachable!("expected a combat read"),
+    }
+}
+
+pub(crate) fn prepare_read(record: GoalRecord<'_>, action: GoalAction) -> Option<CombatAnswer> {
+    let kind = record.base?.kind;
+    (matches!(kind, GOAL_ATTACK_UNIT | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) && is_read(action))
+        .then(|| answer(record, kind, action))
+}
+
+pub(crate) fn checksum_in(record: GoalRecord<'_>) -> i64 {
+    checksum(record, record.base.map_or(0, |g| g.kind))
+}
+
+fn checksum(record: GoalRecord<'_>, kind: u8) -> i64 {
+    i64::from(match kind {
+        GOAL_HEAL_UNIT => heal::checksum_in(record),
+        GOAL_ATTACK_GROUND => record.ground().checksum(),
         _ => attack::checksum_in(record),
     })
 }
@@ -214,11 +267,6 @@ fn heal_body<H: GoalHost>(
             heal_text(op, goal, &mut TextHost { host: h, append: text });
             0
         }
-        GoalAction::Checksum => i64::from(heal::checksum(h, goal)),
-        GoalAction::Location => {
-            *point = floats(heal::location(h, goal, bits_of(*point)));
-            0
-        }
         GoalAction::Destination => {
             *point = floats(heal::destination(h, goal, a, bits_of(*point)));
             0
@@ -236,7 +284,6 @@ fn heal_body<H: GoalHost>(
             heal::replace_unit(h, goal, a, b);
             0
         }
-        GoalAction::MaxPathAttempts => 3,
         GoalAction::Suits => i64::from(heal::suits(h, goal, a)),
         GoalAction::Work => {
             heal::work(h, goal, a);
@@ -269,7 +316,7 @@ impl CombatCopy {
 impl GoalMutation for CombatCopy {
     type Pending = u64;
     fn prepare_in(self, world: &mut crate::World) -> u64 {
-        use crate::units::goal_obj::{GoalRecord, GoalSeed};
+        use crate::units::goal_obj::GoalSeed;
         let allocate = |world: &mut crate::World, kind, arg| {
             GoalSeed::Bare(kind).insert_in(world, arg).expect("combat goal allocation")
         };
@@ -309,6 +356,10 @@ pub fn body<H: GoalHost>(
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
+    // Direct kind calls have no prepared arena record.
+    if is_read(op) {
+        return read_goal(h.session(), goal, |record| answer(record, kind, op)).apply(point);
+    }
     if op == GoalAction::Clone {
         // Missing and unknown kinds inherit the attack handler while
         // retaining their original kind in the newly allocated record.
@@ -358,17 +409,6 @@ pub fn body<H: GoalHost>(
                 // (the base goal's dump that followed is empty)
                 attack_text(op, goal, &mut t);
             }
-            0
-        }
-        GoalAction::Checksum => {
-            i64::from(if ground { ground_of_for(h.session(), goal).checksum() } else { attack::checksum(h, goal) })
-        }
-        GoalAction::Location => {
-            *point = floats(if ground {
-                ground_of_for(h.session(), goal).target
-            } else {
-                attack_of_for(h.session(), goal).location
-            });
             0
         }
         GoalAction::Destination => {
@@ -427,13 +467,6 @@ pub fn body<H: GoalHost>(
                 attack::replace_unit(h, goal, a, b);
             }
             0
-        }
-        GoalAction::MaxPathAttempts => {
-            if ground {
-                3
-            } else {
-                i64::from(h.path_attempts(goal)) + 1
-            }
         }
         GoalAction::Suits => {
             let (result, observation) = read_goal(h.session(), goal, |record| {

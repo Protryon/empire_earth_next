@@ -417,9 +417,9 @@ impl PendingPlacements {
         use crate::units::player_lists::PlayerList;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let unit = *lists[PlayerList::Pending].get(self.index)?;
-        let placement = update_tile_in(w, unit, map);
+        let linked = update_tile_in(w, unit, map);
         self.index += 1;
-        Some(placement)
+        Some(PendingPlacement { unit, linked })
     }
 }
 
@@ -446,7 +446,7 @@ pub fn place_editor_camera(world: &mut crate::World, unit: u64, map: u64, point:
     CameraPlacement { unit, map, point }.place(world);
 }
 
-fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {
+pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool {
     const OFF_MAP: i32 = -10000;
     let u = w.units().get_by_handle(unit).expect("live unit");
     let (x, y) = (u.rts.mTileX, u.rts.mTileY);
@@ -459,7 +459,7 @@ fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement
         fields.mTileX = OFF_MAP;
         fields.mTileY = OFF_MAP;
     }
-    PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 }
+    fields.mTileNode.is_some()
 }
 
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
@@ -752,7 +752,7 @@ struct RemovalFacts {
     wonder: bool,
     hero: bool,
     clearing: bool,
-    game_screen: bool,
+    update_forest: bool,
 }
 
 impl Removal {
@@ -777,7 +777,10 @@ impl Removal {
                 && u.complex != 0
                 && super::player_views::unit_info(world, u.complex).ai_kind == AI_KIND_HERO,
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
-            game_screen: state.is_some_and(|v| v.game_screen_active()),
+            update_forest: state.map_or_else(
+                || u.tree && super::rec::standalone_orders(world) && super::rec::order_terrain(world).is_some(),
+                |v| v.game_screen_active(),
+            ),
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
@@ -869,7 +872,7 @@ impl Removal {
                     return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
                         .then_some(RemovalCall::Wall)
                 }
-                Self::Forest => return (u.tree && facts.game_screen).then_some(RemovalCall::Forest),
+                Self::Forest => return (u.tree && facts.update_forest).then_some(RemovalCall::Forest),
             };
         }
     }
@@ -1155,16 +1158,37 @@ fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
     }
 }
 
-fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
+/// Foundation placement defers town membership until completion. Both
+/// callbacks must admit the same running roster so that completing the
+/// building updates the town hull and its patrol points in standalone play.
+#[derive(Debug, PartialEq, Eq)]
+enum PlacementWork {
+    Skip,
+    WallsOnly,
+    Roster,
+}
+
+fn placement_work(world: &crate::World, player: u64) -> PlacementWork {
     use super::player::PlayerQuery;
-    let state = super::player::CurrentPlay.read(step.world, player);
+    let state = super::player::CurrentPlay.read(world, player);
     if state.loading {
-        return None;
+        PlacementWork::Skip
+    } else if state.game_screen
+        || (super::rec::standalone_orders(world) && world.player_by_handle(player).is_some_and(|p| p.lists.is_some()))
+    {
+        PlacementWork::Roster
+    } else if crate::astar::cm_unit::installed_sectors(world) {
+        PlacementWork::WallsOnly
+    } else {
+        PlacementWork::Skip
     }
-    if !state.game_screen {
-        // No town, herd or UI work on a headerless map. The installed
-        // graph still needs the placement callback for blocking units.
-        return crate::astar::cm_unit::installed_sectors(step.world).then_some((0, false));
+}
+
+fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
+    match placement_work(step.world, player) {
+        PlacementWork::Skip => return None,
+        PlacementWork::WallsOnly => return Some((0, false)),
+        PlacementWork::Roster => {}
     }
     let u = step.roster_info();
     let foundation = step
@@ -1530,7 +1554,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         && unit.complex != 0
                         && self.h.unit_info(unit.complex).ai_kind == AI_KIND_HERO;
                     let info =
-                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, game_screen: state.game_screen };
+                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, update_forest: state.game_screen };
                     step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())
                 }
                 #[cfg(not(test))]
@@ -1590,7 +1614,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         #[cfg(test)]
-        let (state, installed) = {
+        let work = {
             let tech = self.unit(c).technology;
             let node = self.h.node(tech);
             if self.is_wonder_node(node) {
@@ -1611,11 +1635,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.unit(c).wall {
                 self.h.changes().remove_site(owner, c);
             }
-            (self.h.play_state(), false)
+            let state = self.h.play_state();
+            if state.loading || !state.game_screen {
+                PlacementWork::Skip
+            } else {
+                PlacementWork::Roster
+            }
         };
         #[cfg(not(test))]
-        let (state, installed) = {
-            use super::player::PlayerQuery;
+        let work = {
             use super::player_rest::game::{BuildingClearance, Displacement};
             use std::ops::ControlFlow::{Break, Continue};
             enum Callback {
@@ -1660,8 +1688,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             }
                         }
                     }
-                    let state = super::player::CurrentPlay.read(step.world, player);
-                    Break((state, !state.game_screen && crate::astar::cm_unit::installed_sectors(step.world)))
+                    Break(placement_work(step.world, player))
                 });
                 match next {
                     Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
@@ -1678,11 +1705,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 }
             }
         };
-        if state.loading || !(state.game_screen || installed) {
-            return;
-        }
-        if state.game_screen {
-            self.h.changes().join_town(owner, c);
+        match work {
+            PlacementWork::Skip => return,
+            PlacementWork::Roster => self.h.changes().join_town(owner, c),
+            PlacementWork::WallsOnly => {}
         }
         #[cfg(not(test))]
         crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
@@ -1869,18 +1895,25 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
     if player == 0 {
         return;
     }
-    let installed = owner.gameplay_random();
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
     while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
-        phase.advance(edit.world, edit.player).map(|result| {
-            result.map_continue(|cursor| (cursor, installed.is_none().then(|| edit.world.shared.random.clone())))
-        })
+        let mut current = phase;
+        loop {
+            let cursor = match current.advance(edit.world, edit.player)? {
+                Break(action) => return Some(Break(action)),
+                Continue(cursor) => cursor,
+            };
+            match edit.world.try_gameplay_draw() {
+                Ok(draw) => current = FreeUnitPower::Drawn(cursor, draw),
+                Err(wait) => return Some(Continue((cursor, wait))),
+            }
+        }
     }) {
         phase = match action {
-            Continue((cursor, pinned)) => {
-                let random = installed.or(pinned.as_deref()).expect("free unit stream");
-                FreeUnitPower::Drawn(cursor, random.generate())
+            Continue((cursor, wait)) => {
+                let Some(draw) = wait.finish(owner) else { return };
+                FreeUnitPower::Drawn(cursor, draw)
             }
             Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(

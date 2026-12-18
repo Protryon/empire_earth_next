@@ -36,7 +36,7 @@ pub(crate) fn check_capture(
 }
 
 fn owned_world() -> WorldStore {
-    // Install the renderer's cache before the world and AI share their session.
+    // Install the renderer's cache before loading any model definitions.
     let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
@@ -739,7 +739,9 @@ impl WorldCell {
                     self.route_dialog(key, id);
                 }
                 #[cfg(not(test))]
-                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
+                Output::ScenarioGraphic(action) => {
+                    crate::gamecpp::scenario_host::present_graphic(&self.shared.environment, action)
+                }
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
                 #[cfg(not(test))]
@@ -766,8 +768,8 @@ impl WorldCell {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia(ee_sim::tech::node_media::Media::Button { handle, load }) => {
-                    handle.load_media(&self.shared().data(), load);
+                Output::TechMedia(ee_sim::tech::node_media::Media::Button { asset, load }) => {
+                    asset.apply(load);
                 }
                 Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {

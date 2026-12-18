@@ -77,12 +77,8 @@ impl Drop for Plce<'_> {
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortification) -> i32 {
     use crate::cp::Selection;
-    let scope = crate::cp::place_capture::placement_in(
-        world,
-        &g.me.player().ai_session().shared.recording,
-        g.me_ptr.0,
-        kind as u32,
-    );
+    let scope =
+        crate::cp::place_capture::placement_in(world, &g.me.player().ai_session().recording, g.me_ptr.0, kind as u32);
     let epoch = g
         .me_ptr
         .select_in(world)
@@ -107,12 +103,8 @@ pub(super) fn place(
 ) -> crate::cp::placement::EeCpPlaceResult {
     let owner = command.state().owner;
     let (cp, (scope, search)) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |world, p| {
-        let scope = crate::cp::place_capture::placement_in(
-            world,
-            &p.ai_session().shared.recording,
-            me.0,
-            PLCE_NEXT_PLACE_SEARCH,
-        );
+        let scope =
+            crate::cp::place_capture::placement_in(world, &p.ai_session().recording, me.0, PLCE_NEXT_PLACE_SEARCH);
         (scope, crate::cp::place_game::SiteSearch::read(world, p, &request))
     });
     let scope = Plce { owner, scope: std::cell::RefCell::new(scope) };
@@ -132,7 +124,7 @@ pub(super) fn place(
     let found = search.map_or(crate::cp::placement::EeCpPlaceResult::MISSING, |s| {
         let random = match &command.script {
             Some(script) => &script.resources().random,
-            None => &cp.session().shared.random,
+            None => &cp.ctx.random,
         };
         s.run(&cp, request, random)
     });

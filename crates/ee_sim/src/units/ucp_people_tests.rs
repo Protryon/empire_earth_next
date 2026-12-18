@@ -192,7 +192,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
             mGameTime: 0,
             ..world.shared.clock.saved()
         });
-        world.shared.clock.publish();
+        world.publish_clock();
         world.fanaticism_colors.time = u32::MAX;
         let index = crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as usize;
         let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
@@ -345,7 +345,8 @@ impl ConversionHost for Priest {
                 },
                 trace: Default::default(),
             }
-            .resolve(|| panic!("conversion is not due")),
+            .resolve(|| panic!("conversion is not due"))
+            .unwrap(),
         )
     }
     fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
@@ -470,7 +471,7 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
         mTickSeconds: 0.25,
         ..world.shared.clock.saved()
     });
-    world.shared.clock.publish();
+    world.publish_clock();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 2,
@@ -497,7 +498,8 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
             },
             trace: Default::default(),
         }
-        .resolve(|| sample)
+        .resolve(|| Some(sample))
+        .unwrap()
     };
     let hit = attempt(0.5);
     assert!(hit.success);

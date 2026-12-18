@@ -285,18 +285,6 @@ impl MineSearch {
     }
 }
 
-/// Only slot zero is consumed after the shuffle. Each new slot is still
-/// untouched when it swaps into zero, so we can leave the rejection list intact.
-pub(super) fn rejected_mine(taken: &[u64], mut draw: impl FnMut(i32, i32) -> i32) -> Option<u64> {
-    let mut first = taken.first().copied()?;
-    for (at, &mine) in taken.iter().enumerate().skip(1) {
-        if draw(0, at as i32) == 0 {
-            first = mine;
-        }
-    }
-    Some(first)
-}
-
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's
 /// worker limit (then a random one of those). The original repeats the identical first search when it finds none:
 /// both searches are kept.
@@ -452,14 +440,15 @@ mod tests {
 
     #[test]
     fn rejected_mine_uses_the_same_draws_as_a_full_shuffle() {
-        let mut actual = ee_base::random::LcgRandom::default();
+        let store = crate::world::game_hooks::WorldStore::default();
+        let order = store.inspect(crate::World::gameplay_shuffle);
         let mut expected = ee_base::random::LcgRandom::default();
         for count in 0..32u64 {
             let mut mines: Vec<_> = (1..=count).collect();
-            let first = rejected_mine(&mines, |lo, hi| actual.generate_int(lo, hi));
+            let first = order.first(&store, &mines);
             crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
             assert_eq!(first, mines.first().copied());
-            assert_eq!(actual.seed, expected.seed);
+            assert_eq!(store.shared().random.seed(), expected.seed);
         }
     }
 

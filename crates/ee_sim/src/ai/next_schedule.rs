@@ -372,8 +372,7 @@ impl<'a> Run<'a> {
                 self.tick.admit_replay(world, store, catalog, replies, victory)?
             }
         };
-        if let Some(response) = reply.and_then(|r| self.tick.input_tick.consume(r, &self.tick.session.shared.recording))
-        {
+        if let Some(response) = reply.and_then(|r| self.tick.input_tick.consume(r, &self.tick.session.recording)) {
             world.llm.complete(response);
         }
         Ok(())

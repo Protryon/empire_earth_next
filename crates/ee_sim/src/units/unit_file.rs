@@ -254,7 +254,7 @@ impl Writer for SaveRecords<'_> {
     fn save_turret_angles(&mut self) -> i32 {
         // The linked graphic can have fewer parts than the allocated angles.
         let model = crate::units::host_fwd::UnitModel::linked(self.world, self.record);
-        let count = model.assets.graphics.turret_count(model.handle) as i32;
+        let count = model.graphics.turret_count(model.handle) as i32;
         let record = self.record;
         dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.mTurretAngles[i]))
     }

@@ -1022,51 +1022,34 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
-        let installed = self.owner.gameplay_random();
-        let Some((rings, recording, pinned)) = read_unit_for(self.owner, unit, |w, u| {
+        let Some((rings, recording, shuffle)) = read_unit_for(self.owner, unit, |w, u| {
             let rings = search.rings_in(w, u)?;
-            Some((rings, w.shared.recording.clone(), installed.is_none().then(|| w.shared.random.clone())))
+            Some((rings, w.shared.recording.clone(), w.gameplay_shuffle()))
         }) else {
             return super::explore::RingOutcome::Fallback;
         };
-        let random = installed.or(pinned.as_deref()).expect("ring search stream");
-        rings.scan(self, unit, search, |_, (x, y), ring| {
+        rings.scan(self, unit, search, |host, (x, y), ring| {
             // Capture the ring before shuffling. Later rings retain the initial
             // session even if a path check or draw observer reenters.
             let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
                 .into_iter()
                 .map(|t| (t[0], t[1]))
                 .collect();
-            crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
+            if !shuffle.apply(host.owner, &mut tiles) {
+                tiles.clear();
+            }
             tiles
         })
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let installed = self.owner.gameplay_random();
-        let (plan, pinned) = read_unit_for(self.owner, unit, |w, u| {
-            (search.fallback_in(w, u), installed.is_none().then(|| w.shared.random.clone()))
-        });
-        let random = installed.or(pinned.as_deref()).expect("exploration stream");
+        let (plan, session) = read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.clone()));
         match plan {
-            Fallback::OnMap(choice) => {
-                use crate::cp::Selection;
-                match choice?.choose(|| random.generate()) {
-                    std::ops::ControlFlow::Break(result) => result,
-                    std::ops::ControlFlow::Continue(area) => {
-                        // Re-read the area after the choice draw. Its point can
-                        // belong to a replacement session.
-                        let (sample, changed) = area.read_for(self.owner, |w, sample| {
-                            let changed =
-                                (!std::ptr::eq(random, w.shared.random.as_ref())).then(|| w.shared.random.clone());
-                            (sample, changed)
-                        })?;
-                        let point = sample.draw(|| changed.as_deref().unwrap_or(random).generate());
-                        Some((point.mX, point.mY))
-                    }
-                }
-            }
-            Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
+            Fallback::OnMap(choice) => choice?.point_for(self.owner, &session),
+            Fallback::OffMap { limits } => super::explore::off_map(limits, |lo, hi| {
+                let draw = self.owner.draw_after_delivery(&session)?;
+                Some(ee_base::random::RandomStream::integer_from_draw(draw, lo, hi))
+            }),
         }
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
@@ -1284,7 +1267,6 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
         use std::ops::ControlFlow::{Break, Continue};
-        let installed = self.owner.gameplay_random();
         let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let kind = crate::world::UnitView::from_world_handle(step.world, resource)
                 .expect("a unit handle")
@@ -1298,18 +1280,17 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             if let Some(action) = NavalAction::immediate(kind, computer) {
                 return Break(action);
             }
-            let pinned = installed.is_none().then(|| step.world.shared.random.clone());
+            let wait = step.world.defer_gameplay_draw();
             if let Some(worker) = step.goal_unit() {
                 worker.complex.mCurrentPhysicsAction = 4;
             }
-            Continue(pinned)
+            Continue(wait)
         });
         match action {
             Break(done) => done,
-            Continue(pinned) => {
-                let random = installed.or(pinned.as_deref()).expect("gathering stream");
+            Continue(wait) => {
                 self.face_target(unit, resource);
-                NavalAction::Wait(random.generate())
+                wait.finish(self.owner).map_or(NavalAction::Idle, NavalAction::Wait)
             }
         }
     }
@@ -1820,17 +1801,6 @@ impl BuildHost for OpHost<'_> {
     fn gather_near(&mut self, unit: u64, target: u64) {
         crate::units::gather_world::gather_near_building(self, unit, target);
     }
-    fn gate_side_part(&mut self, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::side_part_for(self.owner, target).unwrap_or(false)
-        }
-        #[cfg(test)]
-        {
-            let _ = target;
-            false
-        }
-    }
     fn build_event(&mut self, goal: u64) {
         use super::eu_more::{Game, UnitRecords};
         let mut records = Game::for_owner(self.owner);
@@ -1844,21 +1814,6 @@ impl BuildHost for OpHost<'_> {
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
         // without one, data/ai/lib/verbs.lua)
-    }
-    fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::site_taken(records, target, player, target_type)
-        })
-    }
-    fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::footprint_clear(records, target, player, target_type)
-        })
-    }
-    fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        super::uu_cases::read_records_in(self.owner, |records| {
-            super::world::site_free(records, target, player, target_type)
-        })
     }
     fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64) {
         goals::WorkerOrder::Gather { worker, resource, storage }.assign(self.owner);
@@ -2246,8 +2201,6 @@ pub enum GoalAction {
     BuildNewEmpty,
     /// the building (the result), `io.i`: its type, technology, tech tree node and class
     BuildFields,
-    /// `IsBuildSiteTaken`
-    BuildSiteTaken,
     /// a gather goal: `a` the resource, `b` the storage
     NewGather,
     GatherNewEmpty,

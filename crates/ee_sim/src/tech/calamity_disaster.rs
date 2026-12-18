@@ -10,8 +10,8 @@ use super::{
 use super::{
     calamity_meteor,
     calamity_record::{OrderMedia, OrderObservation},
+    calamity_storm as storm,
     calamity_update::kind,
-    calamity_volcano as volcano,
 };
 
 pub(super) fn start_meteor(step: &mut DisasterStep<'_>) -> bool {
@@ -79,10 +79,6 @@ fn meteor_storm(step: &mut DisasterStep<'_>, random: &ee_base::random::RandomStr
     0
 }
 
-fn eruption_due(class: &ClassSnapshot, time: f32) -> bool {
-    time > class.volcano_delay as f32
-}
-
 fn volcano_result(class: &ClassSnapshot, time: f32, effect: i32) -> i32 {
     if time > class.lifetime {
         7
@@ -92,22 +88,19 @@ fn volcano_result(class: &ClassSnapshot, time: f32, effect: i32) -> i32 {
 }
 
 #[cfg(not(test))]
-fn target_exists(step: &DisasterStep<'_>) -> bool {
-    crate::units::rec::with_unit_in(step.owner, step.links.mTargetUnit as u64, |_| ()).is_some()
-}
-
-#[cfg(not(test))]
 pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, random: &ee_base::random::RandomStream) -> i32 {
     let time = step.fields.mTimeAlive + elapsed;
     if step.class.kind == kind::VOLCANO {
         OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner);
     }
     step.fields.mTimeAlive = time;
-    step.commit();
     match step.class.kind {
-        kind::METEOR_STORM => meteor_storm(step, random),
+        kind::METEOR_STORM => {
+            step.commit();
+            meteor_storm(step, random)
+        }
         kind::VOLCANO => {
-            let effect = if eruption_due(step.class, time) && !target_exists(step) { volcano::create(step) } else { 0 };
+            let effect = storm::bind_target(step, storm::Target::CheckVolcano);
             volcano_result(step.class, time, effect)
         }
         _ => unreachable!("unexpected disaster class"),
@@ -144,8 +137,6 @@ mod tests {
     #[test]
     fn volcano_preserves_effect_result_until_strictly_past_lifetime() {
         let class = ClassSnapshot { lifetime: 8000., volcano_delay: 1000, ..Default::default() };
-        assert!(!eruption_due(&class, 1000.));
-        assert!(eruption_due(&class, 1010.));
         assert_eq!(volcano_result(&class, 1010., 3), 3);
         assert_eq!(volcano_result(&class, 8000., 3), 3);
         assert_eq!(volcano_result(&class, 8010., 3), 7);

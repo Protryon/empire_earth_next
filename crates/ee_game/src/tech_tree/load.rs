@@ -35,10 +35,10 @@ fn read_record(data: &ee_data::tables::SimulationData, f: Pf) -> (DatabaseEntry,
 /// outside the database borrow. A failed node still receives its record before
 /// Unload, but is never indexed by the epoch.
 pub(super) fn load_epoch(cell: &crate::sim_world::WorldCell, tree: TechTreeId, index: usize, file: Pf) -> i64 {
-    let epoch = cell.update(Location::caller(), |w| w.tech_mut().prepare_epoch(tree, index));
+    let (epoch, data) =
+        cell.update(Location::caller(), |w| (w.tech_mut().prepare_epoch(tree, index), w.data().clone()));
     let mut node_count = 0;
     file.read_ulong(&mut node_count);
-    let data = cell.shared().data();
     let (entry, mut result) = read_record(&data, file);
     let epoch_id = entry.record.mID;
     cell.update(Location::caller(), |w| w.tech_mut().load_database_epoch(epoch, entry));

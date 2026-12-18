@@ -6,7 +6,6 @@ use crate::astar::{
     cm::{EeAStarCmRecord, EeAStarCmTable},
     cm_inline::{AreaResult, AreaSample, TerrainRegion},
     modifier_obj::GraphPlanner,
-    world_view::RegisteredManager,
 };
 use crate::ids::PlayerId;
 use crate::units::player_lists::StormTowns;
@@ -103,8 +102,7 @@ impl Choice {
     ) -> Draw {
         let terrain = inputs.map(|setup| setup.terrain);
         let largest = |category| {
-            let cm =
-                terrain.or_else(|| RegisteredManager::in_world(world).record()).expect("registered continent manager");
+            let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
             let index = cm.largest_continent_in(world, category) as u16 as usize;
             cm.table(EeAStarCmTable::Continents)[index]
         };
@@ -522,12 +520,12 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
         world.areas_mut().insert_continent_for_test(100 + u64::from(id), obj);
     }
-    install_manager(&mut world, |mut cm| {
+    {
+        let cm = install_manager(&mut world);
         cm.width = 16;
         cm.height = 16;
         cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 101, 102];
-        Box::leak(Box::new(cm))
-    });
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: AtomicUsize::new(0) });
     let probe = cell.clone();

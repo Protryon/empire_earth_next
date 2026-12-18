@@ -374,14 +374,62 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         edit.apply(self.world, self.view, id, self.offline.map(|o| o.manager));
     }
 
-    #[cfg(not(test))]
+    pub(super) fn start_indexed(
+        self,
+        index: u32,
+        include_dead: bool,
+        seed: Option<u32>,
+    ) -> Option<(super::objeval::Start, super::objeval::Scan, super::objeval::Boundary)> {
+        use super::objeval::{Resume, Scan, Start};
+        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let start = Start::at(&records.current_lists(), index, seed)?;
+        let mut scan = Scan::new(include_dead, &start.fields);
+        let boundary = self.evaluate_object(start.id, &mut scan, Resume::Start(start.fields), seed.is_some());
+        Some((start, scan, boundary))
+    }
+
+    /// Fixed rosters and area membership are pure until capture or a draw
+    /// requires delivery. Keep the original area index across callbacks.
     pub(super) fn evaluate_object(
         self,
         id: crate::ids::ScenarioElementId,
         scan: &mut super::objeval::Scan,
-        resume: super::objeval::Resume,
+        mut resume: super::objeval::Resume,
+        capturing: bool,
     ) -> super::objeval::Boundary {
-        scan.advance(&mut ObjectMembers { edit: self, id }, resume)
+        use super::objeval::{Boundary, Resume};
+        let mut members = ObjectMembers { edit: self, id };
+        loop {
+            let boundary = scan.advance(&mut members, resume);
+            let edit = &members.edit;
+            if capturing || edit.world.has_outputs() {
+                return boundary;
+            }
+            let records = ScenarioRecords { world: edit.world, view: edit.view, offline: edit.offline };
+            let fixed = |choice: u32| records.player_choice((choice as i32).into()).fixed();
+            resume = match boundary {
+                Boundary::Shuffle(items) if items.len() < 2 => Resume::Shuffled(items),
+                Boundary::Area(unit) => {
+                    let mut geography = records.geography();
+                    geography.continents = edit.continents;
+                    let hit = geography.query(&records.current_lists(), scan.area, super::area::AreaPoint::Unit(unit));
+                    Resume::Area(unit, super::object_reads::area_result(hit.map(|(_, hit, _)| hit)))
+                }
+                Boundary::Owners { from_parent, choice } => {
+                    let Ok(players) = fixed(choice) else { return boundary };
+                    Resume::Owners { from_parent, players }
+                }
+                Boundary::Selected(candidate, choice) => {
+                    let Ok(players) = fixed(choice) else { return Boundary::Selected(candidate, choice) };
+                    Resume::Selected(candidate, players)
+                }
+                Boundary::Visible(id, choice) => {
+                    let Ok(players) = fixed(choice) else { return boundary };
+                    Resume::Visible(id, players)
+                }
+                _ => return boundary,
+            };
+        }
     }
 
     /// Icons can retire a saved effect count. Resolve and admit one source
@@ -432,7 +480,12 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         self.world.player_mut(id)
     }
 
-    fn unit<E: UnitMutation>(self, source: ScenarioUnit, edit: E) -> E::Output {
+    /// Resolve the retained roster only after the preceding mutation has finished.
+    pub(super) fn roster_slot(&self, index: usize) -> Option<u64> {
+        RosterSlot::select(self.view, self.offline.is_some(), index)?.resolve(self.world)
+    }
+
+    pub(super) fn unit<E: UnitMutation>(&mut self, source: ScenarioUnit, edit: E) -> E::Output {
         let part = source.handle(self.world);
         edit.apply(self.world, part)
     }
@@ -695,13 +748,11 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
-#[cfg(not(test))]
 struct ObjectMembers<'a, 'view> {
     edit: ScenarioEdit<'a, 'view>,
     id: crate::ids::ScenarioElementId,
 }
 
-#[cfg(not(test))]
 impl super::objeval::Members for ObjectMembers<'_, '_> {
     fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
         ScenarioRecords { world: self.edit.world, view: self.edit.view, offline: self.edit.offline }
@@ -849,6 +900,14 @@ pub(super) struct ScenarioRecords<'a> {
 }
 
 impl<'a> ScenarioRecords<'a> {
+    fn player_choice(&self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
+        if self.offline.is_some() {
+            super::condition::PlayerChoice::installed(self.world, kind)
+        } else {
+            published_choice(self.view, kind)
+        }
+    }
+
     #[cfg(not(test))]
     pub(super) fn installed(world: &'a crate::World, trigger: super::trigger_members::OfflineTrigger) -> Self {
         Self { world, offline: Some(trigger), view: None }
@@ -1049,14 +1108,6 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn geography(&self) -> super::area::Geography<'_, '_> {
         super::area::Geography::new(self.world, self.view)
-    }
-
-    /// Group handles must still be live in the installed arena, even if a
-    /// retained publication has a staged player in the requested slot.
-    fn selection(&self, index: u32) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
-        let handle = self.view?.player(index as usize)?.handle();
-        let objects = &self.world.player_by_handle(handle)?.objects;
-        Some([objects.mSelectedGroup, objects.mActiveGroup])
     }
 
     /// A missing endpoint uses its location or the camera's current focus.
@@ -1333,13 +1384,63 @@ impl Catalog<'_> {
     }
 }
 
+fn published_choice(
+    view: Option<WorldView<'_>>,
+    kind: super::condition::PlayerSelector,
+) -> super::condition::PlayerChoice {
+    use super::condition::PlayerChoice;
+    PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+        view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
+            if human {
+                !p.player().objects.mHumanPlayer.is_null()
+            } else {
+                p.has_computer_player()
+            }
+        })
+    })
+}
+
+/// Only fixed, uncaptured conditions enter this path. The enclosing
+/// trigger already holds both the lists and the participating players.
+struct FixedPlayers<'a>(ScenarioRecords<'a>);
+
+impl super::host::Host for FixedPlayers<'_> {
+    fn read(&mut self, op: ScenarioRead) -> i64 {
+        match op {
+            ScenarioRead::CaptureSeed => -1,
+            ScenarioRead::Random(..) | ScenarioRead::PopulationLimit(_) => unreachable!("suspended player condition"),
+            _ => self.0.scalar(op).unwrap_or(0),
+        }
+    }
+
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
+        let choices = self.0.player_choice(kind);
+        choices.resolve(single, |_, _| unreachable!("random selector needs a callback"))
+    }
+}
+
+impl super::condition::ConditionHost for FixedPlayers<'_> {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+        self.0.matches_technology(players, technology, any)
+    }
+}
+
+pub(super) fn fixed_player_condition(
+    world: &crate::World,
+    scene: ScenarioContext<'_>,
+    condition: &super::condition::EeScenarioCondition,
+) -> bool {
+    let records = ScenarioRecords { world, view: scene.view, offline: scene.offline };
+    super::condition::evaluate_players(&mut FixedPlayers(records), condition)
+}
+
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => Some(0),
-        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
+        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => return Some(0),
+        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => return None,
         ClassCount
         | ClassExists(_)
         | ClassSelectable(_)
@@ -1358,18 +1459,12 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | BlockTakes(..)
         | MapTileDry(..)
         | ObjectUnitCount(_)
-        | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
-        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => None,
-        _ if scene.offline.is_some() => scene.records(|r| {
-            let slot = |i| roster_player(r.world, None, i);
-            match op {
-                PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
-                MapTileExists(x, y) => Some(i64::from(r.geography().tile(x, y).is_some())),
-                _ => player_field(op, slot),
-            }
-        }),
-        _ => published_field(scene.view, op),
+        | ObjectUnitAt(..) => {}
+        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => return None,
+        _ if scene.offline.is_none() => return published_field(scene.view, op),
+        _ => {}
     }
+    scene.records(|records| records.scalar(op))
 }
 
 impl ScenarioRecords<'_> {
@@ -1404,8 +1499,41 @@ impl ScenarioRecords<'_> {
             ObjectSelectedByCheck(index) => {
                 self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
             }
-            _ => return self.catalog().query(op),
+            PlayerComputer(i) if self.offline.is_some() => {
+                i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
+            }
+            MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
+            _ => {
+                return self
+                    .catalog()
+                    .query(op)
+                    .or_else(|| player_field(op, |i| roster_player(self.world, self.view, i)))
+            }
         })
+    }
+}
+
+/// Published slots can point at staged players. Offline slots refer to
+/// installed players and resolve against the operation's existing borrow.
+pub(super) enum RosterSlot {
+    Published(u64),
+    Installed(crate::ids::PlayerId),
+}
+
+impl RosterSlot {
+    fn select(view: Option<WorldView<'_>>, offline: bool, index: usize) -> Option<Self> {
+        if offline {
+            crate::ids::PlayerId::from_index(index).map(Self::Installed)
+        } else {
+            Some(Self::Published(view?.player(index)?.handle()))
+        }
+    }
+
+    pub(super) fn resolve(self, world: &crate::World) -> Option<u64> {
+        match self {
+            Self::Published(handle) => Some(handle),
+            Self::Installed(slot) => world.player(slot).map(crate::world::Player::as_handle),
+        }
     }
 }
 
@@ -1707,7 +1835,7 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
-        self.edit(|phase| phase.unit(source.into(), edit))
+        self.edit(|mut phase| phase.unit(source.into(), edit))
     }
 
     pub(super) fn for_object(self) -> Self {
@@ -1744,19 +1872,17 @@ impl<'w> ScenarioContext<'w> {
     /// shuffling. Published games use the player links, standalone sessions
     /// use the controller kind installed on each simulation player.
     pub(super) fn player_choice(self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
-        use super::condition::PlayerChoice;
         if self.offline.is_some() {
-            return self.records(|r| PlayerChoice::installed(r.world, kind));
+            return self.records(|r| r.player_choice(kind));
         }
-        PlayerChoice::read(kind, self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
-            self.view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
-                if human {
-                    !p.player().objects.mHumanPlayer.is_null()
-                } else {
-                    p.has_computer_player()
-                }
-            })
-        })
+        published_choice(self.view, kind)
+    }
+    pub(super) fn player_choice_in(
+        self,
+        world: &crate::World,
+        kind: super::condition::PlayerSelector,
+    ) -> super::condition::PlayerChoice {
+        ScenarioRecords { world, view: self.view, offline: self.offline }.player_choice(kind)
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {
@@ -1764,11 +1890,8 @@ impl<'w> ScenarioContext<'w> {
         }
         self.view.map_or(0, |view| view.num_players() as usize)
     }
-    pub fn player(self, index: usize) -> Option<u64> {
-        if self.offline.is_some() {
-            return self.records(|r| roster_player(r.world, None, index as i32).map(|p| p.handle()));
-        }
-        self.view?.player(index).map(|p| p.handle())
+    pub(super) fn roster_slot(self, index: usize) -> Option<RosterSlot> {
+        RosterSlot::select(self.view, self.offline.is_some(), index)
     }
     pub fn time_of_day(self) -> f32 {
         self.offline
@@ -1813,7 +1936,7 @@ fn capture_clock(
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
         running: if w.observes_clock(&world.shared.clock) {
-            world.shared.clock.published_time().game_ms().is_some() && world.saved_physics().mTimeOfDayRuns
+            world.clock_is_live() && world.saved_physics().mTimeOfDayRuns
         } else {
             w.physics().is_some_and(|r| r.mTimeOfDayRuns)
         },
@@ -1991,16 +2114,6 @@ fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
 #[cfg(not(test))]
 pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
     put_rec(view.fields(), |f| f.mInCinematic = enabled);
-}
-#[cfg(not(test))]
-pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
-    if let Some([selected, active]) = scene.records(|records| records.selection(index)) {
-        crate::units::group_obj::copy_selection(
-            &mut crate::units::group_host::GameGroups::for_owner(scene.owner()),
-            selected.cast(),
-            active.cast(),
-        );
-    }
 }
 #[cfg(test)]
 #[path = "world_views_tests.rs"]

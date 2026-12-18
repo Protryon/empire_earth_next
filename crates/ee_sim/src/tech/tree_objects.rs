@@ -10,7 +10,7 @@
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store;
-use crate::units::{player::PlayerQuery, player_units::Roster};
+use crate::units::{player::PlayerQuery, player_units::Roster, upgrade_media::ButtonAsset};
 use crate::world::unit_class_fields::ButtonHandle;
 
 /// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
@@ -136,24 +136,19 @@ pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> 
 #[derive(Default)]
 pub(crate) struct ClassButtons {
     remaining: Option<std::vec::IntoIter<u32>>,
+    // Keep the selected handle across release. Resolve its asset only
+    // after the callback, which can replace the database.
+    pending: Option<ButtonHandle>,
 }
 
 pub struct ButtonSwap {
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    old: ButtonHandle,
-    new: ButtonHandle,
+    asset: ButtonAsset,
+    load: bool,
 }
 
 impl ButtonSwap {
-    /// Loading may reenter the game. Never hold a world borrow or a data lock
-    /// across either call, and reacquire the data after the release.
     pub(crate) fn apply(self) {
-        if !self.old.is_null() {
-            self.old.load_media(&self.assets.data(), false);
-        }
-        if !self.new.is_null() {
-            self.new.load_media(&self.assets.data(), true);
-        }
+        self.asset.apply(self.load);
     }
 }
 
@@ -164,6 +159,10 @@ impl ClassButtons {
         id: TechNodeId,
         replacement: Option<u32>,
     ) -> Option<ButtonSwap> {
+        let step = |handle, load| ButtonSwap { asset: ButtonAsset::read(world.data(), handle), load };
+        if let Some(new) = self.pending.take() {
+            return Some(step(new, true));
+        }
         let store = world.tech();
         let classes = self.remaining.get_or_insert_with(|| {
             store.node_data(id).map(|d| d.unit_classes().to_vec()).unwrap_or_default().into_iter()
@@ -179,8 +178,12 @@ impl ClassButtons {
             }
             let new = replacement
                 .map_or(ButtonHandle::NONE, |index| ButtonHandle::from_raw(world.data.button_handle(index as usize)));
-            if !node.mButton.is_null() || !new.is_null() {
-                return Some(ButtonSwap { assets: world.shared.clone(), old: node.mButton, new });
+            if !node.mButton.is_null() {
+                self.pending = (!new.is_null()).then_some(new);
+                return Some(step(node.mButton, false));
+            }
+            if !new.is_null() {
+                return Some(step(new, true));
             }
         }
         None

@@ -61,12 +61,13 @@ impl<'a> MatchArchive<'a> {
             if sections.round.and_then(|r| r.victory.local).is_some_and(|id| world.player(id).is_none()) {
                 return Err("missing local player");
             }
-            let units = UnitArchive::capture_for_match(world, sections.units)?;
+            let effects = checkpoint::TurnEffects::capture(world)?;
+            let units = UnitArchive::capture_for_match(world, sections.units, &effects)?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let turn = server.checkpoint_turn_in(world, units.as_ref())?;
+            let turn = server.checkpoint_turn_in(world, units.as_ref(), &effects)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
         })?;

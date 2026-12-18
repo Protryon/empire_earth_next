@@ -72,7 +72,7 @@ pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {
-    pub assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
@@ -81,7 +81,7 @@ pub(crate) struct UnitModel {
 
 impl UnitModel {
     pub(crate) fn box_top(&self, animation: usize, frame: u32) -> [f32; 3] {
-        self.assets.graphics.lookup(self.handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.graphics.lookup(self.handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
 
     pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
@@ -94,7 +94,7 @@ impl UnitModel {
 
     pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
         Self {
-            assets: world.shared.clone(),
+            graphics: world.shared.graphics.clone(),
             handle,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
@@ -219,7 +219,8 @@ pub(super) struct ModelTarget {
     handle: u64,
     current: Option<crate::geom::model_handle::ModelHandle>,
     asset: ModelAsset,
-    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    models: crate::geom::model_library::ModelReader,
 }
 
 impl super::cu_records::RecordQuery for ModelSource {
@@ -245,7 +246,14 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some(ModelTarget { id, handle, current: u.physical_model.model, asset, assets: world.shared.clone() })
+        Some(ModelTarget {
+            id,
+            handle,
+            current: u.physical_model.model,
+            asset,
+            graphics: world.shared.graphics.clone(),
+            models: world.shared.models.clone(),
+        })
     }
 }
 impl ModelSource {
@@ -267,11 +275,11 @@ impl ModelTarget {
         // A full animated model load also initializes the moving parts.
         // Resolve those after collision cleanup, outside the unit arena.
         let animated = match (&self.asset, &change) {
-            (ModelAsset::Part(graphic, _), ModelChange::Placement) => Some((self.assets.clone(), *graphic)),
+            (ModelAsset::Part(graphic, _), ModelChange::Placement) => Some((self.graphics.clone(), *graphic)),
             _ => None,
         };
         let (id, placement) = self.replace();
-        let parts = animated.map(|(assets, graphic)| assets.graphics.components(graphic));
+        let parts = animated.map(|(library, graphic)| library.components(graphic));
         UnitStep::for_owner(owner, handle, |mut step| {
             change.install(&mut step, id, placement);
             if let Some(parts) = parts {
@@ -285,13 +293,13 @@ impl ModelTarget {
     /// Resolve graphics and release the previous model outside the arena.
     /// The next edit rechecks the generation before publishing placement.
     pub(super) fn replace(self) -> (crate::ids::UnitId, super::cu_small::ModelPlacement) {
-        let Self { id, current, asset, assets, .. } = self;
+        let Self { id, current, asset, graphics, models, .. } = self;
         let model = match asset {
-            ModelAsset::Main(graphic) => assets.graphics.main(graphic),
-            ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
+            ModelAsset::Main(graphic) => graphics.main(graphic),
+            ModelAsset::Part(graphic, part) => graphics.model(graphic, part),
             ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
         };
-        (id, super::cu_small::ModelPlacement::replace(&assets.models, current, model))
+        (id, super::cu_small::ModelPlacement::replace(&models, current, model))
     }
 }
 /// Read the complex owner and its old model together. Releasing that model
@@ -408,17 +416,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn try_create_remains(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {
-            use super::cu_records::RecordQuery;
-            if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
-                return None;
-            }
-            super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()
-        })
-        .flatten();
-        if let Some(site) = site {
-            super::uc_create::spawn_remains(&mut super::uc_body::game::Game::for_owner(owner), unit, site);
-        }
+        super::uc_create::RemainsSource::Dying(unit).spawn(owner);
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
@@ -498,10 +496,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
     }
     fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
-        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
-        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
@@ -510,6 +508,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
-        other.assets.graphics.turret_count(other.handle)
+        other.graphics.turret_count(other.handle)
     }
 }

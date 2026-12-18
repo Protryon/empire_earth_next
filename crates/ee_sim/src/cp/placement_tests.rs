@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 
 use super::place_host::{
-    corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, Building, CitizenTarget,
-    EeCpUnitInfo, LandAccess, Layout, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
+    CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect, RectFilter,
+    SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -142,8 +143,23 @@ impl PlaceHost for Fake {
     fn claim_range(&mut self) -> i32 {
         0
     }
-    fn own_units(&mut self) -> Vec<u64> {
-        self.own.clone()
+    fn owned_placements(&mut self) -> Vec<OwnedPlacement> {
+        self.own
+            .iter()
+            .map(|&handle| {
+                let u = self.units[handle as usize - 1];
+                OwnedPlacement {
+                    unit_type: u.unit_type,
+                    tile: u.tile,
+                    hit_points: u.hit_points,
+                    complex: u.complex,
+                    foundation: (u.complex != 0 && u.complex_built == 0 && u.complex_hit_points == 1)
+                        .then_some(u.complex_tile),
+                    land_building: u.land_building != 0,
+                    wall: u.wall != 0,
+                }
+            })
+            .collect()
     }
     fn units_of_type(&mut self, unit_type: i32, _player_id: u32, units: &mut Vec<u64>) {
         units.clear();
@@ -153,8 +169,11 @@ impl PlaceHost for Fake {
             }
         }
     }
-    fn nature_units(&mut self) -> Option<Vec<u64>> {
-        Some((1..=self.units.len() as u64).filter(|u| !self.own.contains(u)).collect())
+    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
+        let size = self.building(class).size?;
+        let nature = (1..=self.units.len() as u64).filter(|u| !self.own.contains(u)).collect();
+        let docks = existing_docks(class, self.owned_placements());
+        Some(DockInputs { nature, docks, size })
     }
     fn town_continents(&mut self, _from: Tile) -> Vec<(u64, Tile)> {
         Vec::new()
@@ -196,8 +215,15 @@ impl PlaceHost for Fake {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.can_stand(builder, t))
     }
-    fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        Fake::on_map(t).then(|| !self.occupied(t))
+    fn center_tile(&mut self, center: u64) -> Option<Tile> {
+        let (units, main, _) = &self.centers[(center - 0x1000) as usize];
+        super::resource_center::center_tile(
+            units,
+            *main,
+            |id| self.units.iter().find(|u| u.id == id).map(|u| (u.tile, u.tile_size)),
+            |t| Fake::on_map(t) && !self.occupied(t),
+            None,
+        )
     }
     fn shore_at(&mut self, t: Tile) -> Vec<Tile> {
         let id = self.tile_continent(t);
@@ -248,7 +274,7 @@ impl PlaceHost for Fake {
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
         let area = self.tile_continent(tile);
         let site = BuilderSite::new(tile, class, &self.layout(), || self.class_size);
-        self.own_units().into_iter().any(|unit| {
+        self.own.clone().into_iter().any(|unit| {
             let i = self.unit(unit);
             let connected = self.unit_continent(i.complex) == area;
             site.accepts(i, |_| connected, |t| self.shore_at(t))
@@ -664,4 +690,27 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
     collect_site_tiles(&mut sites, [1, 3], 4, SiteShore::MissingTown, |_| unreachable!(), |_| unreachable!());
     assert!(sites.site_tiles_collected);
     assert!(sites.space_sites.is_empty());
+}
+
+#[test]
+fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
+    let mut h = Fake::default();
+    let mut at = [9, 9];
+    let sites = EeCpPlacement::default();
+    for ty in [CP_TYPE_FARM, CP_TYPE_ROBOTIC_FARM] {
+        h.add(ty, [4, 4], true);
+        h.add(ty, [5, 5], true);
+    }
+    for u in &mut h.units {
+        u.complex_hit_points = 1;
+    }
+    h.units[0].complex_built = 1;
+    h.units[1].complex_tile = [11, 12];
+    assert!(find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
+    assert_eq!(at, [11, 12]);
+    h.units[1].complex = 0;
+    assert!(!find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
+    assert_eq!(at, [11, 12]);
+    assert!(find_site(&mut h, &sites, CP_TYPE_ROBOTIC_FARM, &mut at));
+    assert_eq!(at, [4, 4]);
 }

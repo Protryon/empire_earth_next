@@ -89,7 +89,7 @@ fn daylight_requires_the_original_scene_and_the_published_clock() {
     use super::world_views::ScenarioEdit;
     use crate::world::view::{PublishedWorld, WorldRead};
     let mut world = crate::World::new();
-    let other = crate::World::new();
+    let mut other = crate::World::new();
     let session = world.shared.clone();
     let header = crate::world::view_tests::FakeWorld::default();
     let records = WorldView::fixture(&header).fixture_records().records;
@@ -97,15 +97,15 @@ fn daylight_requires_the_original_scene_and_the_published_clock() {
     let replacement = WorldRead::records_only(&PublishedWorld::new(records, &other.shared));
     ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
     assert!(!session.clock.saved().mTimeOfDayRuns);
-    session.clock.publish();
-    other.shared.clock.publish();
+    world.publish_clock();
+    other.publish_clock();
     ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&other.shared, true);
     ScenarioEdit::new(&mut world, replacement.view()).set_daylight_running(&session, true);
     assert!(!session.clock.saved().mTimeOfDayRuns);
     assert!(!other.shared.clock.saved().mTimeOfDayRuns);
     ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
     assert!(session.clock.saved().mTimeOfDayRuns);
-    session.clock.retire();
+    world.retire_clock();
     ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, false);
     assert!(session.clock.saved().mTimeOfDayRuns);
 }
@@ -248,9 +248,18 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     fn set_ambient_weather(&mut self, enabled: bool) {
         let owner = self.scene.owner();
         if let Some(change) = self.scene.edit(|edit| edit.change_weather(enabled)) {
-            crate::world::outputs::MediaRequest::scenario_weather(change.finish(owner)).submit(owner);
+            finish_weather(owner, change);
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn finish_weather(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    change: crate::world::environment::WeatherChange,
+) {
+    let projection = change.finish(owner);
+    crate::world::outputs::MediaRequest::scenario_weather(projection).submit(owner);
 }
 
 #[cfg(test)]

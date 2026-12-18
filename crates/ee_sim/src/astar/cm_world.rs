@@ -1,6 +1,6 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
-use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::RegisteredManager};
+use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
 use crate::units::rec;
 use crate::World;
 
@@ -21,11 +21,8 @@ impl Regrowth {
         if matches!(kind, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
             return None;
         }
-        let forest = RegisteredManager::in_world(world).record().expect("live continent manager").unit_area_at_in(
-            world,
-            CmArea::Forest,
-            unit,
-        );
+        let forest =
+            search_terrain(world).expect("installed continent manager").unit_area_at_in(world, CmArea::Forest, unit);
         let area = world.areas().forest(forest)?;
         if area.rec.next_renewal > world.simulation_time_ms() || area.base.tiles.set.size() <= 1 {
             return None;
@@ -94,15 +91,15 @@ mod tests {
         let points: Vec<_> = (0..7).flat_map(|y| (0..7).rev().map(move |x| TilePoint { x, y })).collect();
         cm_host::area_create_in(&mut world, forest, &points);
         cm_io::set_forest_next_renewal_in(&mut world, forest, 0);
-        crate::astar::world_view::install_manager(&mut world, |mut r| {
+        {
+            let r = crate::astar::world_view::install_manager(&mut world);
             r.width = 7;
             r.height = 7;
             r.continent_ids = Some(vec![1; 49].into());
             let tables = &mut r.tables_mut().tables;
             tables[Table::Continents as usize] = vec![0, land];
             tables[Table::Forests as usize] = vec![0, forest];
-            Box::into_raw(Box::new(r))
-        });
+        }
         let mut tree = Box::new(Unit::new(false));
         tree.rts.mTileX = 3;
         tree.rts.mTileY = 3;
@@ -140,7 +137,7 @@ mod tests {
             mGameTime: i32::MAX,
             ..world.shared.clock.saved()
         });
-        world.shared.clock.publish();
+        world.publish_clock();
         assert!(tree.created(&mut world, created).is_none());
         let renewal = i32::MAX.wrapping_add(expected.generate_int(125_000, 275_000));
         assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);

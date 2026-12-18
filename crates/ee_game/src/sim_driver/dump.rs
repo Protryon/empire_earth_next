@@ -12,7 +12,7 @@ use crate::gamecpp as gc;
 /// Left out because reading them is not free of effects: 4, the map's window checksum, advances the map's checksum
 /// cursor (EEMap::ComputeChecksum); and 0x20, the goals, copies each goal queue and dereferences goal members the
 /// multiplayer game (flag 1 only) never reads. The game's own OOS check uses flag 1.
-const CHECKSUM_FLAGS: u32 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
+const CHECKSUM_FLAGS: u32 = ee_sim::units::sync_checksum::TRACE_FLAGS;
 
 /// `%lu` of a 32-bit `unsigned long`.
 fn lu(v: i64) -> u32 {
@@ -85,14 +85,7 @@ pub(super) fn checksum() -> Option<Checksum> {
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
     gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
     let (units, count, physics, ai) = owner.inspect(std::panic::Location::caller(), |world| {
-        let mut sum = 0u32;
-        let mut count = 0u32;
-        let mut current = world.units().first_placed();
-        while let Some(unit) = current {
-            sum = sum.wrapping_add(ee_sim::units::cu_life::tile_physics_checksum(world, unit.as_handle()));
-            count = count.wrapping_add(1);
-            current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
-        }
+        let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
         (sum, count, world.saved_physics(), ee_sim::ai::checksum(world))
     });
     let text = format!(

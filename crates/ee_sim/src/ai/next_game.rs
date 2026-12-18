@@ -328,32 +328,9 @@ fn strength(u: &UnitView<'_>) -> i32 {
     hp(u).wrapping_mul(um::lrintf(attack(u).unwrap_or(0.0)) as i32)
 }
 
-/// `EECPNextIsSoldier` / `EECPNextArmySoldier`: a living land soldier
-fn is_soldier(u: &UnitView<'_>) -> bool {
-    let Some(c) = u.class() else { return false };
-    u.complex_unit_handle() != 0 && hp(u) > 0 && soldier_class(u, &c)
-}
-
 /// Called after resolving the complex unit and checking its hit points.
 fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
     armed(u) && !is_building(c) && matches!(c.category(), CAT_LAND | CAT_HERO)
-}
-
-/// Visit living complex units in list order. The visitor must only read the
-/// supplied world and local data. Walks that invoke the host run separately.
-fn visit_living(
-    g: &Seat<'_>,
-    player: &PlayerView<'_>,
-    mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>),
-) {
-    Scan::new(g.t, player).next_matching(g.world_owner(), |world, u| {
-        if hp(&u) > 0 {
-            if let Some(c) = u.complex_unit_in(world) {
-                visit(world, u, c);
-            }
-        }
-        None::<()>
-    });
 }
 
 /// `EECPNextResourceLeft`: some left, on the map
@@ -506,15 +483,6 @@ impl<'t> Seat<'t> {
 impl<'t> G<'t> {
     fn tree(&self) -> Option<crate::ids::TechTreeId> {
         self.me.tech_tree_id()
-    }
-    /// The active goal's (`GetLoadGoal`) kind and its target (`which`: 0 the gathered resource, 1 the attacked unit,
-    /// 2 the built one) when the kind is `kind`
-    fn goal_target(&self, c: &UnitView<'_>, kind: u8, target: next_host::GoalTargetKind) -> Option<UnitView<'t>> {
-        let (k, _) = c.active_goal()?;
-        if k != kind {
-            return None;
-        }
-        self.unit(next_host::goal_unit(self.world_owner(), c.active_goal_handle(), target))
     }
 }
 
@@ -1214,6 +1182,7 @@ use crate::ai::units_bind::tech_ops::Price;
 /// Resolve live unit and technology handles afresh in each World edit.
 struct ViewInputs {
     epochs: i32,
+    pending: i32,
     town: Option<(i32, i32)>,
     tree: Option<crate::ids::TechTreeId>,
     saved: &'static str,
@@ -1249,16 +1218,9 @@ impl ViewPrices {
 }
 
 impl ViewInputs {
-    /// Return the unresolved centre index without visiting any later site.
-    fn sites_in(
-        &self,
-        world: &crate::World,
-        g: &G<'_>,
-        s: &NextState,
-        v: &mut View,
-        limit: i32,
-        mut fallback: Option<[i32; 2]>,
-    ) -> Option<usize> {
+    /// Visit centres in order, including the fallback tile search and its
+    /// capture before the next centre or price query.
+    fn sites_in(&self, world: &crate::World, g: &G<'_>, s: &NextState, v: &mut View, limit: i32) {
         let town = self.town;
         let (town_x, town_y) = (v.town_x, v.town_y);
         let Roster { assignments, drops, food_drops, towers, enemy_soldiers, .. } = &self.roster;
@@ -1313,7 +1275,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let Some(t) = fallback.take() else { return Some(k) };
+                let t = crate::cp::place_game::strategy_center(world, g.me_ptr.0, k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -1369,8 +1331,6 @@ impl ViewInputs {
             v.site_units.push(units.iter().filter(|u| resource_left(world, u)).map(|u| u.id() as i32).collect());
             v.sites.push(site);
         }
-
-        None
     }
 
     /// Resolve all producer and epoch prices after the final uninterrupted
@@ -1506,15 +1466,13 @@ pub(crate) struct Strategy<'t> {
     inputs: Option<ViewInputs>,
     epoch_end: i32,
     limit: Option<i32>,
-    fallback: Option<[i32; 2]>,
     priced: bool,
     next: Option<std::ops::ControlFlow<ViewPrices, Step<'t>>>,
 }
 
 enum Step<'t> {
     Flee(reflex::Flight<'t>),
-    Population { epochs: i32, pending: i32 },
-    Center(usize),
+    Population { epochs: i32 },
     TraceEvents,
     TraceView(u32),
     Done,
@@ -1543,7 +1501,6 @@ impl<'t> Strategy<'t> {
             inputs: None,
             epoch_end: 0,
             limit: None,
-            fallback: None,
             priced: false,
             next: None,
         })
@@ -1557,9 +1514,13 @@ impl<'t> Strategy<'t> {
         let me = g.me_ptr;
         let v = &mut self.view;
         debug_assert!(self.next.is_none());
-        // Resume immediately after the incident trace and pending-epoch
-        // capture. The first centre lookup follows both population records.
-        if self.inputs.is_some() && self.limit.is_none() {
+        // Resume after incident tracing. Capture the epoch sampled with the
+        // roster, then read stock and population before visiting any sites.
+        if let Some(facts) = self.inputs.as_ref().filter(|_| self.limit.is_none()) {
+            crate::cp::player_game::record_pending_epoch(world, session, me, facts.pending);
+            v.advancing = i32::from(i64::from(facts.pending) != TECH_NONE);
+            let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
+            v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
             (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);
             self.limit = Some(g.mining_limit());
         }
@@ -1567,19 +1528,8 @@ impl<'t> Strategy<'t> {
         self.next = Some(state.apply(|s| {
             if let Some(facts) = &self.inputs {
                 if matches!(self.progress, ViewProgress::Scan) {
-                    // A placement query for an empty centre can capture a tile search.
-                    // Resume that centre before inspecting any later hull or price.
                     if !self.priced {
-                        if let Some(index) = facts.sites_in(
-                            world,
-                            g,
-                            s,
-                            v,
-                            self.limit.expect("population counted"),
-                            self.fallback.take(),
-                        ) {
-                            return Continue(Step::Center(index));
-                        }
+                        facts.sites_in(world, g, s, v, self.limit.expect("population counted"));
                         if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
                             return Break(prices);
                         }
@@ -1637,9 +1587,9 @@ impl<'t> Strategy<'t> {
                     |options| options.mEpochEnd,
                 );
             }
-            self.inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
             let pending = crate::cp::events::pending_epoch(world, g.me.player());
-            Continue(Step::Population { epochs, pending })
+            self.inputs = Some(ViewInputs { town, tree, saved, epochs, pending, roster: own, ready: drops, centers });
+            Continue(Step::Population { epochs })
         }));
     }
 
@@ -1650,23 +1600,17 @@ impl<'t> Strategy<'t> {
         let next = self.next.take().expect("advanced strategy");
         let g = &self.g;
         let me = g.me_ptr;
-        let owner = g.world_owner();
         let v = &mut self.view;
         match next {
             Continue(Step::Flee(flight)) => flight.issue(g),
-            Continue(Step::Population { epochs, pending }) => {
+            Continue(Step::Population { epochs }) => {
                 trace_incidents(&g.session, me, g.id(), v.time);
                 if let Some(view) = g.t.view() {
                     self.epoch_end = view.game_options().get().mEpochEnd;
                 }
                 v.player = g.id() as i32;
                 v.last_epoch = self.epoch_end.min(epochs - 1);
-                cp.record_pending_epoch(pending);
-                v.advancing = i32::from(i64::from(pending) != TECH_NONE);
-                let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
-                v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
             }
-            Continue(Step::Center(index)) => self.fallback = Some(next_host::rc_center(owner, me, index)),
             Break(prices) => {
                 prices.record(v);
                 self.priced = true;
@@ -1782,14 +1726,14 @@ const DOING: [&str; 14] = [
 ];
 
 /// `EECPNextDoing`: what a complex unit is doing
-fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
-    let Some((kind, _)) = c.active_goal() else { return 0 };
+fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
+    let Some((kind, _)) = c.active_goal_in(world) else { return 0 };
     match kind {
         GOAL_GATHER => {
-            let Some(r) = g.goal_target(c, GOAL_GATHER, next_host::GoalTargetKind::Gather) else { return 13 };
+            let Some(r) = super::next_scan::citizen_target(world, c) else { return 13 };
             match r.resource_type() as i32 {
                 2 => {
-                    let k = r.class();
+                    let k = r.class_in(world);
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
                     let f = k.as_ref().map_or(u64::MAX, |k| k.family());
                     if t == TYPE_FORAGE_BUSH {
@@ -1812,9 +1756,8 @@ fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
             }
         }
         GOAL_ATTACK_UNIT => {
-            let animal = g
-                .goal_target(c, GOAL_ATTACK_UNIT, next_host::GoalTargetKind::Attack)
-                .and_then(|t| t.class())
+            let animal = super::next_scan::citizen_target(world, c)
+                .and_then(|t| t.class_in(world))
                 .is_some_and(|k| k.family() == FAMILY_ANIMAL);
             if animal {
                 2
@@ -1828,63 +1771,112 @@ fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
     }
 }
 
-/// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
-fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i32) {
-    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
-    let (mut tower, mut drop) = (-1 as i32, -1 as i32);
-    let r2 = (range as i64) * (range as i64);
-    for p in 0..g.players().min(64) {
-        let Some(o) = g.player(p) else { continue };
-        let is_own = g.is_me(&o);
-        if !is_own && p > 0 && g.is_ally(&o) {
-            continue;
+struct LossFacts {
+    foes: i32,
+    st: i32,
+    animals: i32,
+    own: i32,
+    tower: i32,
+    drop: i32,
+    doing: i32,
+    killer: (i32, i32, i32, char),
+}
+
+fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i32, i32, char) {
+    let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
+    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
+    if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
+        kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
+        kc = kclass.unit_type() as i32;
+        let (kx, ky) = xy(k);
+        if kx != NO_TILE {
+            kd = isqrt(d2(kx, ky, x, y));
         }
-        visit_living(g, &o, |world, u, c| {
-            if u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
-                || xy(&u).0 == NO_TILE
-            {
-                return;
+        kind = if kp == 0 {
+            'a'
+        } else if is_building(&kclass) {
+            if is_tower(&kclass) {
+                't'
+            } else {
+                'b'
             }
-            let (ux, uy) = xy(&u);
-            let dd = d2(ux, uy, x, y);
-            let Some(k) = u.class_in(world) else { return };
-            if is_own {
-                if is_building(&k) && c.is_built() {
-                    let distance = isqrt(dd);
-                    if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
-                        tower = distance;
-                    }
-                    if is_drop_site(&k) && (drop < 0 || distance < drop) {
-                        drop = distance;
-                    }
-                } else if soldier_class(&u, &k) && dd <= r2 {
-                    own += 1;
-                }
-                return;
-            }
-            if p == 0 {
-                if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
-                    animals += 1;
-                }
-                return;
-            }
-            if dd > r2 {
-                return;
-            }
-            if soldier_class(&u, &k)
-                || (is_building(&k) && is_tower(&k) && armed(&u))
-                || (domains(&k) & MOVEMENT_SEA != 0
-                    && armed(&u)
-                    && !is_building(&k)
-                    && k.category() != CAT_NAVAL_CITIZEN)
-            {
-                foes += 1;
-                st = st.wrapping_add(strength(&u));
-            }
-        });
+        } else if kclass.category() == CAT_LAND_CITIZEN {
+            'c'
+        } else if k.complex_unit_handle_in(world) != 0 && hp(k) > 0 && soldier_class(k, &kclass) {
+            's'
+        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+            'n'
+        } else {
+            'o'
+        };
     }
-    (foes, st, animals, own, tower, drop)
+    (kp, kc, kd, kind)
+}
+
+/// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
+fn around(g: &G<'_>, citizen: &UnitView<'_>, x: i32, y: i32, death: bool) -> LossFacts {
+    g.me_ptr
+        .read_for(g.world_owner(), |world, (player, _)| {
+            let me = PlayerView::from_player(player);
+            let killer = if death { killer_in(world, citizen, x, y) } else { (-1, -1, -1, '-') };
+            const RANGE: i64 = 10;
+            let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
+            let (mut tower, mut drop) = (-1 as i32, -1 as i32);
+            let r2 = RANGE * RANGE;
+            for p in 0..g.players().min(64) {
+                let Some(o) = g.player(p) else { continue };
+                let is_own = me.handle() == o.handle();
+                if !is_own && p > 0 && me.enemy(o.id() as usize) == 0 {
+                    continue;
+                }
+                for (u, c) in living(world, o) {
+                    if u.stats().is_none()
+                        || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                        || xy(&u).0 == NO_TILE
+                    {
+                        continue;
+                    }
+                    let (ux, uy) = xy(&u);
+                    let dd = d2(ux, uy, x, y);
+                    let Some(k) = u.class_in(world) else { continue };
+                    if is_own {
+                        if is_building(&k) && c.is_built() {
+                            let distance = isqrt(dd);
+                            if is_tower(&k) && armed(&u) && (tower < 0 || distance < tower) {
+                                tower = distance;
+                            }
+                            if is_drop_site(&k) && (drop < 0 || distance < drop) {
+                                drop = distance;
+                            }
+                        } else if soldier_class(&u, &k) && dd <= r2 {
+                            own += 1;
+                        }
+                        continue;
+                    }
+                    if p == 0 {
+                        if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
+                            animals += 1;
+                        }
+                        continue;
+                    }
+                    if dd > r2 {
+                        continue;
+                    }
+                    if soldier_class(&u, &k)
+                        || (is_building(&k) && is_tower(&k) && armed(&u))
+                        || (domains(&k) & MOVEMENT_SEA != 0
+                            && armed(&u)
+                            && !is_building(&k)
+                            && k.category() != CAT_NAVAL_CITIZEN)
+                    {
+                        foes += 1;
+                        st = st.wrapping_add(strength(&u));
+                    }
+                }
+            }
+            LossFacts { foes, st, animals, own, tower, drop, doing: doing(world, citizen), killer }
+        })
+        .expect("published loss trace")
 }
 
 /// Only players with a live script state have citizen hit histories.
@@ -1916,8 +1908,7 @@ pub(crate) fn trace_hit_in(
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     trace::with_losses(&g.session, id as usize, now, |_| ());
-    let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
-    let what = doing(&g, &c);
+    let LossFacts { foes, st, own, tower, doing: what, .. } = around(&g, &c, x, y, false);
     let distance = g.town_distance(x, y);
     trace::with_losses(&g.session, id as usize, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
@@ -1979,35 +1970,8 @@ fn trace_death_in(
     let now = t.view().expect("published trace").game_time() as i32;
     trace::with_losses(&g.session, id as usize, now, |_| ());
     let (x, y) = xy(&u);
-    let killer = g.unit(c.last_attacker_handle());
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
-    if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
-        kp = k.player().map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE {
-            kd = isqrt(d2(kx, ky, x, y));
-        }
-        kind = if kp == 0 {
-            'a'
-        } else if is_building(&kclass) {
-            if is_tower(&kclass) {
-                't'
-            } else {
-                'b'
-            }
-        } else if kclass.category() == CAT_LAND_CITIZEN {
-            'c'
-        } else if is_soldier(k) {
-            's'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
-            'n'
-        } else {
-            'o'
-        };
-    }
-    let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
-    let now_doing = doing(&g, &c);
+    let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
+        around(&g, &c, x, y, true);
     let distance = g.town_distance(x, y);
     let unit_id = u.id() as i32;
     let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
@@ -2117,9 +2081,9 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        session.shared.log.line(c.to_bytes());
+        session.log.line(c.to_bytes());
     }
-    if let Some(stream) = session.shared.log.diagnostics() {
+    if let Some(stream) = session.log.diagnostics() {
         stream.write(&[format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n").as_bytes()]);
     }
 }
@@ -2134,7 +2098,7 @@ fn truncate(s: &mut String, n: usize) {
 }
 
 fn engine_log(session: &Session, text: &str) {
-    crate::ai::manifest::write_engine_log(&session.shared.log, text.as_bytes(), ee_base::error::debug_out);
+    crate::ai::manifest::write_engine_log(&session.log, text.as_bytes(), ee_base::error::debug_out);
 }
 
 fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
@@ -2625,10 +2589,10 @@ pub(crate) fn install_unstarted(world: &mut crate::World, player: CpHandle, stat
     slot.apply(|fresh| *fresh = state);
 }
 
-/// A private candidate may fail after only some seats were linked. There
-/// is no interpreter to finalize, and the World owns the separate unit
-/// memory. Retire only the allocated strategy records.
-pub(crate) fn discard_unstarted(world: &mut crate::World) {
+/// A partial candidate may have only some seats linked. A running
+/// session can also have active interpreters. In both cases return the
+/// allocated records to their owner for closure outside the world edit.
+pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::units_state::DetachedVm> {
     use super::units_state::{DetachedVm, Retirement};
     let seats: Vec<_> = world
         .players()
@@ -2637,9 +2601,7 @@ pub(crate) fn discard_unstarted(world: &mut crate::World) {
             Some(CpHandle::from(seat.as_handle()))
         })
         .collect();
-    for seat in seats {
-        DetachedVm(Retirement::Reset.detach(seat, world)).close();
-    }
+    seats.into_iter().map(|seat| DetachedVm(Retirement::Reset.detach(seat, world))).collect()
 }
 
 /// A standalone checkpoint requires a new controller. No displaced interpreter
@@ -2706,7 +2668,7 @@ impl MicroError {
         let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        let sim = session.shared.log.diagnostics();
+        let sim = session.log.diagnostics();
         let trace = trace_on(session);
         if trace || sim.is_some() {
             let sample = super::trace_line::TraceSample::capture(cp);

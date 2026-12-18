@@ -565,6 +565,7 @@ pub fn apply_offline_with_inputs(
 /// a call with the exact inputs sampled before releasing that borrow.
 pub(in crate::scenario) struct TimedEffect {
     pub(in crate::scenario) id: ScenarioElementId,
+    source: crate::scenario::lists::ScenarioElementKind,
     #[cfg(not(test))]
     cinematic: bool,
     #[cfg(not(test))]
@@ -578,6 +579,7 @@ struct Entrance {
     speed: f32,
     next_slot: usize,
     copy: bool,
+    pending: Option<crate::units::group_obj::SelectionCopy>,
 }
 
 struct Players {
@@ -593,10 +595,16 @@ enum Call {
     Select(TimedEffect, PlayerChoice),
     Resource(TimedEffect, PlayerId, SetAttribute),
     #[cfg(not(test))]
-    Selection {
+    CancelStormRoutes(crate::world::environment::WeatherChange),
+    #[cfg(not(test))]
+    Unselect {
         effect: TimedEffect,
         player: u64,
-        copy: bool,
+    },
+    #[cfg(not(test))]
+    ReleaseSelection {
+        effect: TimedEffect,
+        last: crate::units::FinalRelease,
     },
     #[cfg(not(test))]
     Gameplay {
@@ -614,12 +622,18 @@ impl TimedEffect {
     pub(in crate::scenario) fn new(id: ScenarioElementId, _cinematic: bool) -> Self {
         Self {
             id,
+            source: Effects,
             #[cfg(not(test))]
             cinematic: _cinematic,
             #[cfg(not(test))]
             entrance: None,
             players: None,
         }
+    }
+
+    #[cfg(not(test))]
+    pub(in crate::scenario) fn pending(id: ScenarioElementId) -> Self {
+        Self { source: crate::scenario::lists::ScenarioElementKind::Pending, ..Self::new(id, false) }
     }
 
     /// Selection callbacks can release units or replace a seat. Resolve
@@ -632,21 +646,36 @@ impl TimedEffect {
         speed: Option<&mut f32>,
     ) -> Result<Option<EffectCall>, EffectError> {
         use crate::scenario::cinematic;
-        let pending = self.entrance.as_mut().expect("pending cinematic");
-        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
-        for (slot, player) in world.players() {
-            if slot.index() < pending.next_slot || player.objects.mActiveGroup.raw() == 0 {
-                continue;
+        let entrance = self.entrance.as_mut().expect("pending cinematic");
+        loop {
+            // Finish the original pair after releasing an old member, even
+            // if the player or manager was replaced by the callback.
+            if entrance.pending.is_none() {
+                world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+                let Some((index, player)) = world
+                    .players()
+                    .find(|(slot, player)| slot.index() >= entrance.next_slot && player.objects.mActiveGroup.raw() != 0)
+                    .map(|(slot, player)| (slot.index(), player.as_handle()))
+                else {
+                    break;
+                };
+                if !entrance.copy || index != entrance.next_slot {
+                    entrance.next_slot = index;
+                    entrance.copy = true;
+                    return Ok(Some(EffectCall(Call::Unselect { effect: self, player })));
+                }
             }
-            let copy = pending.copy && slot.index() == pending.next_slot;
-            pending.next_slot = slot.index() + usize::from(copy);
-            pending.copy = !copy;
-            return Ok(Some(EffectCall(Call::Selection { effect: self, player: player.as_handle(), copy })));
+            let mut state = cinematic::Transition::new(world, manager, None);
+            if let Some(last) = state.copy_selection(entrance.next_slot, &mut entrance.pending) {
+                return Ok(Some(EffectCall(Call::ReleaseSelection { effect: self, last })));
+            }
+            entrance.next_slot += 1;
+            entrance.copy = false;
         }
         cinematic::finish_entry(world, manager);
-        world.change_cinematic_speed(pending.previous, pending.speed);
+        world.change_cinematic_speed(entrance.previous, entrance.speed);
         if let Some(speed) = speed {
-            *speed = pending.speed;
+            *speed = entrance.speed;
         }
         Ok(None)
     }
@@ -677,7 +706,7 @@ impl TimedEffect {
         let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
-        if !lists.list(Effects).contains(&id) {
+        if !lists.list(self.source).contains(&id) {
             return Err(EffectError::MissingEffect);
         }
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
@@ -701,6 +730,14 @@ impl TimedEffect {
                 } else if e.mType == 5 {
                     if !world.storms.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                    // A capture needs the live effect after delivery. Earlier
+                    // outputs can also replace the installed storm manager.
+                    // Otherwise keep the toggle in the scheduler's borrow and
+                    // only yield when a live route must be cancelled.
+                    if !world.shared.recording.active() && !world.has_outputs() {
+                        let pending = ScenarioEdit::new(world, None).change_weather(e.mIsOn);
+                        return Ok(pending.map(|change| EffectCall(Call::CancelStormRoutes(change))));
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 1 {
                     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
@@ -854,7 +891,7 @@ impl TimedEffect {
                     }
                     crate::scenario::cinematic::enter_offline(world, manager, previous);
                     victory.cinematic = true;
-                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false });
+                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false, pending: None });
                     return self.enter(world, manager, speed);
                 }
                 // StartCinematic itself is idempotent. The speed instruction
@@ -953,13 +990,19 @@ impl EffectCall {
                 Some(effect)
             }
             #[cfg(not(test))]
-            Call::Selection { effect, player, copy } => {
+            Call::CancelStormRoutes(change) => {
+                crate::scenario::player_effects::finish_weather(_owner, change);
+                None
+            }
+            #[cfg(not(test))]
+            Call::Unselect { effect, player } => {
                 let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
-                if copy {
-                    crate::units::group_obj::copy_player_selection(&mut groups, player);
-                } else {
-                    crate::units::player_body::unselect_all_units(&mut groups, player);
-                }
+                crate::units::player_body::unselect_all_units(&mut groups, player);
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::ReleaseSelection { effect, last } => {
+                last.finish(_owner);
                 Some(effect)
             }
             #[cfg(not(test))]

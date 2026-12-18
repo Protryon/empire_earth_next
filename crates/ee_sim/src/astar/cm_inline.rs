@@ -14,8 +14,10 @@ use crate::astar::continent_grid::TilePoint;
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
     const AI_PATH_NON_SPACE: i32 = 4;
-    let manager = super::world_view::RegisteredManager::in_world(world);
-    manager.record().map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
+    world
+        .continent_record
+        .as_deref()
+        .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
 }
 
 pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
@@ -146,9 +148,10 @@ impl ContinentSample {
         Self(tile_set(world, area))
     }
 
-    pub(crate) fn draw(self, draw: impl FnMut() -> f32) -> EeHerdPoint {
-        let point = area_random_point(self.0, draw);
-        EeHerdPoint::new(point.x, point.y)
+    fn draw(self, mut draw: impl FnMut() -> Option<f32>) -> Option<(i32, i32)> {
+        let Some(set) = self.0 else { return Some((0, 0)) };
+        let point = set.try_random_point(&mut draw)?;
+        Some((point.x, point.y))
     }
 }
 
@@ -156,8 +159,9 @@ impl ContinentSample {
 /// before drawing so a random-stream observer can mutate or delete the area.
 #[cfg(test)]
 pub(crate) fn continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    let (sample, random) = owner.inspect(|w| (ContinentSample::read(w, area), w.shared.random.clone()));
-    sample.draw(|| random.generate())
+    let (sample, session) = owner.inspect(|w| (ContinentSample::read(w, area), w.shared.clone()));
+    let (x, y) = sample.draw(|| owner.draw_after_delivery(&session)).unwrap();
+    EeHerdPoint::new(x, y)
 }
 
 /// Snapshot ground tiles with the fallback map check. An air unit chooses its
@@ -196,19 +200,26 @@ impl ContinentChoice {
 
     /// A ground sample is complete. Choosing an air continent must release
     /// the world first and then read the selected area's current tiles.
-    pub(crate) fn choose(self, draw: impl FnMut() -> f32) -> ControlFlow<Option<(i32, i32)>, SelectedContinent> {
+    pub(crate) fn point_for(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        session: &crate::world::game_hooks::SharedWorld,
+    ) -> Option<(i32, i32)> {
+        use crate::cp::Selection;
         match self {
-            Self::Ground(sample) => {
-                let point = sample.draw(draw);
-                ControlFlow::Break(Some((point.mX, point.mY)))
-            }
+            Self::Ground(sample) => sample.draw(|| owner.draw_after_delivery(session)),
             Self::Air(candidates) => {
-                let area = super::cm_query::random_of(&candidates, draw);
-                if area == 0 {
-                    ControlFlow::Break(None)
-                } else {
-                    ControlFlow::Continue(SelectedContinent(area))
+                if candidates.is_empty() {
+                    return None;
                 }
+                let draw = owner.draw_for_reselection(session)?;
+                let area = super::cm_query::random_of(&candidates, || draw);
+                if area == 0 {
+                    return None;
+                }
+                let (sample, current) =
+                    SelectedContinent(area).read_for(owner, |w, sample| (sample, w.shared.clone()))?;
+                sample.draw(|| owner.draw_after_delivery(&current))
             }
         }
     }
@@ -227,19 +238,11 @@ impl crate::cp::Selection for SelectedContinent {
 
 #[cfg(test)]
 fn explore_continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(i32, i32)> {
-    use crate::cp::Selection;
-    let (choice, random) = owner.inspect(|world| {
+    let (choice, session) = owner.inspect(|world| {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
-        Some((ContinentChoice::read(world, &view)?, world.shared.random.clone()))
+        Some((ContinentChoice::read(world, &view)?, world.shared.clone()))
     })?;
-    match choice.choose(|| random.generate()) {
-        ControlFlow::Break(result) => result,
-        ControlFlow::Continue(area) => {
-            let (sample, random) = area.read_for(owner, |w, sample| (sample, w.shared.random.clone()))?;
-            let point = sample.draw(|| random.generate());
-            Some((point.mX, point.mY))
-        }
-    }
+    choice.point_for(owner, &session)
 }
 
 /// The initial area choice for an animal exit or a snow storm.
@@ -290,10 +293,8 @@ impl AreaRead {
         let mut record = None;
         let draw = match self {
             Self::Choose(region) => {
-                let cm = terrain
-                    .or_else(|| super::world_view::RegisteredManager::in_world(world).record())
-                    .expect("registered continent manager");
-                let (candidates, query) = match region {
+                let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
+                let (candidates, mut query) = match region {
                     TerrainRegion::MapEdge => cm.random_continent_in(world, 5),
                     TerrainRegion::Cliff => cm.random_continent_in(world, 3),
                     TerrainRegion::Hill => cm.random_area_in(world, 7, 0),
@@ -306,7 +307,7 @@ impl AreaRead {
                     AreaDraw::Candidates(candidates, query)
                 }
             }
-            Self::Record(query) => {
+            Self::Record(mut query) => {
                 query.area_in(world, area);
                 AreaDraw::Recorded(query)
             }
@@ -637,7 +638,7 @@ mod tests {
         use crate::app::capture::{record_bytes, tests::recorded_on};
         use crate::astar::cm_capture::{Kind, CNTQ};
         let mut world = crate::World::new();
-        super::super::world_view::install_manager(&mut world, |r| Box::into_raw(Box::new(r)));
+        super::super::world_view::install_manager(&mut world);
         let random = &world.shared.random;
         let seed = random.seed();
         let unrecorded = AreaSample::terrain(TerrainRegion::Hill).read(&world);
@@ -797,12 +798,12 @@ mod tests {
                 let a = w.areas_mut().insert_continent_for_test(H1, make_continent(1, t1));
                 let b = w.areas_mut().insert_continent_for_test(H2, make_continent(2, t2));
                 assert_eq!((a.index(), b.index()), (0, 1));
-                crate::astar::world_view::install_manager(w, |mut rec| {
+                {
+                    let rec = crate::astar::world_view::install_manager(w);
                     rec.width = 16;
                     rec.height = 16;
                     rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, H1, H2];
-                    Box::into_raw(Box::new(rec))
-                });
+                }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
                 cls.fields.mDomains = 1;
@@ -818,13 +819,17 @@ mod tests {
         // A missed choice and an empty ground sample consume no draw. A
         // vanished ground area still resolves to the origin.
         let empty = ContinentChoice::Air(Vec::new());
-        assert!(matches!(empty.choose(|| panic!("empty candidate draw")), ControlFlow::Break(None)));
+
         let gone = ContinentChoice::Ground(ContinentSample(None));
-        assert!(matches!(gone.choose(|| panic!("empty tile draw")), ControlFlow::Break(Some((0, 0)))));
+
         let (first_cell, first_air) = setup(77, TilePoint { x: 3, y: 9 }, TilePoint { x: 14, y: 15 });
         let (second_cell, second_air) = setup(901, TilePoint { x: 41, y: 42 }, TilePoint { x: 88, y: 89 });
         let first: &dyn crate::world::game_hooks::GameWorld = first_cell.as_ref();
         let second: &dyn crate::world::game_hooks::GameWorld = second_cell.as_ref();
+        let session = first.inspect(|w| w.shared.clone());
+        assert_eq!(empty.point_for(first, &session), None);
+        assert_eq!(gone.point_for(first, &session), Some((0, 0)));
+        assert_eq!(session.random.seed(), 77);
         let second_seed_before = second.inspect(|w| w.shared.random.seed());
 
         // Observer on first draw deletes H1 in `first`; `ContinentSample` already snapshotted its tiles.
@@ -884,5 +889,25 @@ mod tests {
         first_rng.set_trace(None);
         let second_explore = explore_continent_point_in(second, second_air);
         assert!(matches!(second_explore, Some((41, 42) | (88, 89))));
+
+        // Air selection re-reads the chosen continent even in a new arena.
+        // Its tile draws belong to that arena, unlike an interrupted ground sample.
+        let trace_cell = first_cell.clone();
+        first_rng.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            let owner: &dyn crate::world::game_hooks::GameWorld = trace_cell.as_ref();
+            owner.update(|w| {
+                *w = crate::World::new();
+                for h in [H1, H2] {
+                    w.areas_mut().insert_continent_for_test(h, make_continent(1, TilePoint { x: 24, y: 25 }));
+                }
+            });
+        })));
+        assert_eq!(explore_continent_point_in(first, first_air), Some((24, 25)));
+        let mut expected = ee_base::random::LcgRandom::default();
+        for _ in 0..3 {
+            expected.generate();
+        }
+        assert_eq!(first.inspect(|world| world.shared.random.seed()), expected.seed);
     }
 }
