@@ -282,7 +282,10 @@ def native_trace(trace, continued, reload):
     """Check the standalone post-repair sample and every subsequent batch against both game traces."""
     def parse(path, loaded):
         rows = []
-        for i, line in enumerate(path.read_text().splitlines(), 0 if loaded else 1):
+        lines = path.read_text().splitlines()
+        # The original run can itself start by loading a campaign scenario.
+        has_header = loaded or (bool(lines) and lines[0].startswith("LOADED "))
+        for i, line in enumerate(lines, 0 if has_header else 1):
             label = f"CT {i}" if i else "LOADED"
             if not line.startswith(label + " "):
                 raise ValueError(f"{path}: expected {label}")
@@ -291,7 +294,7 @@ def native_trace(trace, continued, reload):
             if len(data) != len(fields) or data.keys() != {"pt", "tick", "ms", "rng", "oos", "units", "ai", "inputs"}:
                 raise ValueError(f"{path}: incomplete or duplicate fields at {label}")
             rows.append(data)
-        if not rows or (loaded and len(rows) == 1):
+        if not rows or (has_header and len(rows) == 1):
             raise ValueError(f"{path}: missing tick data")
         return rows
 
@@ -337,6 +340,10 @@ def selftest():
         trace.write_text(after)
         reload.write_text(after.replace("rng=0000abcd", "rng=00000000", 1))
         checks.append(("native repair", native_trace(trace, full_run, reload) == 1))
+        initial = line.format(0, 0, 45, 0, "00000000").replace("CT 0 ", "LOADED ")
+        full_run.write_text(initial + "".join(rows))
+        checks.append(("campaign header", native_trace(trace, full_run, reload) == 1))
+        full_run.write_text("".join(rows))
         for case, text in [("header", after.replace("inputs=0", "inputs=1", 1)),
                            ("gap", after.replace("CT 1", "CT 2")),
                            ("short", after.splitlines()[0]),
