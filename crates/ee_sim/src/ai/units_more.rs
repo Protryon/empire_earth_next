@@ -15,7 +15,7 @@
 use std::ffi::{c_int, CStr};
 
 use super::*;
-use crate::cp::{placement::PlacementMode, Selection};
+use crate::cp::{placement::PlacementMode, Selection as _};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Additional Lua command records
@@ -179,7 +179,6 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 /// Both tables use the same price snapshot. Compute only after creating the
 /// first table, as allocation can fail. Keep no recording handle across Lua calls.
 fn push_cost(l: LuaCtx<'_>, g: &Seat<'_>, node: Option<crate::ids::TechNodeId>, unit_type: i32, fields: c_int) {
-    use crate::cp::Selection as _;
     l.create_table(0, fields);
     let (paid, listed) = node
         .map(|node| {
