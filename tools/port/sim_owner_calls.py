@@ -44,6 +44,7 @@ BOUNDARIES = (
     ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
     ("cp/player_game.rs", None, "cp", ("select", "notify")),
     ("units/player.rs", None, "player", ("read",)),
+    ("units/player.rs", "impl PlayerEdit<'_> {", "player", ("run",)),
     ("units/unit_queries.rs", None, "target", ("inspect_target_for",)),
     ("units/uu_cases.rs", None, "utility", ("read_records_in",)),
     ("units/goal_obj.rs", None, "goal", ("read_goal",)),
