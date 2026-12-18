@@ -146,6 +146,8 @@ const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
 // EEUE separates tile-only actors from the x chain and permits multi-tile footprints.
 const FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUE");
+// EEUH retains building widths for region validation without a class table.
+const REGION_FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUH");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -994,7 +996,9 @@ impl UnitArchive {
         }
         // Preserve the original format byte for byte on ordinary rosters.
         let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
-        file.write_u32(if self.placement.as_ref().is_some_and(Placement::needs_footprints) {
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_region_footprints) {
+            REGION_FOOTPRINTS
+        } else if self.placement.as_ref().is_some_and(Placement::needs_footprints) {
             FOOTPRINTS
         } else if self.placement.as_ref().is_some_and(Placement::has_untiled) {
             CHAIN
@@ -1120,7 +1124,7 @@ impl UnitArchive {
         let (mixed, placed) = match version {
             MAGIC => (false, false),
             MIXED => (true, false),
-            PLACED | CHAIN | FOOTPRINTS => (true, true),
+            PLACED | CHAIN | FOOTPRINTS | REGION_FOOTPRINTS => (true, true),
             _ => return Err("unknown unit archive"),
         };
         let scope = file.read_u8().map_err(|_| "missing unit scope")?;

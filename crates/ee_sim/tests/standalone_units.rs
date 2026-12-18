@@ -321,6 +321,45 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
 }
 
 #[test]
+fn building_regions_cover_the_class_square_across_terrain_holes() {
+    fn building(world: &mut World, width: i32) {
+        let class = world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap();
+        class.fields.mCategory = 2;
+        class.fields.mTileSize = width;
+    }
+
+    let (mut source, [_, key]) = placed();
+    building(&mut source, 2);
+    // At (2,1) the class square reaches region (1,1), even though
+    // only the origin tile exists. The model is not the tile anchor.
+    let unit = source.units_mut().get_mut(key).unwrap();
+    unit.physical_model.location.m[1][3] = 2.25;
+    let handle = unit.as_handle();
+    assert!(UnitArchive::capture(&source).is_err());
+    source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, handle);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUH");
+    let saved = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, [_, key]) = roster(true, true);
+    terrain(&mut target);
+    building(&mut target, 1);
+    assert!(saved.restore(&mut target).is_err());
+    assert!(target.units().first_placed().is_none());
+    building(&mut target, 2);
+    saved.restore(&mut target).unwrap();
+    let unit = target.units().get(key).unwrap();
+    assert_eq!(unit.physical_model.location.m[1][3], 2.25);
+    let table = target.map().unwrap().unit_regions_ref().unwrap();
+    assert_eq!(table.region(1, 0).unwrap().as_slice(), &[0, unit.as_handle()]);
+    assert_eq!(table.region(1, 1).unwrap().as_slice(), &[unit.as_handle()]);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let mut damaged = bytes;
+    let end = damaged.len();
+    damaged[end - 4..].fill(0xff);
+    assert!(UnitArchive::decode(&damaged).is_err());
+}
+
+#[test]
 fn reject_stale_placements_and_missing_terrain_before_writing() {
     let (mut source, [a, b]) = placed();
     let saved = UnitArchive::capture_player(&source, seat()).unwrap();
