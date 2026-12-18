@@ -600,6 +600,52 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
 }
 
 #[test]
+fn projectile_attack_counts_on_player_only_and_rejects_a_different_actor_classification() {
+    use ee_sim::{
+        units::{sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::game_hooks::WorldStore,
+    };
+    fn configure(world: &mut World) {
+        let mut shot = UnitClass::new();
+        shot.fields.mIsComplex = 1;
+        shot.fields.mUnitType = 289;
+        shot.fields.mIsProjectile = true;
+        world.unit_classes_mut().insert(ClassId::new(289), shot);
+    }
+    let source = attack_order(|w| {
+        configure(w);
+        let shooter = w.units().id_by_saved(saved()).unwrap();
+        w.units_mut().get_mut(shooter).unwrap().unit.mUnitClass = Some(ClassId::new(289));
+    });
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    configure(&mut dest);
+    dest.class_mut(ClassId::new(289)).unwrap().fields.mIsProjectile = false;
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    dest.class_mut(ClassId::new(289)).unwrap().fields.mIsProjectile = true;
+    archive.install(&mut dest).unwrap();
+    let victim = dest.units().id_by_saved(victim_id()).unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        assert_eq!(dest.units().holders(victim), Some(2));
+        assert_eq!(dest.units().get(victim).unwrap().complex.mNumAttackers, 0);
+        assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 1);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let actor = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert_eq!(w.units().holders(victim), Some(1));
+        assert_eq!(w.units().get(victim).unwrap().complex.mNumAttackers, 0);
+        assert_eq!(w.player(owner()).unwrap().fields.mNumAttacks, 0);
+    });
+}
+
+#[test]
 fn last_attacker_has_a_separate_hold_and_repeated_restore_never_adds_another() {
     let source = attack_order(|_| {});
     let (before, bytes) = source.update(|w| {

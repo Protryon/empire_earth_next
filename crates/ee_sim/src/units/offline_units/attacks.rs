@@ -18,6 +18,7 @@ pub(super) struct Attack {
     pub convert: bool,
     pub player_counted: bool,
     pub nonhuman: bool,
+    pub projectile: bool,
 }
 
 const RESTORE: AttackActivity = AttackActivity::Restore { live: true };
@@ -49,8 +50,8 @@ impl Attack {
         let class = |handle| {
             world.class(unit(handle)?.unit.mUnitClass.ok_or("classless attack unit")?).ok_or("missing attack class")
         };
-        if goal.convert > 1 || class(actor)?.fields.mIsProjectile {
-            return Err("unsupported attack owner");
+        if goal.convert > 1 {
+            return Err("invalid attack conversion flag");
         }
         let player = world.player(owner.player().ok_or("invalid attack owner")?).ok_or("missing attack player")?;
         Ok(Self {
@@ -61,6 +62,7 @@ impl Attack {
             convert: goal.convert != 0,
             player_counted: RESTORE.counts(class(goal.target)?.fields.mFamily),
             nonhuman: !player.is_human(),
+            projectile: class(actor)?.fields.mIsProjectile,
         })
     }
 
@@ -91,20 +93,22 @@ impl Attack {
                 convert: flags & 8 != 0,
                 player_counted: flags & 16 != 0,
                 nonhuman: flags & 32 != 0,
+                // The queue tag or group flags carry the owner classification.
+                projectile: false,
             },
             flags,
         ))
     }
 
-    // Validate dependencies before allocating units. A change of player kind
-    // or target family could change which counters the destructor decrements.
+    // Validate dependencies before allocating units. A change of player kind,
+    // projectile status or target family could change which counters the destructor decrements.
     pub fn check_content(self, world: &World, archive: &UnitArchive, owner: SavedUnitId) -> Result<(), &'static str> {
         let class = |id| -> Result<&UnitClass, &'static str> {
             let binding = &archive.rows.get(&id).ok_or("missing attack unit")?.binding;
             world.class(binding.class.as_ref().ok_or("classless attack unit")?.id).ok_or("missing attack class")
         };
         let player = world.player(owner.player().ok_or("invalid attack owner")?).ok_or("missing attack player")?;
-        if class(owner)?.fields.mIsProjectile
+        if class(owner)?.fields.mIsProjectile != self.projectile
             || player.is_human() == self.nonhuman
             || RESTORE.counts(class(self.target)?.fields.mFamily) != self.player_counted
         {
@@ -113,9 +117,15 @@ impl Attack {
         Ok(())
     }
 
+    // StartAttack and EndAttack count projectile orders on the player,
+    // but never register a projectile as an attacker of the target.
+    pub fn counts_on_target(self) -> bool {
+        self.nonhuman && !self.projectile
+    }
+
     pub fn restore_target_count(self, world: &mut World, key: crate::ids::UnitId) {
         let u = world.units_mut().get_mut(key).unwrap();
-        if self.nonhuman && u.rts.mTileNode.is_some() {
+        if self.counts_on_target() && u.rts.mTileNode.is_some() {
             u.complex.mNumAttackers += 1;
         }
     }
