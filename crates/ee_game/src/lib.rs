@@ -206,6 +206,8 @@ pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
+    // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
+    ee_render::media::install(ee_render::media::GameMedia::new());
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
         return gamecpp::posix_main::run(args);
@@ -228,6 +230,8 @@ fn run_windowed(args: &[String]) -> i32 {
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
+    // the headless session's own media (its model cache; it never draws)
+    ee_render::media::install(ee_render::media::GameMedia::new());
     #[cfg(windows)]
     {
         sim_driver::ffi::sim_main(args)
