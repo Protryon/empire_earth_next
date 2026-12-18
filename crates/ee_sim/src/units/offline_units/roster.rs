@@ -1,18 +1,18 @@
 //! A roster snapshot covers every owned list and all spatial membership.
 //! A caller can explicitly supply detached objects through its own codec.
-use super::{SavedUnitId, UnitArchive, UnitsById, World};
+use super::{SavedUnitId, TurnLinks, UnitArchive, UnitsById, World};
 use crate::world::unit::UnitEntry;
 use std::collections::BTreeMap;
 
 impl UnitArchive {
     pub fn capture_roster(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), true, &BTreeMap::new(), false)
+        Self::capture_scope(world, None, &UnitsById::read(world), true, &BTreeMap::new(), TurnLinks::Standalone)
     }
 
     pub(in super::super) fn capture_for_terrain(world: &World, images: Vec<SavedUnitId>) -> Result<Self, &'static str> {
         let ids = UnitsById::read(world);
         let holds = Self::external_holders(&ids, images)?;
-        Self::capture_scope(world, None, &ids, false, &holds, false)
+        Self::capture_scope(world, None, &ids, false, &holds, TurnLinks::Standalone)
     }
 
     pub(in super::super) fn recapture_with_holders(
@@ -22,7 +22,7 @@ impl UnitArchive {
     ) -> Result<Self, &'static str> {
         let ids = UnitsById::read(world);
         let holds = Self::external_holders(&ids, external)?;
-        Self::capture_scope(world, self.player, &ids, self.roster_only, &holds, false)
+        Self::capture_scope(world, self.player, &ids, self.roster_only, &holds, TurnLinks::BeforeRestore(self))
     }
 
     pub(super) fn detached(world: &World, entry: &UnitEntry) -> bool {

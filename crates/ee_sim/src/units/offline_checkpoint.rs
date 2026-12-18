@@ -219,6 +219,9 @@ impl Server {
             }
             deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
         };
+        if let Some(units) = saved.and_then(|archive| archive.units.as_ref()) {
+            store.inspect(|world| units.check_walkers(world))?;
+        }
         Ok(Self { cursor, time_of_day, yaw, weather })
     }
 }

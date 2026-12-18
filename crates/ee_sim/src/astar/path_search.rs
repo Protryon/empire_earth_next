@@ -658,7 +658,7 @@ impl PathSearch {
     }
 
     /// Only plain land and sea searches have a portable route representation.
-    pub(super) fn save_route(world: &crate::World, node: &Node, unit: u64, kind: i32) -> Option<SavedSearch> {
+    pub(super) fn checked_route<'a>(world: &'a crate::World, node: &Node, unit: u64, kind: i32) -> Option<&'a Self> {
         let search = world.tile_searches.machines.get(node.path_machine)?;
         let map = world.map()?.as_handle();
         let goal = search.goal();
@@ -674,6 +674,11 @@ impl PathSearch {
         {
             return None;
         }
+        Some(search)
+    }
+
+    pub(super) fn save_route(world: &crate::World, node: &Node, unit: u64, kind: i32) -> Option<SavedSearch> {
+        let search = Self::checked_route(world, node, unit, kind)?;
         let mut saved = SavedSearch::from_node(node);
         search.save(&mut saved.m, &mut saved.lists).then_some(saved)
     }
