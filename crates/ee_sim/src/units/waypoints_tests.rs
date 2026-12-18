@@ -468,21 +468,40 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
         assert!(unit.waypoints.as_ref().unwrap().is_empty());
     })));
     let delivery = PathDelivery::Found(&path);
-    let mut snap = UnitStep::for_tick(&mut owner.0.lock().unwrap(), unit).publish_path(delivery);
     let mut expected = ee_base::random::URandom::new(35);
     for _ in 0..7 {
-        let Snap::Depth(route, wait) = snap else { panic!("missing depth draw") };
-        let draw = wait.finish(owner.as_ref()).unwrap();
-        assert_eq!(draw, expected.generate());
-        snap = route.resume(owner.as_ref(), delivery, draw);
+        expected.generate();
     }
+    assert!(publish_route(owner.as_ref(), unit, delivery).is_none());
     random.set_trace(None);
-    assert!(matches!(snap, Snap::Ready(None)));
     let world = owner.0.lock().unwrap();
-    let unit = world.units().get(key).unwrap();
-    assert!(unit.complex.mIsPathDone);
-    assert_eq!(unit.waypoints.as_ref().unwrap().locations().len(), 3);
+    let dolphin = world.units().get(key).unwrap();
+    assert!(dolphin.complex.mIsPathDone);
+    assert_eq!(dolphin.waypoints.as_ref().unwrap().locations().len(), 3);
     assert_eq!(world.gameplay_seed(), expected.seed);
+
+    // The replacement's matching key must not receive the pending path,
+    // consume another draw, or have its outputs drained.
+    drop(world);
+    let observer = owner.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let mut replacement = crate::World::new();
+        let mut dolphin = Box::new(crate::world::Unit::new(true));
+        dolphin.waypoints = Some(Box::default());
+        dolphin.complex.mIsPathDone = false;
+        assert_eq!(replacement.units_mut().insert(dolphin, false).0, key);
+        replacement.restore_gameplay_seed(93);
+        replacement.request_replant(7);
+        *observer.0.try_lock().unwrap() = replacement;
+    })));
+    assert!(publish_route(owner.as_ref(), unit, delivery).is_none());
+    let world = owner.0.lock().unwrap();
+    let dolphin = world.units().get(key).unwrap();
+    assert!(!dolphin.complex.mIsPathDone);
+    assert!(dolphin.waypoints.as_ref().unwrap().is_empty());
+    assert_eq!(world.gameplay_seed(), 93);
+    assert!(world.has_outputs());
 }
 
 #[test]

@@ -279,22 +279,58 @@ struct Swimming {
 }
 
 impl Swimming {
-    fn resume(
-        mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        delivery: PathDelivery<'_>,
-        draw: f32,
-    ) -> Snap {
-        UnitStep::for_owner(owner, super::step::StepUnit::Retained(self.unit), |mut step| {
-            if step.key.is_none() {
-                return Snap::Ready(None);
-            }
-            if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
-                return Snap::Depth(self, wait);
-            }
-            step.append_route(&self.path, self.skip);
-            step.finish_delivery(delivery)
-        })
+    fn resume(mut self, world: &mut crate::World, delivery: PathDelivery<'_>, draw: f32) -> Snap {
+        let mut step = UnitStep::retained(world, self.unit);
+        if step.key.is_none() {
+            return Snap::Ready(None);
+        }
+        if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
+            return Snap::Depth(self, wait);
+        }
+        step.append_route(&self.path, self.skip);
+        step.finish_delivery(delivery)
+    }
+}
+
+/// A depth observer may replace the session, even reusing the same unit key.
+/// Validate its draw in the edit that advances the route. Location callbacks
+/// deliberately resume on the current goal instead.
+fn publish_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    delivery: PathDelivery<'_>,
+) -> Option<GoalCall> {
+    use crate::world::game_hooks::DeliveredDraw;
+    use std::ops::ControlFlow::Continue;
+    enum Stage<D> {
+        Start,
+        Depth(Swimming, D),
+        Location([f32; 3]),
+    }
+    let mut next: Stage<DeliveredDraw> = Stage::Start;
+    loop {
+        let snap = owner.prepare_update(|world| {
+            let stage = match next {
+                Stage::Depth(route, draw) => Stage::Depth(route, draw.resume(world)?),
+                Stage::Start => Stage::Start,
+                Stage::Location(at) => Stage::Location(at),
+            };
+            Continue(move |world: &mut crate::World| {
+                Some(match stage {
+                    Stage::Start => UnitStep::for_tick(world, unit).publish_path(delivery),
+                    Stage::Depth(route, draw) => route.resume(world, delivery, draw),
+                    Stage::Location(at) => {
+                        let taken = !matches!(delivery, PathDelivery::Found(_));
+                        Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
+                    }
+                })
+            })
+        })?;
+        next = match snap {
+            Snap::Ready(call) => return call,
+            Snap::Location(call) => Stage::Location(call.point_for_owner(owner, [0.; 3])),
+            Snap::Depth(route, wait) => Stage::Depth(route, wait.deliver(owner)?),
+        };
     }
 }
 
@@ -924,22 +960,7 @@ mod game {
     /// Publish the path and prepare the goal callback together. Resolving a
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
-        let taken = !matches!(delivery, PathDelivery::Found(_));
-        let mut snap = UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery));
-        let after = loop {
-            snap = match snap {
-                Snap::Ready(call) => break call,
-                Snap::Location(call) => {
-                    let at = call.location_for_owner(owner);
-                    UnitStep::for_owner(owner, unit, |step| Snap::Ready(step.finish_snap(at, taken)))
-                }
-                Snap::Depth(route, wait) => {
-                    let Some(draw) = wait.finish(owner) else { return };
-                    route.resume(owner, delivery, draw)
-                }
-            };
-        };
-        if let Some(call) = after {
+        if let Some(call) = publish_route(owner, unit, delivery) {
             call.invoke_in(owner, (unit, 0));
         }
     }
