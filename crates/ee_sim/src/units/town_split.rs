@@ -50,7 +50,7 @@ fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     }
 }
 
-fn snapshot(world: &crate::World, handle: u64) -> SavedTown {
+pub(super) fn snapshot(world: &crate::World, handle: u64) -> SavedTown {
     let town = world.towns().get(handle).expect("live town");
     let hull = town.area.area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect();
     saved_town(&town.town, hull)
@@ -285,3 +285,12 @@ impl TownHost for TownRepair<'_> {
 #[cfg(test)]
 #[path = "town_split_tests.rs"]
 mod tests;
+
+// The standalone driver is excluded from the lib test build. Run its town
+// codec here against the same live allocator and geometry decoder.
+#[cfg(test)]
+#[path = "offline_towns.rs"]
+mod portable;
+#[cfg(test)]
+#[path = "offline_sections.rs"]
+mod sections;
