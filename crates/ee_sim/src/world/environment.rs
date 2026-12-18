@@ -259,32 +259,43 @@ impl Storms {
             let input = entry.state.prepare_step(time, recording);
             (entry, false, input)
         };
-        let Some((mut remaining, mut resume)) = owner.inspect(|world| {
-            debug_assert!(std::ptr::eq(random, world.shared.random.as_ref()));
-            if schedule.is_some() && world.storms.enabled_manager() != Some(manager) {
-                return None;
-            }
-            let count = world.storms.managers.get(&manager).map_or(0, Vec::len);
-            Some((count, count.checked_sub(1).map(|index| start(world, index))))
-        }) else {
-            return Vec::new();
-        };
-        let mut projections = Vec::with_capacity(remaining);
+        let mut initial = true;
+        let mut remaining = 0;
+        let mut resume = None;
+        let mut projections = Vec::new();
         let mut survivors = 0;
         let mut retire = false;
-        while remaining != 0 || retire || schedule.is_some() {
+        while initial || remaining != 0 || retire || schedule.is_some() {
             // The last storm may have required capture or cancellation, or
             // the sweep may need a rain/wind draw before sampling game speed.
-            let drawn = remaining == 0 && !retire;
+            let drawn = !initial && remaining == 0 && !retire;
             if drawn {
                 schedule.as_mut().expect("pending weather schedule").draw(random, survivors);
             }
             // Fold consecutive ready requests, deadlines and retirements
             // into one edit. Stop before each externally visible operation.
-            let next = resume.take();
-            let work = match next {
-                Some((snapshot, moved, Break(action))) => Some((snapshot, moved, action)),
-                next => owner.update(|world| {
+            let work = owner.prepare_update(|world| {
+                // Admit the installed manager and prepare the first action under
+                // the same borrow. A draw, tile observation or route request
+                // must leave pending output untouched until the first edit.
+                let next = if initial {
+                    initial = false;
+                    debug_assert!(std::ptr::eq(random, world.shared.random.as_ref()));
+                    if schedule.is_some() && world.storms.enabled_manager() != Some(manager) {
+                        schedule = None;
+                        return Break(None);
+                    }
+                    remaining = world.storms.managers.get(&manager).map_or(0, Vec::len);
+                    let Some(index) = remaining.checked_sub(1) else { return Break(None) };
+                    projections.reserve(remaining);
+                    match start(world, index) {
+                        (snapshot, moved, Break(action)) => return Break(Some((snapshot, moved, action))),
+                        ready => Some(ready),
+                    }
+                } else {
+                    resume.take()
+                };
+                Continue(|world: &mut crate::World| {
                     // The just-cancelled storm is still at the old index.
                     // Retire it before reading the next entry or rolling for rain.
                     if retire {
@@ -333,8 +344,8 @@ impl Storms {
                         }
                     }
                     None
-                }),
-            };
+                })
+            });
             let Some((mut snapshot, mut moved, action)) = work else {
                 continue;
             };
@@ -625,9 +636,6 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
         edits: AtomicUsize,
     }
     impl GameWorld for Sweep {
-        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            self.owner.read(caller, f);
-        }
         fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.edits.fetch_add(1, Ordering::Relaxed);
             self.owner.write(caller, f);
@@ -684,20 +692,22 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
 }
 
 #[test]
-fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
-    use crate::world::game_hooks::TestOwner;
+fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_clock() {
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
-        owner: TestOwner,
-        writes: AtomicUsize,
+        store: WorldStore,
+        deliveries: AtomicUsize,
     }
     impl GameWorld for Probe {
-        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            self.owner.read(caller, f);
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
         }
-        fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            self.writes.fetch_add(1, Ordering::Relaxed);
-            self.owner.write(caller, f);
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.into_records().len(), 1);
+            self.deliveries.fetch_add(1, Ordering::Relaxed);
         }
     }
     let mut world = crate::World::new();
@@ -715,13 +725,13 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
     let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
     storm.fields.mState = 4;
     world.storms.add_state(1, 1, storm);
-    let owner = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), writes: AtomicUsize::new(0) });
+    world.improvement_rejected(vec![1]);
+    let owner = Arc::new(Probe { store: WorldStore::new(world), deliveries: AtomicUsize::new(0) });
     random.set_seed(17);
     let probe = owner.clone();
     random.set_trace(Some(Arc::new(move |_, _| {
-        assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
-        let mut world = probe.owner.0.try_lock().unwrap();
-        world.set_standalone_rate(2, 1.5);
+        assert_eq!(probe.deliveries.load(Ordering::Relaxed), 0);
+        probe.store.update(|world| world.set_standalone_rate(2, 1.5));
     })));
     let changes = Storms::step_storms(owner.as_ref(), 1, 100, &recording, &random, None);
     random.set_trace(None);
@@ -729,6 +739,6 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
     assert_eq!(other.shared.random.seed(), 123);
-    assert_eq!(owner.writes.load(Ordering::Relaxed), 1);
+    assert_eq!(owner.deliveries.load(Ordering::Relaxed), 1);
     assert_eq!(changes[0].state.fields.mNextMoveTime, 22600);
 }
