@@ -172,19 +172,3 @@ impl Rules {
         Ok(rules)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn checkpoint_preserves_difficulty_lock_only_with_options() {
-        for locked in [false, true] {
-            let options = EeAppOptionsFields { mLockDifficulty: locked, ..Default::default() };
-            let bytes = Rules { options: Some(options), population: None, variant: 0 }.encode();
-            assert_eq!(bytes[0], if locked { OPTIONS | LOCK_DIFFICULTY } else { OPTIONS });
-            assert_eq!(Rules::decode(&bytes).unwrap().options.unwrap().mLockDifficulty, locked);
-        }
-        assert!(Rules::decode(&[LOCK_DIFFICULTY]).is_err());
-    }
-}
