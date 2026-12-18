@@ -7,7 +7,7 @@
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
-  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape]
+  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
 
@@ -504,7 +504,10 @@ def native(a):
     else:
         env.pop("EE_SIM_NATIVE_REQUIRE_TAPE", None)
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "build" / "rust"))
-    cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain", "--", "--nocapture"]
+    cmd = ["cargo", "test", "--locked", "-p", "ee_sim", "--test", "standalone_native_terrain"]
+    if a.release:
+        cmd.append("--release")
+    cmd.extend(["--", "--nocapture"])
     # A renamed, filtered or skipped fixture must never produce a green archive check.
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         seen = []
@@ -549,6 +552,7 @@ def main():
     length = n.add_mutually_exclusive_group()
     length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
     length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
+    n.add_argument("--release", action="store_true", help="build an optimized standalone runner for long replays")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")
