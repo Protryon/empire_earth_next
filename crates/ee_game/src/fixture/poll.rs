@@ -10,7 +10,7 @@ use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::{test_set_present_hook, FrameImage, PresentedFrame};
+use ee_render::gx::ffi::{FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
@@ -70,7 +70,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell) {
 pub fn start() {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    test_set_present_hook(Some(present_hook));
+    crate::graphics_owner::active().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go();
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {

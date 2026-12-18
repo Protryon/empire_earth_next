@@ -36,3 +36,33 @@ pub(crate) fn active() -> Arc<Graphics> {
 pub(crate) fn with_gx<R>(f: impl FnOnce(&mut ee_render::dx7::gx::SystemGx<'_>) -> R) -> R {
     active().access(|system| f(&mut system.gx()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_retains_its_display_and_media_only_for_its_run() {
+        let owner = Arc::new(Graphics::new(ee_render::media::GameMedia::new()));
+        let models = Arc::downgrade(&owner.media().models);
+        let textures = Arc::downgrade(&owner.media().textures);
+        owner.settings().release_map();
+        let worker = owner.clone();
+        drop(owner);
+        std::thread::spawn(move || {
+            worker.access(|g| assert!(g.settings().take_map_released()));
+            worker.access(|g| assert!(!g.settings().take_map_released()));
+        })
+        .join()
+        .unwrap();
+        assert!(models.upgrade().is_none());
+        assert!(textures.upgrade().is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "the graphics system is locked again")]
+    fn nested_access_fails_before_waiting_for_the_same_display() {
+        let owner = Graphics::new(ee_render::media::GameMedia::new());
+        owner.access(|_| owner.access(|_| ()));
+    }
+}

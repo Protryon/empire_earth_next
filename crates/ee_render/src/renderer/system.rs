@@ -4,7 +4,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use crate::gx::ffi::Display;
-use crate::gx::gx::{OverlayTarget, PresentRequest, PresentedFrame};
+use crate::gx::gx::{DisplaySettings, OverlayTarget, PresentRequest, PresentedFrame};
 use crate::gx::plat::gx_log;
 use crate::renderer::present::{Present, Presenter};
 use crate::renderer::{FrameTargets, Renderer};
@@ -22,11 +22,16 @@ pub struct System {
 pub struct Graphics {
     system: Mutex<Option<System>>,
     media: crate::media::GameMedia,
+    settings: Arc<DisplaySettings>,
 }
 
 impl Graphics {
     pub fn new(media: crate::media::GameMedia) -> Self {
-        Self { system: Mutex::new(None), media }
+        Self { system: Mutex::new(None), media, settings: Arc::default() }
+    }
+
+    pub fn settings(&self) -> &DisplaySettings {
+        &self.settings
     }
 
     pub fn media(&self) -> &crate::media::GameMedia {
@@ -48,13 +53,17 @@ impl Graphics {
         let mut slot = self.system.lock();
         f(slot.get_or_insert_with(|| System {
             renderer: Renderer::with_textures(Arc::clone(&self.media.textures)),
-            display: Display::new(),
+            display: Display::new(self.settings.clone()),
             presenter: Presenter::new(gx_log),
         }))
     }
 }
 
 impl System {
+    pub fn settings(&self) -> &DisplaySettings {
+        &self.display.gx.settings
+    }
+
     /// The renderer.
     pub fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer

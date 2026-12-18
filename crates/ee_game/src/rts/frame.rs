@@ -2,7 +2,6 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
-use ee_render::gx::ffi::settings;
 use ee_render::renderer::system::{log_line, System};
 use ee_render::renderer::Pass;
 
@@ -12,9 +11,10 @@ use ee_render::renderer::Pass;
 pub fn begin(g: &mut System) {
     let models = ee_render::model_cache::cache();
     models.release_retired();
+    let released = g.settings().take_map_released();
     let r = g.renderer();
     models.release_entries(r);
-    if settings().take_map_released() {
+    if released {
         r.clear_dynamic_meshes();
     }
     let size = r.last_size();
@@ -23,8 +23,9 @@ pub fn begin(g: &mut System) {
 
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).
 pub fn end(g: &mut System) {
+    let every = g.settings().stats_every();
     let r = g.renderer();
-    r.set_stats_every(settings().stats_every());
+    r.set_stats_every(every);
     if let Some(line) = r.end_frame() {
         log_line(&line);
     }
@@ -32,7 +33,7 @@ pub fn end(g: &mut System) {
 
 /// The active map is destroyed: the graphics thread's next frame drops the dynamic meshes it made ([`begin`]).
 pub fn release_map() {
-    settings().release_map();
+    crate::graphics_owner::active().settings().release_map();
 }
 
 /// Runs `pass` on the wgpu renderer into the current frame's targets.

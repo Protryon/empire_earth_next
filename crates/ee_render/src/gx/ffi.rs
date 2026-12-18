@@ -5,7 +5,7 @@
 
 use crate::dx7::screen::CaptureState;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::gx::abi::*;
 use crate::gx::device::{self, Device};
@@ -102,22 +102,14 @@ pub(crate) struct Display {
 }
 
 impl Display {
-    pub(crate) fn new() -> Display {
+    pub(crate) fn new(settings: Arc<DisplaySettings>) -> Display {
         Display {
-            gx: Gx::with_settings(WgpuBackend::default(), RealPlatform, settings().clone()),
+            gx: Gx::with_settings(WgpuBackend::default(), RealPlatform, settings),
             displays: Slots::default(),
             devices: Slots::default(),
             capture: CaptureState::default(),
         }
     }
-}
-
-static SETTINGS: OnceLock<Arc<DisplaySettings>> = OnceLock::new();
-
-/// The display settings (render scale, frame limit, filtering, brightness). The game's settings code sets them
-/// without GX's lock.
-pub fn settings() -> &'static Arc<DisplaySettings> {
-    SETTINGS.get_or_init(Arc::default)
 }
 
 /// The window size the game plays at for a render percentage (windowed: 4/5 of the display).
@@ -370,11 +362,4 @@ impl System {
         self.renderer.set_world_drawn(self.display.gx.draw_scene);
         result
     }
-}
-
-// ---- test hooks
-
-/// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
-pub fn test_set_present_hook(hook: Option<PresentHook>) {
-    settings().set_capture_hook(hook);
 }
