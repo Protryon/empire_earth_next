@@ -1916,18 +1916,7 @@ pub mod game {
         }
 
         fn energy_wall(&mut self, unit: u64, gate: bool) {
-            use crate::game_ids::EEGraphicEffectID;
-            use crate::units::{uc_body, uu_cases};
-            let id = if gate {
-                EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
-            } else {
-                EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
-            };
-            let (target, created) =
-                UnitStep::for_owner(self.owner, unit, |step| uu_cases::Attachment::reserve(step, id));
-            if !created.handle.is_none() {
-                target.commit(self, uc_body::UnitEdit::FireEffect(created.handle.0));
-            }
+            crate::units::uu_cases::UnitGraphic::EnergyWall { gate }.create(self.owner, unit);
         }
 
         fn add_unseen(&mut self, unit: u64) {

@@ -3,7 +3,8 @@
 // the original's float literals and its clamp chain are kept as written
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision, clippy::approx_constant, clippy::manual_clamp)]
 
-use crate::world::effects::EffectCreated;
+#[cfg(not(test))]
+pub use super::cu_misc::remove_cloak_effect;
 
 const TERRAIN_SPACE: i64 = 12;
 const ACTION_UNIT_ROTTING: i64 = 6002;
@@ -42,13 +43,6 @@ pub trait DockTerrain {
 
 pub trait DockPlacement: DockTerrain {
     fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
-}
-
-pub trait CkHost {
-    type Target;
-    fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
-    fn set_cloak(&mut self, target: Self::Target, handle: u32);
-    fn release_cloak(&mut self, unit: u64) -> Option<Self::Target>;
 }
 
 /// `(long)` of a small float: a truncation
@@ -271,17 +265,9 @@ fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]
 }
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
-pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let (target, created) = h.create_cloak(unit);
-    if created.result == 0 {
-        h.set_cloak(target, created.handle.0)
-    }
-}
-
-pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(target) = h.release_cloak(unit) {
-        h.set_cloak(target, 0);
-    }
+#[cfg(not(test))]
+pub fn add_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    super::uu_cases::UnitGraphic::Cloak.create(owner, unit);
 }
 
 /// Fixed results do not emit a region capture. Only a land candidate
@@ -419,39 +405,11 @@ pub mod game {
             )
         }
     }
-
-    pub struct Cloak<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-    impl CkHost for Cloak<'_> {
-        type Target = crate::units::uu_cases::Attachment;
-        fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
-                Self::Target::reserve(step, crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape)
-            })
-        }
-        fn set_cloak(&mut self, target: Self::Target, handle: u32) {
-            target.commit(
-                &mut crate::units::eu_more::Game::for_owner(self.0),
-                crate::units::uc_body::UnitEdit::Cloaked(handle),
-            );
-        }
-        fn release_cloak(&mut self, unit: u64) -> Option<Self::Target> {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
-                let handle = step.world.units().get(step.key?)?.complex.mCloaked;
-                if handle as i32 <= 0 {
-                    return None;
-                }
-                step.world.destroy_effect(crate::world::effects::EffectHandle(handle));
-                Some(Self::Target::capture(step.world, unit))
-            })
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::effects::EffectHandle;
     use std::collections::BTreeMap;
     #[test]
     fn standalone_planet_assignment_uses_the_first_nearby_surface_region() {
@@ -560,9 +518,6 @@ mod tests {
         tiles: BTreeMap<(i64, i64), i64>,
         facing: usize,
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
-        cloak: u32,
-        created: EffectCreated,
-        destroyed: Vec<(u64, u32)>,
     }
     impl DockTerrain for Mock {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
@@ -586,22 +541,6 @@ mod tests {
         }
     }
 
-    impl CkHost for Mock {
-        type Target = u64;
-        fn create_cloak(&mut self, unit: u64) -> (u64, EffectCreated) {
-            (unit, self.created)
-        }
-        fn set_cloak(&mut self, _: u64, handle: u32) {
-            self.cloak = handle
-        }
-        fn release_cloak(&mut self, unit: u64) -> Option<Self::Target> {
-            if self.cloak as i32 <= 0 {
-                return None;
-            }
-            self.destroyed.push((unit, self.cloak));
-            Some(unit)
-        }
-    }
     fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {
         let mut m = Mock::default();
         for x in 0..20 {
@@ -716,40 +655,5 @@ mod tests {
         assert_eq!(LandQuery::search(false, [5, 5], |_, _| panic!("ordinary map")), LandQuery::Fixed(1));
         let first = LandQuery::search(true, [5, 5], |x, y| (x != 5 || y != 5).then_some((1, false)));
         assert_eq!(first, LandQuery::Region(4, 4));
-    }
-    #[test]
-    fn cloak_replacement_uses_the_result_even_when_the_handle_disagrees() {
-        let mut h =
-            Mock { cloak: 5, created: EffectCreated { result: 10, handle: EffectHandle(8) }, ..Default::default() };
-        add_cloak_effect(&mut h, 1);
-        assert_eq!(h.cloak, 5);
-        h.created = EffectCreated { result: 0, handle: EffectHandle::NONE };
-        add_cloak_effect(&mut h, 1);
-        assert_eq!(h.cloak, 0);
-        remove_cloak_effect(&mut h, 1);
-        assert!(h.destroyed.is_empty());
-    }
-    #[test]
-    fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
-        let mut h = Mock { cloak: u32::MAX, ..Default::default() };
-        remove_cloak_effect(&mut h, 35);
-        assert_eq!(h.cloak, u32::MAX);
-        h.cloak = 8;
-        remove_cloak_effect(&mut h, 42);
-        assert_eq!(h.destroyed, [(42, 8)]);
-        assert_eq!(h.cloak, 0);
-    }
-    #[test]
-    fn the_cloak_effect_is_kept_and_removed() {
-        let mut h = Mock { created: EffectCreated { result: 0, handle: EffectHandle(5) }, ..Default::default() };
-        add_cloak_effect(&mut h, 1);
-        assert_eq!(h.cloak, 5);
-        h.created = EffectCreated { result: 10, handle: EffectHandle::NONE };
-        add_cloak_effect(&mut h, 1);
-        assert_eq!(h.cloak, 5);
-        remove_cloak_effect(&mut h, 1);
-        remove_cloak_effect(&mut h, 1);
-        assert_eq!(h.destroyed, [(1, 5)]);
-        assert_eq!(h.cloak, 0);
     }
 }

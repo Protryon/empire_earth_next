@@ -1017,12 +1017,12 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
 }
 pub(crate) fn mg_remove_cloak(unit: usize) {
     if let Some(ui) = super::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(&mut ee_sim::units::uu_cloak::game::Cloak(ui.owner), unit as u64)
+        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, unit as u64)
     }
 }
 pub(crate) fn mg_add_cloak(unit: usize) {
     if let Some(ui) = super::ui_objects::ui() {
-        ee_sim::units::uu_cloak::add_cloak_effect(&mut ee_sim::units::uu_cloak::game::Cloak(ui.owner), unit as u64)
+        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, unit as u64)
     }
 }
 pub(crate) fn pt_researched(unit: usize) -> i64 {

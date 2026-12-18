@@ -308,6 +308,7 @@ pub trait UnitServices {
     fn kill_unit(&mut self, other: u64);
     fn unit_kill(&mut self, unit: u64, flags: i64);
     fn unit_remove(&mut self, unit: u64);
+    #[cfg(test)]
     fn remove_cloak_effect(&mut self, unit: u64);
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
     #[cfg(test)]
