@@ -168,3 +168,21 @@ fn occupied_maps_cannot_be_detached_from_their_full_unit_section() {
         assert!(MatchArchive::decode(&swapped).is_err());
     }
 }
+
+#[test]
+fn standalone_population_rules_are_available_before_restoring_the_occupied_turn() {
+    use ee_sim::units::player_econ::PopulationRules;
+    let source = generated(true);
+    let limits = PopulationRules { player_limit: 63, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 2 };
+    source.update(|world| world.population_rules = Some(limits));
+    let bytes = MatchArchive::save(&source, &Server::default(), sections(MatchUnits::All)).unwrap();
+    let mut archive = MatchArchive::decode(&bytes).unwrap();
+    let mut world = World::new();
+    archive.roster.install(&mut world).unwrap();
+    archive.install_terrain_and_units(&mut world).unwrap();
+    assert_eq!(world.population_rules, Some(limits));
+    assert!(world.standalone_options.is_none());
+    let target = WorldStore::new(world);
+    let resumed = archive.restore_turn(&target, None).unwrap();
+    assert_eq!(MatchArchive::save(&target, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
+}

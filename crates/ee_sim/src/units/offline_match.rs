@@ -1,7 +1,9 @@
 //! Portable match sections at a drained turn boundary. EEMA v2 contains
 //! six little-endian length-prefixed blocks in order. Roster and units precede the
 //! server turn, scenario, AI and terrain. An empty optional block means the caller
-//! owns that part of the match. A failed capture is never silently omitted.
+//! owns that part of the match. Version 3 adds a seventh block for match
+//! options and population rules, with an empty sixth block for mapless saves.
+//! A failed capture is never silently omitted.
 //!
 //! Install fixed definitions, roster and upgrade tables, then call
 //! [MatchArchive::install_terrain_and_units] to rebuild the occupied map on
@@ -16,8 +18,13 @@ use super::{
 };
 use crate::{ids::PlayerId, scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
 
+#[path = "offline_rules.rs"]
+mod rules;
+use rules::Rules;
+
 const MAGIC: &[u8] = b"EEMA\x01";
 const WITH_TERRAIN: &[u8] = b"EEMA\x02";
+const WITH_RULES: &[u8] = b"EEMA\x03";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchUnits {
@@ -45,6 +52,7 @@ pub struct MatchArchive<'a> {
     pub terrain: Option<TerrainArchive<'a>>,
     pub units: Option<UnitArchive>,
     pub ai: Option<AiCheckpoint<'a>>,
+    rules: Option<Rules>,
     turn: &'a [u8],
     round: Option<&'a [u8]>,
 }
@@ -60,12 +68,13 @@ impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
     /// same borrow as the turn and weather. Lua checkpoints run after release.
     pub fn save(store: &WorldStore, server: &Server, sections: MatchSections<'_>) -> Result<Vec<u8>, &'static str> {
-        let (roster, units, round, terrain, turn, controllers) = store.update(|world| {
+        let (roster, units, round, terrain, turn, controllers, rules) = store.update(|world| {
             if world.has_outputs() {
                 return Err("drain match outputs before saving");
             }
             let roster = Roster::capture(world)?;
             check_improvements(world)?;
+            let rules = Rules::capture(world)?;
             if sections.round.and_then(|r| r.victory.local).is_some_and(|id| world.player(id).is_none()) {
                 return Err("missing local player");
             }
@@ -79,17 +88,27 @@ impl<'a> MatchArchive<'a> {
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
             let turn = server.checkpoint_turn_in(world, units.as_ref(), &effects)?;
-            Ok((roster, units, round, terrain, turn, controllers))
+            Ok((roster, units, round, terrain, turn, controllers, rules))
         })?;
-        let mut bytes = if terrain.is_some() { WITH_TERRAIN } else { MAGIC }.to_vec();
+        let mut bytes = if rules.is_some() {
+            WITH_RULES
+        } else if terrain.is_some() {
+            WITH_TERRAIN
+        } else {
+            MAGIC
+        }
+        .to_vec();
         put_bytes(&mut bytes, &roster.encode()?)?;
         put_bytes(&mut bytes, &units.map(|rows| rows.encode()).transpose()?.unwrap_or_default())?;
         put_bytes(&mut bytes, &turn)?;
         put_bytes(&mut bytes, round.as_deref().unwrap_or_default())?;
         let ai = controllers.map(|ai| ai.finish(store)).transpose()?.unwrap_or_default();
         put_bytes(&mut bytes, &ai)?;
-        if let Some(map) = terrain {
-            put_bytes(&mut bytes, &map)?;
+        if terrain.is_some() || rules.is_some() {
+            put_bytes(&mut bytes, terrain.as_deref().unwrap_or_default())?;
+        }
+        if let Some(saved) = rules {
+            put_bytes(&mut bytes, &saved.encode())?;
         }
         Ok(bytes)
     }
@@ -98,18 +117,26 @@ impl<'a> MatchArchive<'a> {
     /// destination. Turn and scenario payloads bind to destination records
     /// and receive their full validation in the respective restore calls.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let (payload, has_terrain) = if let Some(bytes) = bytes.strip_prefix(WITH_TERRAIN) {
-            (bytes, true)
-        } else {
-            (bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?, false)
-        };
+        let has_rules = bytes.starts_with(WITH_RULES);
+        let (payload, has_map_block) =
+            if let Some(bytes) = bytes.strip_prefix(WITH_RULES).or_else(|| bytes.strip_prefix(WITH_TERRAIN)) {
+                (bytes, true)
+            } else {
+                (bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?, false)
+            };
         let mut input = Reader(payload);
         let roster = input.bytes()?;
         let units = input.bytes()?;
         let turn = input.bytes()?;
         let round = input.bytes()?;
         let ai = input.bytes()?;
-        let map = if has_terrain { Some(input.bytes()?) } else { None };
+        let map = if has_map_block {
+            let map = input.bytes()?;
+            (!has_rules || !map.is_empty()).then_some(map)
+        } else {
+            None
+        };
+        let rules = if has_rules { Some(Rules::decode(input.bytes()?)?) } else { None };
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
@@ -142,7 +169,16 @@ impl<'a> MatchArchive<'a> {
             }
             Some(saved)
         };
-        Ok(Self { roster, terrain, units, ai, turn, round: (!round.is_empty()).then_some(round) })
+        Ok(Self { roster, terrain, units, ai, rules, turn, round: (!round.is_empty()).then_some(round) })
+    }
+
+    /// Install match inputs early when building class tables or restoring
+    /// units manually. Turn restoration also applies these inputs. Older
+    /// archives leave them to the destination.
+    pub fn install_rules(&self, world: &mut World) {
+        if let Some(rules) = self.rules {
+            rules.install(world);
+        }
     }
 
     /// Install the terrain and routing grid before allocating any units.
@@ -154,6 +190,7 @@ impl<'a> MatchArchive<'a> {
             return Err("install the roster before terrain and units");
         }
         let terrain = self.terrain.take().ok_or("missing terrain archive")?;
+        self.install_rules(world);
         if let Some(ai) = &self.ai {
             ai.install_rules(world)?;
         }
