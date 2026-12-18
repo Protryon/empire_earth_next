@@ -701,7 +701,7 @@ impl ProductionQueue {
 
     fn run(mut self, h: &mut (impl CuHost + ?Sized), source: impl Into<super::step::StepUnit>) {
         let owner = h.world_owner();
-        let (outcome, trace) = owner.update(|world| UnitStep::with_world(world, source, |step| self.settle(step)));
+        let (outcome, trace) = owner.update(|world| self.settle(UnitStep::resolve(world, source)));
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice),
             Outcome::Done(None) => {}
@@ -2497,7 +2497,7 @@ impl BuildOrder {
     }
 
     fn issue(self, world: &mut crate::World, action: BuildAction) -> Option<Repair> {
-        UnitStep::with_world(world, self.source(), |step| self.prepare(step, action))
+        self.prepare(UnitStep::resolve(world, self.source()), action)
     }
 
     #[cfg(not(test))]
