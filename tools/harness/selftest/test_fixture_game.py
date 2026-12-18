@@ -127,6 +127,24 @@ class FixtureRoutes(unittest.TestCase):
             fg.editor_toggle_hide_ui(g, {}, form, 'editor-hidden-ui on')
         self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
 
+    def test_game_tools_does_not_leave_the_editor_scrolling_at_the_corner(self):
+        for prior, restored in ((None, (640, 480)), ((530, 398), (530, 398))):
+            g = game(state(fg.EDITORS, command=7), state(fg.EDITORS, command=7))
+            g.pointer_at = prior
+            g.raw.return_value = 'iced_help 0'
+            def move(command):
+                g.pointer_at = tuple(map(int, command.split()[2:4]))
+                return 7
+            g.command.side_effect = move
+            def park(game, form):
+                move(f'pointer {form} 0 0 0')
+            seen = []
+            with patch.object(fg, 'capture_pointer', side_effect=park), \
+                    patch.object(fg.fixture_driver, 'window_state', return_value={'window': (1280, 960)}):
+                fg.capture_game_tools(g, lambda name, form: seen.append((name, form, g.pointer_at)))
+            self.assertEqual(seen, [('game-tools', fg.EDITORS, (0, 0))])
+            self.assertEqual(g.pointer_at, restored)
+
     def test_capture_pointer_uses_the_probed_tab_or_leaves_the_tools(self):
         g = game(verdict='pointer-moved')
         with patch.object(fg, 'widget', return_value=(4, {4: dict(rect=(133, 260, 57, 88))})):
