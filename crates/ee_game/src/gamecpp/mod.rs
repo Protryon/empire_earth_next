@@ -989,16 +989,16 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 
 /// A packed snapshot of a locked 32-bit GE surface.
 pub(crate) fn surface_pixels(
-    _graphics: &ee_render::renderer::system::Graphics,
+    graphics: &ee_render::renderer::system::Graphics,
     surface: ee_render::ge::cppobj::SurfaceShell,
 ) -> Option<Vec<u32>> {
     #[cfg(not(test))]
     {
-        crate::rts::ge_direct::surf_pixels(_graphics, surface)
+        crate::rts::ge_direct::surf_pixels(graphics, surface)
     }
     #[cfg(test)]
     {
-        let _ = surface;
+        let _ = (graphics, surface);
         None
     }
 }

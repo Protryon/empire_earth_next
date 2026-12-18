@@ -1387,7 +1387,7 @@ pub(crate) fn md_preview(call: &FormCallHead) {
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
-/// Latest value of the local playerâ€™s statistics series 5.
+/// Latest value of the local player’s statistics series 5.
 pub(crate) fn group_conversions() -> i32 {
     crate::gamecpp::world_stats::player_last(
         crate::gamecpp::records::user_interface().owner,

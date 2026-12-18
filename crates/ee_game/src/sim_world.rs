@@ -530,7 +530,7 @@ impl WorldScope {
     }
 }
 
-/// RAII guard marking Graphics Passes 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 (`scene_starting`, `render_scene`, `frame_done`), during
+/// RAII guard marking Graphics Passes 1–3 (`scene_starting`, `render_scene`, `frame_done`), during
 /// which the graphics thread holds no [`World`] lock and must never read [`World`].
 pub struct RenderDrawPassGuard {
     prev: bool,
@@ -543,7 +543,7 @@ impl Drop for RenderDrawPassGuard {
     }
 }
 
-/// Marks the current thread as executing Graphics Passes 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 until the returned guard drops.
+/// Marks the current thread as executing Graphics Passes 1–3 until the returned guard drops.
 pub fn enter_render_draw_pass() -> RenderDrawPassGuard {
     let prev = IN_RENDER_DRAW_PASS.with(|c| {
         let old = c.get();

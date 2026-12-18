@@ -168,21 +168,21 @@ mod imp {
 
     /// The status and the new surface (one reference, the caller's to give back).
     pub(crate) fn create_surface(
-        _graphics: &ee_render::renderer::system::Graphics,
+        graphics: &ee_render::renderer::system::Graphics,
         screen: Option<u32>,
         desc: &mut ee_render::dx7::api::SurfaceDescription,
     ) -> (i32, Option<ee_render::ge::cppobj::HeldSurface>) {
-        _graphics.with_gx(|gx| ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc))
+        graphics.with_gx(|gx| ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc))
     }
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
     pub(crate) fn load_texture(
-        _graphics: &ee_render::renderer::system::Graphics,
+        graphics: &ee_render::renderer::system::Graphics,
         surface: Option<ee_render::ge::cppobj::SurfaceShell>,
         name: &CStr,
     ) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name)?;
-        Ok(_graphics.with_gx(|gx| ge::surf_load_png(gx, surface, &file)))
+        Ok(graphics.with_gx(|gx| ge::surf_load_png(gx, surface, &file)))
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
@@ -190,11 +190,11 @@ mod imp {
     }
     /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
     pub(crate) fn surface_lock(
-        _graphics: &ee_render::renderer::system::Graphics,
+        graphics: &ee_render::renderer::system::Graphics,
         surface: ee_render::ge::cppobj::SurfaceShell,
         lock: bool,
     ) {
-        _graphics.with_gx(|gx| ge::surface_lock(gx, surface, lock));
+        graphics.with_gx(|gx| ge::surface_lock(gx, surface, lock));
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {

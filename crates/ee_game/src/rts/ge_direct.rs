@@ -129,11 +129,8 @@ pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
     let surface = checked(surface);
     [surface.logical_size(false), surface.logical_size(true)]
 }
-pub(crate) fn surf_pixels(
-    _graphics: &ee_render::renderer::system::Graphics,
-    surface: SurfaceShell,
-) -> Option<Vec<u32>> {
-    _graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
+pub(crate) fn surf_pixels(graphics: &ee_render::renderer::system::Graphics, surface: SurfaceShell) -> Option<Vec<u32>> {
+    graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
 }
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
 pub fn surf_copy(
