@@ -352,6 +352,7 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 /// A replacement releases first, so the incoming reference must be taken
 /// after the old object's destructor has finished.
 pub(super) enum ListEdit {
+    Swap { player: u64, old: u64, new: u64 },
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(u64, OffMapOp),
     RegisterSite(u64),
@@ -361,6 +362,13 @@ impl ListEdit {
     fn apply(self, world: &mut crate::World, changes: &mut Vec<RefChange>) -> u64 {
         use super::player::with_player_mut_in;
         match self {
+            Self::Swap { player, old, new } => {
+                if super::player_body::swap_player_lists(world, player, old, new) {
+                    changes.push(RefChange::Release(ListReference::Unit(old)));
+                    changes.push(RefChange::Retain(ListReference::Unit(new)));
+                }
+                0
+            }
             Self::Entry(key, list, op) => with_player_mut_in(world, key, |player| {
                 player.lists.as_deref_mut().expect("live player lists").apply(changes, list, op)
             })

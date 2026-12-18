@@ -33,7 +33,7 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
         // Pick once, including an empty box for USPK. When recording, release
         // the world and commit the capture before publishing the first member.
         while !indices.is_empty() || (picked.is_none() && matches!(requests, SelectionMembers::Pick { .. })) {
-            let pause: Result<_, super::ffi::SelectedMembers> = self.update_world(|world| {
+            let pause: Result<_, super::ffi::SelectedMembers> = self.world_owner().update(|world| {
                 let requests = match requests {
                     SelectionMembers::Pick { group, ids } => {
                         if picked.is_none() {

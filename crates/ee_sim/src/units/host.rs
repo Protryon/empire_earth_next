@@ -612,7 +612,7 @@ pub mod game {
         fn unload_goal(&mut self, group: HostRef, tile: [f32; 2], ids: &mut Vec<u32>) -> Option<GoalHandle> {
             use crate::units::goal_obj::GoalMutation;
             use crate::units::goal_spec::{finish, Order};
-            let prepared = GameGroups::for_owner(self.owner).update_world(|w| {
+            let prepared = self.owner.update(|w| {
                 member_ids(w, group, ids);
                 let first = *ids.first()?;
                 Order::Spec(&EeGoalSpec::Unload { first, tile, b1c: false }).prepare_in(w)

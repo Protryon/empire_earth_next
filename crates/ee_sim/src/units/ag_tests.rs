@@ -283,13 +283,24 @@ impl AgHost for Mock {
         self.groups.get_mut(&group).unwrap().units.push(unit);
         *split = group;
     }
-    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3] {
-        self.say(format!("formation {ng} {g}"));
-        let first = first_unit(self, ng);
-        self.unit(first).location
-    }
     fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
         let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
+        let goal = match goal {
+            SplitGoal::Move { point, aim } => {
+                self.say(format!("formation {ng} {g}"));
+                let leader = self.unit(first_unit(self, ng)).location;
+                self.new_location(SplitGoal::movement(point, aim, leader))
+            }
+            SplitGoal::Attack { target, inherit } => {
+                if inherit {
+                    self.say(format!("formation {ng} {g}"));
+                }
+                let first = first_unit(self, ng);
+                let id = self.goal(MockGoal { kind: 2, target, ..Default::default() });
+                self.say(format!("new attack {id} {first} {target}"));
+                id
+            }
+        };
         let queued = self.group(g).queued != 0;
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
     }
@@ -410,15 +421,6 @@ impl AgHost for Mock {
     }
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32) {
         self.say(format!("explore tile {goal} {x} {y}"));
-    }
-    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
-        if let Some(source) = formation {
-            self.say(format!("formation {group} {source}"));
-        }
-        let first = first_unit(self, group);
-        let g = self.goal(MockGoal { kind: 2, target, ..Default::default() });
-        self.say(format!("new attack {g} {first} {target}"));
-        g
     }
 }
 
