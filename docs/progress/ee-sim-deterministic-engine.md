@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 270
+## Current implementation through round 274
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
@@ -19,6 +19,12 @@ for existing contracts. This document describes the target and migration order.
 Count static acquisition sites by family. A change to a helper can affect
 many callers. Neither a zero global scan nor a smaller helper count proves
 that a session can advance from a single mutable borrow.
+
+Observed random draws can commit in the requesting edit. The observer
+runs after release. Earlier pending outputs may reseed the stream, so an
+edit that publishes them waits for delivery first. The next borrow checks
+the session identity before applying the result. The draw driver is still
+an owner boundary until the remaining observers are ordinary outputs.
 
 The game and [standalone runner](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared tick driver](../../crates/ee_sim/src/units/tick_driver.rs).
