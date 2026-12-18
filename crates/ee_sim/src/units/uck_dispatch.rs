@@ -555,7 +555,7 @@ pub mod game {
         let mut resume = None;
         let mut capture = None;
         loop {
-            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let result = crate::units::step::UnitStep::with_world(owner, unit, |step| {
                 let world = step.world;
                 let work = match resume.take() {
                     None => {
@@ -634,7 +634,7 @@ pub mod game {
             };
             // Each ambient death can change the current class and position.
             // Only the completed region operation can prepare the influence delta.
-            while let Some(ambient) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            while let Some(ambient) = crate::units::step::UnitStep::with_world(owner, unit, |step| {
                 let world = step.world;
                 if let Some(ambient) = advance(world) {
                     return Some(ambient);

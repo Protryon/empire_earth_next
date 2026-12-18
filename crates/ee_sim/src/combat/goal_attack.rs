@@ -579,7 +579,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
     let unit = crate::units::u12a_small::game::create_unit(h.session());
     #[cfg(test)]
     let unit = 0u64;
-    UnitStep::for_owner(h.session(), unit, |step| {
+    UnitStep::with_world(h.session(), unit, |step| {
         #[cfg(test)]
         let unit = step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
         state.target = init.finish_attack(step.world, unit);

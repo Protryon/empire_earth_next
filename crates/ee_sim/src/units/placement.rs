@@ -429,7 +429,7 @@ pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, place
         game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
     }
     use super::step::UnitStep;
-    let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));
+    let drain = UnitStep::with_world(owner, unit, |step| step.place_and_refresh(anchor, x));
     if drain.is_some() {
         super::cu_world::ContactChange::Place.run(owner, unit, drain);
     }

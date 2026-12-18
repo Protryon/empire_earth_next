@@ -73,7 +73,7 @@ pub(super) enum Destination {
 
 impl Destination {
     pub(super) fn reserve(self, host: &mut dyn GoalHost, unit: u64, point: [f32; 3]) {
-        super::step::UnitStep::for_owner(host.world_owner(), unit, |mut step| {
+        super::step::UnitStep::with_world(host.world_owner(), unit, |mut step| {
             let (goal, edit) = match self {
                 Self::GroupOnly => {
                     step.reserve_destination(point);
@@ -968,7 +968,7 @@ impl CalamityHost for OpHost<'_> {
         }
     }
     fn after_animation(&mut self, unit: u64, order: Option<super::calamity::Cast>) {
-        let admission = super::step::UnitStep::for_owner(self.owner, unit, |mut step| {
+        let admission = super::step::UnitStep::with_world(self.owner, unit, |mut step| {
             if let Some(order) = order {
                 step.cast_after_animation(order)
             } else {
@@ -1121,7 +1121,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
 impl OpHost<'_> {
     fn gather(&self, unit: u64, resource: u64, mut phase: super::world::GatherStep) {
         use super::world::{GatherCall, GatherStep};
-        while let Some(call) = super::step::UnitStep::for_owner(self.owner, unit, |step| phase.advance(step, resource))
+        while let Some(call) = super::step::UnitStep::with_world(self.owner, unit, |step| phase.advance(step, resource))
         {
             phase = match call {
                 GatherCall::Turn(facing) => {
@@ -1701,7 +1701,7 @@ impl BuildHost for OpHost<'_> {
     }
     #[cfg(test)]
     fn finish_production(&mut self, unit: u64, goal: u64) -> bool {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+        super::step::UnitStep::with_world(self.owner, unit, |step| {
             let unit = step.goal_unit().expect("a unit handle");
             unit.complex.mProductionTime = 0;
             unit.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) == goal

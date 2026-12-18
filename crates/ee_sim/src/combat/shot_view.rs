@@ -161,7 +161,7 @@ impl Shot<'_> {
                 );
                 stage = Stage::Resume;
             }
-            let next = UnitStep::for_owner(self.owner, self.unit, |step| {
+            let next = UnitStep::with_world(self.owner, self.unit, |step| {
                 if let Stage::Impact(effect) = stage {
                     if let Some(effect) = effect {
                         effect.queue(step.world, self.unit);
@@ -277,7 +277,7 @@ impl Shot<'_> {
     pub(super) fn settle_projectile(&self) -> i32 {
         let mut phase = PostFire::Fired;
         loop {
-            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| phase.advance(&mut step));
+            let next = UnitStep::with_world(self.owner, self.unit, |mut step| phase.advance(&mut step));
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
@@ -338,7 +338,7 @@ impl Shot<'_> {
         }
         #[cfg(not(test))]
         let mut dot = None;
-        let result = UnitStep::for_owner(self.owner, self.unit, |mut step| {
+        let result = UnitStep::with_world(self.owner, self.unit, |mut step| {
             let water = match end {
                 ShotEnd::Retire => {
                     step.retire_missile();

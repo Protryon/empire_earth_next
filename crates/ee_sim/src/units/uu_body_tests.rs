@@ -1144,7 +1144,8 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
         grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), 0).is_none());
-    let (ready, acquired) = grant.prepare(&mut world, Acquisition::Upgrade(1));
+    let kind = Acquisition::Upgrade(1);
+    let (acquired, ready) = grant.advance(&mut world, kind, None).unwrap();
     assert!(ready.is_some());
     assert_eq!(acquired, Acquired::Unknown);
     let civ = &mut world.player_mut(owner).unwrap().civilization;
@@ -1153,7 +1154,7 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     civ.mUnchanged = true;
     civ.mAvailablePoints = 19;
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
-    grant.restore(&mut world, true);
+    assert!(grant.advance(&mut world, kind, Some((acquired, true))).is_none());
     assert!(!world.player(owner).unwrap().civilization.mUnchanged);
     assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
@@ -1282,4 +1283,16 @@ fn group_transfer_skips_foreign_owners_and_resumes_after_each_matching_slot() {
     assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());
     assert_eq!(h.groups[&1], [UNIT, NEW_UNIT]);
     assert_eq!(h.groups[&19], [UNIT, NEW_UNIT]);
+}
+
+#[test]
+fn refused_adaptation_yields_only_for_pending_outputs() {
+    let mut world = crate::World::new();
+    let grant = AdaptationGrant { source: 0, player: 0, points: 42 };
+    let kind = Acquisition::Upgrade(1);
+    assert!(grant.advance(&mut world, kind, None).is_none());
+    world.announce_result(false, vec![]);
+    let (acquired, ready) = grant.advance(&mut world, kind, None).unwrap();
+    assert!(ready.is_none());
+    assert!(grant.advance(&mut world, kind, Some((acquired, false))).is_none());
 }

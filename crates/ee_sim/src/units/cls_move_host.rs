@@ -45,7 +45,7 @@ impl RoutePlan {
         }
         let mut plan = self;
         loop {
-            let follow_up = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let follow_up = super::step::UnitStep::with_world(owner, unit, |mut step| {
                 let class = match plan {
                     Self::Holding(class, phase) => {
                         return phase.advance(step, class).map(|pause| FollowUp::Holding(class, pause))
@@ -162,7 +162,7 @@ impl MoveHost for ClsGame<'_> {
         if obj == 0 {
             return None;
         }
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |mut step| step.motion().map(f))
+        crate::units::step::UnitStep::with_world(self.owner, obj, |mut step| step.motion().map(f))
     }
     fn path_input(&mut self, unit: u64) -> mv::PathInput {
         rec::with_unit_and_class_in(self.owner, unit, |world, u, class| mv::PathInput {
@@ -259,7 +259,7 @@ impl MoveHost for ClsGame<'_> {
         release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker]);
     }
     fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.begin_route(class, attack))
+        super::step::UnitStep::with_world(self.owner, unit, |step| step.begin_route(class, attack))
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];

@@ -44,11 +44,14 @@ pub trait CarrierHost: MoveHost {
     /// the unit's `mStats` record
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
     /// `mHomeBase`
+    #[cfg(test)]
     fn home_base(&mut self, unit: u64) -> u64;
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
     /// stats (`EETagPointList::Scale`, `GetPoint`); None when the carrier's model has no tag points there
+    #[cfg(test)]
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
     /// The dispatch class supplies altitude, the live aircraft supplies type and command.
+    #[cfg(test)]
     fn flight_command(&mut self, class: u64, unit: u64) -> FlightCommand;
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
     fn set_position(&mut self, unit: u64, p: Ge3DPoint);
@@ -59,6 +62,7 @@ pub trait CarrierHost: MoveHost {
     /// Publish the waypoints, braking heading and goal for the same aircraft.
     fn land(&mut self, unit: u64, landing: Landing);
     /// `EELocationGoalPoint(unit->GetGoal())`
+    #[cfg(test)]
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
     /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
@@ -179,21 +183,46 @@ pub(super) fn dock_point(center: &GeTransformation, tag: Option<Ge3DPoint>) -> G
 /// `EEUnitClass::ApproachCarrier(unit, steep)`: the turn, descent and touch-down onto the home carrier's deck (tag
 /// point 0; `steep`: the full approach at any height), or the deck's stop point (tag 2) when braking; the deck
 /// becomes the move goal.
+#[cfg(test)]
 pub fn approach_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64, steep: bool) {
     let carrier = h.home_base(unit);
     let position = h.path_input(unit).position;
     h.drop_path(unit);
-    let Some(mut deck) = h.tag(carrier, unit, 0) else { return };
-    let FlightCommand { cruise, command, .. } = h.flight_command(cls, unit);
-    let descent = if command == ACTION_BRAKE {
-        deck = h.tag(carrier, unit, 2).expect("tags");
-        None
-    } else {
-        let s = stats(h, unit);
-        Some(Descent { position, cruise, steep, length: s.mMaxVelocity / s.mMaxAngularVelocity })
-    };
+    let Some(deck) = h.tag(carrier, unit, 0) else { return };
+    let flight = h.flight_command(cls, unit);
     let center = h.location(carrier);
-    h.land(unit, Landing { center, deck, descent });
+    let landing = flight.landing(center, deck, position, steep, |braking| {
+        if braking {
+            DeckApproach::Brake(h.tag(carrier, unit, 2).expect("tags"))
+        } else {
+            let s = stats(h, unit);
+            DeckApproach::Glide(s.mMaxVelocity / s.mMaxAngularVelocity)
+        }
+    });
+    h.land(unit, landing);
+}
+
+pub(super) enum DeckApproach {
+    Brake(Ge3DPoint),
+    Glide(f32),
+}
+
+impl FlightCommand {
+    pub(super) fn landing(
+        self,
+        center: GeTransformation,
+        deck: Ge3DPoint,
+        position: Ge3DPoint,
+        steep: bool,
+        approach: impl FnOnce(bool) -> DeckApproach,
+    ) -> Landing {
+        match approach(self.command == ACTION_BRAKE) {
+            DeckApproach::Brake(stop) => Landing { center, deck: stop, descent: None },
+            DeckApproach::Glide(length) => {
+                Landing { center, deck, descent: Some(Descent { position, cruise: self.cruise, steep, length }) }
+            }
+        }
+    }
 }
 
 /// Braking uses the stop point and heading directly. A descent first
@@ -262,6 +291,7 @@ impl Landing {
 
 /// `EEUnitClass::TakeOffFromCarrier(unit)`: on take-off, sits at the deck start (tag point 0) scaled by its height
 /// and heads for the take-off point; otherwise flies off the deck end (tag point 2) toward the goal.
+#[cfg(test)]
 pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
     let carrier = h.home_base(unit);
     let c = h.location(carrier);
@@ -271,33 +301,52 @@ pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit:
         Some(start) => (start, h.tag(carrier, unit, 2).expect("tags")),
         None => (at(x, y, 1.0), at(x, y, 1.0)),
     };
-    let FlightCommand { cruise, command, unit_type } = h.flight_command(cls, unit);
-    if command == ACTION_TAKEOFF {
-        h.set_position(unit, start);
-        let scale = stats(h, unit).mScale;
-        if start.z >= cruise {
-            h.set_scale(unit, scale);
+    let launch = DeckLaunch { center: c, start, end, flight: h.flight_command(cls, unit) };
+    launch.finish(h, cls, unit);
+}
+
+pub(super) struct DeckLaunch {
+    pub center: GeTransformation,
+    pub start: Ge3DPoint,
+    pub end: Ge3DPoint,
+    pub flight: FlightCommand,
+}
+
+impl DeckLaunch {
+    pub(super) fn finish(self, h: &mut (impl CarrierHost + ?Sized), cls: u64, unit: u64) {
+        let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
+        if command == ACTION_TAKEOFF {
+            h.set_position(unit, start);
+            let scale = stats(h, unit).mScale;
+            if start.z >= cruise {
+                h.set_scale(unit, scale);
+            } else {
+                let half = start.z / cruise * 0.5;
+                h.set_scale(unit, scale * (half + 0.5));
+            }
+            h.route_dock_waypoint(cls, unit);
         } else {
-            let half = start.z / cruise * 0.5;
-            h.set_scale(unit, scale * (half + 0.5));
+            let mut t = center;
+            set_position(&mut t, end);
+            let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
+            let target = t.apply_point(at(0.0, ahead, 0.0));
+            add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true);
+            h.fly_to_goal(cls, target, unit);
         }
-        h.route_dock_waypoint(cls, unit);
-    } else {
-        let mut t = h.location(carrier);
-        set_position(&mut t, end);
-        let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
-        let target = t.apply_point(at(0.0, ahead, 0.0));
-        add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true);
-        h.fly_to_goal(cls, target, unit);
     }
 }
 
 /// `EEUnitClass::IsAwayFromGoal(unit)`: the move goal is more than 1 from the home carrier's deck point (tag 0).
+#[cfg(test)]
 pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     let carrier = h.home_base(unit);
     let t = h.location(carrier);
     let deck = h.tag(carrier, unit, 0).unwrap_or(at(t.x(), t.y(), 1.0));
     let goal = h.location_goal_point(unit);
+    away_from_deck(deck, goal)
+}
+
+pub(super) fn away_from_deck(deck: Ge3DPoint, goal: Ge3DPoint) -> bool {
     !(deck.distance_to_squared(goal) <= 1.0)
 }
 

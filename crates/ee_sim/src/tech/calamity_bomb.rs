@@ -151,7 +151,7 @@ pub(super) fn restore(
     }
     let mut stage = Stage::Enable;
     loop {
-        let pause = UnitStep::for_owner(owner, target, |step| {
+        let pause = UnitStep::with_world(owner, target, |step| {
             let world = step.world;
             let pause = stage.advance(world, target);
             // If restoring the wonder queued a notification, it must run

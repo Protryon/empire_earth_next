@@ -134,7 +134,7 @@ impl ActionReads<'_> {
     /// A callback such as an animation starts a new batch.
     fn stores<const N: usize>(&mut self, edits: [Edit; N]) {
         #[cfg(not(test))]
-        crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |mut step| {
+        crate::units::step::UnitStep::with_world(self.owner, self.host.unit, |mut step| {
             for edit in edits {
                 edit.apply(self, &mut step);
             }

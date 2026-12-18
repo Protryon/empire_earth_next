@@ -381,7 +381,7 @@ mod game {
             crate::units::uu_fill::resolve_ballistic(&mut line, input, capture)
         }
         fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-            crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
+            crate::units::step::UnitStep::with_world(self.records.owner, unit, |step| {
                 for edit in edits {
                     edit.apply_in(step.world, unit);
                 }

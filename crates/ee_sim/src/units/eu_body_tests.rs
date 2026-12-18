@@ -11,7 +11,7 @@ struct Mock {
 impl UnitLife for Mock {
     fn depart(&mut self, cause: Departure) -> bool {
         let killed = match cause {
-            Departure::Death { killed } => killed,
+            Departure::Death { killed } | Departure::Dying { killed } => killed,
             Departure::Gather { amount } => {
                 self.amount -= amount;
                 if self.amount > 0 {
@@ -678,4 +678,36 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     let w = world.borrow();
     assert!(w.units().get(key).unwrap().unit.mComplexUnit.is_none());
     assert!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate).is_empty());
+}
+
+#[test]
+fn dying_marks_the_generation_but_only_defers_the_complex_death() {
+    use crate::units::step::UnitStep;
+    use crate::world::unit::UnitLife as Life;
+    for complex in [false, true] {
+        let mut world = crate::World::new();
+        let mut u = Box::new(crate::world::Unit::new(complex));
+        u.rts.mObjectKind.mValue =
+            if complex { crate::units::kinds::EE_OBJECT_COMPLEX_UNIT } else { crate::units::kinds::EE_OBJECT_UNIT };
+        u.unit.mHitPoints = 8;
+        u.rts.mTileX = 3;
+        u.rts.mTileY = 4;
+        let (key, unit) = world.units_mut().insert(u, complex);
+        let death = Departure::Dying { killed: false };
+        let start = death.begin(&mut UnitStep::for_tick(&mut world, unit));
+        assert_eq!(world.units().life(key), Some(Life::Dying));
+        if complex {
+            assert!(matches!(start, Some(DepartureStart::Complex)));
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 8);
+            // The final call after complex teardown must enter base death exactly once.
+            let base = Departure::Death { killed: false };
+            assert!(matches!(
+                base.begin(&mut UnitStep::for_tick(&mut world, unit)),
+                Some(DepartureStart::Sight { at: [3, 4], .. })
+            ));
+        } else {
+            assert!(matches!(start, Some(DepartureStart::Marked(DeathPhase::Ready { complex: false, sight: None }))));
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0);
+        }
+    }
 }

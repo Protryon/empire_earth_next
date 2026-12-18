@@ -416,7 +416,7 @@ impl super::step::UnitStep<'_> {
 #[cfg(not(test))]
 pub(super) fn launch(h: &mut super::cls_host::ClsGame<'_>, unit: u64, clearance: bool) -> bool {
     use super::cu_fwd_view::p;
-    match super::step::UnitStep::for_owner(h.owner, unit, |step| step.departure(clearance)) {
+    match super::step::UnitStep::with_world(h.owner, unit, |step| step.departure(clearance)) {
         Departure::Ready(ready) => ready,
         Departure::Remove { controller, plane } => {
             super::atc::host_remove_plane(h.owner, controller, p(unit), p(plane));

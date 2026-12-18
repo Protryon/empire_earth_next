@@ -48,7 +48,7 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
     let mut wave = super::cloak_group::Propagation::Start;
-    while let Some(event) = UnitStep::for_owner(owner, caster, |step| wave.advance(step, area, class.cost, visual)) {
+    while let Some(event) = UnitStep::with_world(owner, caster, |step| wave.advance(step, area, class.cost, visual)) {
         event.deliver(owner);
     }
 }

@@ -232,7 +232,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         let mut action = None;
         let next = loop {
             let result: Result<HitStep, crate::units::cls_status::Recoil> =
-                crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                crate::units::step::UnitStep::with_world(owner, unit, |step| {
                     let world = step.world;
                     // An observed recoil resumes settlement without delivering the hit again.
                     if let Some(strike) = &strike {

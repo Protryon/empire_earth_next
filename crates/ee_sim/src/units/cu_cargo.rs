@@ -649,7 +649,7 @@ impl ProductionQueue {
         }
         let owner = h.world_owner();
         let mut trace = None;
-        let outcome = UnitStep::for_owner(owner, source, |step| {
+        let outcome = UnitStep::with_world(owner, source, |step| {
             let unit = step.handle;
             let world = step.world;
             loop {
@@ -927,7 +927,7 @@ impl AdmissionRequest {
 
     #[cfg(not(test))]
     fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<AdmissionResult> {
-        UnitStep::for_owner(owner, unit, |step| self.begin(step))
+        UnitStep::with_world(owner, unit, |step| self.begin(step))
     }
 }
 
@@ -2086,7 +2086,7 @@ impl Transfer {
         let mut matrix = identity();
         let mut events: Option<EventBatch> = None;
         loop {
-            let call = UnitStep::for_owner(owner, unit, |step| {
+            let call = UnitStep::with_world(owner, unit, |step| {
                 let world = step.world;
                 loop {
                     if let Some(current) = phase.take() {
@@ -2471,7 +2471,7 @@ impl BuildOrder {
     }
 
     fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, action: BuildAction) -> Option<Repair> {
-        UnitStep::for_owner(owner, self.source(), |step| self.prepare(step, action))
+        UnitStep::with_world(owner, self.source(), |step| self.prepare(step, action))
     }
     pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         let _ = self.issue(owner, BuildAction::Append);

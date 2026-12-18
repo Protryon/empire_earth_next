@@ -172,7 +172,7 @@ pub fn location<H: GoalHost>(h: &mut H, goal: u64, inout: [u32; 3]) -> [u32; 3] 
 
 /// Tell the group the position resolved from this generation of the target.
 pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
-    let out = UnitStep::for_owner(h.session(), unit, |step| {
+    let out = UnitStep::with_world(h.session(), unit, |step| {
         let out = current_location(GoalRecord::in_world(step.world, goal), inout);
         #[cfg(not(test))]
         step.reserve_destination(out.map(f32::from_bits));

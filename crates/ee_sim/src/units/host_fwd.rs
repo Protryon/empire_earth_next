@@ -280,7 +280,7 @@ impl ModelTarget {
         };
         let (id, placement) = self.replace();
         let parts = animated.map(|(library, graphic)| library.components(graphic));
-        UnitStep::for_owner(owner, handle, |mut step| {
+        UnitStep::with_world(owner, handle, |mut step| {
             change.install(&mut step, id, placement);
             if let Some(parts) = parts {
                 if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
@@ -375,7 +375,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
         let unit = match source {
             Creation::Unit { handle, .. } | Creation::Building(handle) => handle,
         };
-        UnitStep::for_owner(self.0, unit, |step| {
+        UnitStep::with_world(self.0, unit, |step| {
             let world = step.world;
             if matches!(source, Creation::Unit { .. }) {
                 crate::units::uc_body::ready_placed_unit(world, unit);
@@ -417,13 +417,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+        crate::units::step::UnitStep::with_world(owner, unit, |step| {
             crate::combat::world::ignore_target(step.world, step.handle, target)
         });
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+        crate::units::step::UnitStep::with_world(owner, unit, |step| {
             crate::combat::world::is_target_ignored(step.world, step.handle, target, check_location)
         })
     }

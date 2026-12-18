@@ -384,7 +384,7 @@ impl ResearchChange {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, stage));
+            let next = super::step::UnitStep::with_world(owner, unit, |step| self.advance(step, stage));
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(),
