@@ -1025,7 +1025,7 @@ def parse_size(spec):
 
 def run(exercise, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
-        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--login-captures', '--password-join',
                       '--launch-holds', '--timeout', '1200']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']

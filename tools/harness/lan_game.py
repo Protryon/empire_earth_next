@@ -26,6 +26,9 @@ games broadcast on another port, so its LAN list shows only this slot's game); t
 s<K>-joiner. Unslotted, the ends use the default ports: then no other LAN game may run.
 """
 import argparse
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
 import json
 import os
 import pathlib
@@ -400,7 +403,40 @@ def launch_holds(host, joiner, a, launch, summary):
     fixture_game.press(host, {}, PAUSE, 'return_to_game', (GAME,), 'the pause menu closed')
 
 
-def open_lobby(g):
+@contextmanager
+def lobby_info_fixture():
+    """Simulate an unavailable server until Retry. Only anonymous server info is supported."""
+    available = threading.Event()
+    answered = threading.Event()
+
+    class Info(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != '/v1/info':
+                self.send_error(404)
+                return
+            if not available.is_set():
+                # Drop the initial connection to exercise the normal offline screen.
+                self.close_connection = True
+                return
+            body = json.dumps(dict(name='Test', apiVersion='1', minClientVersion='0.1.0')).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            answered.set()
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Info) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}', available, answered
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def open_lobby(g, *, offline=False):
     """Open the lobby from the main menu."""
     g.wait(lambda s: s['form'] == MAIN, 'the main menu', 180)
     g.note('MAIN MENU reached')
@@ -417,18 +453,34 @@ def open_lobby(g):
         return shown
     g.wait_lobby(shown_or_elsewhere, 'the lobby shown', 120)
     g.note('LOBBY shown')
+    if offline:
+        g.iced_widget('lobby_login_retry', 'the disconnected lobby')
+        fixture_game.wait_iced_synced(g, 'Init Failed drawn')
     time.sleep(2)
     g.capture('lobby-open')
 
 
-def open_lan_screen(g, internet=False):
-    """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen). With `internet`, the Internet
-    page's Login view on the way (no lobby server here: it offers Retry, not Create Account)."""
-    open_lobby(g)
-    if internet:
-        g.wait_lobby(lambda s: s['lobby_subview'] == 'login', 'the Internet page\'s Login view', 60)
-        fixture_game.wait_iced_synced(g, 'Login drawn')
-        g.capture('internet-login')
+def open_lan_screen(g, info=None):
+    """Open Other Multiplayer, optionally exercising offline, login and registration views first."""
+    open_lobby(g, offline=info is not None)
+    if info is not None:
+        available, answered = info
+        available.set()
+        try:
+            g.iclick('lobby_login_retry', 'retry the local server')
+            if not answered.wait(30):
+                raise RuntimeError('the lobby did not retry GET /v1/info')
+            g.wait_lobby(lambda s: s['lobby_subview'] == 'login', 'the Login screen', 60)
+            g.iced_widget('lobby_login_username', 'the login form')
+            fixture_game.wait_iced_synced(g, 'Login drawn')
+            g.capture('internet-login')
+            g.iclick('lobby_login_create', 'Create New User')
+            g.wait_lobby(lambda s: s['lobby_subview'] == 'create_account', 'the registration screen', 60)
+            g.iced_widget('lobby_create_user', 'the registration form')
+            fixture_game.wait_iced_synced(g, 'Create Account drawn')
+            g.capture('internet-create-account')
+        finally:
+            available.clear()
     g.iclick('lobby_tab_lan', 'Other Multiplayer', 90)
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 60)
     g.iced_widget('lan_host', 'LAN browser')
@@ -767,6 +819,14 @@ def wait_lobby_port_free(slot_num, timeout=75):
 
 
 def exercise(a):
+    if getattr(a, 'login_captures', False):
+        with lobby_info_fixture() as (url, available, answered):
+            a.config += [f'lobby.server={url}', 'lobby.allow_insecure_loopback=true']
+            return exercise_lan(a, (available, answered))
+    return exercise_lan(a)
+
+
+def exercise_lan(a, info=None):
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     wait_lobby_port_free(getattr(a, 'slot', None))
@@ -783,7 +843,7 @@ def exercise(a):
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
         summary['protocol'] = 'lobby'
-        open_lan_screen(host, internet=a.lobby_only)
+        open_lan_screen(host, info)
         st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol')
         host.note(f'LOBBY the LAN page runs on the lobby protocol: {st}')
         net_lobby_tabs(host)
@@ -838,6 +898,8 @@ def main():
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
     ap.add_argument('--chat-smoke', action='store_true',
                     help='verify LAN observer toggles, staging commands and private delivery through the iced controls')
+    ap.add_argument('--login-captures', action='store_true',
+                    help='exercise offline, Retry, Login and Create Account with a local server-info fixture')
     ap.add_argument('--lobby-only', action='store_true',
                     help='stop with PASS after capturing the LAN lobby and staging screens (for iced_compare --exercise won)')
     ap.add_argument('--password-join', action='store_true',
