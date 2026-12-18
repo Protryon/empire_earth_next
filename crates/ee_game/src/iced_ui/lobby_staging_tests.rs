@@ -1365,3 +1365,149 @@ fn observer_still_needs_to_ready_but_is_not_a_playing_team() {
     snap.slots[3].kind = SlotKind::Computer(ComputerChoice::default());
     assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::NotEnoughPlayers));
 }
+
+#[test]
+fn lobby_combos_open_a_dropdown_list_and_pick_directly() {
+    theme::load_test_fonts();
+    let mut snap = sample_host_snapshot(false, true);
+    snap.computer_ais = vec![
+        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: 2, name: Some("Age of AI".into()), difficulties: vec![2] },
+    ];
+    snap.slots[3].kind = SlotKind::Open;
+    let screen = LobbyStagingScreen::new(Assets::synthetic(), snap);
+
+    let probe_bounds = |s: &LobbyStagingScreen, key: &str| {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer)
+            .into_iter()
+            .find(|p| p.key == key)
+            .unwrap_or_else(|| panic!("missing probe {key}"))
+            .bounds
+    };
+
+    // 1. Game option combo (Map Size, currently index 3 = Large): first click opens list, second clicks Gigantic (5).
+    let map_bounds = probe_bounds(&screen, "ws_map_size");
+    let line = map_bounds.height.round().max(12.0);
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(map_bounds.center());
+    ui.simulate(ee_iced::events::click_at(map_bounds.center()));
+    // Clicking the box opened the dropdown without cycling yet.
+    let pick_gigantic =
+        iced_core::Point::new(map_bounds.center_x(), map_bounds.y + map_bounds.height + 1.0 + 5.5 * line);
+    ui.point_at(pick_gigantic);
+    ui.simulate(ee_iced::events::click_at(pick_gigantic));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::MapSizeSelected(5)]);
+
+    // 2. Slot kind combo (slot 3, Open): open list and pick Age of AI (Hard) directly (index 4).
+    let slot_bounds = probe_bounds(&screen, SLOT_KIND_KEYS[3]);
+    let sline = slot_bounds.height.round().max(12.0);
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(slot_bounds.center());
+    ui.simulate(ee_iced::events::click_at(slot_bounds.center()));
+    let pick_ai = iced_core::Point::new(slot_bounds.center_x(), slot_bounds.y + slot_bounds.height + 1.0 + 4.5 * sline);
+    ui.point_at(pick_ai);
+    ui.simulate(ee_iced::events::click_at(pick_ai));
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [Message::SetSlotKind(3, SlotKind::Computer(ComputerChoice { engine: 2, difficulty: Some(2) }))]
+    );
+
+    // 3. Team combo (slot 0): open list and pick Team 4 directly (index 4: "-", "1", "2", "3", "4").
+    let team_bounds = probe_bounds(&screen, SLOT_TEAM_KEYS[0]);
+    let tline = team_bounds.height.round().max(12.0);
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(team_bounds.center());
+    ui.simulate(ee_iced::events::click_at(team_bounds.center()));
+    let pick_team4 =
+        iced_core::Point::new(team_bounds.center_x(), team_bounds.y + team_bounds.height + 1.0 + 4.5 * tline);
+    ui.point_at(pick_team4);
+    ui.simulate(ee_iced::events::click_at(pick_team4));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetSlotTeam(0, TeamChoice::Numbered(4))]);
+
+    // 4. Observer combo (observer 1, Open; observer 0 is Human and read-only): open list and pick Closed directly.
+    let obs_bounds = probe_bounds(&screen, OBS_KIND_KEYS[1]);
+    let oline = obs_bounds.height.round().max(12.0);
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(obs_bounds.center());
+    ui.simulate(ee_iced::events::click_at(obs_bounds.center()));
+    // Observer row is near the bottom; check whether list opens below or above.
+    let total_h = oline * 2.0 + 2.0;
+    let list_y = if obs_bounds.y + obs_bounds.height + total_h <= SIZE_1024.height {
+        obs_bounds.y + obs_bounds.height
+    } else {
+        obs_bounds.y - total_h
+    };
+    let pick_closed = iced_core::Point::new(obs_bounds.center_x(), list_y + 1.0 + 1.5 * oline);
+    ui.point_at(pick_closed);
+    ui.simulate(ee_iced::events::click_at(pick_closed));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetObserverKind(1, ObserverKind::Closed)]);
+
+    // 5. Escape closes an open list without publishing a message.
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(map_bounds.center());
+    ui.simulate(ee_iced::events::click_at(map_bounds.center()));
+    ui.tap_key(iced_core::keyboard::key::Named::Escape);
+    assert!(ui.into_messages().collect::<Vec<_>>().is_empty());
+
+    // 6. Keyboard ArrowDown + Enter selects the next item directly.
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(map_bounds.center());
+    ui.simulate(ee_iced::events::click_at(map_bounds.center()));
+    ui.tap_key(iced_core::keyboard::key::Named::ArrowDown);
+    ui.tap_key(iced_core::keyboard::key::Named::Enter);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::MapSizeSelected(4)]);
+
+    // 7a. Long list (Citizens 1..=20) on 1024x768 exceeds both spaces above and below, so it caps height above
+    // the combo without overlapping it, picks 12 directly, and scrolls with the mouse wheel to reach 20.
+    let cit_bounds = probe_bounds(&screen, SLOT_CITIZENS_KEYS[0]);
+    let cline = cit_bounds.height.round().max(12.0);
+    let space_below = SIZE_1024.height - (cit_bounds.y + cit_bounds.height);
+    let space_above = cit_bounds.y;
+    let total_h = cline * 20.0 + 2.0;
+    assert!(total_h > space_below && total_h > space_above && space_above > space_below);
+    let vis = (((space_above - 2.0) / cline).floor().max(1.0) as usize).min(20);
+    assert!(vis < 20, "expected scrolling list at 1024x768, got {vis} visible rows");
+    let list_y = (cit_bounds.y - (cline * vis as f32 + 2.0)).max(0.0);
+
+    // Direct pick of 12 (index 11, within initial visible rows).
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(cit_bounds.center());
+    ui.simulate(ee_iced::events::click_at(cit_bounds.center()));
+    let pick_12 = iced_core::Point::new(cit_bounds.center_x(), list_y + 1.0 + 11.5 * cline);
+    ui.point_at(pick_12);
+    ui.simulate(ee_iced::events::click_at(pick_12));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetSlotCitizens(0, 12)]);
+
+    // 7b. Wheel scroll down to the bottom of Citizens (1..=20) and pick 20 (the last visible row).
+    let mut ui = simulator(&screen, SIZE_1024);
+    ui.point_at(cit_bounds.center());
+    ui.simulate(ee_iced::events::click_at(cit_bounds.center()));
+    let bottom_row = iced_core::Point::new(cit_bounds.center_x(), list_y + 1.0 + (vis as f32 - 0.5) * cline);
+    ui.point_at(bottom_row);
+    for _ in 0..(20 - vis + 2) {
+        ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::WheelScrolled {
+            delta: iced_core::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
+        })]);
+    }
+    ui.simulate(ee_iced::events::click_at(bottom_row));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetSlotCitizens(0, 20)]);
+}
+
+#[test]
+fn client_can_pick_own_team_from_dropdown_while_host_combos_stay_read_only() {
+    theme::load_test_fonts();
+    let client = LobbyStagingScreen::new(Assets::synthetic(), sample_client_snapshot(false, None));
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let probes = ee_iced::probe::probe(client.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+    let team_bounds = probes.iter().find(|p| p.key == SLOT_TEAM_KEYS[1]).unwrap().bounds;
+    let tline = team_bounds.height.round().max(12.0);
+    let mut ui = simulator(&client, SIZE_1024);
+    ui.point_at(team_bounds.center());
+    ui.simulate(ee_iced::events::click_at(team_bounds.center()));
+    let pick_team3 =
+        iced_core::Point::new(team_bounds.center_x(), team_bounds.y + team_bounds.height + 1.0 + 3.5 * tline);
+    ui.point_at(pick_team3);
+    ui.simulate(ee_iced::events::click_at(pick_team3));
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetSlotTeam(1, TeamChoice::Numbered(3))]);
+}

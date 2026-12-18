@@ -743,3 +743,41 @@ fn a_joiner_sees_the_file_and_its_fetch_and_readies_once_it_holds_it() {
     let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
     assert!(snap.local_can_ready() && snap.all_transfers_complete());
 }
+
+#[test]
+fn dropdown_staging_choices_emit_network_lobby_actions() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let obs_index =
+        b.state.staging.as_ref().unwrap().slots.iter().find(|s| s.kind == ApiSlotKind::Observer).unwrap().index;
+    let mut l = lobby(b);
+    let _ = l.staging_action(ws::Action::SetMapSize(5));
+    let _ = l.staging_action(ws::Action::SetGameSpeed(3));
+    let _ = l.staging_action(ws::Action::SetSlotKind {
+        slot: 2,
+        kind: ws::SlotKind::Computer(ws::ComputerChoice { engine: 2, difficulty: Some(2) }),
+    });
+    let _ = l.staging_action(ws::Action::SetSlotTeam { slot: 1, team: ws::TeamChoice::Numbered(4) });
+    let _ = l.staging_action(ws::Action::SetObserverKind { slot: 0, kind: ws::ObserverKind::Closed });
+    assert_eq!(
+        l.backend().sent,
+        vec![
+            LobbyAction::SetSettings(ApiSettings { map_size: Some(5), ..Default::default() }),
+            LobbyAction::SetSettings(ApiSettings { speed: Some(3), ..Default::default() }),
+            LobbyAction::SetSlot {
+                index: 2,
+                patch: SlotPatch {
+                    kind: Some(ApiSlotKind::Computer),
+                    computer_engine: Some(2),
+                    computer_difficulty: Some(2),
+                    ..Default::default()
+                },
+            },
+            LobbyAction::SetSlot { index: 1, patch: SlotPatch { team: Some(4), ..Default::default() } },
+            LobbyAction::SetSlot {
+                index: obs_index,
+                patch: SlotPatch { kind: Some(ApiSlotKind::Closed), ..Default::default() },
+            },
+        ]
+    );
+}
