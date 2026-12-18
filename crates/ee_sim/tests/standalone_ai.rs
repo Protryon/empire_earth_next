@@ -4082,10 +4082,17 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let (key, handle) = world.units_mut().insert(site, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let source = Arc::new(WorldStore::new(world));
+    // The first admitted script turn fixes the reply catalog. Leave
+    // the site off the active list until the turn is complete.
+    let mut merchant = opponent::Opponent::install(&source, None).unwrap();
+    source.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..w.saved_physics() }));
+    use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs};
+    let input = TickInputs { scripts: Some(merchant.scripts()), ..Default::default() };
+    assert!(advance(&source, input).unwrap().is_some());
+    drop(source.update(World::take_outputs));
     with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| p.add_unit(source.as_ref(), handle, true));
     source.update(|w| w.units_mut().release_holder(key).unwrap());
     update_active_units(source.as_ref());
-    let _opponent = opponent::Opponent::install(&source, None).unwrap();
     let centers = vec![
         Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
         Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
