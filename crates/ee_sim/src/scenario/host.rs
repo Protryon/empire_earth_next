@@ -125,11 +125,9 @@ pub trait Host {
     fn area_state(&mut self, _index: u32) -> Option<(bool, bool)> {
         None
     }
-    fn area_center(&mut self, _index: u32) -> (i32, i32) {
-        (0, 0)
-    }
-    fn tile_height(&mut self, _x: i32, _y: i32) -> Option<f32> {
-        None
+    fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter> {
+        (self.area_state(index) == Some((false, false)))
+            .then_some(super::area::AreaCenter { tile: (0, 0), height: None })
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         [0; 2]
@@ -264,11 +262,8 @@ impl Host for EeScenarioHost<'_> {
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         crate::scenario::entry::area_state(self.scene, index)
     }
-    fn area_center(&mut self, index: u32) -> (i32, i32) {
+    fn area_center(&mut self, index: u32) -> Option<super::area::AreaCenter> {
         crate::scenario::entry::area_center(self.scene, index)
-    }
-    fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-        self.scene.records(|records| records.geography().tile(x, y).map(crate::world::Tile::height))
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;

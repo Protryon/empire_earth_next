@@ -950,19 +950,17 @@ pub mod game {
         contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
     }
 
-    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
-        let (point, record) = scene.edit(|edit| {
-            let mut area = edit.area(index).expect("live area");
-            let point = area.center();
-            let record = if scene.capturing() {
-                area.capture(scene.capture_scope, AreaResult::Center(point.0, point.1))
-            } else {
-                None
-            };
-            (point, record)
-        });
+    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
+        let (center, record) = scene.edit(|edit| {
+            let mut area = edit.area(index)?;
+            let center = area.effect_center()?;
+            let (x, y) = center.tile;
+            let record =
+                if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
+            Some((center, record))
+        })?;
         deliver_area(scene, record);
-        point
+        Some(center)
     }
 
     pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {

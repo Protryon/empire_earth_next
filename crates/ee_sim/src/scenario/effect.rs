@@ -381,11 +381,7 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 fn flare_target<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<super::media_effects::FlareTarget> {
     use super::media_effects::FlareTarget;
     if e.mUsesLocationArea {
-        let (unset, off) = area_state(h, e.mLocationArea)?;
-        if off || unset {
-            return None;
-        }
-        let (x, y) = h.area_center(e.mLocationArea);
+        let (x, y) = h.area_center(e.mLocationArea)?.tile;
         return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some(FlareTarget::Tile(x, y));
     }
     evaluate(h, e.mLocationObject);
@@ -850,11 +846,9 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// A set, on-map area's centre tile as a camera point (its middle, at the tile's height), `None` for no map tile.
 /// (The original read through a missing area; none gives no point.)
 fn area_point<H: EffectHost>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
-    if !area_usable(h, area) {
-        return None;
-    }
-    let (x, y) = h.area_center(area);
-    Some((x as f32 + 0.5, y as f32 + 0.5, h.tile_height(x, y)?))
+    let center = h.area_center(area)?;
+    let (x, y) = center.tile;
+    Some((x as f32 + 0.5, y as f32 + 0.5, center.height?))
 }
 
 #[cfg(test)]
