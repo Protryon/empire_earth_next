@@ -234,6 +234,12 @@ impl Rast {
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
         self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
     }
+    /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
+    pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
+        borrow_for_call(self.dx7, |d| {
+            borrow_for_call(self.ge, |base| d.set_viewport(&mut g.gx(), base, viewport, self.screen))
+        });
+    }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn view_rectangle(self) -> GeRectangle {

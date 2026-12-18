@@ -3128,3 +3128,44 @@ It is `Sync` (internal locks) because three parties use it:
 2. After r4-gx's step (d), the frame driver takes the `Arc<ModelCache>` with the `Graphics`. `frame::begin` and the draw path stop calling `cache()`. This is r4-gx's frame code with my model_cache side, done together.
 3. gfx (r4-gfx's files): `effect_reads` and the `raster_direct` table reads move to the World's `ModelReader`. `gobj_media`'s load and release and `effect_obj`'s dereference take the cache from their context.
 4. The session makes the cache. `sim_world.rs`, `app_direct.rs` and `startup.rs` use its handle, and `cache()` is deleted. The tests already build their own `ModelCache::new()`.
+- Round 5, the System slice, part 1 (r4-gfx): the raster table's replay in the held graphics system.
+  - `DrawList::replay(table, system)` hands its items to the renderer's tables in the system the caller holds.
+  - The table's replay callbacks take `&mut System` first: lighting, model_draw, depth_range, draw_text,
+    screen_line, bar_set, bar_draw, screen_lines, label (now one `EeGfxLabel`) and batch_draw.
+  - `BatchRecorder` carries the system.
+  - ro_raster calls ro_models' `held` draws, `apply_lighting_kind_in`, `rast::scene_in` and a new
+    `Rast::set_viewport_in`, over `SystemGx`.
+  - The top-level callers lock once: `EeGfxRaster::drawn` (only for a list with items), the effect queue's flush
+    (only with quads pending) and ee_game's four direct replays.
+  - The tests have no graphics system: `gfx::raster` has an uninhabited stand-in `System`.
+  - Still per call: a list's record-time builds and reads (`raster_direct::with_live`, `scene`, `reference`,
+    `dereference_built`, `ro_media`). They go with the effect queue draw slice, which hands the system to the
+    recording too.
+- Round 5, the System slice, part 2 (r4-gfx): the effect queues drawn in the held graphics system.
+  - `effect_obj::queues_draw(system, pass)`: ee_game's `EffectQueuesDraw` locks the system once around the whole
+    pass.
+  - Each queued effect draws through `EeGfxRaster::drawn_in(system, ..)`. `DrawList<'s>` made with
+    `DrawList::held` builds and reads models in the held renderer, through a `RefCell` lent per call. Its reads
+    are the held renderer's scene state, and `replay_held` replays it there.
+  - The batches flush in the same system.
+  - The queued host's command textures are read from the held renderer's media before the pass. Before, they went
+    through `ro_media::live`, which locks.
+  - Lock audit of the pass, every path from `queues_draw`:
+    - the queued host: snapshot reads, `Gobj` reads (the model cache's lock, not the system's) and the settings;
+    - the effects' draw ops: the list and the host only;
+    - the table's reads: the render snapshot, the frame viewport, the environment, the DX7 capability flag (no GX
+      call), the plane models;
+    - `load_texture` (the texture library's lock, taken after the system's, as `raster_tables` takes it);
+    - the replay (part 1).
+  - Nothing reached locks the system again.
+  - Test guard: `gfx::raster::no_system::held` lends a stand-in system (a bare `Renderer`). The test builds'
+    `with_system`, `raster_direct::with_live` and `scene` fail inside it with the game's "locked again"
+    message.
+    - `a_held_list_builds_reads_and_replays_in_its_system_without_locking` covers a held list's build, read and
+      replay.
+    - `a_lock_inside_a_held_system_fails_the_test` proves the guard fires.
+  - Still locking per call, outside the passes:
+    - lists made by `EeGfxRaster::list`/`drawn`: the effects' steps, set-ups and loads, the render objects' media
+      loads, the terrain and units views;
+    - `ro_media::live`, `raster_direct::reference`/`dereference_built` (an effect's begin and release).
+  - Their callers are not handed the system yet: ro_views' and ro_units' frames, and the effect manager's update.

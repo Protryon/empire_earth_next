@@ -157,7 +157,7 @@ pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
         let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_reference(model);
-        x.replay(table);
+        ee_render::renderer::system::with_system(|g| x.replay(table, g));
     }
 }
 pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
@@ -165,7 +165,7 @@ pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
         let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_dereference(model);
-        x.replay(table);
+        ee_render::renderer::system::with_system(|g| x.replay(table, g));
     }
 }
 /// The main game form's events and actions released (its destructor's).

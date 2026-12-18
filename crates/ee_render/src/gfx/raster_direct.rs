@@ -52,7 +52,7 @@ pub(crate) fn with_live<R>(f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
 // the test builds have no renderer: no live list is made there
 #[cfg(test)]
 pub(crate) fn with_live<R>(_: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
-    unreachable!("the tests have no renderer")
+    crate::gfx::raster::no_system::locked()
 }
 
 /// The tests' tables (a `LogRaster`'s, shared by its draw lists).
@@ -560,7 +560,7 @@ pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
 // the test builds have no renderer: the tests' recorders carry their own scene state (effect_batch.rs)
 #[cfg(test)]
 pub(crate) fn scene<R>(_: impl FnOnce(&mut SceneState) -> R) -> R {
-    unreachable!("the tests have no renderer")
+    crate::gfx::raster::no_system::locked()
 }
 
 #[cfg(test)]

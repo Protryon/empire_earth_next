@@ -48288,3 +48288,13 @@ reset came before the joiner's connection). The reset now empties each slot and 
   `SaveVersion { major, minor }` (fields in that order) states them exactly.
 - On Windows, a few source files are stored CRLF (`* -text`). Scripts that insert lines must keep each file's
   own line ending. Check `git diff --shortstat` against `--ignore-cr-at-eol` before each commit.
+
+### Making a missed lock fail in `cargo test` when the lock only exists in the game (r4-gfx, 2026-12-17)
+
+- ee_render's graphics system is not built under `cargo test`, so code that runs "inside the held system" cannot
+  run in the tests, and a stray `with_system` inside it would only panic in the game.
+- The test builds get a stand-in `System`, a bare `Renderer::new()`, lent by `no_system::held(f)` with a
+  thread-local flag. The test versions of every lock entry point (`with_system`, `raster_direct::with_live`, `scene`)
+  assert the flag is clear with the game's own "locked again" message.
+- A test can then drive the held path (a held `DrawList` that builds, reads and replays) and fail exactly where the
+  game would. A `#[should_panic(expected = "locked again")]` test proves the guard fires.
