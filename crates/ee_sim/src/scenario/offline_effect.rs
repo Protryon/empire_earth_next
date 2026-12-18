@@ -579,6 +579,7 @@ struct Entrance {
     speed: f32,
     next_slot: usize,
     copy: bool,
+    pending: Option<crate::units::group_obj::SelectionCopy>,
 }
 
 struct Players {
@@ -596,10 +597,14 @@ enum Call {
     #[cfg(not(test))]
     CancelStormRoutes(crate::world::environment::WeatherChange),
     #[cfg(not(test))]
-    Selection {
+    Unselect {
         effect: TimedEffect,
         player: u64,
-        copy: bool,
+    },
+    #[cfg(not(test))]
+    ReleaseSelection {
+        effect: TimedEffect,
+        last: crate::units::FinalRelease,
     },
     #[cfg(not(test))]
     Gameplay {
@@ -641,21 +646,36 @@ impl TimedEffect {
         speed: Option<&mut f32>,
     ) -> Result<Option<EffectCall>, EffectError> {
         use crate::scenario::cinematic;
-        let pending = self.entrance.as_mut().expect("pending cinematic");
-        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
-        for (slot, player) in world.players() {
-            if slot.index() < pending.next_slot || player.objects.mActiveGroup.raw() == 0 {
-                continue;
+        let entrance = self.entrance.as_mut().expect("pending cinematic");
+        loop {
+            // Finish the original pair after releasing an old member, even
+            // if the player or manager was replaced by the callback.
+            if entrance.pending.is_none() {
+                world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+                let Some((index, player)) = world
+                    .players()
+                    .find(|(slot, player)| slot.index() >= entrance.next_slot && player.objects.mActiveGroup.raw() != 0)
+                    .map(|(slot, player)| (slot.index(), player.as_handle()))
+                else {
+                    break;
+                };
+                if !entrance.copy || index != entrance.next_slot {
+                    entrance.next_slot = index;
+                    entrance.copy = true;
+                    return Ok(Some(EffectCall(Call::Unselect { effect: self, player })));
+                }
             }
-            let copy = pending.copy && slot.index() == pending.next_slot;
-            pending.next_slot = slot.index() + usize::from(copy);
-            pending.copy = !copy;
-            return Ok(Some(EffectCall(Call::Selection { effect: self, player: player.as_handle(), copy })));
+            let mut state = cinematic::Transition::new(world, manager, None);
+            if let Some(last) = state.copy_selection(entrance.next_slot, &mut entrance.pending) {
+                return Ok(Some(EffectCall(Call::ReleaseSelection { effect: self, last })));
+            }
+            entrance.next_slot += 1;
+            entrance.copy = false;
         }
         cinematic::finish_entry(world, manager);
-        world.change_cinematic_speed(pending.previous, pending.speed);
+        world.change_cinematic_speed(entrance.previous, entrance.speed);
         if let Some(speed) = speed {
-            *speed = pending.speed;
+            *speed = entrance.speed;
         }
         Ok(None)
     }
@@ -871,7 +891,7 @@ impl TimedEffect {
                     }
                     crate::scenario::cinematic::enter_offline(world, manager, previous);
                     victory.cinematic = true;
-                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false });
+                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false, pending: None });
                     return self.enter(world, manager, speed);
                 }
                 // StartCinematic itself is idempotent. The speed instruction
@@ -975,13 +995,14 @@ impl EffectCall {
                 None
             }
             #[cfg(not(test))]
-            Call::Selection { effect, player, copy } => {
+            Call::Unselect { effect, player } => {
                 let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
-                if copy {
-                    crate::units::group_obj::copy_player_selection(&mut groups, player);
-                } else {
-                    crate::units::player_body::unselect_all_units(&mut groups, player);
-                }
+                crate::units::player_body::unselect_all_units(&mut groups, player);
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::ReleaseSelection { effect, last } => {
+                last.finish(_owner);
                 Some(effect)
             }
             #[cfg(not(test))]

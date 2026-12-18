@@ -1110,14 +1110,6 @@ impl<'a> ScenarioRecords<'a> {
         super::area::Geography::new(self.world, self.view)
     }
 
-    /// Group handles must still be live in the installed arena, even if a
-    /// retained publication has a staged player in the requested slot.
-    fn selection(&self, index: u32) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
-        let handle = self.view?.player(index as usize)?.handle();
-        let objects = &self.world.player_by_handle(handle)?.objects;
-        Some([objects.mSelectedGroup, objects.mActiveGroup])
-    }
-
     /// A missing endpoint uses its location or the camera's current focus.
     pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [Option<crate::ids::SavedUnitId>; 2] {
         ids.map(|id| id.filter(|id| self.saved(*id).handle != 0).map(crate::ids::SavedUnitId::new))
@@ -2122,16 +2114,6 @@ fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
 #[cfg(not(test))]
 pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
     put_rec(view.fields(), |f| f.mInCinematic = enabled);
-}
-#[cfg(not(test))]
-pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
-    if let Some([selected, active]) = scene.records(|records| records.selection(index)) {
-        crate::units::group_obj::copy_selection(
-            &mut crate::units::group_host::GameGroups::for_owner(scene.owner()),
-            selected.cast(),
-            active.cast(),
-        );
-    }
 }
 #[cfg(test)]
 #[path = "world_views_tests.rs"]
