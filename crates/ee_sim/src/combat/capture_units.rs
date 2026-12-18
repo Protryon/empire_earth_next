@@ -198,22 +198,16 @@ fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-#[cfg(not(test))]
-#[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
-pub(crate) mod game {
+pub(super) mod facts {
     use super::*;
-    use crate::combat::capture_fold::{
-        EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
-    };
-    use crate::combat::world_views::unit_id_in;
     use crate::world::UnitView;
 
     /// A unit's id through the units arena (0 for no unit), resolved against `w`.
-    fn id_in(w: &crate::World, unit: u64) -> u32 {
-        unit_id_in(w, unit).and_then(|id| w.units().get(id)).map_or(0, |u| u.rts.mUnitID)
+    pub(super) fn id_in(w: &crate::World, unit: u64) -> u32 {
+        w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
     }
 
-    fn facts_in(w: &crate::World, u: &UnitView<'_>) -> UnitFacts {
+    pub(crate) fn facts_in(w: &crate::World, u: &UnitView<'_>) -> UnitFacts {
         let mut f = UnitFacts {
             id: u.id(),
             hit_points: u.hit_points() as u32,
@@ -226,8 +220,8 @@ pub(crate) mod game {
         }
         let c = u.complex_fields();
         f.command = u.command_type();
-        f.animation = c.mAnimation as u32;
-        f.physics_action = c.mCurrentPhysicsAction as u32;
+        f.animation = c.mAnimation;
+        f.physics_action = c.mCurrentPhysicsAction;
         let goal_id = c.mActiveGoal;
         f.goal = goal_id.and_then(|gid| w.goals().get(gid).map(|x| x.kind));
         match f.goal {
@@ -249,13 +243,13 @@ pub(crate) mod game {
         f.location = u.location_in(w);
         f.rotting = c.mRottingAwayTime as u32;
         f.flight_time = c.mFlightTime as u32;
-        f.cloaked = c.mCloaked as u32;
+        f.cloaked = c.mCloaked;
         f.opacity = c.mOpacity;
         f.velocity = c.mVelocity;
         f.population = u.player_id().and_then(|pid| w.player(pid)).map_or(0, |p| p.saved.mPopulationCount as u32);
         f.reload_timer = c.mReloadTimer as u32;
-        f.weapon_tag_point = c.mWeaponTagPoint as u32;
-        f.ammunition = c.mAmmunition as u32;
+        f.weapon_tag_point = c.mWeaponTagPoint;
+        f.ammunition = c.mAmmunition;
         f.special_attack = c.mIsSpecialAttack;
         f.firing_high = c.mIsFiringHigh;
         f.experience = u32::from(c.mExperience);
@@ -263,6 +257,17 @@ pub(crate) mod game {
         f.target_search_timer = c.mTargetSearchTimer as u32;
         f
     }
+}
+
+#[cfg(not(test))]
+#[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
+pub(crate) mod game {
+    use super::facts::{facts_in, id_in};
+    use super::*;
+    use crate::combat::capture_fold::{
+        EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
+    };
+    use crate::world::UnitView;
 
     pub(crate) fn capture_impact(world: &crate::World, unit: Option<crate::ids::UnitId>, found: u64) {
         world.shared.recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&impact_words(world, unit, found)));
@@ -275,17 +280,24 @@ pub(crate) mod game {
         pub before: u32,
     }
 
-    pub(crate) fn capture_shot_for(
-        world_owner: &dyn crate::world::game_hooks::GameWorld,
-        recording: &crate::app::capture::Recording,
-        shot: ShotCapture,
-    ) {
-        let facts = crate::units::rec::with_world_unit_in(world_owner, shot.unit, |world, id, _| {
-            let view = UnitView::from_world_id(world, id).expect("resolved shot");
-            facts_in(world, &view)
-        });
-        if let Some(u) = facts {
-            recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
+    impl ShotCapture {
+        /// A water-plane callback can replace the unit. Ordinary flight
+        /// updates and retiring missiles already sampled the final edit.
+        pub(crate) fn commit(
+            self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            recording: &crate::app::capture::Recording,
+            sample: Option<UnitFacts>,
+        ) {
+            let facts = sample.or_else(|| {
+                crate::units::rec::with_world_unit_in(owner, self.unit, |world, id, _| {
+                    let view = UnitView::from_world_id(world, id).expect("resolved shot");
+                    facts_in(world, &view)
+                })
+            });
+            if let Some(u) = facts {
+                recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(self.func, &u, self.before)));
+            }
         }
     }
 

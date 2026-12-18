@@ -72,13 +72,26 @@ impl Shot<'_> {
     pub(super) fn flight(&self) -> Flight {
         self.state
     }
-    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart)) {
+    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart) -> ShotEnd) {
         let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
-        execute(self, start);
+        let end = execute(self, start);
+        self.finish(end);
     }
     fn tick_shot(&mut self, timer: FlightTimer) {
         let tile_x = self.tile_x;
-        advance(self, tile_x, timer);
+        let end = advance(self, tile_x, timer);
+        self.finish(end);
+    }
+    fn finish(&mut self, end: ShotEnd) {
+        match end {
+            ShotEnd::Action => {}
+            ShotEnd::Retire => self.retire_missile(),
+            ShotEnd::Motion(timer) => {
+                if let Some(transform) = self.finish_motion(timer) {
+                    self.water_plane(transform);
+                }
+            }
+        }
     }
     pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
         match effect {
@@ -96,9 +109,12 @@ impl Shot<'_> {
         self.events.push(PhysicsAction(2));
     }
     pub(super) fn animate(&mut self, animation: ShotAnimation) -> Flight {
+        if let ShotAnimation::Impact(effect) = animation {
+            self.begin_impact(effect);
+        }
         self.events.push(Animation(animation.index()));
         match animation {
-            ShotAnimation::Impact => self.events.push(DropPath),
+            ShotAnimation::Impact(_) => self.events.push(DropPath),
             ShotAnimation::Rotting => self.events.push(Rot(self.rotting_time)),
         }
         self.state
