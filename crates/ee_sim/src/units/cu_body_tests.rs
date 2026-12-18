@@ -23,6 +23,19 @@ fn order_action_follows_the_registration_after_camouflage() {
     assert_eq!(linked.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
 }
 
+#[test]
+fn defender_notification_rechecks_the_hit_parts_complex_link() {
+    use crate::units::uck_kinds::ActionChange;
+    let mut world = crate::World::new();
+    let (part_id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let recipient = ActionRecipient::Part(part);
+    for _ in 0..2 {
+        let (id, defender) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(id);
+        assert_eq!(recipient.change(&world), Some(ActionChange::for_unit(&world, defender)));
+    }
+}
+
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {

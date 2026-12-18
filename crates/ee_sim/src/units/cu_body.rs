@@ -1812,6 +1812,7 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
 
 #[derive(Clone, Copy)]
 enum ActionRecipient {
+    Part(u64),
     Saved(u32),
     Order { id: u32, linked: bool },
     Actor(u64),
@@ -1822,6 +1823,7 @@ impl super::unit_queries::UnitAddress for ActionRecipient {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
             Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            Self::Part(part) => super::rec::complex_handle_in(world, part),
             Self::Actor(unit) => unit,
         }
     }
@@ -1881,7 +1883,21 @@ pub(super) enum CommandChange {
 
 #[cfg(not(test))]
 impl CommandChange {
+    /// The selected defender starts the command, but after camouflage the
+    /// hit part may point at a different complex unit.
+    pub(super) fn defend(owner: &dyn crate::world::game_hooks::GameWorld, part: u64, unit: u64, action: i32) {
+        Self::Start { unit, action }.run_with_recipient(owner, Some(ActionRecipient::Part(part)));
+    }
+
     pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        self.run_with_recipient(owner, None);
+    }
+
+    fn run_with_recipient(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        mut recipient: Option<ActionRecipient>,
+    ) {
         use super::cu_misc::CamouflageCommand;
         use super::step::{StepUnit, UnitStep};
         use super::uh_body::OrderAction;
@@ -1904,7 +1920,6 @@ impl CommandChange {
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
         let mut request = Some(self);
-        let mut recipient = None;
         let mut install = None;
         loop {
             let result = UnitStep::for_owner(owner, source, |mut step| {
@@ -1983,9 +1998,13 @@ impl CommandChange {
                         let current = CurrentCommand::ForAction.resolve(step.world, actor);
                         if !accepts_action(current, action as u32) {
                             // Dying actors refuse the command but an order still notifies them.
-                            return ControlFlow::Break(
-                                recipient.as_ref().map(|_| super::uck_kinds::ActionChange::for_unit(step.world, actor)),
-                            );
+                            return ControlFlow::Break(match recipient {
+                                Some(ActionRecipient::Part(part)) => {
+                                    Some(super::uck_kinds::ActionChange::for_part(step.world, part))
+                                }
+                                Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
+                                None => None,
+                            });
                         }
                     }
                     if let Some(dot) = step.adjust_camouflage(command) {
