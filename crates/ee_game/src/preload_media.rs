@@ -542,12 +542,11 @@ pub(crate) fn delete_media_table(session: &ee_sim::world::game_hooks::SharedWorl
 // ---- EEGraphicEffect
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
-pub fn dump_effect_ids(file: FileHandle) {
-    let session = crate::sim_world::shared();
-    let ids = session.graphic_effects.ids();
+pub fn dump_effect_ids(file: FileHandle, effects: &ee_sim::world::graphic_effects::GraphicEffects) {
+    let ids = effects.ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
-        let Some(fields) = session.graphic_effects.fields(id) else { continue };
+        let Some(fields) = effects.fields(id) else { continue };
         let id = fields.mID as i32;
         print(
             file,

@@ -530,7 +530,8 @@ fn reload_saved_game(file: FileHandle) -> i64 {
         if !crate::screens::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection();
         }
-        crate::preload::ee_preload_wait_for_queue(super::globals::get!(gDataPreLoading));
+        let queue = owner.shared().preload.clone();
+        crate::preload::ee_preload_wait_for_queue(&queue, super::globals::get!(gDataPreLoading));
         super::world::clear_g_world(owner);
         super::world::ee_gamecpp_world_start_game(
             owner,
