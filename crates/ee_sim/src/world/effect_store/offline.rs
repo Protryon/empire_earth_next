@@ -30,16 +30,17 @@ impl Drop for Graphic {
 }
 
 /// Records whose lifetime holds a simulation unit even without a renderer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum Attachment {
     Glow,
     Farm,
+    Damage { finished: bool, children: super::damage::Children },
     Emitter { time: f32 },
     Particle { age: f32, last_time: f32, duration: u32 },
 }
 
 impl Attachment {
-    fn expired(&mut self, world: &crate::World, unit: UnitId, graphic: usize, tick: EffectTick) -> bool {
+    fn expired(&mut self, world: &mut crate::World, unit: UnitId, graphic: usize, tick: EffectTick) -> bool {
         let Some(owner) = world.units().get(unit) else { return true };
         match self {
             Self::Glow => owner.unit.mHitPoints == 0,
@@ -48,6 +49,50 @@ impl Attachment {
                     && !owner.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some_and(|tile| {
                         crate::units::dm_body::has_doppelganger(world, tile.as_handle(), owner.as_handle())
                     })
+            }
+            Self::Damage { finished, children } => {
+                use super::damage::{Action, DamageTick};
+                let mut damaged = owner;
+                if owner.rts.mTileNode.is_some() {
+                    let mut next = owner.unit.mComplexUnit;
+                    for _ in 0..world.units().len() {
+                        let Some(part) = next.and_then(|id| world.units().get(id)) else { break };
+                        damaged = part;
+                        next = part.complex.mPreviousPart;
+                    }
+                }
+                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.mParam2) else {
+                    return true;
+                };
+                // We need only the transition to zero damage tags. Any
+                // positive tag count has the same healing threshold. New
+                // visual bursts and changes of visibility stay with the renderer.
+                let damage = DamageTick {
+                    has_unit: true,
+                    tag_count: 1,
+                    hit_points: damaged.unit.mHitPoints,
+                    max_hit_points: world
+                        .upgrade(crate::ids::StatsHandle::opt_u64(damaged.unit.mStats))
+                        .map_or(0, |s| s.fields.mMaxHitPoints),
+                    param2,
+                    has_linked2: !children.secondary.is_empty(),
+                    hidden: false,
+                };
+                let mut changes = damage.step(finished, children);
+                if *finished {
+                    let session = world.offline_projectiles.as_mut().expect("active manager");
+                    while let Some(Action::Destroy(handle)) = changes.next_action(children) {
+                        let key = session.store.find(handle);
+                        // An obsolete or malformed child must not cancel
+                        // a projectile or an unrelated unit's emitter.
+                        if session.holders.get(&key).is_some_and(|held| {
+                            held.attachment == unit && matches!(held.binding.attachment, Some(Self::Emitter { .. }))
+                        }) {
+                            session.store.queue_destroy(handle);
+                        }
+                    }
+                }
+                changes.expired
             }
             Self::Emitter { time } => {
                 let Some(fields) = world.shared.graphic_effects.read(graphic, |row| row.fields) else { return true };
@@ -79,7 +124,7 @@ impl Attachment {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 struct Binding {
     keeps_unit: bool,
     attachment: Option<Attachment>,

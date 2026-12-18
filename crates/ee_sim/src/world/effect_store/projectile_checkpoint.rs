@@ -131,20 +131,32 @@ impl crate::World {
             if extended {
                 file.write_bool(held.binding.keeps_unit)?;
             }
-            match (projectile, held.binding.attachment, definition.fields.mKind) {
+            match (projectile, &held.binding.attachment, definition.fields.mKind) {
                 (Some(flight), None, _) => flight.write_flight(&mut file, &definition.fields, definition.linked)?,
                 (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
                 (None, Some(Attachment::Glow), 0xd) | (None, Some(Attachment::Farm), 0x29) => (),
                 (None, Some(Attachment::Emitter { time }), 0x3a) => {
-                    file.write_f32(time)?;
+                    file.write_f32(*time)?;
                     file.write_bool(definition.fields.mFlag2)?;
                     file.write_bool(definition.fields.mEndsWithUnitOrDuration)?;
                 }
+                (None, Some(Attachment::Damage { finished, children }), 0x3e) => {
+                    file.write_f32(definition.fields.mParam2)?;
+                    file.write_bool(*finished)?;
+                    file.write_bool(!children.secondary.is_empty())?;
+                    file.write_u32(u32::try_from(children.primary.len()).map_err(|_| Error::Failed)?)?;
+                    for (index, &handle) in children.primary.iter().enumerate() {
+                        file.write_u32(handle)?;
+                        if let Some(&secondary) = children.secondary.get(index) {
+                            file.write_u32(secondary)?;
+                        }
+                    }
+                }
                 (None, Some(Attachment::Particle { age, last_time, duration }), 0x2e)
-                    if definition.fields.mDuration == duration =>
+                    if definition.fields.mDuration == *duration =>
                 {
-                    file.write_f32(age)?;
-                    file.write_f32(last_time)?;
+                    file.write_f32(*age)?;
+                    file.write_f32(*last_time)?;
                 }
                 _ => return Err(Error::Failed),
             }
@@ -217,6 +229,21 @@ impl crate::World {
                     }
                     Some(Attachment::Emitter { time })
                 }
+                0x3e if extended => {
+                    if file.read_u32()? != definition.fields.mParam2.to_bits() {
+                        return Err(Error::Failed);
+                    }
+                    let finished = file.read_bool()?;
+                    let paired = file.read_bool()?;
+                    let mut children = crate::world::effect_store::damage::Children::default();
+                    for _ in 0..file.read_u32()? {
+                        children.primary.push(file.read_u32()?);
+                        if paired {
+                            children.secondary.push(file.read_u32()?);
+                        }
+                    }
+                    Some(Attachment::Damage { finished, children })
+                }
                 0x2e if extended => {
                     let age = file.read_f32()?;
                     let last_time = file.read_f32()?;
@@ -228,7 +255,7 @@ impl crate::World {
                 _ => None,
             };
             let binding = Binding { keeps_unit, attachment: visual };
-            let projectile = if visual.is_some() || GraphicKind(definition.fields.mKind).is_area_icon() {
+            let projectile = if binding.attachment.is_some() || GraphicKind(definition.fields.mKind).is_area_icon() {
                 if target.is_some() {
                     return Err(Error::Failed);
                 }

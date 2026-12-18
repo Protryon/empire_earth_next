@@ -71,6 +71,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
                 mKind: kind,
+                mParam2: if kind == 0x3e { 0.25 } else { 0. },
                 mDetailLevel: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
                 mDuration: duration,
                 mParam5: 0.75,
@@ -93,6 +94,8 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         row(0x29, 0),
         row(0x2e, 1000),
         row(0x3a, 2000),
+        row(0x3e, 0),
+        row(0x3a, 30000),
     ]);
     (world, units)
 }
@@ -793,4 +796,43 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     store.update(|w| w.destroy_effect(EffectHandle(5)));
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     assert_eq!(holders(), [1, 1]);
+}
+
+#[test]
+fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick() {
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[3, 3, 0x3e, 10, 0, 0, 1, 1]);
+    bytes.push(0);
+    words(&mut bytes, &[0; 5]);
+    bytes.push(1); // paired children
+    words(&mut bytes, &[1, 2, 3]);
+    bytes.push(0); // controller not yet finished
+    for handle in [2, 3] {
+        words(&mut bytes, &[0x3a, 11, 0, 0, 1, handle]);
+        bytes.push(0);
+        bytes.extend([0; 92]); // transform, radius, emitter fields
+    }
+    words(&mut bytes, &[0]);
+
+    let (mut world, _) = fixture(false);
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    let checkpoint = world.checkpoint_projectiles().unwrap();
+    let (mut restored, [(id, _), _]) = fixture(true);
+    restored.restore_projectiles(&checkpoint).unwrap();
+    assert_eq!(restored.checkpoint_projectiles().unwrap(), checkpoint);
+    let stats = StatsHandle::opt_u64(restored.units().get(id).unwrap().unit.mStats);
+    restored.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 100;
+    restored.units_mut().get_mut(id).unwrap().unit.mHitPoints = 100;
+    queue_two_ticks(&mut restored);
+    let mut server = Server::default();
+    let store = Arc::new(WorldStore::new(restored));
+    let holders = || store.inspect(|w| w.units().holders(id).unwrap());
+    assert_eq!(holders(), 4);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), 4);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), 1);
 }
