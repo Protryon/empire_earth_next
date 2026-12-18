@@ -6,6 +6,7 @@
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -17,7 +18,6 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DIcon`, `kEffect3DGoal`.
 pub const EE_GFX_EFFECT_KIND_ICON: EffectKind = EffectKind(2);
@@ -388,18 +388,18 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_shading_source(0);
     if g.flag1 {
-        x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         x.lighting(EeGfxLighting::Prelit);
-        x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+        x.set_zbuffer(ZBufferMode::TestAndWrite);
     } else {
-        x.set_blending(BLEND_ONE, BLEND_ONE);
+        x.set_blending(BlendFactor::One, BlendFactor::One);
         x.lighting(EeGfxLighting::White);
         let at = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
         let value = x.fog_factor(&at, fog);
         x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
         let yaw = x.camera_yaw();
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        x.set_zbuffer(ZBUFFER_TEST_ONLY);
+        x.set_zbuffer(ZBufferMode::TestOnly);
     }
     let texture = h.texture_at(0);
     x.model_texture(model, texture);

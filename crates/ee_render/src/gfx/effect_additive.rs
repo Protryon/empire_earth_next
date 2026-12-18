@@ -8,6 +8,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -16,7 +17,6 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DAdditivePass`.
 pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
@@ -129,8 +129,8 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let model = h.unit_model_at(p.model_index);
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_ONE, BLEND_ONE);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
     let t = p.draw_transformation;

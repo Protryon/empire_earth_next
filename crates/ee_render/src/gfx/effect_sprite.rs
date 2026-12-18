@@ -5,6 +5,7 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::SaveVersion;
@@ -21,7 +22,6 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DImpact` .. the kinds of this file.
 pub const EE_GFX_EFFECT_KIND_IMPACT: EffectKind = EffectKind(6);
@@ -405,8 +405,8 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let model = h.model();
     x.set_alpha_ref(alpha_ref(g));
     let fog = x.get_fog();
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_ONE, BLEND_ONE);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
     let texture = h.object_texture(0);
@@ -448,8 +448,8 @@ fn blood_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     let camera = x.camera();
     let model = h.model();
     x.set_alpha_ref(alpha_ref(g));
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.object_texture(0);
@@ -584,8 +584,8 @@ fn lightning<H: Effect2DHost>(
             let fog = x.get_fog();
             let frame = r.sprite.draw_frame;
             if frame == 0 || frame == 2 {
-                x.set_zbuffer(ZBUFFER_TEST_ONLY);
-                x.set_blending(BLEND_ONE, BLEND_ONE);
+                x.set_zbuffer(ZBufferMode::TestOnly);
+                x.set_blending(BlendFactor::One, BlendFactor::One);
                 x.set_shading_source(0);
                 x.lighting(EeGfxLighting::White);
                 let texture = h.object_texture(0);
@@ -671,8 +671,8 @@ fn plasma<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
@@ -767,8 +767,8 @@ fn pulse_wave<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);

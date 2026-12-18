@@ -12,29 +12,11 @@ use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId};
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
-use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_render::renderer::Renderer;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// `kZBufferDisabled`.
-#[cfg(test)]
-pub(crate) const Z_BUFFER_DISABLED: u32 = ZBufferMode::Disabled as u32;
-/// `kZBufferTestOnly`.
-pub(crate) const Z_BUFFER_TEST_ONLY: u32 = ZBufferMode::TestOnly as u32;
-/// `kCompareLess`.
-#[cfg_attr(test, allow(dead_code))] // (the command units' arrow, screens cu_direct.rs, not built for the tests)
-pub(crate) const COMPARE_LESS: u32 = CompareFunction::Less as u32;
-/// `kCompareLessEqual`.
-pub(crate) const COMPARE_LESS_EQUAL: u32 = CompareFunction::LessEqual as u32;
-/// `kCullNone`.
-pub(crate) const CULL_NONE: u32 = CullMode::None as u32;
-/// `kBlendSrcAlpha`.
-pub(crate) const BLEND_SRC_ALPHA: u32 = BlendFactor::SrcAlpha as u32;
-/// `kBlendInvSrcAlpha`.
-pub(crate) const BLEND_INV_SRC_ALPHA: u32 = BlendFactor::InvSrcAlpha as u32;
 
 /// The current rasterizer's Rust objects (`mDX7`, `mRust`) and the current screen.
 #[derive(Clone, Copy)]
@@ -389,11 +371,11 @@ mod tests {
 
     #[test]
     fn states_are_the_headers() {
-        // include/rust/render/gestate.h
-        assert_eq!((Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY), (0, 2));
-        assert_eq!(COMPARE_LESS_EQUAL, 2);
-        assert_eq!(CULL_NONE, 0);
-        assert_eq!((BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA), (4, 5));
+        use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+        assert_eq!((ZBufferMode::Disabled as u32, ZBufferMode::TestOnly as u32), (0, 2));
+        assert_eq!(CompareFunction::LessEqual as u32, 2);
+        assert_eq!(CullMode::None as u32, 0);
+        assert_eq!((BlendFactor::SrcAlpha as u32, BlendFactor::InvSrcAlpha as u32), (4, 5));
     }
 
     #[test]

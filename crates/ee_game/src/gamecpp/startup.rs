@@ -248,13 +248,13 @@ fn render_states(screen: i64, projection: bool) {
         s.set_ambient_color([1.0; 3]);
         s.set_ambient_intensity(0.0);
         s.color_keying = 1;
-        s.culling = CullMode::Cw as u32;
+        s.culling = CullMode::Cw;
         s.lighting = 1;
         s.specular = 0;
-        s.z_buffer = ZBufferMode::Disabled as u32;
-        s.z_compare = CompareFunction::LessEqual as u32;
+        s.z_buffer = ZBufferMode::Disabled;
+        s.z_compare = CompareFunction::LessEqual;
         s.alpha_testing = 1;
-        s.alpha_compare = CompareFunction::Greater as u32;
+        s.alpha_compare = CompareFunction::Greater;
         s.alpha_ref = 0.0;
         let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
         s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };

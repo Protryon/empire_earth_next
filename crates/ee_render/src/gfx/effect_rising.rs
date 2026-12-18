@@ -8,6 +8,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -49,7 +50,7 @@ use crate::gfx::effect_wall::{wall, wall_file, EE_GFX_EFFECT_KIND_ENERGY_WALL};
 use crate::gfx::effect_weather::{is_weather, weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -1009,8 +1010,8 @@ fn rising<H: Effect3DHost>(
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
             let ambient = x.get_ambient();
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             x.set_alpha_testing(0);

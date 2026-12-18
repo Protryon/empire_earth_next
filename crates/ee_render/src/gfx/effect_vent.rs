@@ -12,6 +12,7 @@
 //! The jets are a Rust list the record owns (`vent.parts`, made on first use, freed with the record). The C++ host
 //! answers the tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -20,7 +21,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DDamageVent`
 pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: EffectKind = EffectKind(0x35);
@@ -315,12 +315,12 @@ pub fn damage_vent<H: Effect3DHost>(
             let mut res = 0;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
+            x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_shading_source(0);
             if g.flag2 {
-                x.set_blending(BLEND_ONE, BLEND_ONE);
+                x.set_blending(BlendFactor::One, BlendFactor::One);
             } else {
-                x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+                x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             }
             x.lighting(EeGfxLighting::White);
             x.model_own_texture(model, texture);

@@ -9,6 +9,7 @@
 //! through the rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++
 //! reads it during the host calls (the region move), so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::um::lrintf;
 
@@ -17,7 +18,6 @@ use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile, EffectRandom};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, CULL_CW, ZBUFFER_TEST_AND_WRITE};
 
 /// `kEffect3DHurricane`.
 pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
@@ -166,9 +166,9 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let model = h.model();
     let culling = x.get_culling();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_culling(CULL_CW);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_culling(CullMode::Cw);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     // SAFETY (every access below): the function's contract

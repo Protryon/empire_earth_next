@@ -16,10 +16,13 @@ fn the_getters_follow_the_lists_own_changes() {
     );
     assert_eq!(l.get_fog(), 0);
     l.set_fog(1);
-    l.set_zbuffer(3);
-    l.set_blending(4, 5);
+    l.set_zbuffer(ZBufferMode::TestAndWrite);
+    l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     l.set_ambient(EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
-    assert_eq!((l.get_fog(), l.get_zbuffer(), l.get_blending()), (1, 3, (4, 5)));
+    assert_eq!(
+        (l.get_fog(), l.get_zbuffer(), l.get_blending()),
+        (1, ZBufferMode::TestAndWrite, (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
+    );
     assert_eq!(l.get_ambient(), EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     assert_eq!(l.items().len(), 4);
 }
@@ -62,7 +65,7 @@ fn a_replay_logs_what_direct_calls_logged() {
     let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.set_alpha_ref(0.5);
     let fog = l.get_fog();
-    l.set_zbuffer(2);
+    l.set_zbuffer(ZBufferMode::TestOnly);
     l.lighting(EeGfxLighting::White);
     let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0), fog);
     l.model_transform(m, &t);
@@ -141,18 +144,40 @@ fn quiet_table() -> EeGfxRaster {
 #[test]
 fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
     crate::gfx::raster::no_system::held(|system| {
-        system.renderer().scene_state_mut().culling = 3;
+        system.renderer().scene_state_mut().culling = CullMode::Ccw;
         let (culling, model, count) = quiet_table().drawn_in(system, true, |l| {
             let model = l.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "held", 1);
             l.set_alpha_ref(0.5);
             l.set_fog(1);
             (l.get_culling(), model, l.vertex_count(model))
         });
-        assert_eq!(culling, 3, "the reads are the held renderer's scene state");
+        assert_eq!(culling, CullMode::Ccw, "the reads are the held renderer's scene state");
         assert!(matches!(model, EeGfxModel::Built(_)));
         assert_eq!(count, 4);
         let scene = system.renderer().scene_state_mut();
         assert_eq!((scene.alpha_ref, scene.fog_state), (0.5, 1), "replayed into the held renderer");
+    });
+}
+
+#[test]
+fn replay_keeps_typed_states_and_their_device_values() {
+    use crate::renderer::lights::SceneLights;
+    use crate::renderer::models::{Blend, Compare};
+
+    crate::gfx::raster::no_system::held(|system| {
+        quiet_table().drawn_in(system, true, |list| {
+            list.set_culling(CullMode::Cw);
+            list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
+            list.set_zbuffer(ZBufferMode::TestAndWrite);
+            list.set_zcompare(CompareFunction::LessEqual);
+            assert_eq!(list.get_culling(), CullMode::Cw);
+            assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
+        });
+        let state = system.renderer().scene_state().model_state(&SceneLights::default());
+        assert_eq!(state.culling, 1);
+        assert_eq!(state.blend, Blend::Other(7, 8));
+        assert_eq!(state.depth.test, Some(Compare::LessEqual));
+        assert!(state.depth.write);
     });
 }
 

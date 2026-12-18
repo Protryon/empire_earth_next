@@ -13,6 +13,7 @@
 //!   lit, in its colour, with the command texture for its state (state 3's animated); fog and z state restored.
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
+use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -24,7 +25,6 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DCommandConfirmation`
 pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: EffectKind = EffectKind(0x41);
@@ -226,9 +226,9 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let zbuffer = x.get_zbuffer();
     let zcompare = x.get_zcompare();
     x.set_fog(0);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_zcompare(CompareFunction::Less);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::default();

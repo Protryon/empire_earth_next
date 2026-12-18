@@ -3,6 +3,7 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! The draw copies retain the unit opacity and visibility behavior.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -13,7 +14,7 @@ use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectReco
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
-use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
+use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
 use ee_sim::geom::farm::{self, EeGfxFarmField};
@@ -495,8 +496,8 @@ pub fn farm_effect<H: Effect3DHost>(
             let zbuffer = x.get_zbuffer();
             let alpha_ref = x.get_alpha_ref();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain });
             x.model_opacity(a.ground_copy, a.draw_opacity);

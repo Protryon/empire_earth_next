@@ -3,6 +3,7 @@
 //! target (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled location)
 //! and hand them over in the record; the rest is here.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
@@ -14,7 +15,6 @@ use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
 pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: EffectKind = EffectKind(0x16);
@@ -162,8 +162,8 @@ pub fn trail<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);

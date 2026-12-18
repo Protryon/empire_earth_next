@@ -15,6 +15,7 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
+use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
@@ -32,7 +33,6 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
 const OK: i32 = 0;
 /// The end of an effect (`kErrorNoMore`).
@@ -187,16 +187,16 @@ fn particle_draw<H: Effect3DHost>(
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
+    x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_shading_source(0);
     if !g.flag1 {
-        x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         x.lighting(EeGfxLighting::Unit);
         x.model_opacity(model, (1.0 - p.draw_age) * g.param1);
         x.set_ambient(EeGfxColor { red: p.brightness, green: p.brightness, blue: p.brightness });
     } else {
         let light = x.fog_factor(&p.draw_position, fog);
-        x.set_blending(BLEND_ONE, BLEND_ONE);
+        x.set_blending(BlendFactor::One, BlendFactor::One);
         x.lighting(EeGfxLighting::White);
         x.model_opacity(model, g.param1);
         let v = (1.0 - p.draw_age) * p.brightness * light;
@@ -395,9 +395,9 @@ fn march<H: Effect3DHost>(
             let zbuffer = x.get_zbuffer();
             let zcompare = x.get_zcompare();
             x.set_fog(0);
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_zcompare(COMPARE_LESS);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_zcompare(CompareFunction::Less);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(1);
             x.lighting(EeGfxLighting::White);
             let res = x.screen_line(start, end, 1.0, 0.3);

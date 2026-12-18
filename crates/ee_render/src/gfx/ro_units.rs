@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::ge::viewport::GeViewport;
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -20,10 +21,7 @@ use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
-use crate::gfx::raster::{
-    EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, System, BLEND_INV_SRC_ALPHA, BLEND_ONE,
-    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, System};
 use crate::gfx::ro_media::{self, RoMedia};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -58,8 +56,7 @@ const OBJECT_TURN: f32 = 0.7853982;
 /// `kUnitCategoryAmbient`, `kUnitCategoryResource`: no collision sphere.
 const CATEGORY_AMBIENT: i32 = 0;
 const CATEGORY_RESOURCE: i32 = 1;
-/// `kCullNone`; `kMipFilterNone`; `kAddressingWrap`.
-const CULL_NONE: u32 = 0;
+/// `kMipFilterNone`; `kAddressingWrap`.
 const MIP_FILTER_NONE: u32 = 0;
 const ADDRESSING_WRAP: u32 = 2;
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
@@ -372,9 +369,9 @@ fn draw_ring(x: &mut DrawList, model: EeGfxModel, t: &GeTransformation, scale: f
 
 /// `DrawSelectionRings` (0x514526): the small ring under each selected aircraft.
 fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_culling(CULL_NONE);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     x.set_alpha_ref(0.0);
     for &i in l.selected_units {
@@ -389,8 +386,8 @@ fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
 /// `DrawRings` (0x51461b): each ringed unit's area-effect ring, one segment in the ring colour per strength point
 /// and the rest in the highlight colour, turned to the camera.
 fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_culling(CULL_NONE);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     let mut t = turned(camera_yaw, 0.0);
     let ring = get(x, RING_MODEL);
@@ -414,8 +411,8 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
 /// `DrawSelection` (0x515488): the ring (small, medium or large) under each selected ground unit, then with the
 /// collision spheres on each unit's inner sphere.
 fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_culling(CULL_NONE);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     x.set_alpha_ref(0.0);
     for &i in l.selected_units {
@@ -443,8 +440,8 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
 
 /// `DrawObjectSelection` (0x515b63): the ring at each selected object with a ring size.
 fn draw_object_selection(x: &mut DrawList, l: &Lists) {
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_culling(CULL_NONE);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+    x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::IDENTITY;
     for &i in l.selected_objects {
@@ -465,7 +462,7 @@ fn draw_object_model(x: &mut DrawList, t: &mut GeTransformation, o: &EeGfxRender
         return;
     }
     x.set_alpha_ref(if o.alpha_ref > o.opacity { MIN_ALPHA_REF } else { o.alpha_ref });
-    x.set_zbuffer(if o.opacity > Z_WRITE_OPACITY { ZBUFFER_TEST_AND_WRITE } else { ZBUFFER_TEST_ONLY });
+    x.set_zbuffer(if o.opacity > Z_WRITE_OPACITY { ZBufferMode::TestAndWrite } else { ZBufferMode::TestOnly });
     x.model_opacity(o.model, o.opacity);
     x.model_own_texture(o.model, o.texture);
     x.model_frame(o.model, o.current_frame);
@@ -488,14 +485,14 @@ fn draw_object_models(x: &mut DrawList, l: &Lists, list: &[u32], camera_yaw: f32
         let o = &l.objects[i as usize];
         x.lighting(if o.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
         if modulate {
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         } else if o.opacity < 1.0 {
             x.set_ambient_intensity(TRANSLUCENT_AMBIENT_SCALE * o.opacity);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
         }
         draw_object_model(x, &mut t, o);
     }
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
 }
 
 /// The fog band in front of a unit's centre (`DrawPlacement`'s red fog, `DrawUnitModels`' tint): the fog saved,
@@ -531,7 +528,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
         return;
     }
     x.set_alpha_ref(if u.alpha_ref <= u.opacity { u.alpha_ref } else { MIN_ALPHA_REF });
-    x.set_zbuffer(if u.opacity <= Z_WRITE_OPACITY { ZBUFFER_TEST_ONLY } else { ZBUFFER_TEST_AND_WRITE });
+    x.set_zbuffer(if u.opacity <= Z_WRITE_OPACITY { ZBufferMode::TestOnly } else { ZBufferMode::TestAndWrite });
     x.group_color(u.object, u.player_color, u.animation as u32);
     let model = u.model;
     x.model_opacity(model, u.opacity);
@@ -586,23 +583,23 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
 fn draw_unit_models(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists, list: &[u32]) {
     let modulate = x.can_modulate_alpha();
     x.lighting(EeGfxLighting::Unit);
-    x.set_culling(CULL_CW);
+    x.set_culling(CullMode::Cw);
     for &i in list {
         let u = &l.units[i as usize];
         let saved = if u.tinted { Some(fog_band(x, s, u, u.tint_color, u.fog_scale)) } else { None };
         x.lighting(if u.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
         if modulate || u.opacity == 1.0 {
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         } else {
             x.set_ambient_intensity(TRANSLUCENT_AMBIENT_SCALE * u.opacity);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
         }
         draw_unit_model(x, s, u);
         if let Some(saved) = saved {
             restore_fog(x, saved);
         }
     }
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
 }
 
 /// `DrawPlacement` (0x514cbc): a building being placed (fogged red where it cannot be), then for land buildings its
@@ -628,8 +625,8 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     x.lighting(EeGfxLighting::FogOff);
     x.set_shading_source(1);
     x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_zcompare(CompareFunction::Less);
     let (start, end) = (s.grid_phase, s.grid_phase + 3.0);
     let mut lines = [EeGfxPlacementLine::default(); PLACEMENT_LINES];
     let vp = s.viewport();
@@ -646,8 +643,8 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
         x.screen_lines(chunk, start, end);
     }
     x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_zcompare(CompareFunction::LessEqual);
 }
 
 /// A bar rhombus's four vertex colours: `color` but the border colour at `border` (the fill's top right, its back's
@@ -719,7 +716,7 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
 /// `DrawObjectBars` (0x5157b6): a selected object's health bar above it, the blending put back.
 fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &EeGfxRenderObject) {
     let (source, destination) = x.get_blending();
-    x.set_blending(BLEND_ONE, BLEND_ZERO);
+    x.set_blending(BlendFactor::One, BlendFactor::Zero);
     x.bar_set(BarSlot::Fill, None, Some(&[BAR_COLOR; 4]));
     x.bar_set(BarSlot::Back, None, Some(&[BAR_BACK_COLOR; 4]));
     let world = object_bar_point(o.location, o.bar, o.model_scale);
@@ -746,8 +743,8 @@ fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes
 
 /// `DrawBars` (0x516500): the bars sized from the window, of every selected unit and object and the pointed-at ones.
 fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
-    x.set_blending(BLEND_ONE, BLEND_ZERO);
-    x.set_culling(CULL_NONE);
+    x.set_blending(BlendFactor::One, BlendFactor::Zero);
+    x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     let sizes = bar_sizes(s.window_width, s.window_height);
     for &i in l.selected_units {
@@ -783,15 +780,15 @@ pub fn render_scene(
         d.lighting(EeGfxLighting::SceneFog);
         if !s.cinematic {
             d.depth_range(0.0, 0.0);
-            d.set_zbuffer(ZBUFFER_TEST_ONLY);
-            d.set_zcompare(COMPARE_LESS);
+            d.set_zbuffer(ZBufferMode::TestOnly);
+            d.set_zcompare(CompareFunction::Less);
             d.set_shading_source(1);
             draw_object_selection(d, &l);
             draw_selection(d, &l, s.collision_spheres);
             draw_rings(d, &l, s.camera_yaw);
             d.depth_range(0.0, 1.0);
-            d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            d.set_zcompare(COMPARE_LESS_EQUAL);
+            d.set_zbuffer(ZBufferMode::TestAndWrite);
+            d.set_zcompare(CompareFunction::LessEqual);
         }
         d.set_shading_source(0);
         d.lighting(EeGfxLighting::SceneFog);
@@ -807,7 +804,7 @@ pub fn render_scene(
     (s.models)(system, false);
     // the ghosts, the selection rings and the bars, then the effects
     drawn(system, true, &mut |d| {
-        d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        d.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         for g in l.ghosts {
             draw_placement(d, s, g);
         }
@@ -815,14 +812,14 @@ pub fn render_scene(
             d.set_shading_source(1);
             draw_selection_rings(d, &l);
             d.depth_range(0.0, 0.0);
-            d.set_zbuffer(ZBUFFER_TEST_ONLY);
-            d.set_zcompare(COMPARE_LESS);
+            d.set_zbuffer(ZBufferMode::TestOnly);
+            d.set_zcompare(CompareFunction::Less);
             draw_bars(d, s, &l);
             d.depth_range(0.0, 1.0);
-            d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            d.set_zcompare(COMPARE_LESS_EQUAL);
+            d.set_zbuffer(ZBufferMode::TestAndWrite);
+            d.set_zcompare(CompareFunction::LessEqual);
         }
-        d.set_culling(CULL_NONE);
+        d.set_culling(CullMode::None);
     });
     (s.draw_effects)(system);
     drawn(system, false, &mut |d| d.set_alpha_ref(alpha_ref));
