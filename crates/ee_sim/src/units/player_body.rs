@@ -5,7 +5,7 @@
 //! the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
-use crate::units::player_lists::{ListOp, PlayerList};
+use crate::units::player_lists::{ListOp, PlayerList, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
 
 /// `kActionMoveToNextPatrolPoint`
@@ -66,7 +66,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn delete_herd(&mut self, herd: u64);
     #[cfg(test)]
     fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
-    fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
+    fn swap_player_lists(&mut self, swap: PlayerListSwap);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
     #[cfg(test)]
@@ -275,13 +275,14 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
             continue;
         }
         go::swap_selection(h, p, group, (old, new));
-        h.swap_player_lists(p, old, new);
+        h.swap_player_lists(PlayerListSwap { player: p, old, new });
     }
 }
 
 /// A wall gains its site holder before the old wonder can be released.
 /// Return the pending wonder replacement so teardown can run outside the borrow.
-pub(super) fn swap_player_lists(world: &mut crate::World, player: u64, old: u64, new: u64) -> bool {
+pub(super) fn swap_player_lists(world: &mut crate::World, swap: PlayerListSwap) -> bool {
+    let PlayerListSwap { player, old, new } = swap;
     let wall = super::rec::unit_in(world, new).is_some_and(|u| {
         !u.complex.mIsBuilt && u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mIsWall)
     });
@@ -2174,8 +2175,8 @@ pub mod game {
                 fn delete_herd(&mut self, herd: u64) {
                     crate::cp::herd_game::delete_herd_in(self.world_owner(), herd);
                 }
-                fn swap_player_lists(&mut self,player:u64,old:u64,new:u64) {
-                    self.drain_lists([player_lists::ListEdit::Swap{player,old,new}]);
+                fn swap_player_lists(&mut self, swap: PlayerListSwap) {
+                    self.drain_lists([player_lists::ListEdit::Swap(swap)]);
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
@@ -2972,8 +2973,8 @@ mod borrowed_player_tests {
         let (id, new) = world.units_mut().insert(unit, false);
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders].extend([21, 21]);
-        assert!(swap_player_lists(&mut world, player, 21, new));
-        assert!(!swap_player_lists(&mut world, player, 22, new));
+        assert!(swap_player_lists(&mut world, PlayerListSwap { player, old: 21, new }));
+        assert!(!swap_player_lists(&mut world, PlayerListSwap { player, old: 22, new }));
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
         assert_eq!(lists[PlayerList::Sites], [new]);
         assert_eq!(lists[PlayerList::Wonders], [new, 21]);

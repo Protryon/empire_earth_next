@@ -348,11 +348,19 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
     result
 }
 
+/// A single replacement in the player's construction and wonder lists.
+#[derive(Clone, Copy)]
+pub struct PlayerListSwap {
+    pub player: u64,
+    pub old: u64,
+    pub new: u64,
+}
+
 /// A list insertion and its reference belong to the same generation.
 /// A replacement releases first, so the incoming reference must be taken
 /// after the old object's destructor has finished.
 pub(super) enum ListEdit {
-    Swap { player: u64, old: u64, new: u64 },
+    Swap(PlayerListSwap),
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(u64, OffMapOp),
     RegisterSite(u64),
@@ -362,10 +370,10 @@ impl ListEdit {
     fn apply(self, world: &mut crate::World, changes: &mut Vec<RefChange>) -> u64 {
         use super::player::with_player_mut_in;
         match self {
-            Self::Swap { player, old, new } => {
-                if super::player_body::swap_player_lists(world, player, old, new) {
-                    changes.push(RefChange::Release(ListReference::Unit(old)));
-                    changes.push(RefChange::Retain(ListReference::Unit(new)));
+            Self::Swap(swap) => {
+                if super::player_body::swap_player_lists(world, swap) {
+                    changes.push(RefChange::Release(ListReference::Unit(swap.old)));
+                    changes.push(RefChange::Retain(ListReference::Unit(swap.new)));
                 }
                 0
             }

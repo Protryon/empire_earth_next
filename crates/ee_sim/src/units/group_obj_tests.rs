@@ -1700,7 +1700,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
         };
         self.complex_order.get(i).copied().unwrap_or_default()
     }
-    fn swap_player_lists(&mut self, player: u64, old: u64, new: u64) {
+    fn swap_player_lists(&mut self, swap: super::player_lists::PlayerListSwap) {
+        let super::player_lists::PlayerListSwap { player, old, new } = swap;
         self.log.push(format!("body unbuilt_wall {new:#x} 0 0"));
         if self.answer("unbuilt_wall") != 0 && self.list_op(player, PlayerList::Sites, ListOp::Has(new)) == 0 {
             self.list_op(player, PlayerList::Sites, ListOp::Add(new));
