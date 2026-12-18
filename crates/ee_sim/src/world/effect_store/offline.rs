@@ -29,8 +29,44 @@ impl Drop for Graphic {
     }
 }
 
+/// Records whose lifetime holds a simulation unit even without a renderer.
+#[derive(Clone, Copy, Debug)]
+enum Attachment {
+    Glow,
+    Farm,
+    Particle { age: f32, last_time: f32, duration: u32 },
+}
+
+impl Attachment {
+    fn expired(self, world: &crate::World, unit: UnitId, tick: EffectTick) -> bool {
+        let Some(owner) = world.units().get(unit) else { return true };
+        match self {
+            Self::Glow => owner.unit.mHitPoints == 0,
+            Self::Farm => {
+                owner.unit.mHitPoints <= 0
+                    && !owner.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some_and(|tile| {
+                        crate::units::dm_body::has_doppelganger(world, tile.as_handle(), owner.as_handle())
+                    })
+            }
+            Self::Particle { age, last_time, duration } => {
+                let mut particle =
+                    super::particle::Particle { age, last_time, duration: duration as f32, ..Default::default() };
+                matches!(particle.step(GraphicKind(0x2e), tick.game_clock), super::lifetime::Motion::Finished)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Binding {
+    keeps_unit: bool,
+    attachment: Option<Attachment>,
+}
+
 #[derive(Debug)]
 struct Holders {
+    handle: u32,
+    binding: Binding,
     attachment: UnitId,
     target: Option<UnitId>,
     graphic: Graphic,
@@ -48,11 +84,12 @@ impl Projectiles {
     /// Icon records share the same ordering, handles and two-release protocol
     /// as projectiles. Their attachment is the source part, never the parent
     /// complex unit whose retirement count is checked during the walk.
-    fn admit(&mut self, held: Holders, reserved: Option<EffectHandle>, flight: Option<Projectile>) {
+    fn admit(&mut self, mut held: Holders, reserved: Option<EffectHandle>, flight: Option<Projectile>) {
         self.next = self.next.checked_add(1).expect("effect key space exhausted");
         let key = self.next;
         let handle = self.store.admit(key, reserved.is_none(), reserved.unwrap_or_default().0, flight);
-        if flight.is_none() {
+        held.handle = handle;
+        if flight.is_none() && held.binding.attachment.is_none() {
             self.store.bind_icon(key, handle, Some(held.attachment));
         }
         self.holders.insert(key, held);
@@ -66,6 +103,10 @@ impl Projectiles {
         let mut key = self.store.head();
         while key != 0 {
             let held = self.holders.get_mut(&key).expect("indexed effect");
+            if held.binding.keeps_unit || matches!(held.binding.attachment, Some(Attachment::Farm)) {
+                key = self.store.next(key);
+                continue;
+            }
             let mut transfer = |id: &mut UnitId| {
                 if *id == pair.old {
                     let left = units.release_holder(pair.old).expect("held original");
@@ -111,7 +152,7 @@ impl QueuedEndpoints {
     fn read(units: &Units, index: usize, place: EffectPlace<'_>) -> Option<Self> {
         let (source, target) = match place {
             EffectPlace::BetweenUnits { from, to } => (from, Some(units.id_of_handle(to)?)),
-            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            EffectPlace::UnitToPoint { unit, .. } | EffectPlace::Unit { unit, .. } => (unit, None),
             _ => return None,
         };
         Some(Self { index, source: units.id_of_handle(source)?, target })
@@ -154,9 +195,30 @@ impl crate::World {
     }
 
     pub(crate) fn launch_offline(&mut self, request: EffectRequest<'static>, reserved: Option<EffectHandle>) {
-        if !matches!(request.place, EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. }) {
-            return;
-        }
+        let binding = match request.place {
+            EffectPlace::Unit { unit, keeps_unit, .. } => {
+                if self.offline_projectiles.is_none() && !self.standalone_match() {
+                    return;
+                }
+                let Some(kind) =
+                    self.shared.graphic_effects.read(request.graphic_effect as usize, |row| row.fields.mKind)
+                else {
+                    return;
+                };
+                let attachment = match kind {
+                    0xd => Attachment::Glow,
+                    0x29 => Attachment::Farm,
+                    _ => return,
+                };
+                if self.units().id_of_handle(unit).is_none() || request.admission(self).is_none_or(|plan| !plan.create)
+                {
+                    return;
+                }
+                Some((unit, Binding { keeps_unit, attachment: Some(attachment) }))
+            }
+            EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. } => None,
+            _ => return,
+        };
         if self.offline_projectiles.is_none() {
             let index = self.outputs.len();
             // A failed edit may have truncated the tail of the output batch.
@@ -168,6 +230,10 @@ impl crate::World {
             }
             return;
         }
+        if let Some((unit, binding)) = binding {
+            self.hold_effect(request.graphic_effect as usize, unit, None, reserved, None, binding);
+            return;
+        }
         let Some(projectile) = Projectile::from_request(self, request) else { return };
         let (attachment, target) = match request.place {
             EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
@@ -175,14 +241,21 @@ impl crate::World {
             EffectPlace::UnitToPoint { unit, .. } => (unit, None),
             _ => unreachable!(),
         };
-        self.hold_effect(request.graphic_effect as usize, attachment, target, reserved, Some(projectile));
+        self.hold_effect(
+            request.graphic_effect as usize,
+            attachment,
+            target,
+            reserved,
+            Some(projectile),
+            Binding::default(),
+        );
     }
 
     pub(crate) fn attach_offline_icon(&mut self, icon: AreaIcon) {
         if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
             return;
         }
-        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None);
+        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None, Binding::default());
     }
 
     fn hold_effect(
@@ -192,6 +265,7 @@ impl crate::World {
         target: Option<u64>,
         reserved: Option<EffectHandle>,
         flight: Option<Projectile>,
+        binding: Binding,
     ) {
         let table = self.shared.graphic_effects.clone();
         let mut retain = |handle| {
@@ -204,7 +278,11 @@ impl crate::World {
         graphic.table.retain(graphic.handle);
         let target = target.map(retain);
         let session = self.offline_projectiles.as_mut().unwrap();
-        session.admit(Holders { attachment, target, graphic, released_once: false }, reserved, flight);
+        session.admit(
+            Holders { handle: 0, binding, attachment, target, graphic, released_once: false },
+            reserved,
+            flight,
+        );
     }
 
     pub(crate) fn cancel_offline(&mut self, handle: EffectHandle) {
@@ -237,7 +315,13 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                     pending.consume(world);
                 }
             }
-            EffectAction::Step(_, tick) => {
+            EffectAction::Step(key, tick) => {
+                let held = projectiles.holders.get(&key).expect("indexed effect");
+                if let Some(lifetime) = held.binding.attachment {
+                    let (unit, handle) = (held.attachment, held.handle);
+                    update.complete(lifetime.expired(world, unit, tick).then_some(handle));
+                    continue;
+                }
                 if let Some(child) = tick.linked_impact {
                     if let Some(at) = child.position_in(world) {
                         world.emit_effect(EffectRequest {
