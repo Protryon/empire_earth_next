@@ -480,33 +480,33 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     piece.complex.mFireEffect.mValue = 13;
     piece.complex.mIsTinted = true;
     let (id, unit) = world.units_mut().insert(piece, true);
-    let mut departure = Departure::Begin;
-    let next = |stage: &mut Departure, world: &mut crate::World| {
-        stage.advance(UnitStep::for_tick(world, unit), DepartureEnd::Detached)
+    let mut departure = Cleanup::Begin;
+    let next = |stage: &mut Cleanup, world: &mut crate::World| {
+        stage.advance(UnitStep::for_tick(world, unit), CleanupEnd::Detached)
     };
-    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Deselect(part) if part==unit));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==unit));
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
     // Deselect can move the part. The retained height is the new one.
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
-    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Move(part,z) if part==unit && z==10.));
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==unit && z==10.));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mConversionEffect.mValue, 11);
     cx.mHealEffect.mValue = 22;
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
     assert!(cx.mIsTinted);
     cx.mFireEffect.mValue = 23;
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(23))]));
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!(cx.mHealEffect.mValue, u32::MAX);
     assert!(!cx.mIsTinted);
     assert_eq!(cx.mFireEffect.mValue, 23);
-    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Done(None)));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Done(None)));
     assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 0);
 }
 
@@ -528,10 +528,10 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
     world.set_player(owner, player);
     for (destination, reason) in
-        [(DepartureEnd::Spell(3), 3), (DepartureEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
+        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
     {
-        let result = Departure::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
-        assert!(matches!(result, DepartureCall::Done(None)));
+        let result = Cleanup::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
+        assert!(matches!(result, CleanupCall::Done(None)));
         assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].mReason, reason);
     }
 }
@@ -550,16 +550,16 @@ fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
     piece.complex.mGoalState = Some(goal);
     piece.complex.mActiveGoal = Some(goal);
     let (id, unit) = world.units_mut().insert(piece, true);
-    let mut departure = Departure::ReleaseEffects;
-    let mut next = |world: &mut crate::World| departure.advance(UnitStep::for_tick(world, unit), DepartureEnd::Killed);
-    assert!(matches!(next(&mut world), DepartureCall::Commit));
+    let mut departure = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| departure.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!(cx.mHealEffect.mValue, 22);
     assert_eq!(cx.mGoalState, Some(goal));
     assert_eq!(cx.mActiveGoal, Some(goal));
     assert!(cx.mIsTinted);
-    assert!(matches!(next(&mut world), DepartureCall::Done(None)));
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!(cx.mHealEffect.mValue, u32::MAX);
     assert!(!cx.mIsTinted);
@@ -601,4 +601,28 @@ fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
         assert_eq!(world.atcs().get(control).unwrap().slots.len(), 1);
         assert_eq!(world.units().holders(key), Some(2));
     }
+}
+
+#[test]
+fn releasing_one_graphic_leaves_the_other_effects_and_tint_alone() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = 11;
+    piece.complex.mHealEffect.mValue = 12;
+    piece.complex.mFireEffect.mValue = 13;
+    piece.complex.mIsTinted = true;
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut cleanup = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
+    assert_eq!(world.units().get(id).unwrap().complex.mConversionEffect.mValue, 11);
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert_eq!(cx.mHealEffect.mValue, 12);
+    assert_eq!(cx.mFireEffect.mValue, 13);
+    assert!(cx.mIsTinted);
 }
