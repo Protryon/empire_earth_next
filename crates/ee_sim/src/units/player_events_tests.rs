@@ -487,6 +487,48 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
 }
 
 #[test]
+fn standalone_attacks_share_temporary_sight_without_a_viewer() {
+    use crate::world::{game_hooks::WorldStore, Map, Player};
+    let mut world = crate::World::new();
+    world.set_standalone_rate(2, 1.);
+    let seats = [1, 2, 3].map(|id| {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = u32::from(id);
+        player.saved.mSharedLOS = id != 3;
+        player.saved.mEnemies.fill(0);
+        player.lists = Some(Box::default());
+        player.events.events = Some(Box::default());
+        let seat = crate::ids::PlayerId::new(id).unwrap();
+        world.set_player(seat, player);
+        world.player_handle(seat) as usize
+    });
+    crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
+    let mut map = Box::new(Map::new(1.));
+    map.configure_dimensions(4, 4, 4);
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(4, 3, Some(index));
+    world.install_map(map);
+    let store = WorldStore::new(world);
+    let player = seats[0] as u64;
+    let counts = || {
+        store.inspect(|w| {
+            let tile = w.map().unwrap().tile(4, 3).unwrap();
+            [1, 2, 3].map(|id| tile.visibility(id))
+        })
+    };
+    let attack = DeferredAdd { local: None, tile: (1, 1), from: (4, 3), kind: 1, player, text: -1, force: false };
+    drive(&store, addition(player, attack)).unwrap();
+    assert_eq!(counts(), [2, 2, 0]);
+    drive(&store, EventBatch::tick(player, 4999.)).unwrap();
+    assert_eq!(counts(), [2, 2, 0]);
+    drive(&store, EventBatch::tick(player, 2.)).unwrap();
+    assert_eq!(counts(), [1, 1, 0]);
+    assert!(store.update(crate::World::take_outputs).is_none());
+}
+
+#[test]
 fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     use crate::ids::PlayerId;
     use crate::world::{
