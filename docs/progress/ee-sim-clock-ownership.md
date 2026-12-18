@@ -1,6 +1,6 @@
 # Physics clock ownership
 
-Updated at `5c329429ea`. Paths are relative to `crates/ee_sim/src` unless
+Updated at `eef2e6d97b`. Paths are relative to `crates/ee_sim/src` unless
 marked game (`crates/ee_game/src`) or base (`crates/ee_base/src`).
 
 **World owns the clock.** `World::timing` holds the authoritative
@@ -9,12 +9,19 @@ Changes require a mutable World borrow. Neither the renderer nor a
 retained session can edit this record. See [the clock API and cutover
 sequence](ee-sim-clock.md) for the external operations.
 
-**The observation still has a mutex.** Four direct lock sites in
-`units/physics_save.rs` serialize publication, retirement, reading a
-retained sample and committing a World edit. A reader can still delay
-a writer. `World::saved_physics` reads the borrowed state directly and
-applies pending daylight to a copy. No simulation edit reads its initial
-state back from the shared observation.
+**Readers hold immutable observations.** World also owns the live flag
+and the cursor of its last applied daylight input. The live worker calls
+`World::publish_clock` under the receiving World borrow after registration.
+The clock stays private until this point. Normal retirement cancels the
+receiving World's pending seed and clears visibility in the same edit.
+Shutdown of a detached worker can retire only that worker's observations.
+
+Each committed edit publishes a complete copy via `arc_swap::ArcSwap`.
+There are no observation mutex sites left in `units/physics_save.rs`.
+World reuses the previous buffer if all its readers have finished. If
+one is still reading when its buffer is due for reuse, the next
+publication uses a private copy. The edit never borrows the published
+record as its starting point.
 
 ## Game worker and network ordering
 
@@ -162,8 +169,8 @@ failed restore never commits any clock fields.
 
 Scenario cycle and cinematic speed edits now borrow the World selected
 by the retained scenario view. Both the scenario session and the
-view's clock observation must match. Cycle edits still check publication
-inside the clock guard. A zero admitted frequency still changes the
+view's clock observation must match. Cycle edits check the live flag on the
+borrowed World. A zero admitted frequency still changes the
 header multiplier without modifying saved timing.
 
 Game `physics.rs::apply_daylight` submits a per-session input through
@@ -177,8 +184,9 @@ observation lock.
 Only the last snap and the parity of subsequent toggles affect the
 running flag. Reads include that input without consuming it. An edit
 takes earlier commands before changing the saved fields. Commands
-arriving after the atomic swap or empty read apply to the resulting
-record. This order covers paused saves and commands during legacy I/O.
+arriving after the edit samples its cursor apply to the resulting
+record. A reader holds an immutable observation, samples the cursor,
+and retries if the publication changed between the two reads. This order covers paused saves and commands during legacy I/O.
 Replay applies the prior turn's commands directly to World after turn
 validation and before new input.
 
@@ -186,8 +194,8 @@ validation and before new input.
 
 * EECL samples the World clock between steps. It rejects pending repairs
   and loaded seeds. Restore validates timing and publication before
-  committing. Rejection can fold existing daylight input without changing
-  effective state, seeds, trace time or capture step.
+  committing. Rejection leaves the input cursor, saved state, seeds,
+  trace time and capture step untouched.
 * Live admission and replay install debt through the same saved-state
   operation. Live networking receives both timing averages before the
   speed timer runs. Completion consumes the one-shot start flag alongside
@@ -208,9 +216,11 @@ validation and before new input.
   rate input update above for frame ownership across all callers.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
-  after the last creation. The five calls to `TickDriver::timer` take
-  separate World borrows for civilization, resources, weather, area and
+  after the last creation. The five live calls to `TickDriver::timer`
+  take separate World borrows for civilization, resources, weather, area and
   shift. Each checks the admitting clock again before changing state.
+  Standalone activation incorporates the first three decisions in one
+  saved-state edit before the wind draw.
 
 ## Static site counts
 
@@ -219,8 +229,8 @@ At `5c329429ea`, production game source contains **nine** literal
 macro's eleven local calls gives **19** read sites. This excludes indirect
 users of `PhysicsStatus`, tests and view accessors. Game has zero direct
 `clock.update`, `clock.set_rate` or `clock.set_standalone_rate` calls.
-`units/tick_driver.rs` still has six `clock.saved()` observations across
-phases. Count them separately from the five timer edit callers above.
+At `eef2e6d97b` the driver in `units/tick_driver.rs` retains four
+`clock.saved()` observations across phases. Count them separately from the five timer edit callers above.
 All counts describe source sites, independent of runtime frequency.
 
 ### Historical baseline at `cf881234a9`
@@ -271,8 +281,7 @@ rg -n '\.timer\(|clock\.saved\(' crates/ee_sim/src/units/tick_driver.rs
 
 A staged game can have valid saved fields and no published clock. Ordinary
 `set_physics_rate` updates the standalone multiplier only if standalone mode is already installed.
-`set_standalone_rate` opts in. Keep this distinction even after removing the
-mutex. `combat/captured.rs:515`, `astar/world_view.rs:303`, `units/rec.rs:265`
+`set_standalone_rate` opts in. Preserve this distinction across publication changes. `combat/captured.rs:515`, `astar/world_view.rs:303`, `units/rec.rs:265`
 and `ai/next_scan.rs:73` use standalone availability to decide which roster
 or map is valid. `app/storm_state.rs:45` needs the speed after a draw.
 `scenario/round.rs:134` needs the speed after an immediate cinematic
@@ -323,9 +332,9 @@ would change checkpoint continuation.
 
 ## Remaining verification
 
-Before changing observation synchronization, test a retained reader
-against a concurrent commit and a daylight command. A reader must never
-pair the pre-edit observation with an already consumed command. Preserve
+The tests in `units/physics_save.rs` check reading during an edit,
+commands on both sides of the input sample and reuse of two observation
+buffers over 64 uncontended edits. Preserve
 the pre-draw timestamp seen by RNG observers, retirement visibility and
 the staged clock rules. Keep publication and snapshot acquisition out of
 worker stop and start acknowledgements.
