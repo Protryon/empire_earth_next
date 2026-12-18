@@ -129,7 +129,7 @@ impl LobbyNineSlice {
             let do_tv = self.tile_vert && matches!(i, 3..=5);
             if !do_th && !do_tv {
                 let pic =
-                    image::Image::new(self.slices[i].clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                    image::Image::new(self.slices[i].clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                 renderer.draw_image(pic, rect, clip);
             } else if let Some(sub_clip) = rect.intersection(&clip) {
                 let step_x = if do_th { tile_w } else { rect.width };
@@ -144,7 +144,7 @@ impl LobbyNineSlice {
                         if trect.intersection(&sub_clip).is_some() {
                             let pic = image::Image::new(self.slices[i].clone())
                                 .filter_method(image::FilterMethod::Nearest)
-                                .snap(false);
+                                .snap(true);
                             renderer.draw_image(pic, trect, sub_clip);
                         }
                     }
@@ -1077,7 +1077,7 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyCheck<M> {
         let icon_rect = Rectangle { x: bounds.x.round(), y: icon_y, width: icon_w, height: icon_h };
         let pic = image::Image::new(self.frames.frames[base + offset].clone())
             .filter_method(image::FilterMethod::Nearest)
-            .snap(false);
+            .snap(true);
         renderer.draw_image(pic, icon_rect, clip);
 
         if let Some((placed, size)) = &self.placed {
@@ -1287,12 +1287,12 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyCombo<M> {
             if btn_rect.width.round() == 18.0 && btn_rect.height.round() == 23.0 {
                 let pic = image::Image::new(self.combo_btn.baked_18x23[idx].clone())
                     .filter_method(image::FilterMethod::Nearest)
-                    .snap(false);
+                    .snap(true);
                 renderer.draw_image(pic, btn_rect, clip);
             } else if btn_rect.width.round() == 18.0 && btn_rect.height.round() == 21.0 {
                 let pic = image::Image::new(self.combo_btn.baked_18x21[idx].clone())
                     .filter_method(image::FilterMethod::Nearest)
-                    .snap(false);
+                    .snap(true);
                 renderer.draw_image(pic, btn_rect, clip);
             } else {
                 self.combo_btn.slices[idx].draw(renderer, btn_rect, 1.0, 1.0, &clip);
@@ -1392,7 +1392,7 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbySpriteButt
             0
         };
         let pic =
-            image::Image::new(self.frames.frames[idx].clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+            image::Image::new(self.frames.frames[idx].clone()).filter_method(image::FilterMethod::Nearest).snap(true);
         renderer.draw_image(pic, b, clip);
     }
 }
@@ -1449,7 +1449,7 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyTiledBg {
                 let rect = Rectangle { x, y, width: self.tile_w, height: self.tile_h };
                 if rect.intersection(&clip).is_some() {
                     let pic =
-                        image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                        image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
                     renderer.draw_image(pic, rect, clip);
                 }
             }
@@ -1500,7 +1500,7 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyClippedImage {
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let rect = Rectangle { x: bounds.x.round(), y: bounds.y.round(), width: self.native_w, height: self.native_h };
-        let pic = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+        let pic = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
         renderer.draw_image(pic, rect, clip);
     }
 }
