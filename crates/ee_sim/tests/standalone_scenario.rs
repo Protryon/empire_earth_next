@@ -379,6 +379,9 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     active.lists.list_mut(Conditions).extend([elapsed, limit]);
     active.lists.list_mut(Effects).extend(effects);
     active.fields.mTime = 1000.;
+    // A due round must remain due across a single trigger request, even
+    // when a random effect choice suspends the evaluation.
+    active.fields.mTriggerTimer = 750.;
     let condition = &mut store.element_mut(elapsed).unwrap().as_condition_mut().unwrap().mFields;
     condition.mType = EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
     condition.mUsesElapsedTime = true;
@@ -424,7 +427,10 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     let chosen = draws.generate_int(0, 1) as u32;
     assert_eq!(session.shared().random.seed(), draws.seed);
     session.inspect(|world| {
-        let queued = &world.scenario().manager(manager).unwrap().timed.entries;
+        let active = world.scenario().manager(manager).unwrap();
+        assert_eq!(active.fields.mTime, 2000.);
+        assert_eq!(active.fields.mTriggerTimer, 750.);
+        let queued = &active.timed.entries;
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].mEffectIndex, chosen);
         assert_eq!(queued[0].mTime, 4000 + 1000 * chosen);
