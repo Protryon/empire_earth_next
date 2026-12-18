@@ -875,7 +875,7 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
 pub fn filter_input<H: SessHost + ?Sized>(
     s: &mut Session<H>,
     m: u64,
-    with_world: impl FnOnce(&mut dyn FnMut(&mut crate::World) -> bool) -> bool,
+    run_edit: impl FnOnce(&mut dyn FnMut(&mut crate::World) -> bool) -> bool,
 ) -> bool {
     match s.h.message_type(m) {
         MSG_LOAD_OR_SAVE_RESPONSE => {
@@ -883,13 +883,13 @@ pub fn filter_input<H: SessHost + ?Sized>(
             s.h.release(m);
             false
         }
-        MSG_EDICT_VOTE => with_world(&mut |sim_world| {
+        MSG_EDICT_VOTE => run_edit(&mut |sim_world| {
             let r = s.record(m);
             let origin = s.h.origin(m);
             cast_vote(s, origin, r.bool(2), r.u8(3), sim_world);
             false
         }),
-        MSG_EDICT_PROPOSAL => with_world(&mut |sim_world| {
+        MSG_EDICT_PROPOSAL => run_edit(&mut |sim_world| {
             let r = s.record(m);
             start_vote(s, r.u16(1), sim_world)
         }),
@@ -909,7 +909,7 @@ pub fn filter_input<H: SessHost + ?Sized>(
                 false
             } else if error == CONNECTION_PLAYER_JOINED {
                 if !s.multiplayer() {
-                    return with_world(&mut |sim_world| {
+                    return run_edit(&mut |sim_world| {
                         s.h.push_form(FORM_LOBBY, sim_world);
                         true
                     });
@@ -919,7 +919,7 @@ pub fn filter_input<H: SessHost + ?Sized>(
                 false
             }
         }
-        NE_CONNECTION_REQUEST => with_world(&mut |sim_world| {
+        NE_CONNECTION_REQUEST => run_edit(&mut |sim_world| {
             s.h.take_request(m, sim_world);
             false
         }),
