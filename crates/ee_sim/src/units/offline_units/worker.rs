@@ -819,7 +819,7 @@ fn impacted_projectile_keeps_its_unit_rotting_countdown() {
     assert!(projectile.accepts_class(98, PROJECTILE));
     let mut bytes = MemoryBuffer::new(256, true, 1);
     projectile.write(&mut bytes).unwrap();
-    let restored = Worker::read(&mut MemoryBuffer::over(bytes.contents().to_vec(), 256, true)).unwrap();
+    let restored = Worker::read(&mut MemoryBuffer::over(bytes.contents().into(), 256, true)).unwrap();
     assert_eq!(restored, projectile);
     projectile.command = Some((kActionResourcesRotting as u32, 1));
     assert!(!projectile.accepts_class(98, PROJECTILE));
