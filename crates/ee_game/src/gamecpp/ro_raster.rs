@@ -79,7 +79,7 @@ fn can_modulate_alpha() -> bool {
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
-    graphics: ee_render::renderer::system::Graphics::active,
+    graphics: crate::graphics_owner::active,
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
     camera,

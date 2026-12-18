@@ -262,7 +262,7 @@ impl Rast {
 /// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
 /// The `Rast` setters above write GE's screen records and DX7's device: the old UI's 2D draws' state.
 pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    ee_render::renderer::system::with_system(|g| scene_in(g, f))
+    crate::graphics_owner::active().access(|g| scene_in(g, f))
 }
 
 /// [`scene`] for a caller that holds the graphics system.

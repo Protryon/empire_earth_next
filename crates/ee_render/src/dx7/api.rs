@@ -1,6 +1,6 @@
 //! The GX contract as the plug-in's algorithms use it (`include/gx/GX.h`'s classes) and the C++ services around it, as
-//! one trait so that every algorithm is tested with a recorder. In the game: [`crate::gx::RawGx`], the `extern "C"`
-//! functions of `ee_gx` (no wgpu in the test binary). GX objects are typed ids, GX's numbers for them
+//! one trait so that every algorithm is tested with a recorder. In the game, SystemGx borrows the display.
+//! GX objects are typed ids, GX's numbers for them
 //! ([`GxSurface`], [`GxDisplay`], [`GxDevice`]).
 #![allow(non_snake_case)]
 

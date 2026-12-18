@@ -18,8 +18,7 @@ use crate::gx::surface::SurfaceId;
 use crate::renderer::system::{self, System};
 
 pub use crate::gx::gx::{FrameImage, PresentHook, PresentedFrame};
-// The graphics system's entry points, here until their callers import them from `renderer::system`.
-pub use crate::renderer::system::{log_line, with_renderer};
+pub use crate::renderer::system::log_line;
 
 pub(crate) type GxCore = Gx<WgpuBackend, RealPlatform>;
 

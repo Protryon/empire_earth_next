@@ -273,7 +273,7 @@ fn frame_access<R>(_: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
 
 #[cfg(not(test))]
 fn frame_access<R>(id: GraphicsId, f: impl FnOnce(&mut FrameSystem) -> R) -> R {
-    let owner = signals(id).and_then(|state| state.owner.clone()).unwrap_or_else(Graphics::active);
+    let owner = signals(id).and_then(|state| state.owner.clone()).unwrap_or_else(crate::graphics_owner::active);
     owner.access(f)
 }
 
@@ -452,7 +452,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let queue_done = Some(Event::new(true));
     let state = Arc::new(GraphicsSignals {
         #[cfg(not(test))]
-        owner: Some(Graphics::active()),
+        owner: Some(crate::graphics_owner::active()),
         render_now,
         created,
         done,

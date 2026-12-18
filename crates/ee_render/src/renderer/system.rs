@@ -1,5 +1,5 @@
 //! The game run owns the renderer, display and presenter. The headless driver need not construct a display.
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 
@@ -24,19 +24,9 @@ pub struct Graphics {
     media: crate::media::GameMedia,
 }
 
-static ACTIVE: Mutex<Weak<Graphics>> = Mutex::new(Weak::new());
-
 impl Graphics {
-    pub fn start(media: crate::media::GameMedia) -> Arc<Self> {
-        let mut active = ACTIVE.lock();
-        assert_eq!(active.strong_count(), 0, "a graphics run is already active");
-        let owner = Arc::new(Self { system: Mutex::new(None), media });
-        *active = Arc::downgrade(&owner);
-        owner
-    }
-
-    pub fn active() -> Arc<Self> {
-        ACTIVE.lock().upgrade().expect("graphics callback outside the game run")
+    pub fn new(media: crate::media::GameMedia) -> Self {
+        Self { system: Mutex::new(None), media }
     }
 
     pub fn media(&self) -> &crate::media::GameMedia {
@@ -81,19 +71,6 @@ impl System {
     pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
         self.display.gx.draw_overlay(draw)
     }
-}
-
-/// `f` on the graphics system, locked: a top-level caller's way in until the frame driver owns the system and hands
-/// it down (design note "the graphics system without a global", step (c); deleted in (d)). Nothing `f` calls may lock
-/// it again.
-pub fn with_system<R>(f: impl FnOnce(&mut System) -> R) -> R {
-    Graphics::active().access(f)
-}
-
-/// The renderer, on the graphics thread. `f` must not call the display's entry points except through
-/// [`System::draw_into_frame`].
-pub fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> R {
-    Graphics::active().access(|g| f(g.renderer()))
 }
 
 /// A frame for its window: the capture hook sees it first (it may read the frame back), then the display makes it
