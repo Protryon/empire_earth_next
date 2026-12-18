@@ -53,7 +53,7 @@ struct World {
 
 impl Removal {
     /// The recording fixture owns synthetic references and links outside the arena.
-    fn replay(self, h: &mut World, held: bool) {
+    fn replay(self, h: &mut World) {
         match self {
             Self::Notify { group, owner, index, unit } => {
                 h.post_saved_group(&owner, index);
@@ -61,7 +61,7 @@ impl Removal {
             }
             Self::Member { removal, selection } => {
                 let RemoveMember { group, unit, active, .. } = removal;
-                if active && !held {
+                if active {
                     h.reference_unit(unit);
                 }
                 if removal.slot.is_some() {
@@ -252,9 +252,8 @@ impl GroupHost for World {
         self.update_world(|world| first_active_release(world, group))
     }
     fn remove_member(&mut self, group: G, source: RemovalSource<'_>) -> Option<usize> {
-        let held = matches!(source, RemovalSource::Held(_));
         let (index, removal) = self.inspect(|world, records| source.prepare(world, records, group))?;
-        removal.replay(self, held);
+        removal.replay(self);
         Some(index)
     }
     fn add_members(&mut self, target: GroupSource, batch: MemberBatch) {
@@ -2455,24 +2454,6 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
     world.units_mut().get_mut(key).unwrap().rts.mTileX = -10000;
     assert!(matches!(source_at(1).prepare(&world, &world, another), Err(AddedMember::Done)));
     assert_eq!(world.units().holders(key), Some(before + 1));
-}
-
-#[test]
-fn planned_removal_holds_only_active_members_and_defers_erasure() {
-    let mut world = crate::World::new();
-    let saved = new_in(&mut world, GroupKind::Saved, 0, 0);
-    let active = new_in(&mut world, GroupKind::Active, 0, 0);
-    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    let initial = world.units().holders(key).unwrap();
-    assert!(RemoveMember::hold_active(&mut world, saved, unit).is_none());
-    assert_eq!(world.units().holders(key), Some(initial));
-    world.groups_mut().get_raw_mut(raw_of(active)).unwrap().units.push(unit);
-    let removal = RemoveMember::hold_active(&mut world, active, unit).unwrap();
-    assert_eq!(world.units().holders(key), Some(initial + 1));
-    assert_eq!(units(&world, active), [unit]);
-    removal.erase(&mut world);
-    assert!(units(&world, active).is_empty());
 }
 
 #[test]

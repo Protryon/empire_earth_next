@@ -1309,16 +1309,6 @@ impl RemoveMember {
             .map(|index| (index, records.snapshot(unit).unit_type));
         Self { group, unit, slot, active }
     }
-
-    /// The planner can hold an active member and resolve its slot during
-    /// filtering. Saved groups may refresh a button before the slot lookup.
-    pub(super) fn hold_active(world: &mut World, group: G, unit: u64) -> Option<Self> {
-        if group_in(world, group).kind != GroupKind::Active {
-            return None;
-        }
-        super::step::UnitStep::for_tick(world, unit).retain();
-        Some(Self::prepare(world, world, group, unit, true))
-    }
 }
 
 pub(super) fn selection_owner(world: &World, records: &impl GroupRecords, player: u64) -> Option<UiTarget> {
@@ -1380,7 +1370,6 @@ pub(super) fn swap_selection(
 }
 
 pub enum RemovalSource<'a> {
-    Held(RemoveMember),
     Swap(&'a mut GroupSwap),
     Notified(u64),
     Unit(u64),
@@ -1395,7 +1384,6 @@ pub enum Removal {
 impl RemovalSource<'_> {
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, group: G) -> Option<(usize, Removal)> {
         let (index, unit, group) = match self {
-            Self::Held(removal) => return Some((0, Removal::Member { removal, selection: None })),
             Self::Swap(swap) => (0, swap.old, swap.next(world, records, group)?),
             Self::Notified(unit) => {
                 let removal = RemoveMember::prepare(world, records, group, unit, false);
@@ -1425,6 +1413,12 @@ impl RemovalSource<'_> {
 /// The first release must see the original slot. After a destructor
 /// returns, recalculate flags and active links from the surviving records.
 enum RemovePhase<'a> {
+    #[cfg(not(test))]
+    Scan {
+        walk: &'a mut super::ag::FilterWalk,
+        groups: &'a mut super::ag::SplitGroups,
+        result: &'a mut Option<(u64, super::ag::Departure)>,
+    },
     Locate(RemovalSource<'a>),
     Release(RemoveMember),
     Erase(RemoveMember),
@@ -1445,7 +1439,7 @@ enum RemoveCall {
     Publish,
 }
 
-struct RemovePass<'a> {
+pub(super) struct RemovePass<'a> {
     phase: RemovePhase<'a>,
     group: G,
     index: Option<usize>,
@@ -1453,7 +1447,7 @@ struct RemovePass<'a> {
 }
 
 impl<'a> RemovePass<'a> {
-    fn new(group: G, source: RemovalSource<'a>) -> Self {
+    pub(super) fn new(group: G, source: RemovalSource<'a>) -> Self {
         Self { phase: RemovePhase::Locate(source), group, index: None, selection: None }
     }
 
@@ -1463,8 +1457,27 @@ impl<'a> RemovePass<'a> {
         use RemovePhase::*;
         loop {
             match std::mem::replace(&mut self.phase, Done) {
+                #[cfg(not(test))]
+                Scan { walk, groups, result } => {
+                    use super::ag::Departure;
+                    let (unit, call) = walk.next(world, groups)?;
+                    // The walk can switch to the split group while scanning.
+                    self.group = walk.group as G;
+                    match call {
+                        Departure::CheckRange { .. } => {
+                            *result = Some((unit, call));
+                            return None;
+                        }
+                        // The caller keeps a separate hold through split admission.
+                        Departure::HoldAttacker => {
+                            UnitStep::for_tick(world, unit).retain();
+                        }
+                        _ => {}
+                    }
+                    *result = Some((unit, call));
+                    self.phase = Locate(RemovalSource::Unit(unit));
+                }
                 Locate(source) => {
-                    let held = matches!(source, RemovalSource::Held(_));
                     let (index, plan) = source.prepare(world, world, self.group)?;
                     self.index.get_or_insert(index);
                     match plan {
@@ -1476,7 +1489,7 @@ impl<'a> RemovePass<'a> {
                         Removal::Member { removal, selection } => {
                             self.group = removal.group;
                             self.selection = selection;
-                            if removal.active && !held {
+                            if removal.active {
                                 UnitStep::for_tick(world, removal.unit).retain();
                             }
                             self.phase = Release(removal);
@@ -1537,31 +1550,62 @@ impl<'a> RemovePass<'a> {
     }
 }
 
-pub(super) fn remove_live(
+#[cfg(not(test))]
+pub(super) fn next_departure(
     h: &mut super::group_host::GameGroups<'_>,
-    group: G,
-    source: RemovalSource<'_>,
-) -> Option<usize> {
-    let mut pass = RemovePass::new(group, source);
-    while let Some(call) = h.update_world(|world| pass.advance(world)) {
-        match call {
-            RemoveCall::Saved(owner, index) => h.post_saved_group(&owner, index),
-            RemoveCall::Release(last) => {
-                #[cfg(not(test))]
-                last.finish(super::group_host::GroupWorld::world_owner(h));
-                #[cfg(test)]
-                let _ = last;
-            }
-            RemoveCall::Destroy(clear) => destroy(h, clear),
-            RemoveCall::Cancel(path) => h.cancel_and_release(path),
-            RemoveCall::Selection(owner) => h.post_selection(&owner),
-            RemoveCall::Publish => {}
-        }
-        if matches!(pass.phase, RemovePhase::Done) {
-            break;
-        }
+    walk: &mut super::ag::FilterWalk,
+    groups: &mut super::ag::SplitGroups,
+) -> Option<(u64, super::ag::Departure)> {
+    let mut result = None;
+    RemovePass {
+        group: walk.group as G,
+        phase: RemovePhase::Scan { walk, groups, result: &mut result },
+        index: None,
+        selection: None,
     }
-    pass.index
+    .run(h);
+    result
+}
+
+impl RemovePass<'_> {
+    pub(super) fn run(mut self, h: &mut super::group_host::GameGroups<'_>) -> Option<usize> {
+        while let Some(call) = h.update_world(|world| self.advance(world)) {
+            match call {
+                RemoveCall::Saved(owner, index) => h.post_saved_group(&owner, index),
+                RemoveCall::Release(last) => {
+                    #[cfg(not(test))]
+                    last.finish(super::group_host::GroupWorld::world_owner(h));
+                    #[cfg(test)]
+                    let _ = last;
+                }
+                RemoveCall::Destroy(clear) => destroy(h, clear),
+                RemoveCall::Cancel(path) => h.cancel_and_release(path),
+                RemoveCall::Selection(owner) => h.post_selection(&owner),
+                RemoveCall::Publish => {}
+            }
+            if matches!(self.phase, RemovePhase::Done) {
+                break;
+            }
+        }
+        self.index
+    }
+}
+
+#[test]
+fn active_removal_keeps_the_last_holder_until_the_link_is_cleared() {
+    let mut world = World::new();
+    let group = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    live_group(&mut world, group).units.push(unit);
+    super::step::UnitStep::for_tick(&mut world, unit).change_membership(Membership::Join(raw_of(group)));
+    let mut pass = RemovePass::new(group, RemovalSource::Unit(unit));
+    let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
+    assert_eq!(last.unit, unit);
+    assert!(group_in(&world, group).units.is_empty());
+    assert_eq!(world.units().get(key).unwrap().complex.mActiveGroup, None);
+    assert_eq!(references(&world, group), 1);
+    assert!(pass.advance(&mut world).is_none());
 }
 
 #[test]

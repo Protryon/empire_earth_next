@@ -319,25 +319,7 @@ impl AgHost for AgGame<'_> {
         walk: &mut ag::FilterWalk,
         groups: &mut ag::SplitGroups,
     ) -> Option<(u64, ag::Departure)> {
-        let mut host = GameGroups::for_owner(self.owner);
-        let (unit, call, removal) = host.update_world(|world| {
-            let (unit, call) = walk.next(world, groups)?;
-            if matches!(call, ag::Departure::HoldAttacker) {
-                super::step::UnitStep::for_tick(world, unit).retain();
-            }
-            let removal = if matches!(call, ag::Departure::CheckRange { .. }) {
-                None
-            } else {
-                go::RemoveMember::hold_active(world, group_key(walk.group), unit)
-            };
-            Some((unit, call, removal))
-        })?;
-        if let Some(removal) = removal {
-            host.remove_member(group_key(walk.group), go::RemovalSource::Held(removal));
-        } else if !matches!(call, ag::Departure::CheckRange { .. }) {
-            self.remove(walk.group, unit);
-        }
-        Some((unit, call))
+        go::next_departure(&mut GameGroups::for_owner(self.owner), walk, groups)
     }
     fn remove(&mut self, g: u64, u: u64) {
         go::remove_unit(&mut GameGroups::for_owner(self.owner), group_key(g), u)
