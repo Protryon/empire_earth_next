@@ -126,23 +126,30 @@ fn dismiss_viewers(h: &mut (impl CuHost + ?Sized), unit: u64, part: u64) {
 }
 
 #[derive(Clone, Copy)]
-enum OffMap {
+enum DepartureEnd {
+    Killed,
     Detached,
     Spell(i32),
     Cargo { carrier: u64, method: super::cu_cargo::Stow },
 }
 
-impl OffMap {
-    fn finish(self, world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
+impl DepartureEnd {
+    fn finish(self, mut step: super::step::UnitStep<'_>) -> Option<crate::world::ui_posts::IconRefresh> {
+        let unit = step.handle;
         match self {
+            Self::Killed => {
+                step.change(Change::Field(Field::ClearGoal));
+                step.change(Change::Field(Field::ClearActiveGoal));
+            }
             Self::Detached => {}
             Self::Spell(reason) => {
-                super::player_lists::set_reason_in(world, unit, reason);
+                super::player_lists::set_reason_in(step.world, unit, reason);
             }
             Self::Cargo { carrier, method } => {
-                method.apply(world, carrier, unit);
+                method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(world, carrier, unit).map(|ui| ui.icon_refresh());
+                    return super::player_units::selected_panel_in(step.world, carrier, unit)
+                        .map(|ui| ui.icon_refresh());
                 }
             }
         }
@@ -158,6 +165,7 @@ enum Departure {
     Deactivate(u64),
     Idle,
     Stop,
+    ReleaseEffects,
     ClearConversion,
     ClearHeal,
     ClearFire,
@@ -174,7 +182,7 @@ enum DepartureCall {
 }
 
 impl Departure {
-    fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: OffMap) -> DepartureCall {
+    fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: DepartureEnd) -> DepartureCall {
         use super::{cu_records::RecordQuery, cu_world::AttachedEffect};
         let unit = step.handle;
         loop {
@@ -210,6 +218,9 @@ impl Departure {
                 }
                 Self::Stop => {
                     step.change(Change::Stop);
+                    *self = Self::ReleaseEffects;
+                }
+                Self::ReleaseEffects => {
                     *self = Self::ClearConversion;
                     if AttachedEffect::Conversion.enqueue_release(step.world, unit) {
                         return DepartureCall::Commit;
@@ -240,13 +251,13 @@ impl Departure {
                     step.change(Change::Field(Field::ClearFire));
                     *self = Self::Finish;
                 }
-                Self::Finish => return DepartureCall::Done(destination.finish(step.world, unit)),
+                Self::Finish => return DepartureCall::Done(destination.finish(step)),
             }
         }
     }
 
     #[cfg(not(test))]
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: OffMap) {
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: DepartureEnd) {
         loop {
             let call = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step, destination));
             match call {
@@ -271,6 +282,13 @@ impl Departure {
     }
 }
 
+/// Kill leaves the unit in place. Destructors still see the old goals
+/// until all three effect slots and the tint have been cleared.
+#[cfg(not(test))]
+pub(super) fn finish_kill_effects(h: &mut (impl CuHost + ?Sized), unit: u64) {
+    Departure::ReleaseEffects.run(h, unit, DepartureEnd::Killed);
+}
+
 #[cfg(not(test))]
 pub(super) fn board_passenger(h: &mut (impl CuHost + ?Sized), carrier: u64, unit: u64, method: super::cu_cargo::Stow) {
     let next = if unit == 0 {
@@ -279,19 +297,19 @@ pub(super) fn board_passenger(h: &mut (impl CuHost + ?Sized), carrier: u64, unit
         dismiss_viewers(h, unit, unit);
         Departure::Move(unit)
     };
-    next.run(h, unit, OffMap::Cargo { carrier, method });
+    next.run(h, unit, DepartureEnd::Cargo { carrier, method });
 }
 
 #[cfg(not(test))]
 pub(crate) fn suspend_for_spell(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
-    Departure::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, OffMap::Spell(reason));
+    Departure::Begin.run(&mut super::cu_body::game::Game::for_owner(owner), unit, DepartureEnd::Spell(reason));
 }
 
 /// `TakeOffMap()`: the unit and its parts deselected, moved away and
 /// deactivated. Idle unless casting the 0x77c calamity, then release effects.
 #[cfg(not(test))]
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    Departure::Begin.run(h, unit, OffMap::Detached);
+    Departure::Begin.run(h, unit, DepartureEnd::Detached);
 }
 
 #[cfg(test)]

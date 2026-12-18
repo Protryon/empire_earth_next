@@ -142,12 +142,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn cancel_queued_production(&mut self, unit: u64) {
         crate::units::cu_cargo::cancel_queued_production(self, unit);
     }
-    fn release_fire_effect(&mut self, unit: u64) {
-        crate::units::cu_misc::release_fire_effect(self, unit);
-    }
-    fn release_conversion_effect(&mut self, unit: u64) {
-        crate::units::cu_world::release_conversion_effect(self, unit);
-    }
     fn relink_inactive_part(&mut self, unit: u64, part: u64) {
         crate::units::cu_misc::relink_part(self.world_owner(), unit, part, true);
     }
@@ -171,9 +165,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn set_owner(&mut self, unit: u64, owner: u64) {
         crate::units::u12a_small::set_owner(self, unit, owner);
-    }
-    fn release_heal_effect(&mut self, unit: u64) {
-        crate::units::cu_small::release_heal_effect(self, unit);
     }
     fn release_sound(&mut self, unit: u64) {
         super::audio::VoiceChange::Clear.apply(self.world_owner(), unit);

@@ -482,7 +482,7 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     let (id, unit) = world.units_mut().insert(piece, true);
     let mut departure = Departure::Begin;
     let next = |stage: &mut Departure, world: &mut crate::World| {
-        stage.advance(UnitStep::for_tick(world, unit), OffMap::Detached)
+        stage.advance(UnitStep::for_tick(world, unit), DepartureEnd::Detached)
     };
     assert!(matches!(next(&mut departure,&mut world),DepartureCall::Deselect(part) if part==unit));
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
@@ -527,9 +527,43 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .off_map
         .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
     world.set_player(owner, player);
-    for (destination, reason) in [(OffMap::Spell(3), 3), (OffMap::Cargo { carrier: 0, method: Stow::Garrison }, 7)] {
+    for (destination, reason) in
+        [(DepartureEnd::Spell(3), 3), (DepartureEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
+    {
         let result = Departure::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
         assert!(matches!(result, DepartureCall::Done(None)));
         assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].mReason, reason);
     }
+}
+
+#[test]
+fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(0, true, 12);
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = u32::MAX;
+    piece.complex.mHealEffect.mValue = 22;
+    piece.complex.mIsTinted = true;
+    piece.complex.mVelocity = 5.;
+    piece.complex.mGoalState = Some(goal);
+    piece.complex.mActiveGoal = Some(goal);
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut departure = Departure::ReleaseEffects;
+    let mut next = |world: &mut crate::World| departure.advance(UnitStep::for_tick(world, unit), DepartureEnd::Killed);
+    assert!(matches!(next(&mut world), DepartureCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, 22);
+    assert_eq!(cx.mGoalState, Some(goal));
+    assert_eq!(cx.mActiveGoal, Some(goal));
+    assert!(cx.mIsTinted);
+    assert!(matches!(next(&mut world), DepartureCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert!(!cx.mIsTinted);
+    assert_eq!(cx.mVelocity, 5.);
+    assert_eq!(cx.mGoalState, None);
+    assert_eq!(cx.mActiveGoal, None);
 }

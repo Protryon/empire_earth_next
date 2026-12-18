@@ -173,7 +173,9 @@ pub trait UnitProperties {
     fn update_jit(&mut self, unit: u64);
     fn kill_cargo(&mut self, unit: u64);
     fn cancel_queued_production(&mut self, unit: u64);
+    #[cfg(test)]
     fn release_fire_effect(&mut self, unit: u64);
+    #[cfg(test)]
     fn release_conversion_effect(&mut self, unit: u64);
     #[cfg(test)]
     fn update_camouflage(&mut self, unit: u64, action: i64);
@@ -195,6 +197,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn clear_holder(&mut self, unit: u64);
     fn set_owner(&mut self, unit: u64, owner: u64);
+    #[cfg(test)]
     fn release_heal_effect(&mut self, unit: u64);
     fn release_sound(&mut self, unit: u64);
     fn copy_sound(&mut self, unit: u64, other: u64);
@@ -610,7 +613,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change(change))
+        self.write_records(unit, [change])[0]
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
@@ -625,16 +628,16 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     /// Store a fixed group of changes with no intervening callbacks.
     /// Recording fixtures must still observe every write in order.
-    fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) {
+    fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) -> [bool; N] {
         #[cfg(not(test))]
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
-            for change in changes {
-                step.change(change);
-            }
-        });
+        {
+            super::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
+                changes.map(|change| step.change(change))
+            })
+        }
         #[cfg(test)]
-        for change in changes {
-            self.write_record(unit, change);
+        {
+            changes.map(|change| self.write_record(unit, change))
         }
     }
 
@@ -1072,11 +1075,16 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
         h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
     }
-    h.release_conversion_effect(unit);
-    h.release_heal_effect(unit);
-    h.write_record(unit, Change::Field(Field::Tinted(false)));
-    h.release_fire_effect(unit);
-    h.write_records(unit, [Change::Field(Field::ClearGoal), Change::Field(Field::ClearActiveGoal)]);
+    #[cfg(not(test))]
+    super::cu_misc::finish_kill_effects(h, unit);
+    #[cfg(test)]
+    {
+        h.release_conversion_effect(unit);
+        h.release_heal_effect(unit);
+        h.write_record(unit, Change::Field(Field::Tinted(false)));
+        h.release_fire_effect(unit);
+        h.write_records(unit, [Change::Field(Field::ClearGoal), Change::Field(Field::ClearActiveGoal)]);
+    }
     let flags = i64::from(killed) | i64::from(keep_research) << 1 | i64::from(other) << 2;
     h.unit_kill(unit, flags);
 }
