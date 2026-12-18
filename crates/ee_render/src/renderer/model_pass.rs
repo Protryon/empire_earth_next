@@ -241,10 +241,26 @@ pub struct UploadStats {
     pub resident_bytes: u64,
 }
 
+/// Encode one storage array without an intermediate vector of words. Return whether
+/// this flush needed more CPU staging capacity than the previous high-water mark.
+fn pack_words<T, const N: usize>(dest: &mut Vec<u8>, rows: &[T], words: fn(&T) -> [u32; N]) -> bool {
+    dest.clear();
+    let required = rows.len() * std::mem::size_of::<[u32; N]>();
+    let grow = required > dest.capacity();
+    dest.reserve(required);
+    for row in rows {
+        dest.extend_from_slice(words(row).map(u32::to_le_bytes).as_flattened());
+    }
+    grow
+}
+
 /// The models pass: its pipelines, layouts, samplers, the meshes on the device.
 #[derive(Default)]
 pub struct ModelPass {
     uploads: UploadStats,
+    // The device copies these bytes before returning from create_buffer_init.
+    piece_bytes: Vec<u8>,
+    state_bytes: Vec<u8>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
@@ -433,6 +449,9 @@ impl ModelPass {
     /// static meshes stay uploaded across games).
     pub fn retain_meshes(&mut self, keep: &HashSet<MeshId>) {
         self.meshes.retain(|id, _| keep.contains(id));
+        // The previous map's busiest frame need not set the next map's memory floor.
+        self.piece_bytes = Vec::new();
+        self.state_bytes = Vec::new();
     }
 
     /// Uploads the meshes of the pieces not yet on the device (their data taken from the table).
@@ -506,18 +525,18 @@ impl ModelPass {
         let Some([x, y, w, h]) = scaled_viewport(draws.viewport, targets.logical, targets.physical) else { return 0 };
         self.upload(device, meshes, draws);
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
-        let words = |v: Vec<u32>| -> Vec<u8> { v.into_iter().flat_map(|w| w.to_le_bytes()).collect() };
-        let frame_bytes: Vec<u8> = frame_uniforms(draws).iter().flat_map(|v| v.to_le_bytes()).collect();
-        let piece_bytes = words(draws.pieces.iter().flat_map(piece_words).collect());
-        let state_bytes = words(draws.states.iter().flat_map(state_words).collect());
-        self.uploads.bytes += (frame_bytes.len() + piece_bytes.len() + state_bytes.len()) as u64;
-        self.uploads.staging_growths += 3;
+        let frame_bytes = frame_uniforms(draws).map(f32::to_le_bytes);
+        let grew_pieces = pack_words(&mut self.piece_bytes, &draws.pieces, piece_words);
+        let grew_states = pack_words(&mut self.state_bytes, &draws.states, state_words);
+        self.uploads.bytes +=
+            (frame_bytes.as_flattened().len() + self.piece_bytes.len() + self.state_bytes.len()) as u64;
+        self.uploads.staging_growths += u64::from(grew_pieces) + u64::from(grew_states);
         let buffer = |label, contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
-        let frame = buffer("renderer models frame", &frame_bytes, wgpu::BufferUsages::UNIFORM);
-        let pieces = buffer("renderer models pieces", &piece_bytes, wgpu::BufferUsages::STORAGE);
-        let states = buffer("renderer models states", &state_bytes, wgpu::BufferUsages::STORAGE);
+        let frame = buffer("renderer models frame", frame_bytes.as_flattened(), wgpu::BufferUsages::UNIFORM);
+        let pieces = buffer("renderer models pieces", &self.piece_bytes, wgpu::BufferUsages::STORAGE);
+        let states = buffer("renderer models states", &self.state_bytes, wgpu::BufferUsages::STORAGE);
         let runs = instance_runs(draws);
         let keys: Vec<PipelineKey> = runs
             .iter()
@@ -598,5 +617,24 @@ impl ModelPass {
         }
         queue.submit(Some(encoder.finish()));
         calls
+    }
+}
+
+#[cfg(test)]
+mod staging_tests {
+    use super::*;
+
+    #[test]
+    fn shorter_flush_reuses_capacity_without_trailing_words_and_teardown_releases_it() {
+        let mut pass = ModelPass::default();
+        let rows = [[0x12345678, 1], [2, u32::MAX]];
+        assert!(pack_words(&mut pass.piece_bytes, &rows, |row| *row));
+        assert_eq!(pass.piece_bytes, [120, 86, 52, 18, 1, 0, 0, 0, 2, 0, 0, 0, 255, 255, 255, 255]);
+        assert!(!pack_words(&mut pass.piece_bytes, &rows[1..], |row| *row));
+        assert_eq!(pass.piece_bytes, [2, 0, 0, 0, 255, 255, 255, 255]);
+        assert!(pack_words(&mut pass.state_bytes, &rows, |row| *row));
+        pass.retain_meshes(&HashSet::new());
+        assert_eq!(pass.piece_bytes.capacity(), 0);
+        assert_eq!(pass.state_bytes.capacity(), 0);
     }
 }
