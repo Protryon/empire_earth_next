@@ -186,6 +186,15 @@ impl<'a> Scope<'a> {
             events,
         }
     }
+    fn event(world: &crate::World, cp: &Cp<'a>, method: u32) -> Self {
+        let event = pc::event_in(world, &cp.session().shared.recording, cp.me(), method);
+        Self { owner: cp.owner, s: std::cell::RefCell::new(event), events: true }
+    }
+    fn finish_event(mut self, world: &crate::World) {
+        if let Some(event) = self.s.get_mut().take() {
+            event.finish_event(world);
+        }
+    }
     fn close_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         pc::scope_end_in(owner, self.s.get_mut().take(), self.events);
     }
@@ -1510,19 +1519,28 @@ impl<'t> Update<'t> {
         }
         if self.start == ops::Start::Select {
             self.start = ops::Start::Bonus;
-            let map = ops::CivilizationMap::for_new_game(world, player);
-            return Some(ops::TurnAction::ChooseCivilization(map));
-        }
-        // Only after the file load and its capture does the bonus become due.
-        let bonus = self.start.take_bonus(self.choice.is_some()).then(|| cheat(world, ops::CHEAT_EXTRA));
-        if let Some(choice) = &self.choice {
-            let p = world.player_by_handle_mut(player).expect("registered player");
-            if let Some(name) = choice.file {
-                // Remember the choice even if the file failed to load.
-                p.names.mCivilizationFile.assign_bytes(name);
+            if let Some(map) = ops::CivilizationMap::for_new_game(world, player) {
+                let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
+                let file = super::events::choose_civilization(
+                    &self.cp.session().shared.random,
+                    map.epoch,
+                    map.waterless,
+                    map.space,
+                );
+                self.choice = Some(CivilizationChoice { scope, file });
+                if let Some(path) = file {
+                    return Some(ops::TurnAction::Civilization(path));
+                }
             }
-            return Some(ops::TurnAction::Civilization(ops::civ_hash(&p.names.mCivilizationFile.bytes_vec())));
         }
+        // A file load may change the player. Resolve it again before recording
+        // the selected name, then close CPEV before the resource grant.
+        if let Some(CivilizationChoice { scope, file }) = self.choice.take() {
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            scope.i(i64::from(ops::commit_civilization(p, file) as i32));
+            scope.finish_event(world);
+        }
+        let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
         if let Some(p) = self.cursor.begin_in(world, player, bonus) {
             self.strategy_scope = Some(trace_manager(&self.cp, "next"));
             crate::ai::next_game::ensure_next_state(p);
@@ -1558,18 +1576,7 @@ impl<'t> Update<'t> {
         let cp = &self.cp;
         match action {
             ops::TurnAction::InitialRegroup => regroup(cp),
-            ops::TurnAction::ChooseCivilization(map) => {
-                let map = map?;
-                let scope = cp.scope_in(cp.owner, cpev::CHOOSE_CIVILIZATION);
-                let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
-                self.choice = Some(CivilizationChoice { scope, file });
-                return file.map(TurnPause::Civilization);
-            }
-            ops::TurnAction::Civilization(hash) => {
-                let scope = self.choice.take().expect("pending civilization").scope;
-                scope.i(hash as i32 as i64);
-                scope.close_in(scripts.owner);
-            }
+            ops::TurnAction::Civilization(path) => return Some(TurnPause::Civilization(path)),
             ops::TurnAction::Regroup => update_groups(cp),
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {

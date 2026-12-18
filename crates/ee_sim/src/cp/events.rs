@@ -423,12 +423,12 @@ pub fn civilizations(epoch: i32, waterless: bool, space: bool) -> Vec<usize> {
 }
 
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
-pub fn choose_civilization<H: PlaceHost + ?Sized>(
-    h: &mut H,
+pub fn choose_civilization(
+    random: &ee_base::random::RandomStream,
     epoch: i32,
     waterless: bool,
     space: bool,
-) -> Option<usize> {
+) -> Option<&'static [u8]> {
     if epoch == CP_TECH_NONE {
         return None;
     }
@@ -436,8 +436,9 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
     if list.is_empty() {
         return None;
     }
-    let index = h.random(list.len() as i32 - 1);
-    Some(list[index as usize])
+    let index = random.generate_int(0, list.len() as i32 - 1);
+    let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
+    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
 /// Select every living, obsolete target after the final favorite choice.
