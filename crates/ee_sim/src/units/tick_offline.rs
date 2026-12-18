@@ -157,6 +157,8 @@ mod archive;
 mod civilizations;
 #[path = "offline_research.rs"]
 mod research;
+#[path = "offline_towns.rs"]
+mod towns;
 #[path = "offline_upgrades.rs"]
 mod upgrades;
 pub use archive::{MatchArchive, MatchSections, MatchUnits};

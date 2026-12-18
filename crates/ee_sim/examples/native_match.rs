@@ -57,10 +57,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if check {
                 if install {
                     let bytes = session.portable_checkpoint()?;
-                    let mut saved = ee_sim::units::tick_driver::offline::MatchArchive::decode(&bytes)?;
                     let mut candidate = db.world();
                     db.ai.install(&mut candidate, chunks.seed);
-                    saved.install_catalog_world(&mut candidate)?;
+                    let restored = ee_sim::units::world_save::NativeSession::from_portable(
+                        candidate,
+                        &bytes,
+                        session.transport_counters(),
+                    )?;
+                    let actual = restored.sample();
+                    if actual != sample || restored.processed_inputs() != session.processed_inputs() {
+                        print_sample("SOURCE", &sample, session.processed_inputs());
+                        print_sample("RESTORED", &actual, restored.processed_inputs());
+                        return Err("fresh session differs at the checkpoint".into());
+                    }
                     println!("INSTALLED pt={pt} bytes={}", bytes.len());
                 } else {
                     let size = session

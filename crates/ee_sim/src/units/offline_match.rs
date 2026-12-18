@@ -3,8 +3,8 @@
 //! server turn, scenario, AI and terrain. An empty optional block means the caller
 //! owns that part of the match. Version 3 adds a seventh block for match
 //! options and population rules, with an empty sixth block for mapless saves.
-//! Version 4 adds three blocks for civilizations, research and class
-//! upgrades after the optional rules block. Install the same fixed catalogs
+//! Version 4 adds four blocks for civilizations, research, class
+//! upgrades and towns after the optional rules block. Install the same fixed catalogs
 //! before applying player progress and binding any saved unit.
 //! A failed capture is never silently omitted.
 //!
@@ -17,7 +17,7 @@
 use super::{
     checkpoint, civilizations, research,
     sections::{put_bytes, Reader},
-    upgrades, AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
+    towns, upgrades, AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
 };
 use crate::{ids::PlayerId, scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
 
@@ -56,6 +56,7 @@ struct Progress<'a> {
     civilizations: &'a [u8],
     research: &'a [u8],
     upgrades: &'a [u8],
+    towns: &'a [u8],
 }
 
 impl<'a> Progress<'a> {
@@ -64,11 +65,17 @@ impl<'a> Progress<'a> {
         put_bytes(&mut bytes, &civilizations::capture(world)?)?;
         put_bytes(&mut bytes, &research::capture(world)?)?;
         put_bytes(&mut bytes, &upgrades::capture(world)?)?;
+        put_bytes(&mut bytes, &towns::capture(world)?)?;
         Ok(bytes)
     }
 
     fn read(input: &mut Reader<'a>) -> Result<Self, &'static str> {
-        let progress = Self { civilizations: input.bytes()?, research: input.bytes()?, upgrades: input.bytes()? };
+        let progress = Self {
+            civilizations: input.bytes()?,
+            research: input.bytes()?,
+            upgrades: input.bytes()?,
+            towns: input.bytes()?,
+        };
         if !progress.civilizations.is_empty() {
             civilizations::validate(progress.civilizations)?;
         }
@@ -77,6 +84,9 @@ impl<'a> Progress<'a> {
         }
         if !progress.upgrades.is_empty() {
             upgrades::validate(progress.upgrades)?;
+        }
+        if !progress.towns.is_empty() {
+            towns::validate(progress.towns)?;
         }
         Ok(progress)
     }
@@ -277,6 +287,10 @@ impl<'a> MatchArchive<'a> {
         }
         if !progress.upgrades.is_empty() {
             upgrades::install(world, progress.upgrades)?;
+        }
+        // Region serials resolve against each seat's list at terrain load.
+        if !progress.towns.is_empty() {
+            towns::install(world, progress.towns)?;
         }
         Ok(())
     }
