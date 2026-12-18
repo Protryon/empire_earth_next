@@ -308,22 +308,33 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
 /// A blocking unit short-circuits the draw. Keep the original goal identity,
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    use super::step::UnitStep;
+    use std::ops::ControlFlow::{Break, Continue};
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
-    let installed = owner.gameplay_random();
-    let pending = query.inspect_target_for(owner, |target| {
-        let record = target.unit();
+    let interval = |draw: f32| draw * (1.25 - 0.75) + 0.75;
+    let result = owner.prepare_update(|world| {
+        let record = query.resolve(world).unit();
         if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return None;
+            return Break(Ok(true));
         }
-        Some((
-            record.and_then(|u| u.complex.mActiveGoal),
-            installed.is_none().then(|| target.world.shared.random.clone()),
-        ))
+        let goal = record.and_then(|u| u.complex.mActiveGoal);
+        // The old read-only probe never flushed earlier outputs. Keep them
+        // queued through the draw and dispatch only after the wait check.
+        if world.has_outputs() {
+            return Break(Err((goal, world.defer_gameplay_draw())));
+        }
+        Continue(move |world: &mut crate::World| {
+            let draw = world.try_gameplay_draw().map_err(|wait| (goal, wait))?;
+            Ok(UnitStep::for_tick(world, unit).finish_obstacle_wait(goal, interval(draw)))
+        })
     });
-    let Some((goal, pinned)) = pending else { return true };
-    let stream = installed.or(pinned.as_deref()).expect("obstacle stream");
-    let random = stream.generate() * (1.25 - 0.75) + 0.75;
-    super::step::UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, random))
+    match result {
+        Ok(expired) => expired,
+        Err((goal, wait)) => {
+            let Some(draw) = wait.finish(owner) else { return false };
+            UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, interval(draw)))
+        }
+    }
 }
 
 impl super::step::UnitStep<'_> {

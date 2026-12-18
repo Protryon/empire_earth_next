@@ -385,6 +385,14 @@ identity and any direction already drawn. The first observer may change
 the seed for the magnitude. The second observer can replace the world or
 reuse the unit address. Tests in `units/cls_status.rs` cover both cases.
 
+Projectile ignition, reload timers, free-unit production, herd ties and
+obstacle waits now attempt the draw in the active edit. An interrupted draw
+returns a single-use `PendingDraw` containing a weak session identity.
+Worker searches, naval waits and conversion attempts also use this when a
+capture or facing change has to run first. Committing this draw dispatches
+no additional outputs. Existing notices keep their original delivery point.
+A reentrant observer requires a session check before resuming.
+
 Remaining ownership work
 
 1. Move gameplay draws into the phases that use their results. Where an

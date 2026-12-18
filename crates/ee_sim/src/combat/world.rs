@@ -875,7 +875,6 @@ impl ShotTrigger {
             Start(ShotTrigger),
             Install(crate::units::cu_world::ReloadTimer),
         }
-        let installed = owner.gameplay_random();
         let mut phase = Phase::Start(self);
         let mut frame = 0;
         let mut launch = None;
@@ -900,11 +899,17 @@ impl ShotTrigger {
                     }
                     Phase::Install(timer) => timer.commit(&mut step),
                 }?;
-                Some((reload, installed.is_none().then(|| step.world.shared.random.clone())))
+                let mut reload = reload;
+                loop {
+                    match step.world.try_gameplay_draw() {
+                        Ok(draw) => reload = reload.sampled(draw).commit(&mut step)?,
+                        Err(wait) => return Some((reload, wait)),
+                    }
+                }
             });
-            let Some((reload, pinned)) = draw else { return (frame, launch) };
-            let random = installed.or(pinned.as_deref()).expect("reload stream");
-            phase = Phase::Install(reload.sampled(random.generate()));
+            let Some((reload, wait)) = draw else { return (frame, launch) };
+            let Some(draw) = wait.finish(owner) else { return (frame, None) };
+            phase = Phase::Install(reload.sampled(draw));
         }
     }
 

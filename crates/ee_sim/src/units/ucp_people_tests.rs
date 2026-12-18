@@ -345,7 +345,8 @@ impl ConversionHost for Priest {
                 },
                 trace: Default::default(),
             }
-            .resolve(|| panic!("conversion is not due")),
+            .resolve(|| panic!("conversion is not due"))
+            .unwrap(),
         )
     }
     fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
@@ -497,7 +498,8 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
             },
             trace: Default::default(),
         }
-        .resolve(|| sample)
+        .resolve(|| Some(sample))
+        .unwrap()
     };
     let hit = attempt(0.5);
     assert!(hit.success);
