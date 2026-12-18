@@ -51,9 +51,8 @@ dir=build/rust_oracle/native-probe-late
 cargo run --locked -p ee_sim --example native_match -- \
   build/data-root/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
   > build/native-late.txt
-grep '^CT ' "$dir/ct-2-load-1900.txt" > build/game-ticks.txt
-grep '^CT ' build/native-late.txt > build/native-ticks.txt
-diff -u build/game-ticks.txt build/native-ticks.txt
+python3 -I tools/sim_oracle.py native-trace build/native-late.txt \
+  "$dir/ct-2.txt" "$dir/ct-2-load-1900.txt"
 ```
 
 The standalone `LOADED` line follows first-tick repairs. Compare it to the
