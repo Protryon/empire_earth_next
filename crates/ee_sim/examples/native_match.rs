@@ -32,12 +32,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut world = db.world();
     db.ai.install(&mut world, chunks.seed);
     let setup = chunks.prepare(world, &db.objects, &db.tech, &db.engines, false)?;
-    let mut pt = setup.physics_tick();
-    let mut tape = InputTape::at_save(&bytes, pt)?;
     let mut session = setup.into_session(Default::default())?;
+    // The recording counts completed ticks. A scenario can start with a
+    // nonzero simulation clock before its first recorded physics tick.
+    let loaded = session.sample();
+    let mut pt = loaded.completed;
+    let mut tape = InputTape::at_save(&bytes, pt)?;
     let mut replies = ReplyReplay::default();
     let mut ct = 0_u64;
-    print_sample("LOADED", &session.sample(), session.processed_inputs());
+    print_sample("LOADED", &loaded, session.processed_inputs());
     while let Some(mut batch) = tape.next_batch_or_end(pt)? {
         let (ticks, steps) =
             session.replay_batch(&mut batch, db.ai.scripts(&db.engines, &mut replies), Default::default())?;
