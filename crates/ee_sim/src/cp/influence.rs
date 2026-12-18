@@ -244,6 +244,23 @@ impl InfluenceChange {
 }
 
 impl EeCpInfluence {
+    const INSTALLED_SIZE: i32 = 9;
+
+    /// Area geometry can be rebuilt before the first influence query.
+    /// Use the same region width without eagerly indexing the unit roster.
+    pub(crate) fn region_size_in(world: &crate::World) -> i32 {
+        if let Some(view) = WorldView::from_world(world) {
+            return view.influence_table().map_or(0, |(_, size)| size);
+        }
+        if !world.standalone_match() {
+            return 0;
+        }
+        world
+            .map()
+            .filter(|map| map.unit_regions_ref().is_some())
+            .map_or(0, |map| map.standalone_influence.as_deref().map_or(Self::INSTALLED_SIZE, Self::region_size))
+    }
+
     /// Rebuild at the first standalone query. Both new and restored maps start
     /// empty. Walk the arena in slot order and exclude units still off the map.
     pub(crate) fn ensure_installed(world: &mut crate::World) -> Option<()> {
@@ -257,7 +274,7 @@ impl EeCpInfluence {
             }
             // WCreateInfluenceTable uses nine tiles per region. Include empty
             // player slots so sparse rosters keep their original indices.
-            let mut table = Self::new(side, 9, PlayerId::MAX_SLOTS as u32);
+            let mut table = Self::new(side, Self::INSTALLED_SIZE, PlayerId::MAX_SLOTS as u32);
             for (id, record) in world.units().iter() {
                 if record.rts.mTileNode.is_none() || record.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
                     continue;

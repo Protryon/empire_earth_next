@@ -1579,7 +1579,7 @@ fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
     };
     let m = owner.map_by_handle(published)?;
     let r = &m.rts;
-    let region = world.as_ref().and_then(|view| view.influence_table()).map_or(0, |(_, size)| size);
+    let region = crate::cp::influence::EeCpInfluence::region_size_in(owner);
     let keep_continent_ids =
         r.mL195610 >= 0x4b || world.is_none_or(|view| view.num_players() >= 5 || view.population_limit() >= 1000);
     Some(Pass {

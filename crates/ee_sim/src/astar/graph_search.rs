@@ -509,6 +509,15 @@ impl GraphSearch {
         (machine.reserve_handle(world), machine)
     }
 
+    /// Prepare the derived table once, whether starting a new search or
+    /// resuming a saved frontier. Expansion only reads the current values.
+    fn bind_planner(&mut self, world: &mut crate::World, planner: Option<GraphPlanner>) {
+        if matches!(planner, Some(GraphPlanner::EnemyAvoidance(_))) && world.standalone_match() {
+            let _ = crate::cp::influence::EeCpInfluence::ensure_installed(world);
+        }
+        self.modifier = planner;
+    }
+
     fn initialize(
         &mut self,
         world: &mut crate::World,
@@ -519,6 +528,7 @@ impl GraphSearch {
         debug_assert_eq!(self.goal.unit, 0);
         self.reset();
         self.bind(world, args.target.unit);
+        self.bind_planner(world, args.modifier);
         let tiles = self.start(args, ends);
         let budget = self.start_budget(world, tiles, args.target.request, requested);
         (tiles, budget)
@@ -611,7 +621,6 @@ impl GraphSearch {
         if !args.unlimited {
             self.goal_mut().rev_limit = 0xf;
         }
-        self.modifier = args.modifier;
         let (from, to) = (start.handle, end.handle);
         let (from_center, to_center) = (start.center, end.center);
         let (from_id, to_id) = (start.id, end.id);
@@ -1064,7 +1073,7 @@ impl<T: GraphWorld> GraphMachines for T {
                         return false;
                     }
                     machine.bind(world, input.unit);
-                    machine.modifier = input.modifier;
+                    machine.bind_planner(world, input.modifier);
                     machine.restore_endpoints(world, input.saved);
                     true
                 });
@@ -1621,6 +1630,43 @@ pub(super) mod tests {
         request::dereference(row.session(), request);
         assert_eq!(saved.unit, -1);
         assert_eq!(saved.request, Some(result));
+    }
+
+    #[test]
+    fn standalone_route_uses_installed_influence_and_current_diplomacy() {
+        use crate::cp::influence::EeCpInfluence;
+        use crate::ids::PlayerId;
+        use crate::world::{Map, Player};
+
+        let mut world = crate::World::new();
+        let row = row_sectors(&mut world, 2);
+        for slot in [1, 2] {
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(slot);
+            world.set_player(PlayerId::new(slot).unwrap(), player);
+        }
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 36;
+        map.reset_grid(36 * 36);
+        map.init_unit_regions(12, 3);
+        world.install_map(map);
+        let mut search = GraphSearch::new(1, 3);
+        let planner = GraphPlanner::enemy_avoidance(1);
+        search.bind_planner(&mut world, Some(planner));
+        assert_eq!(EeCpInfluence::region_size_in(&world), 0);
+        assert!(world.map().unwrap().standalone_influence.is_none());
+
+        world.set_standalone_rate(16, 1.);
+        assert_eq!(EeCpInfluence::region_size_in(&world), 9);
+        assert!(world.map().unwrap().standalone_influence.is_none());
+        search.bind_planner(&mut world, Some(planner));
+        let table = world.map_mut().unwrap().standalone_influence.as_deref_mut().unwrap();
+        table.add(2, 20, 30, 1);
+        table.add(2, 30, 18, 1);
+        let cost = |world: &crate::World| planner.graph_cost(world, row[0] as u64, row[1] as u64);
+        assert_eq!(cost(&world), 10);
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[2] = 1;
+        assert_eq!(cost(&world), 360);
     }
 
     #[test]

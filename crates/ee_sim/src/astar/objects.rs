@@ -673,8 +673,7 @@ pub(crate) fn rebuild_hull_in(
     if h == 0 {
         return;
     }
-    let region =
-        crate::world::WorldView::from_world(world).and_then(|view| view.influence_table()).map_or(0, |(_, size)| size);
+    let region = crate::cp::influence::EeCpInfluence::region_size_in(world);
     let recording = world.shared.recording.clone();
     let Some(base) = AreaMut::resolve(world, h).and_then(AreaMut::base) else { return };
     if let Some(points) = points {
