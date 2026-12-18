@@ -88,7 +88,7 @@ impl Launches {
             let p = launch.start;
             if archive.player.is_some()
                 || row.idle.is_none()
-                || row.is_ghost()
+                || (row.is_ghost() && !row.retired)
                 || class.category != EEUnitCategory::kUnitCategoryProjectile as u32
                 || ![p.x, p.y, p.z, launch.definition.gravity].into_iter().all(f32::is_finite)
                 || !launch.definition.speeds.into_iter().all(f32::is_finite)
