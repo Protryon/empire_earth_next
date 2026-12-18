@@ -291,7 +291,6 @@ fn area_victims_walk_columns_then_rows_once_each() {
 
 /// Unit regions (2 x 2 tiles each): units are handles with an id, a tile and a size.
 struct Regions {
-    regions: BTreeMap<(i32, i32), Vec<u64>>,
     tiles: BTreeMap<u64, (i32, i32)>,
     big: Vec<u64>,
     screened: Vec<u64>,
@@ -300,20 +299,9 @@ struct Regions {
 }
 
 impl TargetHost for Regions {
-    fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
-        (left.div_euclid(2), top.div_euclid(2), right.div_euclid(2), bottom.div_euclid(2))
-    }
-    fn region_len(&mut self, x: i32, y: i32) -> i32 {
-        self.regions.get(&(x, y)).map_or(-1, |v| v.len() as i32)
-    }
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle {
-        self.regions[&(x, y)][index as usize]
-    }
-    fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate {
-        RegionCandidate { tile: self.tiles[&unit], id: (1000 - unit) as u32, hp: 1, multiple: self.big.contains(&unit) }
-    }
-    fn screen(&mut self, unit: EeCombatHandle, _: i32) -> bool {
-        !self.screened.contains(&unit)
+    fn screen(&mut self, unit: EeCombatHandle, area: &EeCombatFindTargetIn) -> Option<RegionCandidate> {
+        (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit))
+            .then_some(RegionCandidate { id: (1000 - unit) as u32, multiple: self.big.contains(&unit) })
     }
     fn eligible(&mut self, t: u64, skip_kind: bool) -> bool {
         let kind_six = !skip_kind && self.check("tech_kind_6", t);
@@ -325,15 +313,12 @@ impl TargetHost for Regions {
             && self.check("seen", t)
             && !self.check("part_left_out", t)
             && self.check("can_attack_class", t)
-    }
-    fn ignored(&mut self, t: u64) -> bool {
-        self.check("ignored", t)
+            && !self.check("ignored", t)
     }
 }
 
 fn regions() -> Regions {
     Regions {
-        regions: [((0, 0), vec![1, 2]), ((1, 0), vec![3]), ((0, 1), vec![4, 5])].into_iter().collect(),
         tiles: [(1, (0, 0)), (2, (1, 1)), (3, (2, 0)), (4, (0, 2)), (5, (5, 5))].into_iter().collect(),
         big: Vec::new(),
         screened: Vec::new(),
@@ -344,17 +329,21 @@ fn regions() -> Regions {
 
 #[test]
 fn units_in_area_walks_regions_from_their_backs() {
-    let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3, skip_kind: 0 };
+    let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3 };
     let mut r = regions();
+    let mut grid = crate::combat::regions::EeCombatUnitRegions::new(2, 2);
+    for (x, y, unit) in [(0, 0, 1), (0, 0, 2), (1, 0, 3), (0, 1, 4), (0, 1, 5)] {
+        grid.add(x, y, unit);
+    }
     // column 0: region (0,0) back to front, then (0,1) (5 is outside the area); column 1: (1,0)
-    assert_eq!(units_in_area(&area, &mut r), [2, 1, 4, 3]);
+    assert_eq!(units_in_area(&area, &grid, &mut r), [2, 1, 4, 3]);
     r.screened = vec![1];
-    assert_eq!(units_in_area(&area, &mut r), [2, 4, 3]);
+    assert_eq!(units_in_area(&area, &grid, &mut r), [2, 4, 3]);
     // a big unit: sorted by id (1000 - handle) and unique
     r.screened.clear();
     r.big = vec![4];
-    r.regions.get_mut(&(1, 0)).unwrap().push(2);
-    assert_eq!(units_in_area(&area, &mut r), [4, 3, 2, 1]);
+    grid.add(1, 0, 2);
+    assert_eq!(units_in_area(&area, &grid, &mut r), [4, 3, 2, 1]);
 }
 
 #[test]
