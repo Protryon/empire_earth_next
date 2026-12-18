@@ -283,6 +283,60 @@ pub struct Building {
     pub kind: Option<i32>,
 }
 
+/// Snapshot the order once, but read tiles only up to the next placement
+/// attempt. That attempt may change the map before we visit another area.
+pub struct CandidateAreas<T> {
+    town: Tile,
+    remaining: Option<std::vec::IntoIter<T>>,
+}
+
+impl<T> CandidateAreas<T> {
+    pub fn new(town: Tile) -> Self {
+        Self { town, remaining: None }
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.remaining.as_ref().is_some_and(|areas| areas.as_slice().is_empty())
+    }
+
+    pub fn next_open<R>(
+        &mut self,
+        ordered: impl FnOnce(Tile) -> Vec<T>,
+        inspect: impl FnMut(T) -> Option<R>,
+    ) -> Option<R> {
+        self.remaining.get_or_insert_with(|| ordered(self.town).into_iter()).find_map(inspect)
+    }
+}
+
+#[test]
+fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
+    let mut areas = CandidateAreas::new([3, 4]);
+    let mut visited = Vec::new();
+    let chosen = areas.next_open(
+        |town| {
+            assert_eq!(town, [3, 4]);
+            vec![5, 4, 1]
+        },
+        |id| {
+            visited.push(id);
+            (id == 4).then_some(id)
+        },
+    );
+    assert_eq!(chosen, Some(4));
+    assert_eq!(visited, [5, 4]);
+    assert!(!areas.exhausted());
+    let last = areas.next_open(
+        |_| panic!("already ordered"),
+        |id| {
+            visited.push(id);
+            Some(id)
+        },
+    );
+    assert_eq!(last, Some(1));
+    assert_eq!(visited, [5, 4, 1]);
+    assert!(areas.exhausted());
+}
+
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
 /// handles (the C++ objects' addresses; 0: none).
 pub trait PlaceHost {
@@ -307,7 +361,7 @@ pub trait PlaceHost {
         runway(airport, |handle| self.unit(handle))
     }
     /// Town continents ordered by distance from the starting tile.
-    fn town_continents(&mut self, from: Tile) -> Vec<(u64, Tile)>;
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)>;
     /// `mResourceCenters` (0 for a null entry)
     fn centers(&mut self) -> Vec<u64>;
 
@@ -339,7 +393,6 @@ pub trait PlaceHost {
 
     // ---- the continent manager
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
-    fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
     fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
     /// `GetContinent(tile, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
@@ -351,8 +404,12 @@ pub trait PlaceHost {
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool;
     /// Nearby choke handles in search order. Building checks can re-enter
     /// gameplay, so resolve the matching tiles again on each iteration.
-    fn tower_chokes(&mut self, town: Tile) -> Vec<u64>;
-    fn open_choke_tiles(&mut self, choke: u64, class: i32, units: &mut Vec<u64>) -> Vec<Tile>;
+    fn next_open_choke(
+        &mut self,
+        chokes: &mut CandidateAreas<u64>,
+        class: i32,
+        units: &mut Vec<u64>,
+    ) -> Option<Vec<Tile>>;
 
     // ---- the rest of the world
     /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`

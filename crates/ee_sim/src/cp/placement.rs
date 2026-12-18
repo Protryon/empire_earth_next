@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
-    CP_NO_TILE,
+    distance_squared, shuffle, sort_by_key, within, CandidateAreas, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore,
+    Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
 
@@ -936,8 +936,8 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     let mut sites: Vec<Tile> = Vec::new();
     if class == CP_TYPE_SPACE_TURRET {
         if layout.map_flags.is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
-            for (c, center) in h.town_continents(town) {
-                let mut tiles = h.shore_tiles(c);
+            let mut towns = CandidateAreas::new(town);
+            while let Some((center, mut tiles)) = h.next_town_shore(&mut towns) {
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
                 sites.extend(tiles);
             }
@@ -1026,11 +1026,9 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let radius = building.range * 1.5;
     let range = radius * radius;
     if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
-        for (c, hull) in h.town_continents(town) {
-            if result {
-                break;
-            }
-            let mut tiles = h.shore_tiles(c);
+        let mut towns = CandidateAreas::new(town);
+        while !result {
+            let Some((hull, mut tiles)) = h.next_town_shore(&mut towns) else { break };
             sort_by_key(h, &mut tiles, |t| distance_squared(hull, *t));
             let mut i = 0;
             while i < tiles.len() && !result {
@@ -1136,8 +1134,8 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     }
     if !result {
         let mut units = Vec::new();
-        for choke in h.tower_chokes(town) {
-            let mut ring = h.open_choke_tiles(choke, class, &mut units);
+        let mut chokes = CandidateAreas::new(town);
+        while let Some(mut ring) = h.next_open_choke(&mut chokes, class, &mut units) {
             sort_by_key(h, &mut ring, |t| distance_squared(town, *t));
             for tile in ring {
                 if h.block_takes(class, tile[0], tile[1], size, size) {

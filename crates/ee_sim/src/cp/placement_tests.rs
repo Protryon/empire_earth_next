@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
-    CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect, SiteSafety,
-    SiteShore, Tile, CP_NO_TILE,
+    CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect,
+    SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -179,8 +179,8 @@ impl PlaceHost for Fake {
         let docks = existing_docks(class, self.owned_placements());
         Some(DockInputs { nature, docks, size })
     }
-    fn town_continents(&mut self, _from: Tile) -> Vec<(u64, Tile)> {
-        Vec::new()
+    fn next_town_shore(&mut self, _towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)> {
+        None
     }
     fn centers(&mut self) -> Vec<u64> {
         (0..self.centers.len() as u64).map(|i| 0x1000 + i).collect()
@@ -230,14 +230,9 @@ impl PlaceHost for Fake {
         )
     }
     fn shore_at(&mut self, t: Tile) -> Vec<Tile> {
-        let id = self.tile_continent(t);
-        if id == 0 {
-            Vec::new()
-        } else {
-            self.shore_tiles(id.into())
+        if self.tile_continent(t) == 0 {
+            return Vec::new();
         }
-    }
-    fn shore_tiles(&mut self, _continent: u64) -> Vec<Tile> {
         // the water tiles with a land neighbour, top row first
         let mut out = Vec::new();
         for y in 0..SIZE {
@@ -280,11 +275,13 @@ impl PlaceHost for Fake {
             site.accepts(i, |_| connected, |t| self.shore_at(t))
         })
     }
-    fn tower_chokes(&mut self, _town: Tile) -> Vec<u64> {
-        Vec::new()
-    }
-    fn open_choke_tiles(&mut self, _choke: u64, _class: i32, _units: &mut Vec<u64>) -> Vec<Tile> {
-        unreachable!()
+    fn next_open_choke(
+        &mut self,
+        _chokes: &mut CandidateAreas<u64>,
+        _class: i32,
+        _units: &mut Vec<u64>,
+    ) -> Option<Vec<Tile>> {
+        None
     }
     fn block_takes(&mut self, _unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         for tx in x..x + w {
