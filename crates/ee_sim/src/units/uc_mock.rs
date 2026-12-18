@@ -736,7 +736,7 @@ impl UcHost for Mock {
         self.locations_3d.push(p);
         self.forced_move
     }
-    fn is_land_building(&mut self, _: u64) -> bool {
+    fn is_land_building(&mut self, _: u64, _sim_world: &crate::World) -> bool {
         false
     }
 

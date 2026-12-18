@@ -68,8 +68,8 @@ pub fn world_clear_ghosts(rec: &crate::hud::hud_direct::FormCallHead, sim_world:
 }
 
 /// `gWorld.mMap->PrepareSave()` (scenario/RTS 5: was EEUserInterface.cpp's shim).
-pub fn ug_prepare_save(sim_world: &mut ee_sim::World) {
-    crate::gamecpp::map::prepare_save(sim_world);
+pub fn ug_prepare_save(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::map::prepare_save(owner, sim_world);
 }
 
 /// `gWorld.RestartUnits()`.

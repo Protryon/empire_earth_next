@@ -435,11 +435,10 @@ pub(crate) fn cursor(
 ) -> Option<i32> {
     use crate::input::cursor::*;
     use ee_sim::world::{PlayerView, UnitView};
-    let t = &ee_sim::world::WorldRead::borrowed(sim_world);
     let members = read.members(sim_world);
     let player = read.player_handle(sim_world);
     let first = read.first_handle(sim_world);
-    let unit = |handle| UnitView::of(t, handle);
+    let unit = |handle| UnitView::from_world_handle(sim_world, handle);
     let selected = || unit(*members.get(a as usize)?);
     let cargo = || selected()?.complex_unit()?.cargo(b as usize);
     let target = || unit(read.target_handle(sim_world) as u64);
@@ -471,7 +470,7 @@ pub(crate) fn cursor(
             if owner.as_ref().map_or(0, |p| p.handle()) == player {
                 0
             } else {
-                let me = { PlayerView::of(t, player) };
+                let me = { PlayerView::from_world_handle(sim_world, player) };
                 let id = owner.map_or(0, |p| p.id()) as usize;
                 if me.is_some_and(|p| p.enemy(id) != 0) {
                     1

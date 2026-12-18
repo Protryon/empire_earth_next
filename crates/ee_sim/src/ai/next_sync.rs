@@ -2,7 +2,7 @@
 
 /// As with synchronization, schedule slots come from the published RTS
 /// header. A human occupies a slot but does not enter the computer roster.
-pub(super) fn computer_players(view: Option<crate::world::WorldView<'_>>) -> Vec<u64> {
+pub(super) fn computer_players(view: Option<crate::world::view::ArenaView<'_>>) -> Vec<u64> {
     view.into_iter()
         .flat_map(|v| v.published_players())
         .map(|p| p.computer_player_handle())
@@ -164,7 +164,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     published.rts.mPlayers[0] = std::ptr::from_ref(world.player_by_handle(a).unwrap()).cast_mut().cast();
     published.rts.mPlayers[2] = std::ptr::from_ref(world.player_by_handle(b).unwrap()).cast_mut().cast();
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
-    let view = crate::world::WorldView::fixture(&published);
+    let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert_eq!(computer_players(Some(view)), [a]);
     assert!(computer_players(None).is_empty());
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();

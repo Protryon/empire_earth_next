@@ -81,8 +81,8 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
     let read = ee_sim::world::WorldRead::unpublished();
-    assert!(ee_sim::world::UnitView::of(&read, 1).is_none());
-    assert!(ee_sim::world::UnitView::of(&read, ee_sim::ids::SavedUnitId::new(7)).is_none());
+    assert!(read.with_unit(1, |_| ()).is_none());
+    assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
     assert!(read.view().is_none());
 }

@@ -678,7 +678,7 @@ fn orthographic() -> bool {
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>) {
-    let rts = view.rts().get();
+    let rts = *view.rts().get();
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
     let pitch = rts.mCameraPitch;

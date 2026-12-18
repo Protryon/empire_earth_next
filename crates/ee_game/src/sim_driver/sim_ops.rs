@@ -101,7 +101,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
         O::ComplexOnMap => {
             i64::from(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode.is_some(), sim_world))
         }
-        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p, sim_world) as u64)),
+        O::ComplexIsPriest => {
+            i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p, sim_world) as u64, sim_world))
+        }
         // the state dump's (dump.rs)
         O::DmUnitPlayerId => {
             let pl = rec::unit_player(p, sim_world);

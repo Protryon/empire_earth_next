@@ -245,8 +245,7 @@ fn soldier_lost(
 pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option<DeathTrace> {
     let (player, objects) = me.select_in(world)?;
     let view = PlayerView::from_player(player);
-    let published = crate::world::view::WorldPublication::for_player(Some(view)).read();
-    let roster = published.view()?;
+    let roster = WorldView::from_world(world)?;
     let time = roster.game_time() as u32;
     let session = player.ai_session();
     let id = view.id();
@@ -287,7 +286,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
                 n.lost_near[k] += 1;
             }
         });
-        if LiveNext::existing(objects).is_some() {
+        if objects.has_strategy() {
             let epoch = view.epoch_in(world).unwrap_or(-1);
             let text = citizen_death(world, roster, view, &u, &c, category == CAT_NAVAL_CITIZEN, epoch);
             return Some(DeathTrace {
@@ -632,7 +631,7 @@ impl Activity {
         due.then(|| Self::read(world, player, CpHandle(player.handle())))
     }
 
-    pub(super) fn write_losses(&self, session: &Session, me: CpHandle) {
+    pub(super) fn write_losses(&self, store: &WorldStore, session: &Session, me: CpHandle) {
         let id = self.id;
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
             let v = (n.lost, n.lost_near, n.lost_by);
@@ -642,7 +641,7 @@ impl Activity {
             v
         });
         trace_line(
-            me,
+            sample(store, me),
             None,
             "losses",
             format!(
@@ -652,7 +651,7 @@ impl Activity {
             .as_bytes(),
         );
     }
-    pub(super) fn write(self, session: &Session, me: CpHandle, population: i64) {
+    pub(super) fn write(self, store: &WorldStore, session: &Session, me: CpHandle, population: i64) {
         let Activity {
             trace_spending,
             id,
@@ -685,7 +684,7 @@ impl Activity {
             other_health,
         } = self;
         trace_line(
-            me,
+            sample(store, me),
             None,
             "stats",
             format!(
@@ -700,7 +699,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            me,
+            sample(store, me),
             None,
             "sites",
             format!(
@@ -710,7 +709,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            me,
+            sample(store, me),
             None,
             "trips",
             format!(
@@ -726,7 +725,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            me,
+            sample(store, me),
             None,
             "gatheract",
             format!(
@@ -737,7 +736,7 @@ impl Activity {
         );
         let income = counters(session, id, |n| n.income);
         trace_line(
-            me,
+            sample(store, me),
             None,
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
@@ -755,11 +754,11 @@ impl Activity {
                 line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
             }
             truncate(&mut line, 1023);
-            trace_line(me, None, "spend", line.as_bytes());
+            trace_line(sample(store, me), None, "spend", line.as_bytes());
         }
         counters(session, id, |n| n.income = [0; RESOURCE_IRON + 1]);
         trace_line(
-            me,
+            sample(store, me),
             None,
             "food",
             format!(
@@ -769,7 +768,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            me,
+            sample(store, me),
             None,
             "builders",
             format!(

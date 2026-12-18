@@ -196,22 +196,19 @@ impl WorldCell {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
 
-    /// Build the publication from this owner's clock and the game's stable
-    /// record addresses. No arena borrow is needed during nested callbacks.
+    /// Copy each header through the session's record locks. A retained
+    /// publication has no arena borrow and keeps no worker alive.
     #[cfg(not(test))]
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
-        use crate::gamecpp::global_objects::WorldM;
-        let object = crate::gamecpp::records::world_handle(&self.shared);
-        ee_sim::world::view::PublishedWorld::new(
-            ee_sim::world::view::WorldRecords {
-                object,
-                rts: object + core::mem::offset_of!(WorldM, rts),
-                fields: object + core::mem::offset_of!(WorldM, fields),
-                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
-                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
-            },
-            &self.shared,
-        )
+        use crate::gamecpp::{global_objects, records};
+        use ee_sim::world::view::{HeaderReaders, PublishedWorld};
+        static READERS: HeaderReaders = HeaderReaders {
+            rts: global_objects::world_rts,
+            fields: global_objects::world_fields,
+            game_options: |owner| records::world_options(records::world_handle(owner)),
+            lobby_options: records::lobby_options,
+        };
+        PublishedWorld::host(&self.shared, &READERS)
     }
 
     #[cfg(not(test))]

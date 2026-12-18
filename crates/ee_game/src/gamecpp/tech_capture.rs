@@ -24,7 +24,7 @@ pub fn capture_sweep(
     let count = view.num_players() as usize;
     let mut classes = None;
     for p in 1..count {
-        let player = view.player(p).map_or(0, |pl| pl.handle() as usize);
+        let player = view.player_handle(p).unwrap_or(0) as usize;
         if player == 0 {
             continue;
         }

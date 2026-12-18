@@ -651,7 +651,13 @@ impl SightCall {
             );
             #[cfg(not(test))]
             if let Some(display) = self.display {
-                crate::app::minimap::live::count_cell(&display, token.view(), coords[0], coords[1], show);
+                crate::app::minimap::live::count_cell(
+                    &display,
+                    token.view().map(|v| v.in_arena(sim_world)),
+                    coords[0],
+                    coords[1],
+                    show,
+                );
             }
         }
     }

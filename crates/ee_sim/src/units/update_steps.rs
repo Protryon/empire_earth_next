@@ -140,6 +140,9 @@ impl TickData for LiveTick<'_> {
     fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
         self.world.update_record(self.id, self.queries.unit)
     }
+    fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
+        crate::units::stats::stats_of(self.world, handle)
+    }
     fn animal_on_map(&self) -> bool {
         self.inspect_class(|_, _, _, _| Some(())).is_some()
             && self
@@ -210,7 +213,7 @@ impl TickData for LiveTick<'_> {
         self.inspect_class(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
     }
     fn is_priest(&self) -> bool {
-        crate::units::uc_is::is_priest(self.queries.class)
+        crate::units::uc_is::is_priest(self.queries.class, self.world)
     }
     fn stats_power(&self) -> i32 {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower)).unwrap_or_default()

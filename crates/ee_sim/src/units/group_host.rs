@@ -156,7 +156,7 @@ mod live {
                 return slots;
             }
             let Some(view) = WorldView::from_world(self) else { return Vec::new() };
-            let header = view.rts().get();
+            let header = *view.rts().get();
             // During reload the published slots can differ from the installed
             // arena. Keep empty slots, which also have two saved list lengths.
             (0..header.mNumPlayers as usize).map(|i| header.mPlayers.get(i).map_or(0, |&p| p as usize as u64)).collect()

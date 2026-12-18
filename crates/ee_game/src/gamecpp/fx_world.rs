@@ -1,5 +1,10 @@
 //! Assemble the renderer services, effect manager and save-file adapters.
 //! Per-effect queries and goal projections live in [`super::effect_host`].
+//!
+//! The session token supplies clock and display fields. Every map query
+//! borrows the world that issued the operation, including during load.
+//! Queueing samples ground positions while that borrow is live so replay
+//! can draw marching icons without retaining a borrow of the map.
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -25,10 +30,8 @@ fn media_unload(o: u64) {
 fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::world_fields(&sim_world.shared).mLoadingSavedGame
 }
-fn regions(
-    scope: ee_render::gfx::effect_reads::EffectScope<'_>,
-) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
-    scope.world.view()?.map()?.as_map().effect_regions()
+fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
+    ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
 }
 fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
@@ -43,7 +46,7 @@ fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick
 
 pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::WorldRead<'_>) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = world.view().expect("effect world").fields().get();
+        let fields = *world.view().expect("effect world").fields().get();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
@@ -60,8 +63,8 @@ fn screen(preferences: bool) -> u32 {
     let _ = preferences;
     super::rast::screen_index()
 }
-fn terrain<'a>(scope: ee_render::gfx::effect_reads::EffectScope<'a>) -> &'a ee_sim::terrain::TerrainField {
-    &scope.world.view().and_then(|view| view.map()).expect("effect map").as_map().terrain
+pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
+    &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
 fn unit_graphic(_owner: &dyn GameWorld, u: u64, sim_world: &ee_sim::World) -> u64 {
     crate::gamecpp::gameops_direct::unit_model_in(u as P, sim_world) as u64

@@ -346,11 +346,11 @@ impl<'t> PhysicsFrame<'t> {
         }
     }
 
-    fn current_slot(self) -> u8 {
-        self.world.current_player().expect("local player").slot()
+    fn current_slot(self, sim_world: &ee_sim::World) -> u8 {
+        self.world.in_arena(sim_world).current_player().expect("local player").slot()
     }
-    fn current_result(self) -> u32 {
-        self.world.current_player().expect("local player").player().saved.mGameResult
+    fn current_result(self, sim_world: &ee_sim::World) -> u32 {
+        self.world.in_arena(sim_world).current_player().expect("local player").player().saved.mGameResult
     }
 }
 
@@ -664,11 +664,11 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
 fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
     if campaign_name_length(world_handle(&sim_world.shared)) > 0
         && crate::gamecpp::records::world_options(world_handle(&sim_world.shared)).mCampaignChecksum > 0
-        && frame.current_result() == 1
+        && frame.current_result(sim_world) == 1
     {
         campaign_win(sim_world);
     }
-    if frame.current_result() != 0 {
+    if frame.current_result(sim_world) != 0 {
         sys::ee_screens_cb_set_blinking(false, sim_world);
         sys::blink_game_options();
     }
@@ -713,7 +713,7 @@ fn write_out_of_synch(
     sim_world: &mut ee_sim::World,
 ) {
     for i in 0..frame.world.num_players() as usize {
-        let pl = frame.world.player(i).expect("installed player");
+        let pl = frame.world.in_arena(sim_world).player(i).expect("installed player");
         let (player, id) = (pl.handle() as usize, pl.id());
         put(file, "\n", sim_world);
         put(
@@ -1086,13 +1086,15 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let view = frame.world;
     let inputs = if tick.needs_civilization_inputs() {
-        CivilizationInputs {
+        let inputs = CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
-            scenario_game: crate::gamecpp::records::world_options(view.handle() as usize).mIsScenarioGame,
+            scenario_game: view.game_options().get().mIsScenarioGame,
             ..Default::default()
-        }
-        .with_local(view.current_player().map(|p| p.player()))
+        };
+        frame.owner.inspect(std::panic::Location::caller(), |world| {
+            inputs.with_local(view.in_arena(world).current_player().map(|p| p.player()))
+        })
     } else {
         CivilizationInputs::default()
     };
@@ -1102,10 +1104,12 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     let weather =
         frame.owner.update(std::panic::Location::caller(), |sim_world| resources.after_civilization(sim_world));
     if weather.resources_due
-        && weather.manufacturing_notice(
-            crate::gamecpp::records::world_options(view.handle() as usize).mResources,
-            view.current_player().map(|p| p.player()),
-        )
+        && frame.owner.inspect(std::panic::Location::caller(), |world| {
+            weather.manufacturing_notice(
+                view.game_options().get().mResources,
+                view.in_arena(world).current_player().map(|p| p.player()),
+            )
+        })
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
@@ -1117,7 +1121,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     }
     let players = frame.owner.update(std::panic::Location::caller(), |sim_world| area.after_area(sim_world));
     if players.shift_due {
-        check_shift_mode(p, view);
+        check_shift_mode(p, frame);
     }
     let shared = p.shared.clone();
     let (units, result) = frame.owner.defer_outputs(|| {
@@ -1215,11 +1219,13 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     let end_ms = time();
     let game_started = completion.finish_connected(end_ms, frame.owner.tick_store(), frame.owner);
     if game_started {
-        if (campaign_name_length(frame.world.handle() as usize) > 0
-            && crate::gamecpp::records::world_options(frame.world.handle() as usize).mCampaignChecksum > 0)
-            || crate::gamecpp::records::world_options(frame.world.handle() as usize).mIsScenarioGame
+        let options = *view.game_options().get();
+        if (campaign_name_length(world_handle(&p.shared)) > 0 && options.mCampaignChecksum > 0)
+            || options.mIsScenarioGame
         {
-            if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
+            if frame.owner.inspect(std::panic::Location::caller(), |world| {
+                view.in_arena(world).current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0)
+            }) {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| {
                     sys::ee_screens_cb_set_blinking(true, sim_world)
                 });
@@ -1257,8 +1263,8 @@ fn physics_log(
         return;
     }
     let slot = crate::lle::nemsg::originating_slot(message);
-    let Some(player) =
-        (1..frame.world.num_players() as usize).find_map(|i| frame.world.player(i).filter(|p| p.slot() == slot))
+    let Some(player) = (1..frame.world.num_players() as usize)
+        .find_map(|i| frame.world.in_arena(sim_world).player(i).filter(|p| p.slot() == slot))
     else {
         return;
     };
@@ -1308,13 +1314,13 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                     ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
                     &values,
                 );
-                crate::lle::nemsg::set_originating_slot(response, frame.current_slot());
+                crate::lle::nemsg::set_originating_slot(response, frame.current_slot(sim_world));
                 if gc::net::global().is_client() {
                     gc::net::global().local_input(response, SLOT_NONE).ok();
                 } else {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
                     if let Some(s) = gc::net::global().server {
-                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot()).ok();
+                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot(sim_world)).ok();
                     }
                     crate::lle::nemsg::release(response);
                 }
@@ -1440,7 +1446,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
     if !with_report(&mut |report| report.due(time())) {
         return;
     }
-    let player = frame.world.current_player().map_or(0, |pl| pl.handle() as usize);
+    let player = frame.world.current_player_handle().unwrap_or(0) as usize;
     let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;
@@ -1530,7 +1536,7 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
         return;
     };
     let response = int_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse, &[i64::from(tick)]);
-    crate::lle::nemsg::set_originating_slot(response, frame.current_slot());
+    crate::lle::nemsg::set_originating_slot(response, frame.current_slot(sim_world));
     let net = gc::net::global();
     if let Some(server) = net.server {
         server.log_response(response).ok();
@@ -1541,8 +1547,10 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
 }
 
 /// `CheckShiftMode`: every 4 s of game time the current player leaves shift mode when the Shift key is up.
-fn check_shift_mode(p: &EePhysicsObject, view: WorldView<'_>) {
-    if !view.current_player().expect("local player").player().fields.mShiftMode {
+fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
+    if !frame.owner.inspect(std::panic::Location::caller(), |world| {
+        frame.world.in_arena(world).current_player().is_some_and(|p| p.player().fields.mShiftMode)
+    }) {
         return;
     }
     if ee_base::input::bindings::shift_key_up() {

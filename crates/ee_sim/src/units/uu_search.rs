@@ -646,38 +646,28 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     choice.is_some()
 }
 
-/// Live searches retain their publication. An installed map has no such
-/// lifetime guarantee, so detach just the search rectangle before callbacks.
-enum SearchGrid {
-    Published(crate::world::WorldRead<'static>),
-    Installed { regions: Option<crate::combat::regions::EeCombatUnitRegions>, tick_random: i32 },
+/// Search scoring can invoke callbacks. Retain only the search rectangle,
+/// never a borrowed map or a region list across those callbacks.
+struct SearchGrid {
+    regions: Option<crate::combat::regions::EeCombatUnitRegions>,
+    tick_random: i32,
 }
 
 impl SearchGrid {
     fn read(world: &crate::World, area: [i32; 4]) -> Self {
-        let publication = crate::world::view::WorldPublication::from_world(world).read();
-        let standalone = publication.view().is_none().then(|| world.standalone_physics()).flatten();
-        if let Some(physics) = standalone {
-            let regions =
-                world.map().and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));
-            Self::Installed { regions, tick_random: physics.mTickRandom }
-        } else {
-            Self::Published(publication)
-        }
+        let (map, physics) = match crate::world::WorldView::from_world(world) {
+            Some(view) => (view.map().map(|m| m.as_map()), view.physics()),
+            None if world.standalone_physics().is_some() => (world.map(), world.standalone_physics()),
+            None => (None, None),
+        };
+        let regions = map.and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));
+        Self { regions, tick_random: physics.map_or(0, |p| p.mTickRandom) }
     }
-
     fn regions(&self) -> Option<&crate::combat::regions::EeCombatUnitRegions> {
-        match self {
-            Self::Published(publication) => super::rec::published_map(publication).and_then(|m| m.unit_regions_ref()),
-            Self::Installed { regions, .. } => regions.as_ref(),
-        }
+        self.regions.as_ref()
     }
-
     fn tick_random(&self) -> i32 {
-        match self {
-            Self::Published(publication) => publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom),
-            Self::Installed { tick_random, .. } => *tick_random,
-        }
+        self.tick_random
     }
 }
 

@@ -210,7 +210,7 @@ fn load_unit_media(
     while u != 0 {
         ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u, sim_world), sim_world);
         let class = unit_class(u, sim_world);
-        if ee_sim::units::cls_dispatch::class_is_land_building(class as u64) {
+        if ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world) {
             let buttons = super::records::read_unit_in(
                 super::records::UnitKey::Handle(u),
                 |world, unit| {
@@ -975,7 +975,8 @@ pub(crate) fn start_game(
                 Some(&session.recording),
                 ee_sim::app::sight_capture::Sight::Reveal,
                 0,
-                || {
+                sim_world,
+                |sim_world| {
                     let mut y: i32 = 0;
                     while (y as i64) < map_size(map(sim_world)) as i64 {
                         let mut x: i32 = 0;

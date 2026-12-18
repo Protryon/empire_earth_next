@@ -258,7 +258,7 @@ impl UnitSweep {
         }
         let mut sweep =
             UnitSweep { owner: w.shared.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
-        if let Some(view) = WorldView::from_world(w) {
+        if let Some(view) = WorldView::header_of(w) {
             sweep.players = player_decisions(w, view);
             sweep.selection = crate::units::pick_sweep::SelectionInputs::read(w, view).records(w);
             sweep.commands = Some(crate::units::group_sweep::GroupSweep::read(w, view));

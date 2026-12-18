@@ -321,7 +321,7 @@ fn sweep_case(
         let first = (w.memory_file)();
         made.save(token, &first, w.save_version, sim_world);
         let copy = obj::EffectId::new_loaded(
-            (obj::world().regions)(token),
+            (obj::world().regions)(sim_world),
             obj::effect_units(made),
             token.graphics.clone(),
             kind,

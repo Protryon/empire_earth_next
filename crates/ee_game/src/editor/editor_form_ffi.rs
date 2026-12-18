@@ -132,7 +132,7 @@ impl SeplHost for Host {
         if op >= 800 {
             return crate::editor::editor_sefmx::compose(&mut crate::editor::editor_sefmx::cpp, op, p, i, f, sim_world);
         }
-        crate::editor::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+        crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
             crate::editor::editor_direct::sepl(None, op, p, i, f, sim_world)
         })
     }

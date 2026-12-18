@@ -155,7 +155,7 @@ fn world_once() {
                 animation_sound: |_, _, _, _| never(),
                 wall_gate_posts: |_, _| never(),
                 wall_piece: |_, _, _, _| never(),
-                volcano_build: |_, _, _, _, _, _| never(),
+                volcano_build: |_, _, _, _, _, _, _| never(),
                 farm_drop_site: |_, _| never(),
                 farm_set_variant: |_, _, _| never(),
                 farm_doppelganger_any: |_, _| never(),
@@ -214,7 +214,7 @@ fn facts(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, sim_world: &e
 /// The effect queued on queue `index` under `texture` (as its queue operation would).
 fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectId, sim_world: &ee_sim::World) {
     let g = facts(token, e, EeGfxEffect3DOp::Queue, sim_world);
-    fx(e, |o| queue_snapshot(token, e, o, g, vec![(index, texture)]));
+    fx(e, |o| queue_snapshot(token, e, o, g, vec![(index, texture)], sim_world));
 }
 
 pub(crate) fn addr<T>(b: &T) -> u64 {
@@ -411,6 +411,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 
 #[test]
 fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
+    let sim_world = &ee_sim::World::new();
     let (_lock, _graphic, mut loaded) = setup();
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
@@ -430,7 +431,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.graphic_object = handle as u64;
         o.head.unit_model = handle as u64;
         o.parts.push(Part { object: handle as u64, ..Default::default() });
-        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default())));
+        queue.push(0x7100, Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)));
         o.head.graphic_object = 0;
         o.head.unit_model = 0;
         o.parts.clear();
@@ -445,7 +446,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     assert!(session.graphics.take_retired().is_empty());
     fx(e, |o| {
         o.head.graphic_object = handle as u64;
-        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)]);
+        queue_snapshot(token, e, o, Default::default(), vec![(4, 0x7100)], sim_world);
         assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
         o.head.graphic_object = 0;
     });

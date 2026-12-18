@@ -1108,8 +1108,8 @@ pub trait UcHost {
     fn continue_production(&mut self, unit: u64) {
         panic!("unexpected production queue {unit}")
     }
-    fn is_land_building(&mut self, class: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(class)
+    fn is_land_building(&mut self, class: u64, sim_world: &crate::World) -> bool {
+        crate::units::cls_dispatch::class_is_land_building(class, sim_world)
     }
 
     #[cfg(test)]
@@ -1891,7 +1891,7 @@ pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u6
         ProductionTick::Disabled => return,
         ProductionTick::Running => {}
         ProductionTick::Expired(Some(made)) => {
-            let retry = !h.is_land_building(made) && !h.finish_production(class, unit, made, sim_world);
+            let retry = !h.is_land_building(made, sim_world) && !h.finish_production(class, unit, made, sim_world);
             h.edit_unit(unit, UnitEdit::ProductionTime(if retry { 5000 } else { 0 }), sim_world);
         }
         ProductionTick::Expired(None) => {

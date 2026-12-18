@@ -62,11 +62,11 @@ impl Request {
         }
         let mut result = Lists::default();
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             super::EE_SCREENS_SEPL_OP_FILL_TECHS,
             &mut self.query(),
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 result = live::fill(self.owner, self.filter, self.player, self.by_epoch, sim_world);
                 0
             },

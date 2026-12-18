@@ -185,7 +185,10 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     enemy.rts.mPlayerID = 2;
     world.rts.mPlayers[1] = std::ptr::from_mut(&mut *player).cast();
     world.rts.mPlayers[2] = std::ptr::from_mut(&mut *enemy).cast();
-    let view = WorldView::fixture(&world);
+    let mut arena = crate::World::new();
+    arena.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    arena.set_player(crate::ids::PlayerId::new(2).unwrap(), enemy);
+    let view = WorldView::fixture(&world).in_arena(&arena);
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
     let step =
         SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: 0, straight: false, other: true };

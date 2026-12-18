@@ -28,7 +28,7 @@ impl<'a, 'view> Transition<'a, 'view> {
     /// allocation still belongs to this world before following group links.
     pub(super) fn selection(&self, index: usize) -> Option<[Option<crate::ids::GroupId>; 2]> {
         let player = match self.view {
-            Some(view) => self.world.player_by_handle(view.player(index)?.handle())?,
+            Some(view) => self.world.player_by_handle(view.player_handle(index)?)?,
             None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
         };
         Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
@@ -98,7 +98,7 @@ impl<'a, 'view> Transition<'a, 'view> {
         let slots = self.view.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
         for slot in 0..slots {
             let handle = match self.view {
-                Some(view) => view.player(slot).map(|player| player.handle()),
+                Some(view) => view.player_handle(slot),
                 None => {
                     PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.as_handle())
                 }
@@ -317,8 +317,8 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.
 pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<'_>) -> bool {
     (0..view.num_players() as u32).any(|index| {
-        view.player(index as usize)
-            .and_then(|slot| world.player_by_handle(slot.handle()))
+        view.player_handle(index as usize)
+            .and_then(|handle| world.player_by_handle(handle))
             .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
     })
 }

@@ -305,7 +305,7 @@ pub(crate) fn update_manager(
 ) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
-    let prefix = sound_prefix(view);
+    let prefix = sound_prefix(view, shared);
     let mut round = entry::begin_round(
         manager,
         difficulty,
@@ -365,7 +365,7 @@ pub(crate) fn prepare_and_apply_pending(
     prepare: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let prefix = sound_prefix(view);
+    let prefix = sound_prefix(view, shared);
     let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
         .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
@@ -381,8 +381,8 @@ pub(crate) fn prepare_and_apply_pending(
 }
 
 /// Select the campaign prefix from the same publication as this round.
-fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
-    let opts = view.game_options_handle() as usize;
+fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game_hooks::SharedWorld) -> Vec<u8> {
+    let opts = super::records::world_options_ptr(super::records::world_handle(shared));
     if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {

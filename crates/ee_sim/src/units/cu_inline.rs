@@ -2,7 +2,7 @@
 //! carrier (the `mPreviousPart` chain) and the velocity setter (`mVelocity`, `mF21C` against the stats' `mBC`). Both
 //! read only record fields, so they are Rust's whole; the C++ members are one call each.
 
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 /// `SetVelocity(value)`: the velocity (written only when it changes) and `mF21C`, at least the stats' `mBC`
 /// (the original's `max(value, mBC)`: `value` unless `mBC` is greater).
@@ -27,11 +27,13 @@ pub fn outermost_carrier<'a>(
     head
 }
 
-/// `EEComplexUnit::SetVelocity`: `unit` and `cx` are the unit's two records, its `mStats` a live class upgrade.
-pub fn ee_units_cu_set_velocity(unit: &EeUnitsUnitFields, cx: &mut EeUnitsComplexUnitFields, value: f32) {
-    let bc = crate::units::rec::with_stats(crate::ids::StatsHandle::opt_u64(unit.mStats), |s| s.upgrade().fields.mBC)
-        .unwrap_or(0.0);
-    set_velocity(cx, bc, value);
+/// Sample the velocity floor before taking the mutable unit borrow.
+pub(crate) fn velocity_floor(world: &crate::World, id: crate::ids::UnitId) -> f32 {
+    world
+        .units()
+        .get(id)
+        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+        .map_or(0., |s| s.fields.mBC)
 }
 
 #[cfg(test)]

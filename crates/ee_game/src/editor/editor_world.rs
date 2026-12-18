@@ -87,12 +87,12 @@ pub(crate) fn answer(w: &impl EditorWorld, op: u32, i: &mut [i32; 4], f: &mut [f
     })
 }
 
-impl EditorWorld for crate::hud::hud_views::ScreenWorld<'_> {
+impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
     fn num_players(&self) -> u64 {
-        self.live.map_or(0, |w| w.num_players())
+        self.header().num_players()
     }
     fn player(&self, i: usize) -> Option<PlayerFacts<'_>> {
-        let player = self.live?.player(i)?;
+        let player = ee_sim::world::view::ArenaView::player(self, i)?;
         Some(PlayerFacts {
             id: player.id(),
             computer: player.has_computer_player(),
@@ -103,12 +103,12 @@ impl EditorWorld for crate::hud::hud_views::ScreenWorld<'_> {
 
 /// An editor tab host op: traced (SGVW), answered here when it is a plain world read, else by `call` (C++).
 #[cfg(not(test))]
-pub(crate) fn host(
-    scope: crate::sim_world::WorldScope<'static>,
+pub(crate) fn host<W: std::ops::Deref<Target = ee_sim::World>>(
+    world: W,
     op: u32,
     i: &mut [i32; 4],
     f: &mut [f32; 4],
-    call: impl FnOnce(&mut [i32; 4], &mut [f32; 4]) -> i32,
+    call: impl FnOnce(&mut [i32; 4], &mut [f32; 4], W) -> i32,
 ) -> i32 {
     crate::ui_host::sgvw::editor(op, i, f, |i, f| {
         if !matches!(
@@ -119,10 +119,10 @@ pub(crate) fn host(
                 | EE_SCREENS_SEPL_OP_ENEMY
                 | EE_SCREENS_SEPL_OP_PLAYER_GET
         ) {
-            return call(i, f);
+            return call(i, f, world);
         }
-        let r = answer(&crate::hud::hud_views::ScreenWorld::new(&scope), op, i, f);
-        r.unwrap_or_else(|| call(i, f))
+        let r = ee_sim::world::WorldView::from_world(&world).and_then(|v| answer(&v, op, i, f));
+        r.unwrap_or_else(|| call(i, f, world))
     })
 }
 

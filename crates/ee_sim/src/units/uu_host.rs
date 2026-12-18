@@ -13,12 +13,7 @@ use crate::units::rec;
 use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, TileView};
-
-/// `f` on a live `ClassView` (default when 0).
-pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_>) -> R) -> R {
-    crate::units::rec::with_class(class_obj, f).unwrap_or_default()
-}
+use crate::world::TileView;
 
 /// Searches and world updates borrow the caller's game session. In particular,
 /// utility callbacks must finish one arena visit before beginning the next.

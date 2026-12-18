@@ -741,12 +741,12 @@ fn installing_a_map_rebinds_its_minimap_and_camera() {
 #[cfg(not(test))]
 pub mod live {
     use super::*;
-    use crate::world::{view::WorldPublication, WorldView};
+    use crate::world::{view::WorldPublication, ArenaView};
 
     /// A dot is visible if its tile is absent, visible to the local player,
     /// or the camera is unconstrained. Read these without entering game code.
     struct Viewer<'a> {
-        world: Option<crate::world::WorldView<'a>>,
+        world: Option<ArenaView<'a>>,
         free: bool,
     }
 
@@ -765,11 +765,12 @@ pub mod live {
         }
     }
 
-    fn edit(state: &SightDisplay, world: Option<WorldView<'_>>, f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
+    fn edit(state: &SightDisplay, world: Option<ArenaView<'_>>, f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
         state.minimap.visit(|map| f(&mut map.layers, &mut Viewer { world, free: state.camera.free() }));
     }
 
-    /// All inputs required to move a dot after the world borrow ends.
+    /// Retain the dot and its publication across callbacks. Resolve visibility
+    /// in the caller's arena only while applying the update.
     pub(crate) struct UnitDot {
         item: EeAppMiniMapItem,
         display: SightDisplay,
@@ -781,7 +782,7 @@ pub mod live {
         RemoveAt([i32; 2]),
     }
 
-    pub(crate) fn count_cell(display: &SightDisplay, world: Option<WorldView<'_>>, x: i32, y: i32, on: bool) {
+    pub(crate) fn count_cell(display: &SightDisplay, world: Option<ArenaView<'_>>, x: i32, y: i32, on: bool) {
         edit(display, world, |map, viewer| map.count_cell(viewer, x, y, on));
     }
 
@@ -804,7 +805,7 @@ pub mod live {
         )
         .flatten()
         {
-            dot.apply(movement);
+            dot.apply(movement, sim_world);
         }
     }
 
@@ -817,7 +818,7 @@ pub mod live {
             })
         }
 
-        pub(crate) fn apply(self, movement: Movement) {
+        pub(crate) fn apply(self, movement: Movement, sim_world: &crate::World) {
             let Self { item, display, publication } = self;
             let current = [item.x, item.y];
             let (from, to) = match movement {
@@ -825,7 +826,9 @@ pub mod live {
                 Movement::Hide => (current, [OFF_MAP; 2]),
                 Movement::MoveTo(to) => (current, to),
             };
-            edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
+            edit(&display, publication.read().view().map(|view| view.in_arena(sim_world)), |map, viewer| {
+                map.move_unit(viewer, &item, from, to)
+            });
         }
     }
 
@@ -859,6 +862,8 @@ pub mod live {
         ) else {
             return;
         };
-        edit(&display, publication.read().view(), |map, viewer| map.building(viewer, &item, x, y, add));
+        edit(&display, publication.read().view().map(|view| view.in_arena(sim_world)), |map, viewer| {
+            map.building(viewer, &item, x, y, add)
+        });
     }
 }

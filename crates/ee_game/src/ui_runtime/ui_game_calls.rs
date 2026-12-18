@@ -27,7 +27,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_RESIZE_GAME => c.ug_resize_game(ui, a != 0, b != 0, sim_world),
         EE_SCREENS_UG_OP_PHYSICS_POST => c.ug_physics_post(a as u64, world_cell),
         EE_SCREENS_UG_OP_MUSIC => c.ug_music(),
-        EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world),
+        EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world, world_cell),
         EE_SCREENS_UG_OP_SAVE_SCENARIO => return c.ug_save_scenario(sim_world),
         EE_SCREENS_UG_OP_SAVE_ERROR => c.ug_save_error(),
         EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running(world_cell) as i64,

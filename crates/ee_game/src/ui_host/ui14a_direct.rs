@@ -116,13 +116,13 @@ pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
     crate::gamecpp::records::with_unit(ctx.target_handle(sim_world), |rec| rec.rts.mTileY, sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_air_base(class_of(selected(ctx, index, sim_world), sim_world) as u64)
+    uc_is::is_air_base(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
 }
 pub(crate) fn cur_sel_crusader(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_crusader(class_of(selected(ctx, index, sim_world), sim_world) as u64)
+    uc_is::is_crusader(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
 }
 pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_priest(class_of(selected(ctx, index, sim_world), sim_world) as u64)
+    uc_is::is_priest(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
 }
 
 // ---- the main game form's calls (main_form_calls.rs)
@@ -311,7 +311,7 @@ pub(crate) fn sbt_unit_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::with_unit(unit, |rec| rec.complex.mCloaked, sim_world) > 0
 }
 pub(crate) fn sbt_unit_is_priest(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_priest(class_of(unit, sim_world) as u64)
+    uc_is::is_priest(class_of(unit, sim_world) as u64, sim_world)
 }
 pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -348,8 +348,8 @@ pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::Worl
     rec.class_at(index, |c| c.as_handle() as usize, sim_world).unwrap_or(0)
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
-pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
-    ee_sim::units::cls_dispatch::class_is_land_building(class as u64)
+pub(crate) fn sbt_class_is_land_building(class: usize, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world)
 }
 /// `class->GetPopulationCost()` (`mWeight`).
 pub(crate) fn sbt_class_population(class: usize, sim_world: &ee_sim::World) -> i64 {
@@ -378,10 +378,10 @@ pub(crate) fn mg_player_human(player: usize, sim_world: &ee_sim::World) -> bool 
 // ---- the icon bar's (EEUICUnitIconBar.cpp)
 
 pub(crate) fn ib_class_transport(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_transport(class_of(unit, sim_world) as u64)
+    uc_is::is_transport(class_of(unit, sim_world) as u64, sim_world)
 }
 pub(crate) fn ib_class_air_base(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_air_base(class_of(unit, sim_world) as u64)
+    uc_is::is_air_base(class_of(unit, sim_world) as u64, sim_world)
 }
 pub(crate) fn ib_class_paratrooper_bomber(unit: usize, sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mIsParatrooperBomber, sim_world)
@@ -619,7 +619,8 @@ fn with_hack(form: usize, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
 }
 pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
     with_hack(form(rec), |hack, host| {
-        host.player = crate::hud::hud_views::local_player_id(rec.scope);
+        host.player =
+            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
         hack.update(host, [x, y], sim_world)
     })
 }
@@ -627,7 +628,8 @@ pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim
 pub(crate) fn hack_point(_rec: &FormCallHead, _x: f32, _y: f32) {}
 pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
     with_hack(form(rec), |hack, host| {
-        host.player = crate::hud::hud_views::local_player_id(rec.scope);
+        host.player =
+            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
         hack.place_unit(host, [x, y], sim_world)
     })
 }

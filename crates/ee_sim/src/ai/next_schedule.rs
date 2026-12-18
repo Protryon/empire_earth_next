@@ -174,13 +174,12 @@ impl Micro {
             }
         }
         while let Some(deadline) = self.scan.next(w, time as i32, self.installed) {
-            let (id, mut live_state) = LiveNext::for_player(w, deadline.player);
-            let state = live_state.record();
-            match micro_vm(state, deadline.due) {
+            let (id, state) = LiveNext::for_player(w, deadline.player);
+            match state.apply(|s| micro_vm(s, deadline.due)) {
                 MicroVm::Wait => continue,
                 MicroVm::Restore => {
                     // Restore is only selected for a due, nonfailed seat with no VM.
-                    let start = ScriptStart::plan(w, state, id, catalog).expect("pending script restore");
+                    let start = state.apply(|s| ScriptStart::plan(w, s, id, catalog)).expect("pending script restore");
                     return Some(Work::Restore(deadline, start));
                 }
                 MicroVm::Ready => {
@@ -281,7 +280,7 @@ impl Tick {
         for (slot, player) in world.players() {
             let Some(cp) = player.computer() else { continue };
             let scheduled = schedule.players.contains(&player.as_handle());
-            let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && !cp.objects.mNextState.is_null();
+            let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && cp.objects.has_strategy();
             // Check the restored managers again before issuing any command
             // or consuming a reply. A micro-only seat needs no managers.
             if micro && view.is_none() && (slot.index() == 0 || player.rts.mPlayerID as usize != slot.index()) {
@@ -427,8 +426,8 @@ impl<'a> Run<'a> {
                 // Sample after the profiling pause, before reveal and grants.
                 // Ready scripts need no extra dispatch or player lookup.
                 if std::mem::take(start_script) {
-                    let (id, mut state) = LiveNext::for_player(world, self.player);
-                    if let Some(start) = ScriptStart::plan(world, state.record(), id, self.scripts.catalog) {
+                    let (id, state) = LiveNext::for_player(world, self.player);
+                    if let Some(start) = state.apply(|s| ScriptStart::plan(world, s, id, self.scripts.catalog)) {
                         return Some(Work::Start(start));
                     }
                 }
@@ -493,7 +492,7 @@ impl<'a> Run<'a> {
                         Err(error) => micro.error = Some(error),
                     }
                 }
-                Work::Error(error) => error.report(session),
+                Work::Error(error) => error.report(session, store),
                 Work::Release(lua) => drop(lua),
                 Work::Strategy(player, seat) => {
                     self.player = player;
@@ -516,12 +515,12 @@ impl<'a> Run<'a> {
                 Work::Activity(report) => {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     let previous = scope(session, "cp");
-                    report.write_losses(session, self.player);
+                    report.write_losses(store, session, self.player);
                     let population = store.inspect(|world| {
                         let economy = crate::units::player_econ::game::EconomyView { world, player: self.player.0 };
                         i64::from(economy.total_population(true, true))
                     });
-                    report.write(session, self.player, population);
+                    report.write(store, session, self.player, population);
                     scope(session, previous);
                     scope(session, activity_scope.take().expect("pending activity"));
                     turn.finish_engine();

@@ -92,6 +92,7 @@ pub(super) trait TickData: Completion {
     fn production_pending(&mut self) -> bool;
     #[cfg(not(test))]
     fn record(&self) -> Option<EeUnitRecord>;
+    fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord>;
     fn animal_on_map(&self) -> bool;
     fn physics_model(&self) -> bool;
     fn medic(&self) -> bool;
@@ -197,7 +198,7 @@ impl<T: TickData> Tick<'_, T> {
     }
     fn regenerates(&mut self) -> bool {
         self.record()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| self.host.recorded_stats(r.stats))
             .map_or_else(|| self.host.regenerates(), |s| s.regeneration > 0)
     }
     fn owner(&mut self) -> u32 {
@@ -229,17 +230,16 @@ impl<T: TickData> Tick<'_, T> {
     }
     fn stats_power(&mut self) -> i32 {
         self.record()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| self.host.recorded_stats(r.stats))
             .map_or_else(|| self.host.stats_power(), |s| s.power as i32)
     }
     fn gather_time_2(&mut self) -> i32 {
         self.record()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| self.host.recorded_stats(r.stats))
             .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
     fn grazing_rate(&mut self) -> (i32, f32) {
-        let recorded =
-            self.record().and_then(|r| crate::units::stats::stats_of(r.stats)).map(|s| s.gather_times[6] as i32);
+        let recorded = self.record().and_then(|r| self.host.recorded_stats(r.stats)).map(|s| s.gather_times[6] as i32);
         self.host.grazing_rate(recorded)
     }
 
@@ -895,6 +895,9 @@ mod tests {
         fn production_pending(&mut self) -> bool {
             self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
             self.queued
+        }
+        fn recorded_stats(&self, _handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
+            None
         }
         fn animal_on_map(&self) -> bool {
             self.animal_on_map

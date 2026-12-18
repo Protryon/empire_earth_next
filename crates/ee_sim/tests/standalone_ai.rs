@@ -35,10 +35,6 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn address<T>(value: &T) -> usize {
-    std::ptr::from_ref(value).expose_provenance()
-}
-
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     session_with_micro(header, None, false)
 }
@@ -280,13 +276,7 @@ fn session_with_module(
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
         let publication = PublishedWorld::new(
-            WorldRecords {
-                object: address(header),
-                rts: address(&header.rts),
-                fields: address(&header.fields),
-                game_options: address(&header.options),
-                lobby_options: address(&header.lobby),
-            },
+            WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
             &world.shared,
         );
         GameSession::publish(&mut world, publication.clone());
@@ -493,7 +483,8 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
             3000 => supplied[0].sees_all = true,
             4000 => store.update(World::note_tick),
             5000 => {
-                publication.records.lobby_options = address(&header.options);
+                publication.records =
+                    WorldRecords::standalone(header.rts, header.fields, header.options, header.options);
                 store.update(|world| GameSession::publish(world, publication.clone()));
             }
             _ => {}
@@ -605,7 +596,8 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
     "#;
     for published in [false, true] {
         let mut header = Box::<Header>::default();
-        let (store, player, _) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        let (store, player, publication) =
+            session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         let slots = [1, 2, 3].map(|slot| PlayerId::new(slot).unwrap());
         store.update(|world| {
             world.player_mut(slots[0]).unwrap().saved.mResourceCaps[2] = 20;
@@ -624,6 +616,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if published {
                     header.rts.mNumPlayers = 4;
                     header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).cast();
+                    publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
                 }
                 world.set_player(*id, p);
                 world.initialize_player_groups(*id);
@@ -662,7 +655,7 @@ fn diplomacy_with_a_population_wonder_requires_match_rules_or_a_live_header() {
 
 fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>) {
     let mut header = Box::<Header>::default();
-    let (store, player, _) = session(published.then_some(header.as_mut()));
+    let (store, player, publication) = session(published.then_some(header.as_mut()));
     let sender = PlayerId::new(1).unwrap();
     let receiver = PlayerId::new(3).unwrap();
     let target = store.update(|world| {
@@ -687,6 +680,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
             header.rts.mNumPlayers = 4;
             header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).cast();
+            publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
         }
         world.set_player(receiver, p);
         world.initialize_player_groups(receiver);
@@ -3190,7 +3184,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let mut header = Box::<Header>::default();
         header.fields.mVictoryEnabled = true;
         header.fields.mNumberOfWondersToWin = 5;
-        let (store, player, _) = session(published.then_some(header.as_mut()));
+        let (store, player, publication) = session(published.then_some(header.as_mut()));
         let manager = store.update(|world| {
             world.standalone_options =
                 Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
@@ -3243,6 +3237,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             if published {
                 header.rts.mNumPlayers = 5;
                 header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
+                publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
             }
             world.set_player(slot, owner);
             world.initialize_player_groups(slot);

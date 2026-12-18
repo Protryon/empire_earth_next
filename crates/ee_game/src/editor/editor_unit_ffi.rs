@@ -312,11 +312,11 @@ impl SeplHost for Host<'_> {
     ) -> crate::editor::editor_unit::status::UnitStatus {
         let mut panel = Default::default();
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_unit::EE_SCREENS_SEUN_OP_SHOW_UNIT,
             &mut [0; 4],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 panel = crate::editor::editor_more_direct::unit_status(unit, sim_world);
                 0
             },
@@ -327,11 +327,11 @@ impl SeplHost for Host<'_> {
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)> {
         let mut item = None;
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             crate::editor::editor_unit::EE_SCREENS_SEUN_OP_CARGO_ADD,
             &mut [carrier, index, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 item = crate::editor::editor_seunx_direct::cargo_row(self.1, carrier, index, sim_world);
                 0
             },
@@ -343,11 +343,11 @@ impl SeplHost for Host<'_> {
         use crate::hud::hud_direct::resource_string;
         let mut row = classes::ClassRow { id, ..Default::default() };
         crate::editor::editor_world::host(
-            crate::sim_world::WorldScope::outputs(sim_world),
+            sim_world,
             EE_SCREENS_SEUN_OP_LIST_ADD,
             &mut [id, 0, 0, 0],
             &mut [0.0; 4],
-            |_, _| {
+            |_, _, sim_world| {
                 let (rank, name_id) = (|world: &ee_sim::World| {
                     let Some(c) = crate::editor::editor_world::class_at(world, id) else { return (0, 0) };
                     let rank = match sort {
@@ -387,7 +387,7 @@ impl SeplHost for Host<'_> {
             drop(removed);
             return 0;
         }
-        crate::editor::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+        crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
             use crate::editor::editor_unit::{EE_SCREENS_SEUN_OP_CLASS, EE_SCREENS_SEUN_OP_CLASS_COUNT};
             if op == EE_SCREENS_SEUN_OP_CLASS_COUNT {
                 return {

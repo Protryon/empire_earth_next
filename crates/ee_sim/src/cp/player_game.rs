@@ -1589,7 +1589,7 @@ impl<'t> Update<'t> {
                 ops::finish_population(p, time);
             }
             if self.strategy.is_none() {
-                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle());
+                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle(), world);
             }
             if let Some(strategy) = &mut self.strategy {
                 strategy.advance_in(world, self.cp.session(), time);

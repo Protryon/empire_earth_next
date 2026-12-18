@@ -673,6 +673,7 @@ struct PlayerInput {
 
 impl PlayerInput {
     fn read(world: &crate::World, w: WorldView<'_>, index: usize, n: usize) -> Option<Self> {
+        let w = w.in_arena(world);
         let p = w.player(index)?;
         let own: Vec<_> = p.units_in(world).filter(|u| u.is_complex()).map(|u| own_unit(world, &u)).collect();
         let next_first =
@@ -777,10 +778,10 @@ impl GroupSweep {
     pub(crate) fn read(world: &crate::World, view: WorldView<'_>) -> Self {
         let n = view.num_players() as usize;
         let resource = (0..n)
-            .filter_map(|p| view.player(p))
+            .filter_map(|p| view.in_arena(world).player(p))
             .find_map(|p| p.units_in(world).find(|u| u.is_unit() && u.resource_amount() > 0))
             .map(|u| (u.id(), u.class_in(world).map(|c| c.unit_type())));
-        let map_size = view.map().map_or(0, |m| m.size());
+        let map_size = view.in_arena(world).map().map_or(0, |m| m.size());
         let players: Vec<_> = (0..n).filter_map(|i| PlayerInput::read(world, view, i, n)).collect();
         let inputs =
             super::dry::SweepInputs::read(world, players.iter().flat_map(|p| p.facts.own.iter().map(|u| u.id)));

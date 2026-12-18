@@ -26,7 +26,7 @@ impl<'a> SavedUnit<'a> {
     }
 
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
-        let view = crate::world::WorldView::from_world(self.world);
+        let view = crate::world::WorldView::header_of(self.world);
         views::effect_unit_in(self.world, view.as_ref(), self.handle)
     }
 

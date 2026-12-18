@@ -42,7 +42,7 @@ pub trait DecalHost {
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
     /// the decal's age back to 0
     fn renew(&mut self, effect: usize);
-    fn height(&mut self, point: &Ge3DPoint) -> f32;
+    fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32;
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World);
 }
 
@@ -71,8 +71,8 @@ impl DecalHost for &EeGfxDecalHost<'_> {
     fn renew(&mut self, effect: usize) {
         crate::gfx::effect_obj::with_key_record(effect, |r| r.ambient.age = 0.0);
     }
-    fn height(&mut self, point: &Ge3DPoint) -> f32 {
-        self.token.terrain().mesh_z(point.x, point.y)
+    fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32 {
+        crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)
     }
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World) {
         crate::gfx::effect_obj::place(self.token, effect, *point, sim_world);
@@ -166,7 +166,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
         } else {
             at.x = (0.5 - h.rng().random()) * e.param5 + location.x;
             at.y = (0.5 - h.rng().random()) * e.param5 + location.y;
-            at.z = h.height(&at) + 0.005;
+            at.z = h.height(&at, sim_world) + 0.005;
         }
         h.place(variant, &at, sim_world);
     }
@@ -285,8 +285,8 @@ mod tests {
         fn renew(&mut self, effect: usize) {
             self.decals[effect - 1].ambient.age = 0.0;
         }
-        fn height(&mut self, _point: &Ge3DPoint) -> f32 {
-            7.0
+        fn height(&mut self, _point: &Ge3DPoint, world: &ee_sim::World) -> f32 {
+            world.map().map_or(7.0, |map| map.tile_by_array_index(0).unwrap().height())
         }
         fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, _sim_world: &mut ee_sim::World) {
             self.placed.push((crate::gfx::effect_reads::graphic_handle(effect), *point));
@@ -300,6 +300,22 @@ mod tests {
 
     fn log(effects: Vec<EeGfxDecalEffect>) -> Log {
         Log { rng: EffectRandom::default(), effects, decals: Vec::new(), placed: Vec::new() }
+    }
+
+    #[test]
+    fn spread_uses_the_map_of_each_issuing_world() {
+        let mut host = log(vec![fx(1.0, 2, 0)]);
+        let mut worlds = [ee_sim::World::new(), ee_sim::World::new()];
+        for (world, height) in worlds.iter_mut().zip([2.0, 9.0]) {
+            let mut map = Box::new(ee_sim::world::Map::new(1.0));
+            map.reserve_tiles(1);
+            map.take_next_tile(height).unwrap();
+            world.install_map(map);
+        }
+        for index in [0, 1, 0] {
+            impact(&mut host, id(1), &Ge3DPoint::default(), &mut worlds[index]);
+            assert_eq!(host.placed.last().unwrap().1.z, [2.005, 9.005][index]);
+        }
     }
 
     #[test]

@@ -60,8 +60,8 @@ pub fn stats_from_fields(f: &EeUnitsUnitClassUpgradeFields) -> EeUnitStatsRecord
 /// The stats of a stats object (a unit record's `stats`), read from its record in place; None for none.
 ///
 /// The object is live while a live unit points to it (its player's upgrades outlive the player's units).
-pub fn stats_of(object: u64) -> Option<EeUnitStatsRecord> {
-    crate::units::rec::with_stats(object, |s| stats_from_fields(&s.upgrade().fields))
+pub fn stats_of(world: &crate::World, object: u64) -> Option<EeUnitStatsRecord> {
+    world.upgrade(object).map(|s| stats_from_fields(&s.fields))
 }
 
 /// `EEUnitClassUpgrade::Init`'s copies from the class before `Reapply` (the original's statements in order; the
@@ -247,16 +247,17 @@ mod tests {
         let mut u = crate::world::UnitClassUpgrade::new(None);
         init(&mut u.fields, &c);
         u.fields.mRange = 4.5;
-        let object = &*u as *const crate::world::UnitClassUpgrade as u64;
-        let s = stats_of(object).unwrap();
+        let mut world = crate::World::new();
+        let object = world.register_upgrade(u);
+        let s = stats_of(&world, object).unwrap();
         assert_eq!(f32::from_bits(s.range), 4.5);
         assert_eq!(f32::from_bits(s.attack), 7.0);
         assert_eq!(f32::from_bits(s.armor[1]), -2.0);
         assert_eq!((s.reload_time, s.max_hit_points, s.power, s.regeneration), (2000, 120, 50, 2));
         assert_eq!((s.gather_times[6], s.can_fire_over_walls), (7, 1));
         // a write is seen at the next read (no report)
-        u.fields.mMaxHitPoints = 150;
-        assert_eq!(stats_of(object).unwrap().max_hit_points, 150);
-        assert_eq!(stats_of(0), None);
+        world.upgrade_mut(object).unwrap().fields.mMaxHitPoints = 150;
+        assert_eq!(stats_of(&world, object).unwrap().max_hit_points, 150);
+        assert_eq!(stats_of(&world, 0), None);
     }
 }

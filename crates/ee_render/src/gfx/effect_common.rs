@@ -153,9 +153,9 @@ pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, has_linke
 #[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
     /// the tile is deep or shallow water (false off the map)
-    pub is_water: fn(crate::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> bool,
+    pub is_water: fn(world: &ee_sim::World, x: i32, y: i32) -> bool,
     /// the terrain mesh's `GetZ(x, y)`
-    pub ground_z: fn(crate::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> f32,
+    pub ground_z: fn(world: &ee_sim::World, x: i32, y: i32) -> f32,
 }
 
 /// Runs `f` on the record and the storm's lists taken out of it (empty when it has none yet), then puts them back

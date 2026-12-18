@@ -44,7 +44,7 @@ pub(super) fn improve_cost(
 /// Selection, dispatch and slot restoration are one program. Continue in
 /// the same edit until a group or order actually needs a callback.
 struct Command<'a, 't> {
-    g: &'a Seat<'t>,
+    g: &'a CommandSeat<'t>,
     selection: Option<CommandSelection>,
     message: &'a EeAiUnitsMessage,
     record: Record<'a>,
@@ -65,7 +65,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
             self.selection = None;
         }
         let action = if let Some(slot) = self.slot.take() {
-            match slot.begin(world, self.message.mode, &self.record, Some(self.g.t)) {
+            match slot.begin(world, self.message.mode, &self.record) {
                 CommandStep::Complete(group) => return Break(group),
                 CommandStep::Dispatch { sender, restore } => {
                     self.restore = restore;
@@ -83,7 +83,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
 }
 
 pub(super) fn exec(
-    g: &Seat<'_>,
+    g: &CommandSeat<'_>,
     state: StateRef,
     m: &EeAiUnitsMessage,
     selection: Option<CommandSelection>,
@@ -94,7 +94,9 @@ pub(super) fn exec(
     let command = state.command();
     let state = command.state();
     let owner = state.owner;
-    if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup, sim_world) {
+    if selection.is_some()
+        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_ptr.0), sim_world)
+    {
         return;
     }
     let mut fields = m.fields();

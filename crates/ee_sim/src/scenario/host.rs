@@ -102,7 +102,7 @@ pub trait Host {
     fn class_query(&mut self, op: ScenarioRead, sim_world: &crate::World) -> i64 {
         super::world_views::Catalog(sim_world).query(op).expect("scenario class filter query")
     }
-    fn map_size(&mut self) -> (i32, i32) {
+    fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
     fn proximity(&mut self, _scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
@@ -278,8 +278,12 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
-    fn map_size(&mut self) -> (i32, i32) {
-        self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
+    fn map_size(&mut self, sim_world: &crate::World) -> (i32, i32) {
+        self.scene
+            .view
+            .and_then(|view| view.in_arena(sim_world).map())
+            .map(crate::scenario::world_views::map_size)
+            .unwrap_or_default()
     }
 
     fn proximity(&mut self, scan: &mut NearScan, sim_world: &crate::World) -> NearStep {

@@ -179,7 +179,7 @@ mod tests {
         cp.kind.mKind = EeUnitsPlayerKindTag::Computer;
         assert!(cp.is_computer());
         assert!(cp.computer().is_some());
-        assert!(cp.computer().unwrap().objects.mNextState.is_null());
+        assert!(!cp.computer().unwrap().objects.has_strategy());
     }
 
     #[test]

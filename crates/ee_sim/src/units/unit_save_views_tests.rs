@@ -45,10 +45,9 @@ fn ids_from_pointer_members() {
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
         u.complex.mHealEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 3 };
     }
-    // Verify safe UnitView::of_id_in resolves the arena unit directly.
+    // Verify safe UnitView::from_world_id resolves the arena unit directly.
     {
-        let t = crate::world::WorldRead::unpublished();
-        let v = UnitView::of_id_in(&t, &world, u_id).expect("unit view");
+        let v = UnitView::from_world_id(&world, u_id).expect("unit view");
         assert_eq!(v.id(), 5);
     }
     assert_eq!(id_of(&world, u_id, SavedId::HomeBase), 9);

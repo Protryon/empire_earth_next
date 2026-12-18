@@ -73,7 +73,7 @@ impl UnitMutation for TaskPermissions {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
         // Installed tasks read class records directly even without a published view.
-        let deletable = (self.installed || crate::world::WorldView::from_world(world).is_some())
+        let deletable = (self.installed || crate::world::WorldView::header_of(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_class().fields.mIsDeletable);

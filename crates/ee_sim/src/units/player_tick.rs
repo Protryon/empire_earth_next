@@ -367,7 +367,7 @@ impl<'a> PlayerSweep<'a> {
             }
         }
         let player = self.slots.find_map(|i| match self.roster {
-            Some(view) => view.player(i).map(|p| p.handle()),
+            Some(view) => view.player_handle(i),
             None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.as_handle()),
         })?;
         let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, player);

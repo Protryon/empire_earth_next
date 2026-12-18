@@ -6,7 +6,7 @@
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
-use crate::world::{MapView, TileView, WorldRead, WorldView};
+use crate::world::{ArenaView, MapView, TileView, WorldRead, WorldView};
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::thread::{current, ThreadId};
@@ -147,19 +147,26 @@ pub(crate) struct Scope {
 }
 
 /// Clone only the live writer. A sight operation can reenter map code.
-pub fn map_recording(view: Option<WorldView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
+pub fn map_recording(view: Option<ArenaView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
     let display = view?.map()?.as_map().sight_display.as_ref()?;
     display.recording.active().then(|| display.recording.clone())
 }
 
-pub fn whole(token: &WorldRead, owner: Option<&capture::Recording>, kind: Sight, player: u64, run: impl FnOnce()) {
-    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, run)
+pub fn whole(
+    token: &WorldRead,
+    owner: Option<&capture::Recording>,
+    kind: Sight,
+    player: u64,
+    world: &mut crate::World,
+    run: impl FnOnce(&mut crate::World),
+) {
+    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, world, run)
 }
 
 /// Whole-map fog and exploration never reenter. An enclosing sight
 /// operation still suppresses the nested TSGT exactly as for a circle.
 pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kind: Sight, player: u64) {
-    let Some(owner) = map_recording(view) else { return };
+    let Some(owner) = map_recording(view.map(|v| v.in_arena(world))) else { return };
     if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) {
         return;
     }
@@ -173,7 +180,7 @@ pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kin
 /// Captures refer to the active map only once the game publishes it.
 /// A different editor map can remain installed during game testing.
 fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {
-    (view?.rts().get().mMap.addr() as u64 == active.as_handle()).then(|| MapView::from_map(active))
+    (view?.map_handle()? == active.as_handle()).then(|| MapView::from_map(active))
 }
 
 impl Scope {
@@ -187,30 +194,29 @@ impl Scope {
     pub(crate) fn circle(kind: Sight, player: u64, args: [f32; 5]) -> Self {
         Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
     }
-    pub(crate) fn run(self, token: &WorldRead, owner: Option<&capture::Recording>, run: impl FnOnce()) {
-        let Some(owner) = owner.filter(|r| r.active()) else { return run() };
+    pub(crate) fn run(
+        self,
+        token: &WorldRead,
+        owner: Option<&capture::Recording>,
+        world: &mut crate::World,
+        run: impl FnOnce(&mut crate::World),
+    ) {
+        let Some(owner) = owner.filter(|r| r.active()) else { return run(world) };
         let outer = owner.sight.enter();
-        run();
+        run(world);
         let maps = matches!(self.kind, MapAdd | MapRemove);
         if outer.is_none() && !maps {
             return;
         }
-        // The game may have staged a newer map during the callbacks. Resolve
-        // the initiating publication against the same writer and active map,
-        // and release the arena before committing either record.
-        let Some(view) = token.view() else { return };
-        let Some((map_record, sight)) = token.inspect(|world| {
-            if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
-                return None;
-            }
-            let map = published_map(Some(view), world.map()?)?;
-            let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
-            let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
-            let sight = outer.is_some().then(|| self.capture_sight(map, player));
-            Some((map_record, sight))
-        }) else {
+        // Resolve the initiating publication again after any nested map edits.
+        // Output tokens carry the header only. The caller already owns the arena.
+        if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
             return;
-        };
+        }
+        let Some(map) = world.map().and_then(|map| published_map(token.view(), map)) else { return };
+        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+        let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
+        let sight = outer.is_some().then(|| self.capture_sight(map, player));
         if let Some(r) = map_record {
             owner.commit(tag(b"MAPS"), &r.0);
         }
@@ -290,14 +296,32 @@ mod tests {
         let mut updates = 0;
         let data = capture::tests::recorded(|recording| {
             let token = WorldRead::unpublished();
-            whole(&token, Some(recording), Snapshot, 0, || {
+            whole(&token, Some(recording), Snapshot, 0, &mut crate::World::new(), |world| {
                 updates += 1;
-                Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), || updates += 1);
+                Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), world, |_| updates += 1);
             });
             assert!(recording.sight.enter().is_some());
         });
         assert_eq!(updates, 2);
         assert!(data.is_empty());
+    }
+
+    #[test]
+    fn output_token_captures_only_while_the_published_map_is_active() {
+        let mut world = crate::World::new();
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        header.rts.mMap = std::ptr::from_mut(map.as_mut()).cast();
+        world.install_map(map);
+        crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let token = WorldRead::for_outputs(&world);
+        let data = capture::tests::recorded_on("main", world.shared.recording.clone(), |owner| {
+            whole(&token, Some(owner), PrepareSave, 0, &mut world, |_| {});
+            whole(&token, Some(owner), PrepareSave, 0, &mut world, |w| {
+                w.install_map(Box::new(crate::world::Map::new(2.0)));
+            });
+        });
+        assert_eq!(data.windows(4).filter(|bytes| *bytes == b"TSGT").count(), 1);
     }
 
     #[test]

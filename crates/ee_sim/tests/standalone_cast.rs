@@ -41,7 +41,6 @@ struct Header {
 struct Session {
     store: WorldStore,
     ids: [UnitId; 3],
-    // WorldRecords borrows the roster by address. Drop the store first.
     _header: Box<Header>,
 }
 
@@ -231,13 +230,7 @@ impl Session {
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
         if publish {
             let publication = PublishedWorld::new(
-                WorldRecords {
-                    object: address(header.as_ref()),
-                    rts: address(&header.rts),
-                    fields: address(&header.fields),
-                    game_options: address(&header.options),
-                    lobby_options: address(&header.lobby),
-                },
+                WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
                 &world.shared,
             );
             GameSession::publish(&mut world, publication);

@@ -439,12 +439,12 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 }
                 Pause::Exhausted(dot) => {
                     if let Some(dot) = dot {
-                        dot.apply(Movement::Hide);
+                        dot.apply(Movement::Hide, sim_world);
                     }
                     return true;
                 }
                 Pause::HideDot(complex, dot) => {
-                    dot.apply(Movement::Hide);
+                    dot.apply(Movement::Hide, sim_world);
                     Stage::Camera(complex)
                 }
                 Pause::Release(complex, pending) => {

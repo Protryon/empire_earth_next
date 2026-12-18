@@ -357,15 +357,13 @@ pub struct EffectScope<'a> {
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
 
+/// Borrow terrain for the current operation. The session token can outlive
+/// this borrow and never grants access to the simulation arena on its own.
+pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
+    (crate::gfx::effect_obj::world().terrain)(world)
+}
+
 impl<'a> EffectScope<'a> {
-    pub fn terrain(self) -> &'a ee_sim::terrain::TerrainField {
-        (crate::gfx::effect_obj::world().terrain)(self)
-    }
-
-    pub fn map_handle(self) -> usize {
-        self.world.view().map_or(0, |view| view.rts().get().mMap as usize)
-    }
-
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
         GraphicEffect(id, &self.session.graphic_effects, &self.session.graphics)
     }
@@ -412,7 +410,7 @@ impl<'w> EffectViews<'w> {
         self.source
     }
     pub fn player(&self) -> Option<PlayerView<'w>> {
-        WorldView::from_world(self.world)?.current_player_in(self.world)
+        WorldView::from_world(self.world)?.current_player()
     }
     fn unit(&self, handle: u64) -> UnitView<'w> {
         UnitView::from_world_handle(self.world, handle).expect("a live unit")

@@ -179,3 +179,9 @@ mod tests {
         assert_eq!(t.find_ref("@list").map(|r| r.table), Some("dbobjects"));
     }
 }
+
+impl Default for crate::generated::specs_gen::records::EEUnitClassRecord {
+    fn default() -> Self {
+        <Self as bytemuck::Zeroable>::zeroed()
+    }
+}

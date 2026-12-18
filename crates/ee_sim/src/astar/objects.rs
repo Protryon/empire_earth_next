@@ -987,7 +987,7 @@ impl AreaRuntime {
                 ..Self::default()
             };
         };
-        let fields = view.fields().get();
+        let fields = *view.fields().get();
         Self {
             transition: (fields.mLoadingSavedGame, fields.mClearing),
             time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },

@@ -459,7 +459,7 @@ pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_w
         )
         .flatten();
         if let Some(dot) = dot {
-            dot.apply(Movement::Show);
+            dot.apply(Movement::Show, sim_world);
         }
     }
     #[cfg(test)]

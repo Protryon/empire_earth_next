@@ -51,7 +51,8 @@ pub(crate) fn call(
         }
         EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => {
             let class = c.sbt_class(rec, a, sim_world);
-            return (c.sbt_class_is_land_building(class) && !c.sbt_class_naval_building(rec, a, sim_world)) as i64;
+            return (c.sbt_class_is_land_building(class, sim_world) && !c.sbt_class_naval_building(rec, a, sim_world))
+                as i64;
         }
         EE_SCREENS_SB_OP_CALAMITY_CLASS_COST => {
             let calamity = c.sbt_calamity_class(a);

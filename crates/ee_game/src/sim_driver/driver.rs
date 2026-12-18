@@ -638,7 +638,7 @@ impl Driver {
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
-        let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
+
         {
             let mut notes = Vec::new();
             let mut run = lock(&self.run);
@@ -646,7 +646,7 @@ impl Driver {
                 run.results.resize(count, 0);
             }
             for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
-                let p = player(i);
+                let p = world.and_then(|w| w.in_arena(sim_world).player(i));
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
                 let epoch = i64::from(epoch);
                 if epoch >= 0 {
@@ -717,7 +717,7 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute(&ee_sim::world::WorldRead::borrowed(sim_world), shared);
+                self.game.capture_minute(sim_world, shared);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
@@ -815,7 +815,7 @@ impl Driver {
             let mut alive = 0;
             let mut others_done = true;
             for i in 1..count {
-                let Some(p) = player(i) else { continue };
+                let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
                 if i as i64 == current {
                     continue;
                 }
@@ -843,7 +843,7 @@ impl Driver {
         } else {
             let mut all = count > 1;
             for i in 1..count {
-                if let Some(p) = player(i) {
+                if let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) {
                     let result: u32 = p.player().saved.mGameResult;
                     if result == 0 {
                         all = false;
@@ -1303,7 +1303,7 @@ impl Driver {
         let scope = crate::sim_world::WorldScope::read_session(session_cell);
         let Some(w) = scope.view() else { return false };
         let n = w.num_players() as usize;
-        (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
+        (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
     }
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
@@ -1364,11 +1364,15 @@ impl Driver {
             if loaded {
                 // the saved players carry their flags (the harness's loaded game: no civilization pre-empt)
                 let mut results = vec![0; count];
-                for (i, r) in results.iter_mut().enumerate().skip(1) {
-                    if let Some(p) = w.as_ref().and_then(|w| w.player(i)) {
-                        *r = p.player().saved.mGameResult;
+                session_cell.inspect(std::panic::Location::caller(), |world| {
+                    if let Some(roster) = w.map(|v| v.in_arena(world)) {
+                        for (i, r) in results.iter_mut().enumerate().skip(1) {
+                            if let Some(p) = roster.player(i) {
+                                *r = p.player().saved.mGameResult;
+                            }
+                        }
                     }
-                }
+                });
                 lock(&self.run).results = results;
             }
             (count, current)

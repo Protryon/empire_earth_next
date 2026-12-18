@@ -72,7 +72,7 @@ pub(crate) fn player_epochs(view: &WorldView, count: usize, sim_world: &ee_sim::
         {
             let world = &*sim_world;
             for (i, epoch) in epochs.iter_mut().enumerate().skip(1) {
-                *epoch = view.player(i).and_then(|p| p.epoch_in(world)).unwrap_or(-1);
+                *epoch = view.in_arena(world).player(i).and_then(|p| p.epoch_in(world)).unwrap_or(-1);
             }
         };
     }
@@ -131,7 +131,7 @@ fn write_header(
     ));
     l.state.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
-        let Some(p) = world.player(i) else { continue };
+        let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let pl = p.handle() as P;
         let ai = crate::gamecpp::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).raw();
         let kind = if crate::gamecpp::records::player_is_human(pl, sim_world) {
@@ -248,7 +248,7 @@ fn sample(
     sim_world: &ee_sim::World,
 ) {
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
-        let Some(p) = world.player(i) else { continue };
+        let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let civ = civilization(owner, &p, sim_world);
         if civ != l.state.civ[i] {
             // chosen after the start (the civilization screen opens in the game)

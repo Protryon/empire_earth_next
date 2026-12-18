@@ -1076,7 +1076,7 @@ fn lock_other_civilizations(world: &mut crate::World, local: u64) {
         let current = view.current_player_index();
         for i in 1..view.num_players() as i64 {
             if i != current {
-                let handle = view.player(i as usize).map(|p| p.handle());
+                let handle = view.player_handle(i as usize);
                 if let Some(player) = handle.and_then(|h| world.player_by_handle_mut(h)) {
                     player.saved.mCivilizationLocked = true;
                 }
@@ -1212,7 +1212,7 @@ pub struct AcceptedResignation {
 impl AcceptedResignation {
     pub fn begin(self, world: &mut crate::World) -> Option<crate::units::game_over::Resignation> {
         let sender = accepted::sender(world, self.slot)?.as_handle();
-        let view = crate::world::WorldView::from_world(world)?;
+        let view = crate::world::WorldView::header_of(world)?;
         let input = crate::units::game_over::VictoryInput::from(view);
         crate::units::game_over::Resignation::begin(world, sender, input)
     }

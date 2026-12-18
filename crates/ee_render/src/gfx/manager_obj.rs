@@ -232,8 +232,8 @@ impl ManagerHost for Objects<'_> {
         !ee_sim::world::graphic_effects::GraphicKind(fields.mKind).is_area_icon()
             && fields.mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
-    fn new_loaded(&mut self, kind: EffectKind) -> effect_store::EffectKey {
-        EffectId::new_loaded((obj::world().regions)(self.token), self.m.units, self.m.graphics.clone(), kind)
+    fn new_loaded(&mut self, kind: EffectKind, sim_world: &ee_sim::World) -> effect_store::EffectKey {
+        EffectId::new_loaded((obj::world().regions)(sim_world), self.m.units, self.m.graphics.clone(), kind)
             .map_or(0, EffectId::key)
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F, sim_world: &mut ee_sim::World) -> i32 {

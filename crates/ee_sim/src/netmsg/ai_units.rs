@@ -45,16 +45,17 @@ impl Orders {
         &mut self,
         world: &mut crate::World,
         roster: Option<WorldView<'_>>,
-        sender: Option<PlayerView<'_>>,
+        sender: Option<u64>,
         kind: EEMessageID,
         record: &Record<'_>,
     ) -> Option<Action> {
+        let sender = sender.and_then(|p| PlayerView::from_world_handle(world, p));
         if let Some(order) = decode_order(record, kind as u8) {
             let route = order.route(record);
             let actor = match route {
                 OrderRoute::Independent => None,
                 OrderRoute::NamedGroup(index) => match roster {
-                    Some(roster) => roster.player(index as usize),
+                    Some(header) => header.in_arena(world).player(index as usize),
                     // An installed AI can only name its own selection. The
                     // sender already passed the borrowed-slot check.
                     None => {

@@ -141,7 +141,7 @@ fn player_state(world: &ee_sim::World, r: &mut Payload, p: &PlayerView<'_>) {
 /// upgrades against the same session as the command that just completed.
 pub(crate) fn append_players(world: &ee_sim::World, roster: WorldView<'_>, out: &mut Payload) {
     for i in 0..roster.num_players() as usize {
-        if let Some(player) = roster.player(i) {
+        if let Some(player) = roster.in_arena(world).player(i) {
             player_state(world, out, &player);
         }
     }
@@ -166,7 +166,7 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<
         return;
     }
     let enabled = h.set_enabled(true, sim_world);
-    let local = world.and_then(|w| w.current_player()).map_or(0, |p| p.id() as i32);
+    let local = world.and_then(|w| w.in_arena(sim_world).current_player()).map_or(0, |p| p.id() as i32);
     for l in &CHEAT_LINES {
         let (code, parameter) = h.parse(l.text, sim_world);
         let mut r = Payload::default();

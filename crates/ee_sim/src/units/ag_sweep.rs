@@ -203,7 +203,7 @@ mod live {
     }
 
     fn usable<'a>(
-        world: &crate::World,
+        world: &'a crate::World,
         u: &UnitView<'a>,
     ) -> Option<(UnitView<'a>, crate::world::StatsView<'a>, crate::world::ClassView<'a>)> {
         let c = u.complex_unit_in(world)?;

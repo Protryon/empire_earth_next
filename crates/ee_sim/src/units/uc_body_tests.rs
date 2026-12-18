@@ -244,7 +244,7 @@ impl UcHost for Mock {
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);
     }
-    fn is_land_building(&mut self, _: u64) -> bool {
+    fn is_land_building(&mut self, _: u64, _sim_world: &crate::World) -> bool {
         false
     }
     fn unit_player_id(&mut self, unit: u64, _sim_world: &crate::World) -> u32 {

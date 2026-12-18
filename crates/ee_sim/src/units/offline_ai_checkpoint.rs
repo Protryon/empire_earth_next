@@ -182,7 +182,7 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
     let mut players = Vec::new();
     for (id, seat) in world.players() {
         if let Some(cp) = seat.computer() {
-            if !cp.objects.mNextState.is_null() || cp.objects.mUnitsState.is_some() {
+            if cp.objects.has_strategy() || cp.objects.mUnitsState.is_some() {
                 return Err("AI checkpoint requires fresh controllers");
             }
             if id.raw() == 0 || seat.raw_id() != u32::from(id.raw()) {
@@ -499,7 +499,7 @@ pub(super) fn restore_controllers(
         Ok((round, loads))
     })?;
     for load in loads {
-        load.report();
+        load.report(store);
     }
     Ok(round)
 }

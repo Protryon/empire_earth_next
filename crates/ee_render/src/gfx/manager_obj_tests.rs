@@ -31,7 +31,7 @@ impl GoalQueries for EmptySelection {
     }
     fn ground(
         &self,
-        _: crate::gfx::effect_reads::EffectScope<'_>,
+        _: &ee_sim::World,
         _: &ee_base::math::types::Ge3DPoint,
     ) -> Option<ee_base::math::types::Ge3DPoint> {
         never()

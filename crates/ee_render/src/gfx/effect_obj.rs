@@ -301,7 +301,7 @@ pub struct EeGfxEffectWorld {
     /// `gLoadingSavedGame`
     pub loading_saved_game: fn(&ee_sim::World) -> bool,
     /// the map's effect regions (`gWorld.mMap->mEffectRegions`, [`EffectRegions::create`]'s; none without a map)
-    pub regions: fn(EffectScope<'_>) -> Option<EffectRegionsId>,
+    pub regions: fn(&ee_sim::World) -> Option<EffectRegionsId>,
     /// None means off-map. Even a free camera cannot display that tile.
     pub tile_seen: fn([i64; 2], &ee_sim::World) -> Option<bool>,
     pub doppelganger: fn([i64; 2], Silhouette, &ee_sim::World) -> bool,
@@ -311,7 +311,7 @@ pub struct EeGfxEffectWorld {
     pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
-    pub terrain: for<'a> fn(EffectScope<'a>) -> &'a ee_sim::terrain::TerrainField,
+    pub terrain: fn(&ee_sim::World) -> &ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
     pub raster: &'static EeGfxRaster,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
@@ -344,7 +344,7 @@ pub struct EeGfxEffectAnswers3D {
         opacity: f32,
         sim_world: &ee_sim::World,
     ) -> f32,
-    pub ground_point: fn(crate::gfx::effect_reads::EffectScope<'_>, point: &Ge3DPoint) -> Ge3DPoint,
+    pub ground_point: fn(world: &ee_sim::World, point: &Ge3DPoint) -> Ge3DPoint,
     pub rain_sounds: fn(
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         r: &EeGfxEffectRecord,
@@ -383,9 +383,9 @@ pub struct EeGfxEffectAnswers2D {
         sim_world: &ee_sim::World,
     ),
     pub effect_visibility: fn() -> EffectVisibility,
-    pub tile_blocked: fn(crate::gfx::effect_reads::EffectScope<'_>, x: i32, y: i32) -> bool,
+    pub tile_blocked: fn(world: &ee_sim::World, x: i32, y: i32) -> bool,
 
-    pub ground_point: fn(crate::gfx::effect_reads::EffectScope<'_>, at: Ge3DPoint) -> EeGfx2DPoint,
+    pub ground_point: fn(world: &ee_sim::World, at: Ge3DPoint) -> EeGfx2DPoint,
     pub glow_area: fn(
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         sim_world: &ee_sim::World,
@@ -1341,7 +1341,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
         let size = g.fields().mSize;
         let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
         let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
-        let terrain = token.terrain();
+        let terrain = effect_reads::terrain(sim_world);
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
         if terrain.is_valid_point(x as _, y as _) {
             let z = terrain.mesh_z(position.x, position.y);
@@ -1834,8 +1834,9 @@ pub(super) fn a_emitter_place(
         None => {
             let half = size as f32 * 0.5;
             let mut at = Ge3DPoint { x: tx as i32 as f32 + half, y: ty as i32 as f32 + half, z: 0.0 };
-            if token.terrain().is_valid_tile(tx as _, ty as _) {
-                at.z = token.terrain().mesh_z(at.x, at.y);
+            let terrain = effect_reads::terrain(sim_world);
+            if terrain.is_valid_tile(tx as _, ty as _) {
+                at.z = terrain.mesh_z(at.x, at.y);
             }
             let mut t = GeTransformation::IDENTITY;
             t.m[0][3] = at.x;
@@ -1848,11 +1849,15 @@ pub(super) fn a_emitter_place(
 }
 
 /// The 3D kinds' answers for one call: this module's and the C++'s.
-fn host3d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> EeGfxEffect3DHost<'a> {
+fn host3d<'a>(
+    ask: &'a EeGfxEffectAsk,
+    unit: EffectUnit<'a>,
+    sim_world: &'a mut ee_sim::World,
+) -> EeGfxEffect3DHost<'a> {
     let w = world();
     let c = &w.answers3d;
     EeGfxEffect3DHost {
-        world: None,
+        world: sim_world,
         unit,
         call: ask,
         refs: refs(ask),
@@ -1873,10 +1878,15 @@ fn host3d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> EeGfxEffect3DHos
 }
 
 /// The 2D kinds' answers for one call: this module's and the C++'s.
-fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -> EeGfxEffect2DHost<'a> {
+fn host2d<'a>(
+    ask: &'a EeGfxEffectAsk,
+    unit: EffectUnit<'a>,
+    is_confirm: bool,
+    sim_world: &'a mut ee_sim::World,
+) -> EeGfxEffect2DHost<'a> {
     let c = &world().answers2d;
     EeGfxEffect2DHost {
-        world: None,
+        world: sim_world,
         unit,
         is_confirm,
         call: ask,
@@ -1982,14 +1992,12 @@ fn call_at(
         let g = facts_at(token, graphic_effect, unit, fx.record.kind, op, tick, sim_world);
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
-            let mut h = host2d(&ask, unit, is_confirm);
-            h.world = Some(sim_world);
+            let mut h = host2d(&ask, unit, is_confirm, sim_world);
             drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
                 effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l)
             })
         } else {
-            let mut h = host3d(&ask, unit);
-            h.world = Some(sim_world);
+            let mut h = host3d(&ask, unit, sim_world);
             drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
                 effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l)
             })
@@ -1998,7 +2006,7 @@ fn call_at(
         let pending = restore(fx, ask);
         if !pending.is_empty() {
             debug_assert_eq!(op, EeGfxEffect3DOp::Queue, "only the queue operation queues its effect");
-            queue_snapshot(token, e, fx, g, pending);
+            queue_snapshot(token, e, fx, g, pending, sim_world);
         }
         (res, impact_at)
     });
@@ -2044,12 +2052,10 @@ fn file_op(
         };
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
-            let mut h = host2d(&ask, unit, is_confirm);
-            h.world = Some(sim_world);
+            let mut h = host2d(&ask, unit, is_confirm, sim_world);
             effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), version, &mut h)
         } else {
-            let mut h = host3d(&ask, unit);
-            h.world = Some(sim_world);
+            let mut h = host3d(&ask, unit, sim_world);
             effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), version, &mut h)
         };
         restore(fx, ask);
@@ -2086,7 +2092,13 @@ struct QueuedEffect {
 }
 
 impl QueuedEffect {
-    fn snapshot(token: EffectScope<'_>, e: EffectId, fx: &mut Effect, facts: EeGfxGraphicFacts) -> Self {
+    fn snapshot(
+        token: EffectScope<'_>,
+        e: EffectId,
+        fx: &mut Effect,
+        facts: EeGfxGraphicFacts,
+        sim_world: &ee_sim::World,
+    ) -> Self {
         let record = draw_copy(&mut fx.record);
         let marching_grounds =
             if record.kind == kind::MARCHING_ICONS_SQUARE || record.kind == kind::MARCHING_ICONS_CIRCULAR {
@@ -2099,7 +2111,7 @@ impl QueuedEffect {
                             .iter()
                             .map(|offset| {
                                 let at = Ge3DPoint { x: loc.x + offset.x, y: loc.y + offset.y, z: loc.z + offset.z };
-                                ground_fn(token, at)
+                                ground_fn(sim_world, at)
                             })
                             .collect()
                     }
@@ -2184,8 +2196,9 @@ fn queue_snapshot(
     fx: &mut Effect,
     g: EeGfxGraphicFacts,
     pending: Vec<(u32, u64)>,
+    sim_world: &ee_sim::World,
 ) {
-    let snapshot = QueuedEffect::snapshot(token, e, fx, g);
+    let snapshot = QueuedEffect::snapshot(token, e, fx, g, sim_world);
     // A zero handle is intentional for effects without a model. A nonzero
     // handle that failed to resolve belongs to a retired catalog. Discard
     // that draw before acquiring any queue references.
@@ -2244,7 +2257,7 @@ fn clear_queues(mut system: Option<&mut System>, sim_world: &mut ee_sim::World) 
 pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]], sim_world: &mut ee_sim::World) {
     // the previous queues hold references until this pass clears them
     clear_queues(Some(&mut *system), sim_world);
-    let table = (world().regions)(token);
+    let table = (world().regions)(sim_world);
     let Some(size) = with_regions(table, |t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
     for &row in rows {

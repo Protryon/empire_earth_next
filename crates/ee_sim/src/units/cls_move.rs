@@ -20,7 +20,7 @@
 
 use crate::combat::goal_attack::Sidestep;
 
-use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
+use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -69,7 +69,7 @@ impl PathStride {
 /// state before updating them, without retaining any fields over a callback.
 pub struct Motion<'a> {
     pub tile: Tile,
-    pub record: &'a EeUnitsUnitFields,
+    pub velocity_floor: f32,
     pub cx: &'a mut EeUnitsComplexUnitFields,
 }
 
@@ -85,7 +85,7 @@ impl Motion<'_> {
 
     pub(super) fn stop_for_collision(self) {
         self.cx.mCollisionResolutionCount = 0.;
-        crate::units::cu_inline::ee_units_cu_set_velocity(self.record, self.cx, 0.);
+        crate::units::cu_inline::set_velocity(self.cx, self.velocity_floor, 0.);
         if self.cx.mCurrentPhysicsAction != 6 {
             self.cx.mCurrentPhysicsAction = 6;
         }
@@ -102,8 +102,9 @@ impl Motion<'_> {
 
 impl super::step::UnitStep<'_> {
     pub(super) fn motion(&mut self) -> Option<Motion<'_>> {
+        let velocity_floor = crate::units::cu_inline::velocity_floor(self.world, self.key?);
         let u = self.world.units_mut().get_mut(self.key?)?;
-        Some(Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex })
+        Some(Motion { tile: [u.rts.mTileX, u.rts.mTileY], velocity_floor, cx: &mut u.complex })
     }
 
     /// A failed detour marks the first collision. Only a repeat stops

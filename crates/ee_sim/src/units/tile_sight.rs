@@ -189,8 +189,8 @@ pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 
 
 pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> u64 {
     match view {
-        Some(view) => view.current_player().map_or(0, |p| p.handle()),
-        None => WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle()),
+        Some(view) => view.current_player_handle().unwrap_or(0),
+        None => WorldView::from_world(world).and_then(|v| v.current_player_handle()).unwrap_or(0),
     }
 }
 
@@ -333,7 +333,7 @@ impl MapPass {
                 let ids: Vec<_> = (1..map.player_count() as usize)
                     .map(|i| {
                         let player = match view {
-                            Some(view) => view.player(i).map_or(0, |p| p.handle()),
+                            Some(view) => view.player_handle(i).unwrap_or(0),
                             None => crate::ids::PlayerId::from_index(i).map_or(0, |id| w.player_handle(id)),
                         };
                         player_id(w, player)

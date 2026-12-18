@@ -240,7 +240,7 @@ mod live {
 
         pub(crate) fn deliver(&mut self, owner: &dyn GameWorld, callback: Callback, sim_world: &mut crate::World) {
             match callback {
-                Callback::Show(dot) => dot.apply(Movement::Show),
+                Callback::Show(dot) => dot.apply(Movement::Show, sim_world),
                 Callback::Publish => {}
                 Callback::Select { unit, links, kept } => {
                     links.replace(owner, kept.items(), sim_world);

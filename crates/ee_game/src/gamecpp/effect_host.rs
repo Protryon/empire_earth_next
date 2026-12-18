@@ -26,6 +26,7 @@ use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::gfx::volcano::VolcanoTerrain;
 use ee_sim::units::uu_ffi::can_stand_on_in;
 
+use super::fx_world::terrain;
 use super::{position, set_position, P};
 
 pub(super) fn effects_3d() -> EeGfxEffectAnswers3D {
@@ -39,7 +40,7 @@ pub(super) fn effects_3d() -> EeGfxEffectAnswers3D {
         farm_doppelganger_any,
         farm_doppelganger,
         farm_opacity,
-        ground_point: |scope, point| ee_sim::terrain::ground::ground_point(scope.terrain(), point),
+        ground_point: |world, point| ee_sim::terrain::ground::ground_point(terrain(world), point),
         rain_sounds,
         emitter_sound,
     }
@@ -57,17 +58,17 @@ pub(super) fn effects_2d() -> EeGfxEffectAnswers2D {
                 battlefield: settings.mDisplayBattlefieldAmbients,
             })
         },
-        tile_blocked: |scope, x, y| tile(scope, x, y).is_some_and(|tile| tile.height() < 0.0),
+        tile_blocked: |world, x, y| tile(world, x, y).is_some_and(|tile| tile.height() < 0.0),
     }
 }
 
 pub(super) fn storms() -> EeGfxStormHost {
     EeGfxStormHost {
-        is_water: |scope, x, y| {
-            tile(scope, x, y)
+        is_water: |world, x, y| {
+            tile(world, x, y)
                 .is_some_and(|tile| matches!(tile.terrain_type(), FX_TERRAIN_DEEP_WATER | FX_TERRAIN_SHALLOW_WATER))
         },
-        ground_z: |scope, x, y| scope.terrain().z(x as u32, y as u32),
+        ground_z: |world, x, y| terrain(world).z(x as u32, y as u32),
     }
 }
 
@@ -94,10 +95,8 @@ fn head(ask: &EeGfxEffectAsk) -> std::cell::RefMut<'_, EeGfxEffectHead> {
 
 use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, with_unit_in};
 
-use super::records::unit_player_in;
-
-fn tile<'a>(scope: EffectScope<'a>, x: i32, y: i32) -> Option<ee_sim::world::TileView<'a>> {
-    scope.world.view()?.map()?.tile(i64::from(x as u32), i64::from(y as u32))
+fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView<'_>> {
+    ee_sim::world::WorldView::from_world(world)?.map()?.tile(i64::from(x as u32), i64::from(y as u32))
 }
 
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
@@ -273,6 +272,7 @@ fn volcano_build(
     points_slice: &mut [Ge3DPoint],
     heights_slice: &mut [f32],
     x: &mut ee_render::gfx::draw_list::DrawList,
+    world: &ee_sim::World,
 ) -> i32 {
     let e = ask;
     let height_scale = token.graphic(head(e).graphic_effect).fields().mSize;
@@ -328,7 +328,7 @@ fn volcano_build(
     let built = ee_render::gfx::volcano::build(
         &area,
         &colors,
-        &mut MapVolcanoTerrain(token.terrain()),
+        &mut MapVolcanoTerrain(terrain(world)),
         points_slice,
         heights_slice,
         &mut Mesh::new(&mut vertices, &mut triangles),
@@ -489,10 +489,12 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         return EeGfxConfirmGoal::NoUnit;
     };
     if let Some(goal) = goal {
-        let tile = super::map::map_tile(super::map::map_in(sim_world), tx as i64, ty as i64);
         if !can_stand_on_in(ask.owner, [tx, ty], cx, sim_world)
-            && tile != 0
-            && super::map::tile_visible_to(tile, unit_player_in(unit, sim_world))
+            && tile(sim_world, tx, ty).is_some_and(|tile| {
+                ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64)
+                    .and_then(|u| u.player_in(sim_world))
+                    .is_some_and(|owner| owner.sees_all() || tile.visibility(owner.id() as usize) > 0)
+            })
         {
             return EeGfxConfirmGoal::Blocked;
         }
@@ -520,13 +522,13 @@ fn part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32, changed: bool, pa
 }
 
 /// The ground point under `at` when its tile is on the map.
-fn sprite_ground(scope: EffectScope<'_>, at: Ge3DPoint) -> EeGfx2DPoint {
-    ground_at(scope, &at).map_or_else(EeGfx2DPoint::default, |point| EeGfx2DPoint { point, has: true })
+fn sprite_ground(world: &ee_sim::World, at: Ge3DPoint) -> EeGfx2DPoint {
+    ground_at(world, &at).map_or_else(EeGfx2DPoint::default, |point| EeGfx2DPoint { point, has: true })
 }
 
 /// The glow's area: the visible terrain's bottom left and size, the unit's tile.
 fn glow_area(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> EeGfxGlowArea {
-    let window = super::map::terrain_in(sim_world).visible_window();
+    let window = terrain(sim_world).visible_window();
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = head(ask).unit.handle() as P;
@@ -619,7 +621,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
     fn selection(&self, world: &ee_sim::World) -> ee_render::gfx::goal_markers::MarkerSelection {
         let view = ee_sim::world::WorldView::from_world(world).expect("live marker world");
         let index = view.current_player_index() as u32;
-        let player = view.player_in(world, index as usize).expect("live marker player");
+        let player = view.current_player().expect("live marker player");
         let group = ee_sim::ids::GroupId::from_raw(player.selected_group_handle());
         let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
         ee_render::gfx::goal_markers::MarkerSelection {
@@ -660,8 +662,8 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
         goal_step(world, unit, segment).expect("live goal marker queue, endpoints and target")
     }
 
-    fn ground(&self, scope: EffectScope<'_>, at: &Ge3DPoint) -> Option<Ge3DPoint> {
-        ground_at(scope, at)
+    fn ground(&self, world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
+        ground_at(world, at)
     }
 }
 
@@ -727,9 +729,9 @@ fn goal_target(world: &ee_sim::World, target: ee_sim::ids::UnitId, to: &mut Ge3D
     Some(outer)
 }
 
-fn ground_at(scope: EffectScope<'_>, at: &Ge3DPoint) -> Option<Ge3DPoint> {
-    tile(scope, um::floor(at.x) as i32, um::floor(at.y) as i32)?;
-    Some(ee_sim::terrain::ground::ground_point(scope.terrain(), at))
+fn ground_at(world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
+    tile(world, um::floor(at.x) as i32, um::floor(at.y) as i32)?;
+    Some(ee_sim::terrain::ground::ground_point(terrain(world), at))
 }
 
 // ---- the world tables' other entries
@@ -751,8 +753,10 @@ pub(super) fn sound_media(id: u32, load: bool) {
 
 /// A missing tile is distinct from a hidden tile when the camera is free.
 pub(super) fn tile_seen([x, y]: [i64; 2], world: &ee_sim::World) -> Option<bool> {
-    let tile = world.map()?.tile(i64::from(x as u32), i64::from(y as u32))?;
-    Some(super::map::tile_seen_by(tile.as_handle() as P, super::map::local_player(world)))
+    let view = ee_sim::world::WorldView::from_world(world)?;
+    let tile = view.map()?.tile(i64::from(x as u32), i64::from(y as u32))?;
+    let viewer = view.current_player()?;
+    Some(viewer.sees_all() || tile.visibility(viewer.id() as usize) > 1)
 }
 
 pub(super) fn doppelganger(

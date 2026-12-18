@@ -46,10 +46,14 @@ pub(super) enum Fortification {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortification) -> i32 {
+pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Fortification) -> i32 {
     use crate::cp::Selection;
-    let scope =
-        crate::cp::place_capture::placement_in(world, &g.me.player().ai_session().recording, g.me_ptr.0, kind as u32);
+    let scope = crate::cp::place_capture::placement_in(
+        world,
+        &g.me.view(world).expect("registered player").player().ai_session().recording,
+        g.me_ptr.0,
+        kind as u32,
+    );
     let epoch = g
         .me_ptr
         .select_in(world)
@@ -69,10 +73,10 @@ pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortificatio
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &Seat<'_>, x: i32, y: i32) -> i32 {
+pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_>, x: i32, y: i32) -> i32 {
     let published = g.t.view();
     let (map, table, size) = if let Some(view) = published {
-        let Some((map, table)) = view.map().zip(world.live_influence.as_ref()) else { return 0 };
+        let Some((map, table)) = view.in_arena(world).map().zip(world.live_influence.as_ref()) else { return 0 };
         (map, table, table.region_size())
     } else {
         if crate::cp::influence::EeCpInfluence::ensure_installed(world).is_none() {
@@ -95,7 +99,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &Seat<'_>, x: i
     };
     let pid = g.me.id();
     let count = match published {
-        Some(view) => crate::cp::ffi::influence_enemies(table, &view, pid, regions, true, true),
+        Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),
     };
     if count <= 0 {

@@ -40,7 +40,7 @@ impl PreparedSight {
         let footprint_visible = if hit_points > 0 && view.is_built() {
             false
         } else {
-            let current = publication.clone().read().view().and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+            let current = publication.clone().read().view().and_then(|v| v.current_player_handle()).unwrap_or(0);
             player.is_some_and(|p| {
                 p.handle() == current
                     || PlayerView::from_world_handle(world, current).is_some_and(|a| {
@@ -114,7 +114,7 @@ impl super::player::PlayerQuery for NextSharer<'_> {
 
 impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
-        self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
+        self.token.view().map_or(0, |w| w.current_player_handle().unwrap_or(0))
     }
     fn next_sharer(&mut self, building: &mut BuildingSight, sim_world: &crate::World) -> Option<(u64, bool)> {
         let current = self.current_player();
@@ -138,11 +138,11 @@ impl SightHost for OwnedGame<'_> {
             self.installed_footprint(area, recipients, sim_world);
         }
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
+    fn tile(&mut self, x: i32, y: i32, _world: &crate::World) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
-        self.token
-            .view()
-            .map_or(0, |w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
+        self.token.view().map_or(0, |w| {
+            w.in_arena(_world).map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle())
+        })
     }
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64, sim_world: &mut crate::World) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
@@ -161,7 +161,7 @@ impl SightHost for OwnedGame<'_> {
         self.token.view().map_or(0, |w| w.num_players() as u32)
     }
     fn player_at(&mut self, i: u32) -> u64 {
-        self.token.view().map_or(0, |w| w.player(i as usize).map_or(0, |p| p.handle()))
+        self.token.view().map_or(0, |w| w.player_handle(i as usize).unwrap_or(0))
     }
 }
 

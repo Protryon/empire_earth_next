@@ -152,13 +152,15 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(transform.m[2][3], 30.0);
     assert!(read_world(|w| unit_transform(w, 0)).is_none());
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
-    let map = WorldView::fixture(&f.world).map().unwrap();
-    assert!(map.tile(0, 0).is_some());
-    assert!(map.tile(1, 0).is_none());
-    let water = map.tile(0, 0).unwrap();
-    assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-    assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
-    assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
+    read_world(|arena| {
+        let map = WorldView::fixture(&f.world).in_arena(arena).map().unwrap();
+        assert!(map.tile(0, 0).is_some());
+        assert!(map.tile(1, 0).is_none());
+        let water = map.tile(0, 0).unwrap();
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
+        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
+    });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
     use crate::scenario::effect_types::Favorite;
     for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
@@ -172,10 +174,11 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let world = WorldView::fixture(&f.world);
-    let owner = world.player(1).unwrap();
-    assert_eq!(owner.handle(), f.player_addr as u64);
-    assert_eq!(owner.id(), 1);
     read_world(|w| {
+        let world = world.in_arena(w);
+        let owner = world.player(1).unwrap();
+        assert_eq!(owner.handle(), f.player_addr as u64);
+        assert_eq!(owner.id(), 1);
         let tree = owner.first_unit_in(w).unwrap();
         assert_eq!(tree.handle(), f.tree_addr as u64);
         assert_eq!(tree.complex_unit_handle_in(w), 0);
@@ -183,8 +186,8 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
         assert_eq!(soldier.handle(), f.soldier_addr as u64);
         assert_eq!(soldier.class_in(w).unwrap().handle(), f.class_addr as u64);
         assert_eq!(soldier.id() as i64, SOLDIER);
+        assert_eq!(world.map().unwrap().size(), 2);
     });
-    assert_eq!(world.map().unwrap().size(), 2);
 }
 
 #[test]
@@ -216,10 +219,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture(sim_world);
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr as u64, f.soldier_addr as u64);
-    let owner = WorldView::fixture(&f.world).player(1).unwrap();
-    assert_eq!(owner.handle(), player);
-    assert_eq!(owner.id(), 1);
     read_world(|w| {
+        let owner = WorldView::fixture(&f.world).in_arena(w).player(1).unwrap();
+        assert_eq!(owner.handle(), player);
+        assert_eq!(owner.id(), 1);
         assert_eq!(owner.first_unit_in(w).unwrap().handle(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
         assert_eq!(first.next, soldier);
@@ -239,7 +242,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(player(1), Some(f.player_addr as u64));
         assert_eq!(player(usize::MAX), None);
     });
-    assert!(w.player(1).is_some() && w.player(0).is_none());
+    assert_eq!(w.player_handle(1), Some(player));
+    assert_eq!(w.player_handle(0), None);
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
@@ -323,8 +327,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
-    assert_eq!(state.player_choice(7.into(), sim_world).fixed().ok(), Some(vec![1]));
-    assert_eq!(state.player_choice(8.into(), sim_world).fixed().ok(), Some(vec![]));
+    assert_eq!(read_world(|w| state.player_choice(7.into(), w)).fixed().ok(), Some(vec![1]));
+    assert_eq!(read_world(|w| state.player_choice(8.into(), w)).fixed().ok(), Some(vec![]));
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(world).records(
             |records| {
@@ -339,7 +343,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
     assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
     assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
-    assert_eq!(map_size(w.map().unwrap()), (7, 8));
+    assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
         assert_eq!(
@@ -658,6 +662,29 @@ fn player_effect_fixture(
 }
 
 #[test]
+fn published_slot_identity_survives_without_binding_a_different_players_records() {
+    let (mut header, mut first, slot, _) = player_effect_fixture();
+    let (_, second, _, _) = player_effect_fixture();
+    first.player_mut(slot).unwrap().objects.mComputerPlayer =
+        crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    header.fields.mCurrentPlayer = 2;
+    header.rts.mNumPlayers = 3;
+    let view = WorldView::fixture(&header);
+    let scene = ScenarioContext::from(view);
+    let handle = first.player(slot).unwrap().as_handle();
+    assert_eq!(view.current_player_handle(), Some(handle));
+    assert_eq!(scene.player_choice(4.into(), &first).fixed().ok(), Some(vec![2]));
+    assert_eq!(scene.player_choice(4.into(), &second).fixed().ok(), Some(vec![]));
+    assert_eq!(scene.roster_slot(2).unwrap().resolve(&first), Some(handle));
+    assert_eq!(read_from(scene, ScenarioRead::PlayerId(2), &first), Some(2));
+    // Both arenas have a player at slot 2. Only the first owns the published player.
+    assert!(second.player(slot).is_some());
+    assert_eq!(read_from(scene, ScenarioRead::PlayerId(2), &second), None);
+    assert!(roster_player(&second, Some(view), 2).is_none());
+    assert_eq!(roster_player(&first, Some(view), 2).unwrap().handle(), handle);
+}
+
+#[test]
 fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots() {
     use crate::scenario::lists::ScenarioElementKind;
     use crate::units::player_kind::EeUnitsPlayerKindTag;
@@ -688,8 +715,8 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     let view = WorldView::fixture(&header);
     crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
     let request = SetAttribute { attribute: 8, mode: 1, amount: 5 };
-    assert!(matches!(request.plan(Some(view), -1), Plan::Skip));
-    let Plan::Apply(change) = request.plan(Some(view), 2) else { panic!("expected population change") };
+    assert!(matches!(request.plan(&world, Some(view), -1), Plan::Skip));
+    let Plan::Apply(change) = request.plan(&world, Some(view), 2) else { panic!("expected population change") };
     ScenarioEdit::new(&mut world, Some(view)).attribute(2, None, change);
     assert_eq!(world.player(slot).unwrap().fields.mShareBonus, 9);
     let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);

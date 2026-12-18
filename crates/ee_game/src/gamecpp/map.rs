@@ -328,22 +328,22 @@ pub(crate) fn closest_tile(m: P, at: Ge2DPoint) -> (P, i32, i32) {
 
 /// Prepare the same published map used for visibility, then remove players
 /// from the doppelganger manager in slot order within the original capture.
-pub fn prepare_save(sim_world: &mut ee_sim::World) {
+pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     use ee_sim::app::sight_capture::Sight;
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let world = scope.view().expect("save world");
         ee_sim::app::sight_capture::whole(
             scope.token(),
-            ee_sim::app::sight_capture::map_recording(Some(world)).as_deref(),
+            ee_sim::app::sight_capture::map_recording(Some(world.in_arena(sim_world))).as_deref(),
             Sight::PrepareSave,
             0,
-            || {
-                let owner = scope.owner.expect("published save world");
+            sim_world,
+            |sim_world| {
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);
-                for i in 1..world.map().expect("save map").player_count() as usize {
+                for i in 1..world.in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.player(i).map_or(0, |p| p.handle());
+                        let player = world.player_handle(i).unwrap_or(0);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);

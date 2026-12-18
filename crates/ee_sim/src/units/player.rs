@@ -1151,7 +1151,7 @@ pub(super) struct CurrentPlayer;
 impl PlayerQuery for CurrentPlayer {
     type Output = Option<u64>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        with_player_view(world, player, |view| view?.current_player().map(|p| p.handle())).flatten()
+        with_player_view(world, player, |view| view?.current_player_handle()).flatten()
     }
 }
 

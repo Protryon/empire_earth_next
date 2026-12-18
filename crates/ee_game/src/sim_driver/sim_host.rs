@@ -158,7 +158,7 @@ pub fn prepare_human(
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = view.current_player().map(|p| p.handle() as usize) else { return };
+    let Some(human) = view.current_player_handle().map(|handle| handle as usize) else { return };
     let prepared = (|world: &mut ee_sim::World| {
         let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
         player.saved.mCivilizationChosen = true;
@@ -169,7 +169,7 @@ pub fn prepare_human(
         return;
     }
     for i in 1..view.num_players() as usize {
-        let Some(other) = view.player(i).map(|p| p.handle() as usize) else { continue };
+        let Some(other) = view.player_handle(i).map(|handle| handle as usize) else { continue };
         if other == human {
             continue;
         }
@@ -799,14 +799,15 @@ pub(super) fn capture_five_minutes(
     crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates, sim_world));
 }
 
-pub(super) fn capture_minute(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn capture_minute(sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let recording = shared.recording.as_ref();
     if recording.active() {
         shared.minimap.visit(|map| {
             crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, &map.layers);
         });
     }
-    ee_sim::app::sight_capture::whole(token, Some(recording), SIGHT_SNAPSHOT, 0, || {});
+    let token = ee_sim::world::WorldRead::for_outputs(sim_world);
+    ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, 0, sim_world, |_| {});
 }
 
 /// One automatic dismissal per communications tick, using the same ordered

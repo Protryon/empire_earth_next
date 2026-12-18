@@ -166,7 +166,7 @@ pub trait GoalQueries: Sync + Send {
     fn unit(&self, group: ee_sim::ids::GroupId, index: u32, world: &ee_sim::World) -> EeGfxGoalUnit;
     fn goal_count(&self, group: ee_sim::ids::GroupId, index: u32, queue: u32, world: &ee_sim::World) -> u32;
     fn goal(&self, group: ee_sim::ids::GroupId, segment: GoalSegment, world: &ee_sim::World) -> EeGfxGoalStep;
-    fn ground(&self, token: EffectScope<'_>, point: &Ge3DPoint) -> Option<Ge3DPoint>;
+    fn ground(&self, world: &ee_sim::World, point: &Ge3DPoint) -> Option<Ge3DPoint>;
 }
 
 /// The markers' questions (the tests' log).
@@ -176,7 +176,7 @@ pub trait GoalHost {
     fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> EeGfxGoalUnit;
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32;
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep;
-    fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint>;
+    fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint>;
     fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32;
     fn destroy(&mut self, effect: u32);
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint);
@@ -207,8 +207,8 @@ impl GoalHost for Markers<'_> {
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep {
         self.host.goal(self.group.expect("nonempty marker selection"), segment, sim_world)
     }
-    fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
-        self.host.ground(self.token, point)
+    fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
+        self.host.ground(world, point)
     }
     fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32 {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
@@ -401,7 +401,7 @@ impl EeGfxGoalMarkers {
                         }
                         let index = counts[t.index()];
                         self.add(h, player, index, t, sim_world);
-                        let mut from_point = match h.ground(&from) {
+                        let mut from_point = match h.ground(&from, sim_world) {
                             Some(ground) if g > 0 => ground,
                             _ => from,
                         };
@@ -411,7 +411,7 @@ impl EeGfxGoalMarkers {
                         if from_point.z < 0.0 {
                             from_point.z = 0.0;
                         }
-                        let mut to_point = h.ground(&to).unwrap_or(to);
+                        let mut to_point = h.ground(&to, sim_world).unwrap_or(to);
                         to_point = add(to_point, offset);
                         if to_point.z < 0.0 {
                             to_point.z = 0.0;
@@ -533,7 +533,7 @@ mod tests {
             }
             step
         }
-        fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
+        fn ground(&mut self, point: &Ge3DPoint, _world: &ee_sim::World) -> Option<Ge3DPoint> {
             (point.x >= 0.0).then_some(pt(point.x, point.y, -1.0))
         }
         fn create(&mut self, marker: MarkerType, player: u32, _sim_world: &mut ee_sim::World) -> u32 {

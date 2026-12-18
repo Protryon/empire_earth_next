@@ -223,9 +223,10 @@ impl LocalOrder {
 }
 
 impl Record<'_> {
-    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
+    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<u64>) -> bool {
         let Some(order) = LocalOrder::decode(self) else { return false };
-        order.apply_in(world, Sender::snapshot(sender.map(|p| p.player())));
+        let resolved = Sender::snapshot(sender.and_then(|p| world.player_by_handle(p)));
+        order.apply_in(world, resolved);
         true
     }
 }

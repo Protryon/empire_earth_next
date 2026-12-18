@@ -2,8 +2,7 @@ use super::*;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
 fn row() -> EEUnitClassRecord {
-    // SAFETY: all-zero bytes are a valid value of every field
-    unsafe { std::mem::zeroed() }
+    Default::default()
 }
 
 fn input() -> EeUnitsUnitClassFillIn {

@@ -78,7 +78,9 @@ pub(crate) fn native(
     let u = |k: usize| i(k) as i32 as u32;
     let map = || crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
     // `EEUnitClass::IsLandBuilding()` (its class body)
-    let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
+    let land = |class: usize, sim_world: &ee_sim::World| {
+        ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world)
+    };
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::rts::map::terrain_mut(crate::gamecpp::map::map_in(sim_world));
 
@@ -195,7 +197,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_CLASS => class_at(i(0) as usize) as isize,
-        EE_SCREENS_SEAX_CLASS_FLIES => ee_sim::units::cls_dispatch::class_flies_over(p as u64) as isize,
+        EE_SCREENS_SEAX_CLASS_FLIES => ee_sim::units::cls_dispatch::class_flies_over(p as u64, sim_world) as isize,
         EE_SCREENS_SEAX_CLASS_CRUISE => {
             f[0] = uc(p).mCruiseAltitude;
             0
@@ -338,7 +340,7 @@ pub(crate) fn native(
         }
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {
-            crate::gamecpp::map::prepare_save(sim_world);
+            crate::gamecpp::map::prepare_save(owner?, sim_world);
             0
         }
         DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
@@ -355,14 +357,14 @@ pub(crate) fn native(
             un(p).mResourceAmount = 0;
             0
         }
-        EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
-        EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
+        EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p, sim_world)) as isize,
+        EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p, sim_world) as isize,
         EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
-            (land(u_class(p, sim_world)) && cx(u_complex(p, sim_world)).mIsBuilt) as isize
+            (land(u_class(p, sim_world), sim_world) && cx(u_complex(p, sim_world)).mIsBuilt) as isize
         }
         EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
             let class = u_class(p, sim_world);
-            (land(class) && uc(class).mAirTrafficType != 0) as isize
+            (land(class, sim_world) && uc(class).mAirTrafficType != 0) as isize
         }
         EE_SCREENS_SEAX_CREATE_AT => {
             let mat = t.map(|transform| transform.m);

@@ -310,7 +310,7 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world
             }
             0 | 2 => {
                 if p != 0 && exists(h) {
-                    if !h.player_observer(p) {
+                    if !h.player_observer(p, sim_world) {
                         h.player_result(p, e.mPlayerAction == 0, sim_world);
                     }
                     if h.read(ScenarioRead::PlayerComputer(p), sim_world) != 0 {

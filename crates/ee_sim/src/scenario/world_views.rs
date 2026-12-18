@@ -143,8 +143,8 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
             PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
         } else {
-            let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else { return 0 };
-            PopulationSeat::Player(player.handle())
+            let Some(player) = self.view.and_then(|view| view.player_handle(slot as usize)) else { return 0 };
+            PopulationSeat::Player(player)
         };
         seat.limit(self.world)
     }
@@ -166,7 +166,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             // The game retains the original clock view, but samples the
             // currently published options even during roster replacement.
             let time = self.view.map_or(0, |v| v.game_time() as u32);
-            let options = WorldView::from_world(self.world).map(|v| *v.game_options().get()).unwrap_or_default();
+            let options = WorldView::header_of(self.world).map(|v| *v.game_options().get()).unwrap_or_default();
             (time, options)
         };
         let owner = self.world.player_by_handle(player).expect("registered player");
@@ -223,7 +223,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         use std::ops::ControlFlow::{Break, Continue};
         let view = self.view.expect("active scenario");
         let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
-            player: view.player(slot).map_or(0, |pl| pl.handle()),
+            player: view.player_handle(slot).unwrap_or(0),
             state,
         });
         if let Some(message) = change.advance(self.world) {
@@ -231,14 +231,13 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         }
         // Announcement delivery may change the roster and clock. Re-read both
         // when committing the departure, before ending the cinematic.
-        let Some(player) = view.player(slot) else { return Break(None) };
+        let Some(handle) = view.player_handle(slot) else { return Break(None) };
         let departure = crate::units::player_diplomacy::Departure::Finished {
             won: state == 1,
             local: view.current_player_index() == slot as i64,
             scenario: view.game_options().get().mIsScenarioGame,
             time: view.game_time() as u32,
         };
-        let handle = player.handle();
         if !departure.record(self.world, handle, slot as u32) {
             return Break(None);
         }
@@ -262,7 +261,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             let handle = if self.offline.is_some() {
                 self.world.player(crate::ids::PlayerId::from_index(slot)?)?.as_handle()
             } else {
-                self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle())
+                self.view.and_then(|view| view.player_handle(slot)).unwrap_or(0)
             };
             *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile, local));
         }
@@ -312,7 +311,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     ) -> super::media_effects::DialogueMedia {
         super::media_effects::DialogueMedia::read(
             self.world,
-            WorldView::from_world(self.world),
+            WorldView::header_of(self.world),
             self.offline.is_some(),
             effect,
             object,
@@ -522,7 +521,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         if self.offline.is_some() {
             return self.world.player_mut(crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?);
         }
-        let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
+        let handle = WorldView::header_of(self.world)?.player_handle(usize::try_from(index).ok()?)?;
         let id = self.world.player_id_of_addr(handle as usize)?;
         self.world.player_mut(id)
     }
@@ -625,7 +624,7 @@ fn favorite_eligible(
 fn player_index(w: &WorldView, player: u64) -> i32 {
     let mut result = -1;
     for i in 0..w.num_players() as usize {
-        if w.player(i).map_or(0, |p| p.handle()) == player {
+        if w.player_handle(i).unwrap_or(0) == player {
             result = i as i32;
         }
     }
@@ -945,11 +944,20 @@ pub(super) struct ScenarioRecords<'a> {
 
 impl<'a> ScenarioRecords<'a> {
     fn player_choice(&self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
+        use super::condition::PlayerChoice;
         if self.offline.is_some() {
-            super::condition::PlayerChoice::installed(self.world, kind)
-        } else {
-            published_choice(self.view, kind)
+            return PlayerChoice::installed(self.world, kind);
         }
+        let view = self.view.map(|view| view.in_arena(self.world));
+        PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+            view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
+                if human {
+                    !p.player().objects.mHumanPlayer.is_null()
+                } else {
+                    p.has_computer_player()
+                }
+            })
+        })
     }
 
     #[cfg(not(test))]
@@ -1063,7 +1071,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn calamities(&self, slot: u32) -> super::calamity_effects::CalamityChoices<'a> {
-        let published = self.view.and_then(|view| view.player(slot as usize)).map(|p| p.handle());
+        let published = self.view.and_then(|view| view.player_handle(slot as usize));
         super::calamity_effects::CalamityChoices::new(self.world, published, slot)
     }
 
@@ -1434,22 +1442,6 @@ impl Catalog<'_> {
     }
 }
 
-fn published_choice(
-    view: Option<WorldView<'_>>,
-    kind: super::condition::PlayerSelector,
-) -> super::condition::PlayerChoice {
-    use super::condition::PlayerChoice;
-    PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
-        view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
-            if human {
-                !p.player().objects.mHumanPlayer.is_null()
-            } else {
-                p.has_computer_player()
-            }
-        })
-    })
-}
-
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn fixed_player_condition(
@@ -1526,7 +1518,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world:
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => None,
         Random(..) | CaptureSeed | EvaluateObject(..) | PopulationLimit(_) => return None,
-        _ if scene.offline.is_none() => return published_field(scene.view, op),
+        _ if scene.offline.is_none() => return published_field(sim_world, scene.view, op),
         _ => None,
     };
     let (value, record) = scene.records(
@@ -1612,7 +1604,7 @@ impl RosterSlot {
         if offline {
             crate::ids::PlayerId::from_index(index).map(Self::Installed)
         } else {
-            Some(Self::Published(view?.player(index)?.handle()))
+            Some(Self::Published(view?.player_handle(index)?))
         }
     }
 
@@ -1631,11 +1623,11 @@ pub(super) fn roster_player<'a>(
 ) -> Option<PlayerView<'a>> {
     let index = usize::try_from(slot).ok()?;
     match view {
-        Some(view) => view.player(index),
+        Some(view) => view.in_arena(world).player(index),
         None => PlayerView::from_world(world, crate::ids::PlayerId::from_index(index)?),
     }
 }
-fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64> {
+fn published_field(world: &crate::World, view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64> {
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
@@ -1643,6 +1635,7 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
             _ => None,
         };
     };
+    let w = w.in_arena(world);
     // the world's player slot a (none outside the array, as no original index reached)
     let slot = |a: i32| if a < 0 { None } else { w.player(a as usize) };
     let fl = |v: bool| Some(i64::from(v));
@@ -1862,9 +1855,11 @@ impl ScenarioRecords<'_> {
     }
 }
 
-/// A caller-scoped view of the scenario's published game records. Callbacks
-/// may change the current manager, player slots and clock, so retain only the
-/// stable world address and read individual fields at the point of use.
+/// Retain the scenario publication across callbacks, which can change its
+/// manager, player slots or clock. Read identity with `player_handle`,
+/// `current_player_handle` or `map_handle` at the point of use. Bind the
+/// current operation's world with `in_arena` before reading player or map
+/// records. A published slot can refer to a different player during loading.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
@@ -2009,17 +2004,7 @@ impl<'w> ScenarioContext<'w> {
         kind: super::condition::PlayerSelector,
         sim_world: &crate::World,
     ) -> super::condition::PlayerChoice {
-        if self.offline.is_some() {
-            return self.records(|r| r.player_choice(kind), sim_world);
-        }
-        published_choice(self.view, kind)
-    }
-    pub(super) fn player_choice_in(
-        self,
-        world: &crate::World,
-        kind: super::condition::PlayerSelector,
-    ) -> super::condition::PlayerChoice {
-        ScenarioRecords { world, view: self.view, offline: self.offline }.player_choice(kind)
+        self.records(|r| r.player_choice(kind), sim_world)
     }
     pub fn players(self, sim_world: &crate::World) -> usize {
         if self.offline.is_some() {
@@ -2038,7 +2023,7 @@ impl<'w> ScenarioContext<'w> {
 
 #[cfg(test)]
 pub(crate) fn in_cinematic() -> bool {
-    read_world(|world| WorldView::from_world(world).is_some_and(|view| view.in_cinematic()))
+    read_world(|world| WorldView::header_of(world).is_some_and(|view| view.in_cinematic()))
 }
 
 fn installed_player_count(world: &crate::World) -> usize {
@@ -2068,7 +2053,7 @@ fn capture_clock(
         };
     }
     let Some(w) = scene.view else { return CaptureClock::default() };
-    let fields = w.fields().get();
+    let fields = *w.fields().get();
     CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),

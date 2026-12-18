@@ -75,32 +75,54 @@ pub(crate) fn enemy(
     Some((publication, other.player().is_human()))
 }
 
-struct CitizenHit<'a, 't> {
-    g: &'a G<'t>,
+#[derive(Clone, Copy)]
+struct Fighter {
+    handle: u64,
+    id: u32,
+    point: (i32, i32),
+    health: f32,
+    attack: f32,
+}
+impl Fighter {
+    fn sample(u: &UnitView<'_>) -> Self {
+        Self { handle: u.complex_unit_handle(), id: u.id(), point: xy(u), health: hp(u) as f32, attack: attack_f(u) }
+    }
+}
+
+struct CitizenHit<'t> {
+    t: &'t WorldRead<'t>,
+    me: CpHandle,
     citizen: u64,
     attacker: u32,
     militia: bool,
 }
 
-enum Response<'t> {
-    Militia(Militia<'t>),
-    Defend { raider: UnitView<'t>, near: Vec<(i32, UnitView<'t>)> },
+enum Response {
+    Militia(Militia),
+    Defend { raider: Fighter, near: Vec<(i32, u64)> },
 }
 
-impl<'t> PlayerMutation for CitizenHit<'_, 't> {
-    type Output = Option<Response<'t>>;
+impl PlayerMutation for CitizenHit<'_> {
+    type Output = Option<Response>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Self { g, citizen, attacker, militia } = self;
+        let Self { t, me, citizen: handle, attacker, militia } = self;
+        let g = &G::for_seat(t, me, world)?;
+        if attacker == 0 || attacker as u64 >= g.players() {
+            return None;
+        }
         let settings = g.session.switches_for(world.data().clone());
         let militia = settings.militia_on(u64::from(g.id())) && militia;
         let foe = g.player_in(world, u64::from(attacker))?;
-        let citizen = UnitView::of_handle_in(g.t, world, citizen)?;
+        let citizen = UnitView::from_world_handle(world, handle)?;
         if militia {
-            let mut enemies = Scan::new(g.t, &foe);
+            let mut enemies = Scan::new(&foe);
             let now = g.game_time_in(world);
-            if world.reflexes.too_soon(g.id(), true, now, MILITIA_MS) {
+            let id = g.id();
+            if world.reflexes.too_soon(id, true, now, MILITIA_MS) {
                 return None;
             }
+            let g = &G::for_seat(t, me, world)?;
+            let citizen = UnitView::from_world_handle(world, handle)?;
             return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
         }
         if !g.human_controller(&foe) && !settings.experiment(u64::from(g.id()), "flee") {
@@ -108,7 +130,7 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
         }
         let (cx, cy) = xy(&citizen);
         {
-            let mut enemies = Scan::new(g.t, &foe);
+            let mut enemies = Scan::new(&foe);
             let mut raiders = 0;
             for u in enemies.select_in(world)? {
                 let Some(k) = u.class_in(world) else {
@@ -137,17 +159,19 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
             }
         }
         let now = g.game_time_in(world);
-        if !g.me_ptr.report_danger(world, [cx, cy], now, DANGER_RANGE) {
+        if !me.report_danger(world, [cx, cy], now, DANGER_RANGE) {
             return None;
         }
-        let attacker = citizen.complex_unit_in(world)?.complex_fields().mLastAttacker?;
-        let raider = UnitView::of_handle_in(g.t, world, world.units().handle_of_opt(Some(attacker)))?;
+        let g = &G::for_seat(t, me, world)?;
+        let attacker =
+            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+        let raider = UnitView::from_world_handle(world, world.units().handle_of_opt(Some(attacker)))?;
         if hp(&raider) <= 0 {
             return None;
         }
         let (rx, ry) = xy(&raider);
         let mut near = Vec::new();
-        let mut own = Scan::new(g.t, &g.me);
+        let mut own = Scan::new(&g.me);
         for u in own.select_in(world)? {
             let Some(c) = u.complex_unit_in(world) else {
                 continue;
@@ -162,10 +186,10 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
             let (ux, uy) = xy(&u);
             let distance = sq(ux, uy, rx, ry);
             if distance <= DEFEND_RANGE * DEFEND_RANGE {
-                near.push((distance, c));
+                near.push((distance, c.complex_unit_handle()));
             }
         }
-        Some(Response::Defend { raider, near })
+        Some(Response::Defend { raider: Fighter::sample(&raider), near })
     }
 }
 
@@ -202,38 +226,16 @@ fn detached(c: &UnitView<'_>) -> bool {
     c.complex_fields().mIsDetachedFromAI
 }
 
-/// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
-/// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
-fn order_attack(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    c: &UnitView<'_>,
-    target: u64,
-    reference: bool,
-    sim_world: &mut crate::World,
-) {
-    next_host::order_attack(owner, c.complex_unit_handle(), target, reference, sim_world);
-}
-
-fn order_move(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    c: &UnitView<'_>,
-    x: i32,
-    y: i32,
-    sim_world: &mut crate::World,
-) {
-    next_host::order_move(owner, c.complex_unit_handle(), [x, y], sim_world);
-}
-
 fn format_f2(v: f32) -> String {
     format!("{:.2}", v as f64)
 }
 
 /// `EECPRMMilitia`: the town's answer to an attack group on its citizens when no army does it
-struct Militia<'t> {
+struct Militia {
     tile: [i32; 2],
-    raiders: Vec<UnitView<'t>>,
-    citizens: Vec<UnitView<'t>>,
-    soldiers: Vec<UnitView<'t>>,
+    raiders: Vec<Fighter>,
+    citizens: Vec<Fighter>,
+    soldiers: Vec<Fighter>,
     raider_hp: f32,
     raider_attack: f32,
     strength: f32,
@@ -244,26 +246,21 @@ struct Militia<'t> {
 
 /// Compare both forces under the same borrow as the cooldown reservation.
 /// Keep the original unit order, including ties, until orders can run.
-fn militia_in<'t>(
-    world: &crate::World,
-    g: &G<'t>,
-    citizen: &UnitView<'_>,
-    attacking: &mut Scan<'t>,
-) -> Option<Militia<'t>> {
+fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attacking: &mut Scan) -> Option<Militia> {
     let me = g.me_ptr;
     let (x, y) = xy(citizen);
     let mut raiders = Vec::new();
     let (mut raider_hp, mut raider_attack) = (0.0f32, 0.0f32);
     let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
-    let mut defending = Scan::new(g.t, &g.me);
+    let mut defending = Scan::new(&g.me);
     let mut tower = None;
     let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(u64::from(g.id()));
     let (fight, home) = (attacking, &mut defending)
         .read_in(world, |world, (enemies, own)| {
             for u in enemies {
                 if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
-                    raiders.push(u);
+                    raiders.push(Fighter::sample(&u));
                     raider_hp += hp(&u) as f32;
                     raider_attack += attack_f(&u);
                 }
@@ -285,14 +282,14 @@ fn militia_in<'t>(
                     && rm_near(&u, x, y, MILITIA_RANGE)
                     && c.complex_fields().mCitizenBuildQueue.is_empty()
                 {
-                    citizens.push(c);
+                    citizens.push(Fighter::sample(&c));
                     hp_sum += hp(&u) as f32;
                     attack_sum += attack_f(&u);
                 } else if rm_soldier(world, &u)
                     && rm_near(&u, x, y, DEFEND_RANGE)
                     && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
                 {
-                    soldiers.push(c);
+                    soldiers.push(Fighter::sample(&c));
                     hp_sum += hp(&u) as f32;
                     attack_sum += attack_f(&u);
                 }
@@ -367,8 +364,7 @@ fn militia_in<'t>(
     })
 }
 
-fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>, sim_world: &mut crate::World) {
-    let me = g.me_ptr;
+fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_world: &mut crate::World) {
     let Militia {
         tile: [x, y],
         raiders,
@@ -386,13 +382,13 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>, sim_world: &mut crate::Wor
         let mut all = soldiers.clone();
         let (mut need_hp, mut need_attack) = (0.0f32, 0.0f32);
         for s in &soldiers {
-            need_hp += hp(s) as f32;
-            need_attack += attack_f(s);
+            need_hp += s.health;
+            need_attack += s.attack;
         }
-        let mut by_distance: Vec<(i32, UnitView<'_>)> = citizens
+        let mut by_distance: Vec<(i32, Fighter)> = citizens
             .iter()
             .map(|c| {
-                let (cx, cy) = xy(c);
+                let (cx, cy) = c.point;
                 (sq(cx, cy, x, y), *c)
             })
             .collect();
@@ -404,43 +400,43 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>, sim_world: &mut crate::Wor
             }
             citizens.push(c);
             all.push(c);
-            need_hp += hp(&c) as f32;
-            need_attack += attack_f(&c);
+            need_hp += c.health;
+            need_attack += c.attack;
         }
         for u in &all {
-            let (ux, uy) = xy(u);
-            let mut target: Option<&UnitView<'_>> = None;
+            let (ux, uy) = u.point;
+            let mut target: Option<&Fighter> = None;
             let mut best: i32 = 0;
             for r in &raiders {
-                let (rx, ry) = xy(r);
+                let (rx, ry) = r.point;
                 let distance = sq(rx, ry, ux, uy);
                 if target.is_none() || distance < best {
                     target = Some(r);
                     best = distance;
                 }
             }
-            order_attack(g.world_owner(), u, target.map_or(0, |t| t.complex_unit_handle()), true, sim_world);
+            next_host::order_attack(cp.owner, u.handle, target.map_or(0, |t| t.handle), true, sim_world);
         }
     } else {
         match home {
             None => citizens.clear(), // nowhere to run: they keep working
             Some((hx, hy)) => {
                 for c in &citizens {
-                    order_move(g.world_owner(), c, hx, hy, sim_world);
+                    next_host::order_move(cp.owner, c.handle, [hx, hy], sim_world);
                 }
             }
         }
         if !citizens.is_empty() {
             cp.notify(
-                Retreat { me, tile: [x, y], published_time: g.t.view().map(|view| view.game_time() as u32) },
+                Retreat { me, tile: [x, y], published_time: t.view().map(|view| view.game_time() as u32) },
                 sim_world,
             );
         }
     }
-    if trace_on(&g.session) {
+    if trace_on(cp.session()) {
         let odds = if raider_hp * raider_attack > 0.0 { strength / (raider_hp * raider_attack) } else { 0.0 };
         trace_line(
-            me,
+            TraceSample::capture(sim_world, me),
             None,
             "militia",
             format!(
@@ -467,22 +463,23 @@ pub(crate) fn ee_ai_next_note_danger(
     militia_enabled: bool,
     sim_world: &mut crate::World,
 ) {
-    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
-    if attacker == 0 || attacker as u64 >= g.players() {
-        return;
-    }
     let (raider, mut near) =
-        match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: militia_enabled }, sim_world) {
+        match cp.notify(CitizenHit { t, me, citizen, attacker, militia: militia_enabled }, sim_world) {
             None => return,
-            Some(Response::Militia(plan)) => return militia(cp, &g, plan, sim_world),
+            Some(Response::Militia(plan)) => return militia(cp, t, me, plan, sim_world),
             Some(Response::Defend { raider, near }) => (raider, near),
         };
     near.sort_by_key(|e| e.0); // stable
     let sent = near.len().min(DEFENDERS);
     for (_, c) in &near[..sent] {
-        order_attack(g.world_owner(), c, raider.complex_unit_handle(), false, sim_world);
+        next_host::order_attack(cp.owner, *c, raider.handle, false, sim_world);
     }
-    trace(me, None, "raid.defend", &format!("sent={sent} near={} raider={}", near.len(), raider.id()));
+    trace(
+        TraceSample::capture(sim_world, me),
+        None,
+        "raid.defend",
+        &format!("sent={sent} near={} raider={}", near.len(), raider.id),
+    );
 }
 
 pub(crate) struct NavalFlight {
@@ -540,19 +537,20 @@ pub(crate) fn naval_flight_in(
 
 /// Resume at the prefetched successor after each order. If no more
 /// units can flee, report the danger in the same borrow as the last scan.
-struct NavalRetreat<'s, 't> {
-    cursor: &'s mut Scan<'t>,
-    g: &'s G<'t>,
+struct NavalRetreat<'s> {
+    cursor: &'s mut Scan,
+    me: CpHandle,
+    time: Option<u32>,
     origin: (i32, i32),
     boat: bool,
     moved: bool,
 }
 
-impl<'t> PlayerMutation for NavalRetreat<'_, 't> {
-    type Output = Option<UnitView<'t>>;
+impl PlayerMutation for NavalRetreat<'_> {
+    type Output = Option<u64>;
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Self { cursor, g, origin: (x, y), boat, moved } = self;
+        let Self { cursor, me, time, origin: (x, y), boat, moved } = self;
         let next = cursor.select_in(world)?.find_map(|u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0
@@ -571,11 +569,11 @@ impl<'t> PlayerMutation for NavalRetreat<'_, 't> {
                 category == CAT_LAND_CITIZEN
                     || (matches!(category, CAT_LAND | CAT_HERO) && u.stats().is_some_and(|s| s.range() < 3.0))
             };
-            leaves.then_some(c)
+            leaves.then_some(c.complex_unit_handle())
         });
         if next.is_none() && moved {
-            let time = g.game_time_in(world);
-            g.me_ptr.report_danger(world, [x, y], time, DANGER_RANGE);
+            let time = time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+            me.report_danger(world, [x, y], time, DANGER_RANGE);
         }
         next
     }
@@ -590,7 +588,7 @@ pub(crate) fn ee_ai_next_naval_flee(
     flight: NavalFlight,
     sim_world: &mut crate::World,
 ) {
-    let Some(g) = G::for_seat(cp.owner, t, me) else { return };
+    let Some(g) = G::for_seat(t, me, sim_world) else { return };
     let NavalFlight { origin: (x, y), docks } = flight;
     let boat = docks.is_some();
     let refuge = if let Some(search) = docks {
@@ -602,32 +600,45 @@ pub(crate) fn ee_ai_next_naval_flee(
         t
     };
     let mut count = 0usize;
-    let mut cursor = Scan::new(g.t, &g.me);
+    let mut cursor = Scan::new(&g.me);
     if !cursor.exhausted() {
-        while let Some(c) =
-            cp.notify(NavalRetreat { cursor: &mut cursor, g: &g, origin: (x, y), boat, moved: count != 0 }, sim_world)
-        {
-            order_move(g.world_owner(), &c, refuge.0, refuge.1, sim_world);
+        while let Some(c) = cp.notify(
+            NavalRetreat {
+                cursor: &mut cursor,
+                me,
+                time: t.view().map(|v| v.game_time() as u32),
+                origin: (x, y),
+                boat,
+                moved: count != 0,
+            },
+            sim_world,
+        ) {
+            next_host::order_move(cp.owner, c, [refuge.0, refuge.1], sim_world);
             count += 1;
         }
     }
-    trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
+    trace(
+        TraceSample::capture(sim_world, me),
+        None,
+        "navalflee",
+        &format!("{} units={count}", if boat { "boats" } else { "land" }),
+    );
 }
 
 /// Gather the whole response before issuing the first movement order.
-pub(super) struct Flight<'t> {
+pub(super) struct Flight {
     home: (i32, i32),
     zones: usize,
-    run: Vec<UnitView<'t>>,
+    run: Vec<u64>,
 }
 
-pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Option<Flight<'t>> {
+pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Option<Flight> {
     if zones == 0 {
         return None;
     }
     let me = g.me_ptr;
     let home = g.town_tile()?;
-    let mut cursor = Scan::new(g.t, &g.me);
+    let mut cursor = Scan::new(&g.me);
     let mut run = Vec::new();
     for u in (&mut cursor).select_in(world)? {
         let Some(c) = u.complex_unit_in(world) else { continue };
@@ -641,18 +652,23 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
         }
         let (ux, uy) = xy(&c);
         if me.in_danger_range(world, [ux, uy], FLEE_RANGE) {
-            run.push(c);
+            run.push(c.complex_unit_handle());
         }
     }
     (!run.is_empty()).then_some(Flight { home, zones, run })
 }
 
-impl Flight<'_> {
-    pub(super) fn issue(self, g: &G<'_>, sim_world: &mut crate::World) {
+impl Flight {
+    pub(super) fn issue(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        me: CpHandle,
+        sim_world: &mut crate::World,
+    ) {
         let Self { home: (hx, hy), zones, run } = self;
         for c in &run {
-            order_move(g.world_owner(), c, hx, hy, sim_world);
+            next_host::order_move(owner, *c, [hx, hy], sim_world);
         }
-        trace(g.me_ptr, None, "flee", &format!("n={} zones={zones}", run.len()));
+        trace(TraceSample::capture(sim_world, me), None, "flee", &format!("n={} zones={zones}", run.len()));
     }
 }

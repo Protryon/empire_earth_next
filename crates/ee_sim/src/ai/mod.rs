@@ -139,21 +139,6 @@ impl From<u64> for CpHandle {
     }
 }
 
-/// Shared-read helper for a live player handle inside `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn player_view<'t>(
-    t: &'t crate::world::WorldRead<'t>,
-    player: impl Into<CpHandle>,
-) -> Option<crate::world::PlayerView<'t>> {
-    crate::units::rec::player_view(t, player.into().0)
-}
-
-/// Shared-read helper for a live upgrade/stats handle inside `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead<'t>, handle: u64) -> Option<crate::world::StatsView<'t>> {
-    crate::units::rec::stats_view(t, handle)
-}
-
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
 #[cfg_attr(test, allow(dead_code))]
 #[inline]

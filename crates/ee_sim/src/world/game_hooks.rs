@@ -51,7 +51,7 @@ impl std::fmt::Debug for HostWorldStorage {
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub(super) host_world: Arc<HostWorldStorage>,
+    pub(super) host_world: Box<HostWorldStorage>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
@@ -103,7 +103,7 @@ impl SharedWorld {
         initialize(std::ptr::NonNull::from(&mut bytes.0).cast());
     }
 
-    /// Stable base for the host's world layout, retained by published headers.
+    /// Stable base for the host's world layout while the session is alive.
     pub fn host_world_ptr(&self) -> *mut u8 {
         self.host_world.as_mut_ptr()
     }
@@ -156,7 +156,7 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            host_world: Arc::new(HostWorldStorage(parking_lot::Mutex::new(HostBytes([0; HostWorldStorage::CAPACITY])))),
+            host_world: Box::new(HostWorldStorage(parking_lot::Mutex::new(HostBytes([0; HostWorldStorage::CAPACITY])))),
             shutdown: Default::default(),
             random: Default::default(),
             recording: environment.calamities.recording.clone(),

@@ -256,7 +256,7 @@ pub(crate) enum Retirement {
 }
 
 impl Retirement {
-    pub(super) fn detach(self, me: super::CpHandle, world: &mut crate::World) -> crate::cp::objects::CpNextStateHandle {
+    pub(super) fn detach(self, me: super::CpHandle, world: &mut crate::World) -> Option<DetachedVm> {
         fn computer(world: &mut crate::World, me: super::CpHandle) -> &mut crate::world::ComputerPlayer {
             world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player")
         }
@@ -264,7 +264,7 @@ impl Retirement {
             computer(world, me).fields.mLists = None;
             me.remove_units(world);
         }
-        std::mem::replace(&mut computer(world, me).objects.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
+        computer(world, me).objects.strategy.take().map(DetachedVm)
     }
 }
 
@@ -282,7 +282,14 @@ pub(crate) enum RetirePlayer {
     Release(Retirement),
 }
 
-pub(crate) struct DetachedVm(pub(super) crate::cp::objects::CpNextStateHandle);
+pub(crate) struct DetachedVm(super::next_state::LiveNext);
+
+impl DetachedVm {
+    /// Finalizers may call back into the game after the roster edit ends.
+    pub(crate) fn close(self) {
+        drop(self.0);
+    }
+}
 
 pub(crate) enum Pause {
     ReleaseUnit(u64),
@@ -349,8 +356,8 @@ impl RetirePlayer {
         if let Self::Detach(reason) = *self {
             let vm = reason.detach(me, world);
             *self = Self::Release(reason);
-            if !vm.is_null() {
-                return Some(Continue(Pause::Close(DetachedVm(vm))));
+            if let Some(vm) = vm {
+                return Some(Continue(Pause::Close(vm)));
             }
         }
         let Self::Release(reason) = *self else { unreachable!() };
@@ -514,7 +521,7 @@ pub(super) fn next_seat(
     slots.find_map(|slot| {
         let player = world.player(crate::ids::PlayerId::new(slot)?)?;
         let cp = player.computer()?;
-        if cp.objects.mNextState.is_null() || !cp.fields.mActive {
+        if !cp.objects.has_strategy() || !cp.fields.mActive {
             return None;
         }
         let key = cp.objects.mUnitsState?;
@@ -1639,8 +1646,9 @@ mod tests {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let vm = crate::cp::objects::CpNextStateHandle::from_raw(7);
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().objects.mNextState = vm;
+        let vm = crate::ai::next_state::LiveNext::default();
+        vm.apply(|state| state.epoch = 7);
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().objects.strategy = Some(vm);
         let key = player.ensure_units(&mut world);
         world.player_by_handle_mut(player.0).unwrap().kind.mKind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
@@ -1648,15 +1656,33 @@ mod tests {
         let mut delete = RetirePlayer::Delete;
         assert!(world.ai_units_states().get(key).is_some());
         assert!(
-            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(DetachedVm(handle))) if handle == vm)
+            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(DetachedVm(state))) if state.apply(|s| s.epoch) == 7)
         );
         let live = world.player_by_handle(player.0).unwrap();
         assert!(live.is_computer());
-        assert!(live.computer().unwrap().objects.mNextState.is_null());
+        assert!(!live.computer().unwrap().objects.has_strategy());
         assert!(world.ai_units_states().get(key).is_none());
         assert!(delete.advance(&mut world, player).unwrap().break_value().unwrap().computer.is_some());
         assert!(!world.player_by_handle(player.0).unwrap().is_computer());
         assert!(RetirePlayer::Delete.advance(&mut world, crate::ai::CpHandle(0)).is_none());
+    }
+
+    #[test]
+    fn detached_strategy_cannot_modify_a_replacement_for_the_same_seat() {
+        let mut world = crate::World::new();
+        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
+        let original = cp.objects.strategy.get_or_insert_with(Default::default).clone();
+        original.apply(|s| s.epoch = 7);
+        let detached = Retirement::Reset.detach(me, &mut world).unwrap();
+        assert!(Retirement::Reset.detach(me, &mut world).is_none());
+        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
+        let fresh = cp.objects.strategy.get_or_insert_with(Default::default);
+        fresh.apply(|s| s.epoch = 2);
+        detached.close();
+        assert_eq!(original.apply(|s| s.epoch), 7);
+        original.apply(|s| s.epoch = 8);
+        assert_eq!(fresh.apply(|s| s.epoch), 2);
     }
 
     #[test]
@@ -1666,11 +1692,11 @@ mod tests {
         let key = me.ensure_units(&mut world);
         let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
         cp.fields.mLists = Some(Box::default());
-        assert!(Retirement::Reset.detach(me, &mut world).is_null());
+        assert!(Retirement::Reset.detach(me, &mut world).is_none());
         assert_eq!(me.units_key(&world), Some(key));
         let cp = world.player_by_handle(me.0).unwrap().computer().unwrap();
         assert!(cp.fields.mLists.is_some());
-        assert!(Retirement::Destroy.detach(me, &mut world).is_null());
+        assert!(Retirement::Destroy.detach(me, &mut world).is_none());
         assert!(me.units_key(&world).is_none());
         assert!(world.ai_units_states().get(key).is_none());
         assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.mLists.is_none());
@@ -1769,7 +1795,7 @@ mod tests {
             let mut player = Box::new(crate::world::Player::new_computer());
             let cp = player.computer_mut().unwrap();
             cp.fields.mActive = i != 2;
-            cp.objects.mNextState = crate::cp::objects::CpNextStateHandle::from_raw(1);
+            cp.objects.strategy = Some(Default::default());
             let handle = CpHandle(player.as_handle());
             world.set_player(PlayerId::new(i).unwrap(), player);
             handles.push((handle, handle.ensure_units(&mut world)));

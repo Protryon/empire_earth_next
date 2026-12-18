@@ -1358,6 +1358,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
             Some(Pause::Trace(player, msg, credit)) => {
                 // AI sees the stock change before statistics and load clearing.
                 crate::ai::trace_line::trace_out(
+                    sim_world,
                     crate::ai::CpHandle::from_ptr(super::host_fwd::p(player)),
                     None,
                     b"deposit",

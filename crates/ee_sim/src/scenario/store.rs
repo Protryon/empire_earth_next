@@ -606,7 +606,7 @@ pub fn dialog_portrait_in(
     world: &crate::World,
     unit_type: u32,
 ) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    let player = crate::world::WorldView::header_of(world)?.current_player_handle()?;
     dialog_portrait_for(world, unit_type, player)
 }
 

@@ -65,7 +65,7 @@ impl<'a, 'view> Geography<'a, 'view> {
     fn player(&self, index: i32) -> Option<crate::world::PlayerView<'_>> {
         let index = usize::try_from(index).ok()?;
         match self.view {
-            Some(view) => view.player(index),
+            Some(view) => view.in_arena(self.world).player(index),
             None => crate::world::PlayerView::from_world(self.world, crate::ids::PlayerId::from_index(index)?),
         }
     }
@@ -161,7 +161,9 @@ impl AreaMap for Geography<'_, '_> {
     }
     fn tile_exists(&self, x: i32, y: i32) -> bool {
         match self.view {
-            Some(view) => view.map().and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).is_some(),
+            Some(view) => {
+                view.in_arena(self.world).map().and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).is_some()
+            }
             None => self.tile(x, y).is_some(),
         }
     }
@@ -224,7 +226,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
     fn geography(&self) -> Geography<'_, '_> {
         let view = match self.view {
             Some(view) => Some(view),
-            None => crate::world::WorldView::from_world(self.world),
+            None => crate::world::WorldView::header_of(self.world),
         };
         Geography { continents: self.continents, ..Geography::new(self.world, view) }
     }
@@ -264,7 +266,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         use crate::world::unit_arrays::VecMember;
         let world = &mut *self.world;
         let id = self.id;
-        let tick = match crate::world::WorldView::from_world(world) {
+        let tick = match crate::world::WorldView::header_of(world) {
             Some(view) => view.physics().map_or(0, |p| p.mCurrentTick),
             None => world.saved_physics().mCurrentTick,
         };

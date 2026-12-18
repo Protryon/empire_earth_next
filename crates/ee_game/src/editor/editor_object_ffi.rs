@@ -145,7 +145,7 @@ impl SeplHost for Host {
             }
             crate::editor::editor_hosts::seobx(op, call.args, i, f, sim_world)
         } else {
-            crate::editor::editor_world::host(crate::sim_world::WorldScope::outputs(sim_world), op, i, f, |i, f| {
+            crate::editor::editor_world::host(sim_world, op, i, f, |i, f, sim_world| {
                 crate::editor::editor_direct::sepl(Some(self.0), op, call.args, i, f, sim_world)
             })
         }

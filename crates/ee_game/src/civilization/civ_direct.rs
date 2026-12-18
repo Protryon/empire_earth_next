@@ -136,20 +136,9 @@ pub(crate) fn aes_unit_id(unit: usize, sim_world: &ee_sim::World) -> u64 {
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
-/// Resolve the live options record while the world view is borrowed.
-fn read_options<R>(
-    sim_world: &ee_sim::World,
-    read: impl FnOnce(ee_sim::world::view::Record<'_, ee_sim::app::options_fields::EeAppOptionsFields>) -> R,
-) -> Option<R> {
-    WorldView::from_world(sim_world).and_then(|view| {
-        let options = view.game_options();
-        (!options.ptr().is_null()).then(|| read(options))
-    })
-}
-
 /// `&gWorld.mGameOptions` for a callee that takes the options record's address (0 without a world).
 pub(crate) fn game_options(sim_world: &ee_sim::World) -> usize {
-    read_options(sim_world, |o| o.ptr().addr()).unwrap_or(0)
+    WorldView::header_of(sim_world).map_or(0, |view| crate::gamecpp::records::world_options_ptr(view.handle() as usize))
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`.
@@ -160,7 +149,7 @@ pub(crate) fn cbh_can_buy(sim_world: &ee_sim::World) -> bool {
 
 /// `gAllowCustomCivs` (`gWorld.mGameOptions.mAllowCustomCivs`).
 pub(crate) fn cbh_custom_civs(sim_world: &ee_sim::World) -> bool {
-    read_options(sim_world, |o| o.get().mAllowCustomCivs).unwrap_or(false)
+    WorldView::header_of(sim_world).is_some_and(|view| view.game_options().get().mAllowCustomCivs)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetGameResult()`.
@@ -170,7 +159,8 @@ pub(crate) fn cbh_game_result(sim_world: &ee_sim::World) -> i32 {
 
 /// Capture the live options once before validating an upgrade request.
 pub(crate) fn request_options(sim_world: &ee_sim::World) -> Option<ee_sim::tech::civ_file::RequestOptions> {
-    read_options(sim_world, |options| {
+    WorldView::header_of(sim_world).map(|view| {
+        let options = view.game_options();
         let fields = options.get();
         ee_sim::tech::civ_file::RequestOptions {
             allow_custom: fields.mAllowCustomCivs,

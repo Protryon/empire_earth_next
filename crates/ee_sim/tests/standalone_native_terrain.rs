@@ -412,7 +412,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             if let Some(ai) = controller {
                 let player = linked.player(state.staged.player.player).unwrap();
                 let objects = &player.computer().unwrap().objects;
-                assert_eq!(objects.mNextState.is_null(), ai.engine.is_none() && ai.strategy.is_none());
+                assert_eq!(objects.has_strategy(), ai.engine.is_some() || ai.strategy.is_some());
                 assert_eq!(objects.mUnitsState.is_some(), ai.units.is_some());
                 let fields = &player.computer().unwrap().fields;
                 assert_eq!(fields.mNextAttackTime, ai.fields.mNextAttackTime.wrapping_add(now));

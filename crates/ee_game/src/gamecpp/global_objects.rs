@@ -493,9 +493,8 @@ fn read_member<T, R>(
     // and the writers leave there is a valid record (raw pointers, integers, floats, bools, math structs: zero is
     // valid for each). Exclusivity: in ee_game only read_member and edit_member make references to these members,
     // each under the member's RecordLock access, and a writer holds the write lock and marks its thread, so no
-    // `&mut` is live while this `&` is. The higher-ranked closure keeps the reference inside the access. Outside the
-    // lock: ee_sim's WorldView reads the published records by address on the thread that holds the World, as the
-    // C++ did; no ee_game write runs while such a read is live there.
+    // `&mut` is live while this `&` is. The higher-ranked closure keeps the reference inside the access.
+    // Published world views copy the record through this same lock.
     f(unsafe { &*world_member(shared, offset) })
 }
 
@@ -669,10 +668,8 @@ fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f
     // initialized when made, and `offset`/`T` name one of its parts (the family's accessors below pair them), so
     // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
     // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
-    // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads the session's options through
-    // its WorldView and steps the active calamities under its own list lock; neither runs while an ee_game writer is
-    // live (no game code runs under ee_sim's calamity locks, and these closures call no other record access: at most
-    // pure ee_sim arithmetic or the file reads and writes of a record's own fields).
+    // is. The closure keeps the reference inside the access. WorldView copies the session's options through this lock.
+    // The simulation steps active calamities under its own list lock. No game code runs under that lock.
     f(unsafe { &*record_place(address, offset) })
 }
 
