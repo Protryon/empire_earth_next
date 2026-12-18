@@ -363,25 +363,68 @@ pub enum DrawItem {
     },
 }
 
-/// An effect's draw: its items in order and the reads it answers.
+/// An effect's draw: its items in order and the reads it answers. A list made in a held graphics system
+/// ([`DrawList::held`]) builds and reads models in it; any other locks the system for each build or read.
 #[derive(Debug)]
-pub struct DrawList {
+pub struct DrawList<'s> {
     resources: Resources,
     reads: Option<SceneReads>,
     items: Vec<DrawItem>,
+    held: Option<Held<'s>>,
 }
 
-impl DrawList {
+/// The graphics system a list is made in, lent for each build or read.
+struct Held<'s>(std::cell::RefCell<&'s mut System>);
+
+impl std::fmt::Debug for Held<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Held")
+    }
+}
+
+impl DrawList<'static> {
     /// A list answering from `reads`.
-    pub fn new(resources: Resources, reads: SceneReads) -> DrawList {
-        DrawList { resources, reads: Some(reads), items: Vec::new() }
+    pub fn new(resources: Resources, reads: SceneReads) -> DrawList<'static> {
+        DrawList { resources, reads: Some(reads), items: Vec::new(), held: None }
     }
 
     /// A list for an operation that draws nothing (a step, a load) or that only changes states: it answers no read.
-    pub fn unread(resources: Resources) -> DrawList {
-        DrawList { resources, reads: None, items: Vec::new() }
+    pub fn unread(resources: Resources) -> DrawList<'static> {
+        DrawList { resources, reads: None, items: Vec::new(), held: None }
+    }
+}
+
+impl<'s> DrawList<'s> {
+    /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
+    /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
+    pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
+        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
+    /// A held list's items replayed into the table in its system (a list not made held: in the system locked once,
+    /// when it has items).
+    pub fn replay_held(self, table: &EeGfxRaster) {
+        match self.held {
+            Some(Held(system)) => {
+                let system = system.into_inner();
+                for item in self.items {
+                    replay_item(table, system, item);
+                }
+            }
+            None if !self.items.is_empty() => {
+                let items = self.items;
+                crate::gfx::raster::with_system(|system| {
+                    for item in items {
+                        replay_item(table, system, item);
+                    }
+                })
+            }
+            None => {}
+        }
+    }
+}
+
+impl DrawList<'_> {
     /// Whether the list's models are the renderer's (not the tests' log).
     fn live(&self) -> bool {
         matches!(self.resources, Resources::Live { .. })
@@ -524,10 +567,14 @@ impl DrawList {
         self.items.push(item);
     }
 
-    /// `f` on the tables the list builds models in: the renderer's (live), the log's (tests).
+    /// `f` on the tables the list builds models in: the renderer's (live: in the held system, else locking it), the
+    /// log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
-            Resources::Live { .. } => raster_direct::with_live(f),
+            Resources::Live { .. } => match &self.held {
+                Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
+                None => raster_direct::with_live(f),
+            },
             #[cfg(test)]
             Resources::Log { tables, .. } => f(&mut tables.borrow_mut().tables()),
         }
@@ -1030,7 +1077,7 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
         DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
         DrawItem::AmbientIntensity(v) => live(system, |r| r.scene.set_ambient_intensity(v)),
-        DrawItem::GroupColor { object, color, part } => raster_direct::group_color(object, color, part),
+        DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
         DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
         DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
         DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, &lines, start_u, end_u),
@@ -1045,7 +1092,7 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
 }
 
 #[cfg(test)]
-impl DrawList {
+impl DrawList<'_> {
     /// The list's lines as the tests' log prints them, appended to `x.calls` too; what the log keeps of the list's
     /// builds (the models made, a loaded model's vertices) and a refilled mesh (stored in the shared table) kept.
     pub fn log_lines(self, x: &mut crate::gfx::raster::LogRaster) -> Vec<String> {

@@ -309,10 +309,15 @@ pub struct EeGfxScreenLine {
 }
 
 impl EeGfxRaster {
-    /// What a draw list answers, taken now.
+    /// What a draw list answers, taken now (the scene's draw state locking the graphics system for the read).
     pub fn scene_reads(&self) -> SceneReads {
+        self.scene_reads_from(scene(|s| s.clone()))
+    }
+
+    /// What a draw list answers, taken now, over the scene's draw state `state`.
+    fn scene_reads_from(&self, state: crate::renderer::scene_state::SceneState) -> SceneReads {
         SceneReads {
-            state: scene(|s| s.clone()),
+            state,
             camera: (self.camera)(),
             camera_inverse: (self.camera_inverse)(),
             camera_yaw: (self.camera_yaw)(),
@@ -335,7 +340,7 @@ impl EeGfxRaster {
 
     /// A list for a draw (`draws`: answering the reads taken now) or for an operation that draws nothing (a step, a
     /// load, a build: no reads).
-    pub fn list(&self, draws: bool) -> DrawList {
+    pub fn list(&self, draws: bool) -> DrawList<'static> {
         if draws {
             DrawList::new(self.resources(), self.scene_reads())
         } else {
@@ -354,22 +359,63 @@ impl EeGfxRaster {
         }
         result
     }
+
+    /// [`EeGfxRaster::drawn`] in the graphics system the caller holds: the list's reads, builds and replay all go to
+    /// `system`, and nothing locks it.
+    pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        let reads = draws.then(|| self.scene_reads_from(system.renderer().scene_state_mut().clone()));
+        let mut list = DrawList::held(self.resources(), reads, system);
+        let result = f(&mut list);
+        list.replay_held(self);
+        result
+    }
 }
 
-/// The tests have no graphics system (`renderer::system` is not in `cargo test`): no list replays there, and the
-/// stand-in cannot be made.
+/// The tests have no graphics system (`renderer::system` is not in `cargo test`): a stand-in a test lends with
+/// [`no_system::held`] (a bare renderer), and the lock's way in, which fails a test that reaches it: inside a lent
+/// system as the game's lock would (a lock taken again), else as the tests' missing system.
 #[cfg(test)]
-mod no_system {
-    pub enum System {}
+pub(crate) mod no_system {
+    use std::cell::Cell;
+
+    thread_local! {
+        static HELD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub struct System {
+        renderer: crate::renderer::Renderer,
+    }
 
     impl System {
         pub fn renderer(&mut self) -> &mut crate::renderer::Renderer {
-            match *self {}
+            &mut self.renderer
         }
     }
 
-    pub fn with_system<R>(_: impl FnOnce(&mut System) -> R) -> R {
+    /// `f` in a lent stand-in system (a new renderer): a lock reached inside fails the test.
+    pub(crate) fn held<R>(f: impl FnOnce(&mut System) -> R) -> R {
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                HELD.set(false);
+            }
+        }
+        assert!(!HELD.replace(true), "a stand-in system lent inside another");
+        let _release = Release;
+        f(&mut System { renderer: crate::renderer::Renderer::new() })
+    }
+
+    /// The lock's way in (`with_system`, `raster_direct::with_live` and `scene`): fails the test.
+    pub(crate) fn locked() -> ! {
+        assert!(
+            !HELD.get(),
+            "the graphics system is locked again on the thread that holds it (a renderer or display call inside another)"
+        );
         unreachable!("the tests have no graphics system")
+    }
+
+    pub fn with_system<R>(_: impl FnOnce(&mut System) -> R) -> R {
+        locked()
     }
 }
 
@@ -474,7 +520,7 @@ impl LogRaster {
     }
 
     /// A list on the log's answers (`draws`: with reads), as the table's `list`.
-    pub fn list(&self, draws: bool) -> DrawList {
+    pub fn list(&self, draws: bool) -> DrawList<'static> {
         if draws {
             DrawList::new(self.resources(), self.scene_reads())
         } else {
