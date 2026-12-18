@@ -354,7 +354,7 @@ impl CastAdmission {
                 true
             }
             (_, Some(CastLaunch::Infection(launch))) => {
-                let mut step = UnitSpell::read(owner, class, handle, &prepared.head, capture);
+                let mut step = UnitSpell::read(owner, *class, handle, &prepared.head, capture);
                 let started = super::calamity_disease::finish_start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
@@ -369,7 +369,7 @@ impl CastAdmission {
                 }
             }
             (_, Some(CastLaunch::Warp(launch))) => {
-                let mut step = UnitSpell::read(owner, class, handle, &prepared.head, capture);
+                let mut step = UnitSpell::read(owner, *class, handle, &prepared.head, capture);
                 let started = super::calamity_warp::start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
@@ -1095,7 +1095,7 @@ impl PreparedCast<'_> {
 
     fn infection_step<'a>(&'a mut self, owner: &'a dyn GameWorld, capture: bool) -> UnitSpell<'a> {
         let handle = self.handle();
-        UnitSpell::read(owner, self.class, handle, &self.head, capture)
+        UnitSpell::read(owner, *self.class, handle, &self.head, capture)
     }
 
     fn prepare_launch(&mut self, world: &mut crate::World, owner: &dyn GameWorld, capture: bool) {
@@ -1168,34 +1168,52 @@ pub struct ActiveCasts {
     active: Vec<ActiveRecord>,
 }
 
-pub(super) struct DisasterStep<'a> {
+/// A disaster borrows its class for one dispatch. A unit spell carries a
+/// snapshot between phases. Both publish to the same active slot, but each
+/// owns a different subset of the links across a callback.
+pub(super) type DisasterStep<'a> = CastStep<'a, &'a ClassSnapshot>;
+pub(super) type UnitSpell<'a> = CastStep<'a, ClassSnapshot>;
+
+pub(super) struct CastStep<'a, C> {
     pub(super) owner: &'a dyn GameWorld,
-    pub(super) class: &'a ClassSnapshot,
+    pub(super) class: C,
     pub(super) handle: usize,
     pub(super) capture: bool,
     pub(super) fields: EeCalamityFields,
     pub(super) links: EeCalamityLinks,
+    pub(super) tile: EeCalamityTile,
     active: Option<(&'a Calamities, usize)>,
 }
 
-impl<'a> DisasterStep<'a> {
-    fn read(
-        owner: &'a dyn GameWorld,
-        class: &'a ClassSnapshot,
-        handle: usize,
-        head: &CalamityHead,
-        capture: bool,
-    ) -> Self {
-        Self { owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
-    }
+pub(super) trait CastWrite {
+    fn write(&self, head: &mut CalamityHead);
+}
 
-    #[cfg(test)]
+impl<'a, C> CastStep<'a, C> {
+    pub(super) fn read(owner: &'a dyn GameWorld, class: C, handle: usize, head: &CalamityHead, capture: bool) -> Self {
+        Self {
+            owner,
+            class,
+            handle,
+            capture,
+            fields: head.fields,
+            links: head.links,
+            tile: head.tail.mTilePlaceHolder1,
+            active: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'a> DisasterStep<'a> {
     pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
         Self::read(owner, class, 1, &head, false)
     }
+}
 
+impl CastWrite for DisasterStep<'_> {
     fn write(&self, head: &mut CalamityHead) {
         // Camera projection may have updated the viewer's shake strength.
         let factor = head.fields.mEpicenterFactor;
@@ -1206,60 +1224,18 @@ impl<'a> DisasterStep<'a> {
         head.links.mRectangle = self.links.mRectangle;
         head.links.mEffectHandle = self.links.mEffectHandle;
     }
-
-    pub(super) fn commit(&self) {
-        if self.active.is_some() {
-            self.owner.update(|world| self.commit_in(world));
-        }
-    }
-
-    pub(super) fn commit_in(&self, world: &mut crate::World) {
-        if let Some((_, slot)) = self.active {
-            world.active_casts.edit_order(slot, self.handle, |head| self.write(head));
-        }
-    }
 }
 
-/// A unit spell keeps its class and simulation fields across a callback. Presentation
-/// may have replaced either sound node during the callback.
-pub(super) struct UnitSpell<'a> {
-    pub(super) owner: &'a dyn GameWorld,
-    pub(super) class: ClassSnapshot,
-    pub(super) handle: usize,
-    pub(super) capture: bool,
-    pub(super) fields: EeCalamityFields,
-    pub(super) links: EeCalamityLinks,
-    pub(super) tile: EeCalamityTile,
-    active: Option<(&'a Calamities, usize)>,
-}
-
+#[cfg(test)]
 impl<'a> UnitSpell<'a> {
-    pub(super) fn read(
-        owner: &'a dyn GameWorld,
-        class: &ClassSnapshot,
-        handle: usize,
-        head: &CalamityHead,
-        capture: bool,
-    ) -> Self {
-        Self {
-            owner,
-            class: *class,
-            handle,
-            capture,
-            fields: head.fields,
-            links: head.links,
-            tile: head.tail.mTilePlaceHolder1,
-            active: None,
-        }
-    }
-
-    #[cfg(test)]
     pub(super) fn fixture(owner: &'a dyn GameWorld, class: &ClassSnapshot, links: EeCalamityLinks) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
-        Self::read(owner, class, 1, &head, false)
+        Self::read(owner, *class, 1, &head, false)
     }
+}
 
+impl CastWrite for UnitSpell<'_> {
     fn write(&self, head: &mut CalamityHead) {
         head.fields = self.fields;
         head.links.mEffectHandle = self.links.mEffectHandle;
@@ -1269,7 +1245,12 @@ impl<'a> UnitSpell<'a> {
             head.links.mTargetLocation = self.links.mTargetLocation;
         }
     }
+}
 
+impl<C> CastStep<'_, C>
+where
+    Self: CastWrite,
+{
     /// Start publishes the pending record immediately after it returns.
     /// A registered cast can be observed again during the next effect.
     pub(super) fn commit(&self) {
@@ -1370,7 +1351,6 @@ impl ActiveCasts {
 }
 
 impl Calamities {
-    #[cfg(not(test))]
     fn disaster_step<'a>(
         &'a self,
         owner: &'a dyn GameWorld,
@@ -1386,6 +1366,7 @@ impl Calamities {
             capture: self.recording.active(),
             fields,
             links,
+            tile: Default::default(),
             active: Some((self, slot)),
         }
     }
@@ -1398,7 +1379,7 @@ impl Calamities {
         slot: usize,
     ) -> UnitSpell<'a> {
         let record = &world.active_casts.active[slot];
-        let mut step = UnitSpell::read(owner, class, record.handle, &record.owned, self.recording.active());
+        let mut step = UnitSpell::read(owner, *class, record.handle, &record.owned, self.recording.active());
         step.active = Some((self, slot));
         step
     }
