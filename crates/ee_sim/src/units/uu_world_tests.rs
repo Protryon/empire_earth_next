@@ -353,8 +353,8 @@ impl WorldSearch for World {
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         self.position(unit)
     }
-    fn wall_crew(&mut self, _group: u64, _: &[u64]) -> WallCrew {
-        WallCrew { count: self.group.len() as i32, _note: None }
+    fn wall_crew(&mut self, group: u64, _: &[u64]) -> WallCrew {
+        WallCrew { group, count: self.group.len() as i32, _note: None }
     }
     fn record_assignment(&mut self, unit: u64, piece: u64) {
         self.assignments.push((unit, piece));

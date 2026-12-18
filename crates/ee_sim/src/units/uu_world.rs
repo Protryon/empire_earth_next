@@ -801,24 +801,27 @@ impl SiteClearance {
 /// Retain the note through all callbacks, but resolve membership again
 /// after each assigned target. A callback can replace the next builder.
 pub struct WallCrew {
+    pub(super) group: u64,
     pub(super) count: i32,
     pub(super) _note: Option<super::uu_note::Note<'static>>,
 }
 
-fn select_builder(
-    reader: &mut dyn WorldSearch,
-    group: u64,
-    index: i32,
-    piece: u64,
-    restart: &mut BTreeMap<u32, u64>,
-) -> u64 {
-    let unit = reader.group_unit(group, index);
-    let kind = reader.goal(unit);
-    if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
-        restart.insert(reader.id(unit), unit);
+impl WallCrew {
+    fn select_builder(
+        &self,
+        reader: &mut dyn WorldSearch,
+        index: i32,
+        piece: u64,
+        restart: &mut BTreeMap<u32, u64>,
+    ) -> u64 {
+        let unit = reader.group_unit(self.group, index);
+        let kind = reader.goal(unit);
+        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+            restart.insert(reader.id(unit), unit);
+        }
+        reader.record_assignment(unit, piece);
+        unit
     }
-    reader.record_assignment(unit, piece);
-    unit
 }
 
 /// `EEBuildWall` (0x23e630): the wall pieces handed out to the group's builders: spread evenly first (the first
@@ -831,7 +834,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
     let mut restart = BTreeMap::new();
     let (crew, mut first) = h.read_search(|reader| {
         let crew = reader.wall_crew(group, pieces);
-        let first = (crew.count > 0 && n > 0).then(|| select_builder(reader, group, 0, pieces[0], &mut restart));
+        let first = (crew.count > 0 && n > 0).then(|| crew.select_builder(reader, 0, pieces[0], &mut restart));
         (crew, first)
     });
     let units = crew.count;
@@ -849,7 +852,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
         let target = pieces[piece as usize];
         let u = first
             .take()
-            .unwrap_or_else(|| h.read_search(|reader| select_builder(reader, group, i, target, &mut restart)));
+            .unwrap_or_else(|| h.read_search(|reader| crew.select_builder(reader, i, target, &mut restart)));
         h.add_build_target(u, target);
         steps[i as usize] += 1;
         counts[piece as usize] += 1;

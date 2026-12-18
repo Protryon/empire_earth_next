@@ -298,7 +298,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         let ids = capture.unit_ids(self.0, pieces);
         let note = Note::for_session(73, Some(capture));
         note.i(count.into()).ids(ids.into_iter());
-        super::uu_world::WallCrew { count, _note: Some(note) }
+        super::uu_world::WallCrew { group, count, _note: Some(note) }
     }
     fn record_assignment(&mut self, builder: u64, piece: u64) {
         let (stream, words) = uu_world_ops::build_target_note(self, builder, piece);
