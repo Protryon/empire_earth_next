@@ -215,16 +215,12 @@ pub enum Replacement {
     OtherPlayer,
 }
 
-/// Waiting animations already in progress consume no draw.
-pub(super) fn waiting_animation(
-    current: i64,
-    random: &ee_base::random::RandomStream,
-    fires_over_walls: impl FnOnce() -> bool,
-) -> Option<i64> {
-    if matches!(current, 7 | 8) {
-        return None;
+fn waiting_animation(draw: f32, fires_over_walls: impl FnOnce() -> bool) -> i64 {
+    if draw >= 0.5 && !fires_over_walls() {
+        8
+    } else {
+        7
     }
-    Some(if random.generate() >= 0.5 && !fires_over_walls() { 8 } else { 7 })
 }
 
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
@@ -750,22 +746,43 @@ impl LoadingAction {
         }
     }
 
-    /// Decide the command, stop movement and draw any waiting animation
-    /// under the same borrow. Only the animation handler runs afterwards.
-    pub(super) fn begin(world: &mut crate::World, goal: u64, unit: u64) -> Option<Self> {
-        let load = state_in(world, goal)?;
-        let command =
-            i64::from(crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type());
-        if Self::waiting(command) {
+    /// Stop movement before drawing. A traced draw may change the unit's
+    /// stats, so resolve the firing flag once the observer has returned.
+    pub(super) fn begin(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, unit: u64) -> Option<Self> {
+        let action = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
+            let load = state_in(world, goal)?;
+            let key = step.key?;
+            let command = i64::from(crate::world::UnitView::from_world_id(world, key)?.command_type());
+            if !Self::waiting(command) {
+                return Self::prepare(load, command, |container, index| {
+                    super::rust_goal::replacement_for(world, container, index)
+                })
+                .map(Ok);
+            }
             let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
-            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-            let animation = view.complex_fields().mAnimation as i64;
-            return waiting_animation(animation, &world.shared.random, || {
-                view.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
-            })
-            .map(Self::Animate);
+            if matches!(world.units().get(key)?.complex.mAnimation, 7 | 8) {
+                return None;
+            }
+            match world.try_gameplay_draw() {
+                Ok(draw) => Self::animation(world, key, draw).map(Ok),
+                Err(wait) => Some(Err((key, wait))),
+            }
+        })?;
+        match action {
+            Ok(action) => Some(action),
+            Err((key, wait)) => {
+                let draw = wait.finish(owner)?;
+                owner.inspect(|world| Self::animation(world, key, draw))
+            }
         }
-        Self::prepare(load, command, |container, index| super::rust_goal::replacement_for(world, container, index))
+    }
+
+    fn animation(world: &crate::World, key: crate::ids::UnitId, draw: f32) -> Option<Self> {
+        let view = crate::world::UnitView::from_world_id(world, key)?;
+        Some(Self::Animate(waiting_animation(draw, || {
+            view.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+        })))
     }
 }
 
@@ -1578,7 +1595,8 @@ mod tests {
             if LoadingAction::waiting(command) {
                 self.set_physics_action(unit, 3);
                 self.log.push("read animation".into());
-                return waiting_animation(self.animation, &self.random, || false).map(LoadingAction::Animate);
+                return (!matches!(self.animation, 7 | 8))
+                    .then(|| LoadingAction::Animate(waiting_animation(self.random.generate(), || false)));
             }
             LoadingAction::prepare(load, command, |unit, index| {
                 Some(crate::units::uu_body::Replacement { unit, class: index as u64, player: 0 })

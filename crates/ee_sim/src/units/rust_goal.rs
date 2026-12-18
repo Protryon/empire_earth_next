@@ -1691,9 +1691,7 @@ impl LoadHost for OpHost<'_> {
         }
     }
     fn loading_action(&mut self, goal: u64, unit: u64) -> Option<super::load::LoadingAction> {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            super::load::LoadingAction::begin(step.world, goal, unit)
-        })
+        super::load::LoadingAction::begin(self.owner, goal, unit)
     }
     fn replace_class(&mut self, replacement: super::uu_body::Replacement) {
         #[cfg(not(test))]
@@ -2727,22 +2725,33 @@ mod work_site_tests {
             crate::world::GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_TRANSPORT).into()),
         );
         let (key, handle) = world.units_mut().insert(unit, true);
-        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let random = world.shared.random.clone();
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
-        let mut host = OpHost::with_owner(&table, &session);
-        session.0.lock().unwrap().shared.random.set_seed(8000);
+        let mut host = OpHost::with_owner(&table, session.as_ref());
+        random.set_seed(8000);
         assert!(host.loading_action(goal, handle).is_none());
         {
             let mut world = session.0.try_lock().unwrap();
-            assert_eq!(world.shared.random.seed(), 8000);
+            assert_eq!(world.gameplay_seed(), 8000);
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
             world.units_mut().get_mut(key).unwrap().complex.mAnimation = 0;
         }
         assert!(matches!(host.loading_action(goal, handle), Some(crate::units::load::LoadingAction::Animate(8))));
-        assert_eq!(
-            session.0.lock().unwrap().shared.random.seed(),
-            ee_base::random::URandom::new(8000).next_in_series()
-        );
+        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
+        random.set_seed(8000);
+        let observer = session.clone();
+        random.set_trace(Some(std::sync::Arc::new(move |_, _| {
+            let mut world = observer.0.try_lock().expect("waiting draw observes released physics");
+            assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
+            let mut stats = crate::world::UnitClassUpgrade::new(None);
+            stats.fields.mCanFireOverWalls = true;
+            let handle = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+            world.units_mut().get_mut(key).unwrap().unit.mStats = handle;
+        })));
+        assert!(matches!(host.loading_action(goal, handle), Some(crate::units::load::LoadingAction::Animate(7))));
+        random.set_trace(None);
+        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
     }
 
     #[test]

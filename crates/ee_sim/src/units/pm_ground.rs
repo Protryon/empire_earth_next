@@ -1151,12 +1151,12 @@ pub(crate) fn spaceship_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
 
 // ---- EEPMBuilding
 
-pub(super) fn collapse_pose(
+fn collapse_pose(
     original: GeTransformation,
     unit_type: u32,
     step: f32,
     epsilon: f32,
-    mut draw: impl FnMut() -> f32,
+    [dx, dy]: [f32; 2],
 ) -> GeTransformation {
     let mut t = original;
     let mut l = position(&t);
@@ -1166,8 +1166,8 @@ pub(super) fn collapse_pose(
         let pitch = um_arccos(-r.z) - HALF_PI - step * 0.03;
         ypr(&mut t, yaw, pitch, 0.0);
     }
-    l.x += (0.5 - draw()) * epsilon;
-    l.y = (0.5 - draw()) * epsilon + l.y;
+    l.x += (0.5 - dx) * epsilon;
+    l.y = (0.5 - dy) * epsilon + l.y;
     l.z = l.z - step * 0.13;
     if floor(l.x) == floor(original.x()) && floor(l.y) == floor(original.y()) {
         set_position(&mut t, l);
@@ -1182,7 +1182,7 @@ pub(super) struct Collapse {
     original: GeTransformation,
     unit_type: u32,
     gate: bool,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
+    jitter: [Result<f32, crate::world::game_hooks::PendingDraw>; 2],
     tick: EeUnitsPmTick,
     pending: Vec<u64>,
 }
@@ -1197,10 +1197,11 @@ pub(super) struct FallenPart {
 
 impl Collapse {
     pub(super) fn begin(step: crate::units::step::UnitStep<'_>) -> Self {
-        Self::read(step.world, step.handle, EeUnitsPmTick::from_world(step.world), Vec::new())
+        let tick = EeUnitsPmTick::from_world(step.world);
+        Self::read(step.world, step.handle, tick, Vec::new())
     }
 
-    fn read(world: &crate::World, unit: u64, tick: EeUnitsPmTick, pending: Vec<u64>) -> Self {
+    fn read(world: &mut crate::World, unit: u64, tick: EeUnitsPmTick, pending: Vec<u64>) -> Self {
         let row = world.units().get_by_handle(unit);
         let class = row.and_then(|u| world.class(u.unit.mUnitClass?));
         Self {
@@ -1208,18 +1209,31 @@ impl Collapse {
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
             unit_type: class.map_or(0, |c| c.fields.mUnitType),
             gate: class.is_some_and(|c| c.fields.mCategory == CATEGORY_GATE),
-            random: world.shared.random.clone(),
+            jitter: {
+                // A pending first draw can reset the stream before the second.
+                let x = world.try_gameplay_draw();
+                let y = if x.is_ok() { world.try_gameplay_draw() } else { Err(world.defer_gameplay_draw()) };
+                [x, y]
+            },
             tick,
             pending,
         }
     }
 
-    pub(super) fn draw(self) -> FallenPart {
-        let transform =
-            collapse_pose(self.original, self.unit_type, self.tick.tick_seconds, self.tick.height_epsilon, || {
-                self.random.generate()
-            });
-        FallenPart { unit: self.unit, transform, gate: self.gate, tick: self.tick, pending: self.pending }
+    pub(super) fn draw(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<FallenPart> {
+        let finish = |draw: Result<f32, crate::world::game_hooks::PendingDraw>| match draw {
+            Ok(value) => Some(value),
+            Err(wait) => wait.finish(owner),
+        };
+        let [x, y] = self.jitter;
+        let transform = collapse_pose(
+            self.original,
+            self.unit_type,
+            self.tick.tick_seconds,
+            self.tick.height_epsilon,
+            [finish(x)?, finish(y)?],
+        );
+        Some(FallenPart { unit: self.unit, transform, gate: self.gate, tick: self.tick, pending: self.pending })
     }
 }
 

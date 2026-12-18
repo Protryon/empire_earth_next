@@ -16,16 +16,19 @@ fn a_record_draws_once_after_the_pending_groups() {
     let mut r = capture_record::Record::for_recording(TAG, world.shared.recording.clone());
     r.i32(5);
     let expected = ee_base::random::RandomStream::default();
-    world.shared.random.set_seed(37);
+    world.restore_gameplay_seed(37);
     expected.set_seed(37);
     let draw = expected.generate_int(0, 0x3fff_ffff);
     let mut pass = CapturePass::new(world.player_handle(id), 11, &[], &[]);
-    assert!(pass.advance(&world, &mut r).is_none());
+    let CaptureStep::FinalDraw(sample) = pass.advance(&mut world, &mut r) else { panic!("missing draw") };
+    assert!(sample.is_ok());
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    assert!(write_draw(&mut r, sample, &owner));
     assert_eq!(&r.data[4..8], &2u32.to_le_bytes());
     let pending_end = r.data.len() - 4;
     assert_eq!(&r.data[pending_end - 4..pending_end], &3u32.to_le_bytes());
     assert_eq!(&r.data[pending_end..], &draw.to_le_bytes());
-    assert_eq!(world.shared.random.seed(), expected.seed());
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
 }
 
 #[test]
@@ -43,7 +46,8 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let members = [handle];
     let mut pass = CapturePass::new(world.player_handle(slot), 0, &members, &[]);
     let mut r = capture_record::Record::for_recording(TAG, Arc::default());
-    assert!(pass.advance(&world, &mut r).is_some());
+    let CaptureStep::Location(call) = pass.advance(&mut world, &mut r) else { panic!("missing goal") };
+    let _ = call;
     let start = r.data.len();
     let base = world.goals().get_raw(goal).unwrap();
     assert_eq!(&r.data[start - 8..start - 4], &i32::from(base.kind).to_le_bytes());
@@ -54,7 +58,21 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let unit = world.units_mut().get_mut(id).unwrap();
     crate::units::goals::grow_unit_goal_queues(unit, 1);
     unit.owned_goal_queue_mut(0).unwrap().goals.push(0);
-    assert!(pass.advance(&world, &mut r).is_none());
+    let random = world.shared.random.clone();
+    let owner = Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
+    let observer = owner.clone();
+    random.set_trace(Some(Arc::new(move |_, _| {
+        let mut world = observer.0.try_lock().expect("draw delivered after group release");
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, [0]);
+        world.restore_gameplay_seed(91);
+    })));
+    let CaptureStep::FinalDraw(sample) = pass.advance(&mut owner.0.lock().unwrap(), &mut r) else {
+        panic!("missing draw")
+    };
+    assert!(sample.is_err());
+    assert!(write_draw(&mut r, sample, owner.as_ref()));
+    random.set_trace(None);
+    assert_eq!(random.seed(), 91);
     assert_eq!(&r.data[queue_start..queue_start + 12], &[1i32, 1, -1].map(i32::to_le_bytes).concat());
 }
 
