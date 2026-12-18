@@ -9,7 +9,7 @@ use crate::{
         obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields},
         player_objects::{HumanPlayerHandle, UnitPtrHandle},
     },
-    world::unit::UnitsById,
+    world::{unit::UnitsById, unit_class_fields::GraphicObjectHandle},
 };
 use ee_base::fs::field_io::BufferIo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,12 +27,10 @@ fn validate(anchor: u32, fields: Option<&EeUnitsComplexDopFields>, limit: u32) -
     if anchor != u32::MAX && anchor >= limit {
         return Err("invalid terrain image anchor");
     }
-    if fields.is_some_and(|f| {
-        !f.mModel.is_null()
-            || !f.mScale.is_finite()
-            || !f.mTransformation.m.as_flattened().iter().all(|v| v.is_finite())
-    }) {
-        return Err("unsupported terrain image model");
+    if fields
+        .is_some_and(|f| !f.mScale.is_finite() || !f.mTransformation.m.as_flattened().iter().all(|v| v.is_finite()))
+    {
+        return Err("nonfinite terrain image scale or transform");
     }
     Ok(())
 }
@@ -41,9 +39,36 @@ fn validate(anchor: u32, fields: Option<&EeUnitsComplexDopFields>, limit: u32) -
 pub(super) struct Writer {
     keys: BTreeMap<DoppelgangerId, u32>,
     bytes: Vec<u8>,
+    // Identify the observed graphic by database slot and media ID. The source
+    // unit may have upgraded since this observation.
+    graphics: BTreeMap<usize, (u32, i32)>,
 }
 
 impl Writer {
+    pub(super) fn has_graphics(&self) -> bool {
+        !self.graphics.is_empty()
+    }
+
+    fn graphic(&mut self, world: &World, handle: GraphicObjectHandle) -> Result<(u32, i32)> {
+        if let Some(&key) = self.graphics.get(&handle.raw()) {
+            return Ok(key);
+        }
+        let slot = world
+            .data()
+            .media
+            .iter()
+            .position(|&h| h == handle.raw())
+            .and_then(|i| u32::try_from(i).ok())
+            .ok_or("unlisted terrain image graphic")?;
+        let media =
+            world.shared.graphics.fields(handle.raw() as u64).ok_or("missing terrain image graphic")?.mMediaIndex;
+        if media == 0 {
+            return Err("invalid terrain image graphic");
+        }
+        self.graphics.insert(handle.raw(), (slot, media));
+        Ok((slot, media))
+    }
+
     pub(super) fn tile(
         &mut self,
         world: &World,
@@ -87,16 +112,20 @@ impl Writer {
                 .ok_or("missing terrain image viewer")?;
             validate(anchor, image.complex_fields(), limit)?;
             self.bytes.extend(anchor.to_le_bytes());
-            // Native image wire format, with no renderer model index.
+            // Keep the native image prefix and tail, including the media ID.
             self.bytes.push(u8::from(image.base.mIsComplex));
             self.bytes.extend(unit.raw().to_le_bytes());
             self.bytes.extend(u32::from(viewer.raw()).to_le_bytes());
             if let Some(fields) = image.complex_fields() {
+                let (slot, media) = if fields.mModel.is_null() { (0, 0) } else { self.graphic(world, fields.mModel)? };
                 let mut output = BufferIo::writer();
                 ee_data::value_codecs::transform_write(&fields.mTransformation, &mut output)
-                    .and_then(|_| write_tail(&mut output, fields, 0))
+                    .and_then(|_| write_tail(&mut output, fields, media))
                     .map_err(|_| "could not save terrain image")?;
                 self.bytes.extend(output.bytes);
+                if media != 0 {
+                    self.bytes.extend(slot.to_le_bytes());
+                }
             }
         }
         Ok(())
@@ -113,11 +142,13 @@ impl Writer {
 #[derive(Default)]
 pub(super) struct Images {
     records: Vec<NativeImage>,
+    // Index in records -> destination media slot.
+    graphics: BTreeMap<usize, u32>,
     tiles: Vec<(u32, Vec<u32>)>,
 }
 
 impl Images {
-    pub(super) fn read(input: &mut Reader<'_>, limit: u32, units: &UnitArchive) -> Result<Self> {
+    pub(super) fn read(input: &mut Reader<'_>, limit: u32, units: &UnitArchive, graphics: bool) -> Result<Self> {
         let mut images = Self::default();
         while !input.0.is_empty() {
             let tile = u32::from_le_bytes(input.read()?);
@@ -139,8 +170,14 @@ impl Images {
                 if key as usize == images.records.len() {
                     let anchor = u32::from_le_bytes(input.read()?);
                     let row = read_image(&mut input.0, anchor)?;
-                    if !units.includes_image_source(row.unit) || row.appearance.is_some_and(|(model, _)| model != 0) {
-                        return Err("invalid terrain image source or model");
+                    if !units.includes_image_source(row.unit) {
+                        return Err("invalid terrain image source");
+                    }
+                    if row.appearance.is_some_and(|(model, _)| model != 0) {
+                        if !graphics {
+                            return Err("unexpected terrain image graphic");
+                        }
+                        images.graphics.insert(images.records.len(), u32::from_le_bytes(input.read()?));
                     }
                     validate(anchor, row.appearance.as_ref().map(|(_, f)| f), limit)?;
                     images.records.push(row);
@@ -152,7 +189,24 @@ impl Images {
         if images.records.is_empty() {
             return Err("empty terrain image section");
         }
+        if graphics && images.graphics.is_empty() {
+            return Err("missing terrain image graphics");
+        }
         Ok(images)
+    }
+
+    // Resolve before installing the map. The media ID alone need not
+    // equal the slot, and a handle only makes sense in the owning world.
+    pub(super) fn bind_graphics(&mut self, world: &World) -> Result<()> {
+        for (&index, &slot) in &self.graphics {
+            let (media, fields) = self.records[index].appearance.as_mut().ok_or("missing terrain image appearance")?;
+            let handle = GraphicObjectHandle::from_media_index(world.data(), slot);
+            if world.shared.graphics.fields(handle.raw() as u64).map(|r| r.mMediaIndex as u32) != Some(*media) {
+                return Err("terrain image graphic mismatch");
+            }
+            fields.mModel = handle;
+        }
+        Ok(())
     }
 
     pub(super) fn viewers(&self) -> impl Iterator<Item = crate::ids::PlayerId> + '_ {

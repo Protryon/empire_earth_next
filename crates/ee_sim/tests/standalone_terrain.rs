@@ -501,3 +501,75 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
         assert_ne!(&empty[..5], b"EETM\x05");
     });
 }
+
+#[test]
+fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
+    use ee_sim::{
+        geom::graphic_store::{GraphicAllocation, GraphicTable},
+        units::{
+            obj_fields::{DoppelgangerObj, EeUnitsDopFields},
+            player_objects::{HumanPlayerHandle, UnitPtrHandle},
+        },
+        world::unit_class_fields::GraphicObjectHandle,
+    };
+
+    fn graphic(world: &mut World, media: i32) -> GraphicObjectHandle {
+        let mut row =
+            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+        row.record.fields.mMediaIndex = media;
+        let mut table = GraphicTable::default();
+        let handle = table.push(row, world.collision());
+        drop(world.shared.graphics.replace(table, |_| {}));
+        let mut data = (**world.data()).clone();
+        data.media = vec![0, handle];
+        world.install_data(data.into());
+        GraphicObjectHandle::from_raw(handle)
+    }
+
+    let source = generated();
+    let (old, bytes, units) = source.update(|world| {
+        let key = place_unit(world, 4);
+        let observed = graphic(world, 401);
+        let mut image = DoppelgangerObj {
+            base: EeUnitsDopFields {
+                mUnit: UnitPtrHandle::from_raw(world.units().get(key).unwrap().as_handle() as usize),
+                mPlayer: HumanPlayerHandle::from_raw(
+                    world.player(PlayerId::new(2).unwrap()).unwrap().as_handle() as usize
+                ),
+                mTile: Some(9),
+                mIsComplex: true,
+            },
+            ..Default::default()
+        };
+        image.complex.mModel = GraphicObjectHandle::from_raw(77);
+        image.complex.mFrame = 21;
+        let id = world.register_doppelganger(image);
+        world.map_mut().unwrap().tile_by_array_index_mut(9).unwrap().add_doppelganger(id);
+        world.units_mut().add_holder(key);
+        assert!(TerrainArchive::capture_with_units(world).is_err());
+        world.doppelganger_mut(id).unwrap().complex.mModel = observed;
+        let (bytes, units) = TerrainArchive::capture_with_units(world).unwrap();
+        (observed, bytes, units)
+    });
+    assert_eq!(&bytes[..5], b"EETM\x06");
+    let decode = || TerrainArchive::decode_with_units(&bytes, &units).unwrap();
+    let mut target = World::new();
+    add_seat(&mut target);
+    assert!(decode().install_with_units(&mut target, &units).is_err());
+    assert!(target.map().is_none());
+    graphic(&mut target, 402);
+    assert!(decode().install_with_units(&mut target, &units).is_err());
+    assert!(target.map().is_none());
+    let local = graphic(&mut target, 401);
+    assert_ne!(old, local);
+    decode().install_with_units(&mut target, &units).unwrap();
+    let id = target.map().unwrap().tile_by_array_index(9).unwrap().doppelgangers()[0];
+    let appearance = &target.doppelganger(id).unwrap().complex;
+    assert_eq!(appearance.mModel, local);
+    assert_eq!(appearance.mFrame, 21);
+    assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
+    assert!(TerrainArchive::decode_with_units(&bytes[..bytes.len() - 1], &units).is_err());
+    let mut legacy = bytes;
+    legacy[4] = 5;
+    assert!(TerrainArchive::decode_with_units(&legacy, &units).is_err());
+}
