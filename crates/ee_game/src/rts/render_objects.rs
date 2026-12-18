@@ -98,7 +98,7 @@ pub fn pass(
         }
         (GroundShadows, RenderScene) => {
             let quad = ee_render::gfx::shadows::shadow_model(g);
-            ro_views::ground_shadows_render_scene(g, quad);
+            ro_views::ground_shadows_render_scene(g, &session.graphics, quad);
         }
         (Units, FrameStarting) => render_object::fill_render_lists(g, owner, session),
         (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, session, false),

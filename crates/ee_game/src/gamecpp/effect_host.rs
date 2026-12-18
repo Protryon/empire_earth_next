@@ -337,7 +337,9 @@ pub fn ee_gamecpp_fx_volcano_build(
     record.bounding_radius = radius;
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
-        let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
+        let texture = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, head(e).graphic_object as usize)
+            .as_ref()
+            .and_then(|g| g.texture(0));
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
     result
@@ -437,7 +439,7 @@ pub fn ee_gamecpp_fx_emitter_sound(
     first: bool,
 ) {
     let e = ask;
-    let object = token.graphic(head(e).graphic_effect).object().map_or(0, |g| g.0);
+    let object = token.graphic(head(e).graphic_effect).object().map_or(0, |g| g.handle());
     if object != 0 {
         let node = play_animation_sound(location, object, head(e).sound, 0, first);
         keep_sound(e, node);
@@ -570,14 +572,9 @@ pub fn ee_gamecpp_fx_damaged_tick(
         .expect("live damaged unit");
         let kind =
             ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
-        let list = ee_render::gfx::effect_reads::Gobj(model)
-            .tag_points(animation as usize, kind)
-            .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
-        tick.tag_count = if list != 0 {
-            super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).len() as u32
-        } else {
-            1
-        };
+        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, model)
+            .and_then(|g| g.tag_points(animation as usize, kind))
+            .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {
             let viewer = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             tick.hidden = !super::map::player_is_ally(viewer, owner);
