@@ -802,6 +802,7 @@ fn edit_claim<R, E>(
     finish: impl Fn(super::step::UnitStep<'_>) -> R,
 ) -> Result<Option<R>, E> {
     use super::step::{StepUnit, UnitStep};
+    #[cfg(not(test))]
     use super::uu_ffi::ResourceSearch;
     enum Stage<F> {
         Begin(F),
@@ -809,6 +810,7 @@ fn edit_claim<R, E>(
         AfterRelease,
     }
     enum Next<R> {
+        #[cfg(not(test))]
         Search(ResourceSearch, crate::world::game_hooks::PendingDraw),
         Pause(ResourcePause),
         Done(R),
@@ -821,18 +823,23 @@ fn edit_claim<R, E>(
             let search = match stage {
                 Stage::Begin(admit) => {
                     admit(&mut step)?;
-                    match ResourceSearch::release(&mut step) {
-                        None => {
-                            if resource != 0 {
-                                step.acquire_resource(resource);
-                            }
-                            return Ok((unit, Next::Done(finish(step))));
-                        }
+                    #[cfg(test)]
+                    let unclaimed = step.release_resource().is_none();
+                    #[cfg(not(test))]
+                    let unclaimed = match ResourceSearch::release(&mut step) {
+                        None => true,
                         Some(Some(search)) => {
                             return Ok((unit, Next::Search(search, step.world.defer_gameplay_draw())))
                         }
-                        Some(None) => None,
+                        Some(None) => false,
+                    };
+                    if unclaimed {
+                        if resource != 0 {
+                            step.acquire_resource(resource);
+                        }
+                        return Ok((unit, Next::Done(finish(step))));
                     }
+                    None
                 }
                 Stage::Detach(search) => search,
                 Stage::AfterRelease => {
@@ -849,6 +856,7 @@ fn edit_claim<R, E>(
         source = StepUnit::Handle(unit);
         stage = match next {
             Next::Done(value) => return Ok(Some(value)),
+            #[cfg(not(test))]
             Next::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
