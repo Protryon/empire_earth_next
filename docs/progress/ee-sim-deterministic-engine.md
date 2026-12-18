@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 248
+## Current implementation through round 252
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 248
+### Standalone restoration through round 252
 
 The native terrain probe restores the multiplayer clock and current RNG,
 the storm schedule and the path manager's running history. It replays a
@@ -151,8 +151,10 @@ orders and zero-tick batches. A passive trace alone cannot reconstruct
 commands. Keep comparing beyond the first construction and combat events.
 
 See [clock ownership](ee-sim-clock.md) for the timing handoff. The
-observation mutex still synchronizes retained readers with publication,
-retirement and commits. No reader can replace World timing with its copy.
+World publishes an immutable observation after a successful edit. Readers
+can retain an older copy without blocking the next tick. A separate
+cursor preserves daylight inputs received while the World is editing
+the clock. No reader can replace World timing with its copy.
 Count the five driver timer call sites separately from the direct edit in
 their shared helper.
 
@@ -543,8 +545,10 @@ owning World. A whole-match reset discards both entries and the route
 arena. Save readers decode group and area records before staging work in
 the receiving World. The game can consume released visuals after route
 cancellation. Completion still requires a single authoritative borrow
-through each uninterrupted gameplay phase. The shared clock, random
-streams and path manager checkout are outstanding.
+through each uninterrupted gameplay phase. The random streams and
+path manager checkout remain outstanding. Each path search now owns its
+goal and tile policy. The World owns loaded rule tables. A UI reader
+receives the chat interval without retaining the entire game database.
 
 Defer the full snapshot conversion. Establish one-way ownership now. Measure
 reader contention and publish only the immutable fields required by each pass
