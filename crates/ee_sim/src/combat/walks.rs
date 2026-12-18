@@ -214,8 +214,6 @@ pub struct EeCombatFindTargetIn {
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
-    /// `inArg6`: skip the technology kind test
-    pub skip_kind: i32,
 }
 
 /// Pure eligibility checks before any attack query or targeting callback.
@@ -231,57 +229,46 @@ impl TargetCheck {
     }
 }
 
-/// A region entry read before running the screen outside the world borrow.
+impl EeCombatFindTargetIn {
+    pub(crate) fn contains(&self, (x, y): (i32, i32)) -> bool {
+        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
+    }
+}
+
+/// Only the sorting key and footprint flag need to outlive screening.
 pub struct RegionCandidate {
-    pub tile: (i32, i32),
     pub id: u32,
-    pub hp: i32,
     pub multiple: bool,
 }
 
-/// The world `find_new_target` walks.
 pub trait TargetHost {
-    /// `mUnitRegions->GetRegions(area)`: the regions' rectangle (left, top, right, bottom).
-    fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32);
-    /// The size of region (x, y), -1 for none.
-    fn region_len(&mut self, x: i32, y: i32) -> i32;
-    /// The `index`th unit of region (x, y).
-    fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
-    fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate;
-    fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
-    /// Resolve diplomacy, technology, visibility and attack class before the
-    /// ignored-target check, which can remove expired entries.
+    fn screen(&mut self, unit: EeCombatHandle, area: &EeCombatFindTargetIn) -> Option<RegionCandidate>;
+    /// Recheck eligibility after the region walk, including the ignored list
+    /// whose expired entries may be removed during this call.
     fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
-    /// The unit has ignored targets and `IsTargetIgnored(candidate, inArg7 != 0)` (which may drop expired ones).
-    fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
 
 /// `EEUUGetUnitsInArea`: the units of the area's unit regions (column by column, each region from its back) whose
 /// tile is in the area and that pass the screen; sorted by id and made unique when one of a class bigger than a tile
 /// was among them.
-pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec<EeCombatHandle> {
+pub fn units_in_area(
+    i: &EeCombatFindTargetIn,
+    regions: &super::regions::EeCombatUnitRegions,
+    host: &mut impl TargetHost,
+) -> Vec<EeCombatHandle> {
     let mut out = Vec::new();
-    let (left, top, right, bottom) = host.regions(i.left, i.top, i.right, i.bottom);
+    let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
     let mut multiple = false;
-    let mut x = left;
-    while x <= right {
-        let mut y = top;
-        while y <= bottom {
-            let len = host.region_len(x, y);
-            let mut n = len.wrapping_sub(1);
-            while len >= 0 && n >= 0 {
-                let unit = host.region_unit(x, y, n);
-                let RegionCandidate { tile: (tile_x, tile_y), id, hp, multiple: big } = host.candidate(unit);
-                let inside = tile_x >= i.left && tile_x <= i.right && tile_y >= i.top && tile_y <= i.bottom;
-                if inside && host.screen(unit, hp) {
-                    multiple |= big;
-                    out.push((id, unit));
+    for x in left..=right {
+        for y in top..=bottom {
+            let Some(region) = regions.region(x as u32, y as u32) else { continue };
+            for &unit in region.iter().rev() {
+                if let Some(hit) = host.screen(unit, i) {
+                    multiple |= hit.multiple;
+                    out.push((hit.id, unit));
                 }
-                n -= 1;
             }
-            y = y.wrapping_add(1);
         }
-        x = x.wrapping_add(1);
     }
     if multiple {
         // `EESortUnique(EEUUUnitIDLess, EEUUUnitIDEqual)`: equal ids are the same unit, so any sort gives this
@@ -294,15 +281,6 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
 /// `EEFindNewTarget`'s choice among the candidates (in their order): the first enemy that is not disabled (nor an
 /// animal that did not attack the unit), not of a kind-6 technology, targetable, no foundation, seen, not a part
 /// left out, of a class the unit attacks and not ignored. Returns its index.
-pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut dyn TargetHost) -> Option<usize> {
-    for (n, &unit) in candidates.iter().enumerate() {
-        if !host.eligible(unit, skip_kind) {
-            continue;
-        }
-        if host.ignored(unit) {
-            continue;
-        }
-        return Some(n);
-    }
-    None
+pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut impl TargetHost) -> Option<usize> {
+    candidates.iter().position(|&unit| host.eligible(unit, skip_kind))
 }
