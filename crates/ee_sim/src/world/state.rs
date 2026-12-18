@@ -956,6 +956,12 @@ impl World {
 
     // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
 
+    /// One entry per image, regardless of the number of tiles it occupies.
+    #[cfg(not(test))]
+    pub(crate) fn images(&self) -> impl Iterator<Item = &DoppelgangerObj> {
+        self.doppelgangers.iter().map(|(_, image)| image)
+    }
+
     /// Registers an owned [`DoppelgangerObj`] in this world and returns its id.
     pub fn register_doppelganger(&mut self, obj: DoppelgangerObj) -> DoppelgangerId {
         self.doppelgangers.insert(obj)

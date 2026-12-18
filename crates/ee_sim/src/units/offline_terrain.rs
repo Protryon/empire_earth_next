@@ -21,6 +21,9 @@ use crate::{
 use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
 use std::sync::Arc;
 
+#[path = "offline_images.rs"]
+mod images;
+
 const MAGIC: &[u8] = b"EETM\x01";
 // Version 2 adds a region size and whether the unit archive owns placement.
 // Keep the original bytes when neither is present.
@@ -32,6 +35,9 @@ const SIGHT: &[u8] = b"EETM\x03";
 // playable mesh rows in order, leaving the four grid corners unassigned.
 // Version 4 keeps every physical record and derives the prefix from the mesh.
 const DIAMOND: &[u8] = b"EETM\x04";
+// Version 5 adds a sparse image block after the optional sight counts.
+// Flags 0, 1 and 2 indicate placement, sight and diamond layout respectively.
+const IMAGES: &[u8] = b"EETM\x05";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -39,6 +45,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub struct TerrainArchive<'a> {
     map: Box<Map>,
     regions: &'a [u8],
+    images: images::Images,
 }
 
 fn layout(map: &Map) -> Result<(usize, usize)> {
@@ -407,6 +414,23 @@ pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
 }
 
 impl<'a> TerrainArchive<'a> {
+    pub(super) fn image_holders(world: &World) -> Result<Vec<crate::ids::SavedUnitId>> {
+        images::holders(world)
+    }
+
+    pub(super) fn check_viewers(&self, roster: &super::Roster) -> Result<()> {
+        if self.images.viewers().any(|viewer| !roster.seats.iter().any(|seat| seat.id == viewer)) {
+            return Err("terrain image viewer missing from roster");
+        }
+        Ok(())
+    }
+
+    /// Capture both sides of the placement and image links in a single borrow.
+    pub fn capture_with_units(world: &World) -> Result<(Vec<u8>, UnitArchive)> {
+        let units = UnitArchive::capture_for_terrain(world, images::holders(world)?)?;
+        Ok((Self::save_grid(world, Some(&units))?, units))
+    }
+
     /// Save a square or diamond map and its weather or native path graph. Terrain alone
     /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
@@ -417,7 +441,10 @@ impl<'a> TerrainArchive<'a> {
     /// the same borrow that supplies the terrain before omitting those lists.
     pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
         let occupied = units.placement_dimensions().is_some();
-        if (occupied || world.areas().herd_count() != 0) && units.recapture(world)? != *units {
+        let images = images::holders(world)?;
+        if (occupied || world.areas().herd_count() != 0 || !images.is_empty())
+            && units.recapture_with_holders(world, images)? != *units
+        {
             return Err("occupied terrain requires a matching full unit archive");
         }
         Self::save_grid(world, Some(units))
@@ -477,8 +504,12 @@ impl<'a> TerrainArchive<'a> {
             0
         };
         let sight = map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0);
-        let mut out = if diamond || sight || occupied || region_size != 0 {
-            let mut header = if diamond {
+        let has_images = world.images().next().is_some();
+        let mut images = images::Writer::default();
+        let mut out = if has_images || diamond || sight || occupied || region_size != 0 {
+            let mut header = if has_images {
+                IMAGES
+            } else if diamond {
                 DIAMOND
             } else if sight {
                 SIGHT
@@ -487,7 +518,11 @@ impl<'a> TerrainArchive<'a> {
             }
             .to_vec();
             header.extend(region_size.to_le_bytes());
-            header.push(u8::from(occupied) | (u8::from(diamond && sight) << 1));
+            header.push(
+                u8::from(occupied)
+                    | (u8::from((has_images || diamond) && sight) << 1)
+                    | (u8::from(has_images && diamond) << 2),
+            );
             header
         } else {
             MAGIC.to_vec()
@@ -511,12 +546,12 @@ impl<'a> TerrainArchive<'a> {
                 || ((!occupied || unused) && !t.is_units_empty())
                 // Region saves only carry AI values for actual grid cells.
                 || (unused && t.ai_value() != 0)
-                || !t.doppelgangers().is_empty()
                 || t.visibility_words().len() != map.words_per_tile()
                 || !t.height().is_finite()
             {
                 return Err("unsupported generated tile");
             }
+            images.tile(world, units, i as u32, t.doppelgangers())?;
             out.extend(t.height().to_le_bytes());
             for word in t.visibility_words() {
                 out.extend(word.to_le_bytes());
@@ -551,6 +586,9 @@ impl<'a> TerrainArchive<'a> {
                 out.extend(tile.reference_count.to_le_bytes());
             }
         }
+        if has_images {
+            images.finish(world, &mut out)?;
+        }
         Ok(out)
     }
 
@@ -559,30 +597,39 @@ impl<'a> TerrainArchive<'a> {
     }
 
     /// Check the saved map dimensions before allocating empty spatial lists.
-    /// Install this terrain first, then attach units with UnitArchive::install
-    /// or UnitArchive::restore.
+    /// Use `install_with_units` or `restore_with_units` for image-bearing maps.
     pub fn decode_with_units(bytes: &'a [u8], units: &UnitArchive) -> Result<Self> {
         let dimensions = units.placement_dimensions();
         if dimensions.is_some() && units.player().is_some() {
             return Err("partial placement cannot populate saved terrain");
         }
-        Self::decode_grid(bytes, dimensions)
+        Self::decode_grid(bytes, Some(units))
     }
 
-    fn decode_grid(bytes: &'a [u8], placement: Option<(usize, usize)>) -> Result<Self> {
-        let diamond = bytes.starts_with(DIAMOND);
-        let (mut input, region_size, occupied, sight) = if let Some(payload) =
-            bytes.strip_prefix(DIAMOND).or_else(|| bytes.strip_prefix(SIGHT)).or_else(|| bytes.strip_prefix(SPATIAL))
+    fn decode_grid(bytes: &'a [u8], units: Option<&UnitArchive>) -> Result<Self> {
+        let placement = units.and_then(UnitArchive::placement_dimensions);
+        let has_images = bytes.starts_with(IMAGES);
+        let mut diamond = bytes.starts_with(DIAMOND);
+        let (mut input, region_size, occupied, sight) = if let Some(payload) = bytes
+            .strip_prefix(IMAGES)
+            .or_else(|| bytes.strip_prefix(DIAMOND))
+            .or_else(|| bytes.strip_prefix(SIGHT))
+            .or_else(|| bytes.strip_prefix(SPATIAL))
         {
             let mut input = Reader(payload);
             let size = i32::from_le_bytes(input.read()?);
             let [flags] = input.read()?;
-            if size < 0
-                || flags > (if diamond { 3 } else { 1 })
-                || (bytes.starts_with(SPATIAL) && flags == 0 && size == 0)
-            {
+            let allowed = if has_images {
+                7
+            } else if diamond {
+                3
+            } else {
+                1
+            };
+            if size < 0 || flags > allowed || (bytes.starts_with(SPATIAL) && flags == 0 && size == 0) {
                 return Err("invalid terrain placement header");
             }
+            diamond |= flags & 4 != 0;
             (input, size, flags & 1 != 0, bytes.starts_with(SIGHT) || flags & 2 != 0)
         } else {
             (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false, false)
@@ -687,15 +734,44 @@ impl<'a> TerrainArchive<'a> {
                 return Err("empty terrain sight references");
             }
         }
+        let images = if has_images {
+            let units = units.ok_or("terrain images require units")?;
+            images::Images::read(&mut Reader(input.bytes()?), map.fields.mNextTile, units)?
+        } else {
+            images::Images::default()
+        };
         if !input.0.is_empty() {
             return Err("trailing terrain bytes");
         }
-        Ok(Self { map, regions })
+        Ok(Self { map, regions, images })
+    }
+
+    /// Install the grid before the units and bind image sources last.
+    /// Discard the destination if any of these steps fails.
+    pub fn install_with_units(self, world: &mut World, units: &UnitArchive) -> Result<()> {
+        let (_, images) = self.install_grid(world)?;
+        units.install(world)?;
+        images.install(world)
+    }
+
+    /// Rebind a prebuilt roster after installing its terrain.
+    pub fn restore_with_units(self, world: &mut World, units: &UnitArchive) -> Result<()> {
+        let (_, images) = self.install_grid(world)?;
+        units.restore(world)?;
+        images.install(world)
     }
 
     pub fn install(self, world: &mut World) -> Result<Arc<EeAStarCmRecord>> {
+        if !self.images.is_empty() {
+            return Err("image terrain requires paired unit installation");
+        }
+        self.install_grid(world).map(|(grid, _)| grid)
+    }
+
+    fn install_grid(self, world: &mut World) -> Result<(Arc<EeAStarCmRecord>, images::Images)> {
         if WorldView::from_world(world).is_some()
             || world.map().is_some()
+            || world.images().next().is_some()
             || world.path_manager.is_some()
             || !world.areas().is_empty()
             || world.areas().herd_count() != 0
@@ -723,6 +799,6 @@ impl<'a> TerrainArchive<'a> {
             world.take_map();
             return Err(error);
         }
-        Ok(pm::install_standalone(world, terrain))
+        Ok((pm::install_standalone(world, terrain), self.images))
     }
 }

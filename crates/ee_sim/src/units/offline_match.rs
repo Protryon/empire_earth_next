@@ -5,8 +5,8 @@
 //!
 //! Install fixed definitions, roster and upgrade tables, then call
 //! [MatchArchive::install_terrain_and_units] to rebuild the occupied map on
-//! fresh seats. For prebuilt identities, take and install terrain before
-//! [UnitArchive::restore]. Only then restore the server turn, scenario
+//! fresh seats. For prebuilt identities, take the terrain and use
+//! [TerrainArchive::restore_with_units]. Only then restore the server turn, scenario
 //! and AI state after their prerequisites. The input and reply
 //! tapes remain separate. Discard a partially restored destination on error.
 use super::{
@@ -63,7 +63,8 @@ impl<'a> MatchArchive<'a> {
             }
             let effects = checkpoint::TurnEffects::capture(world)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
-            let external = controllers.iter().flat_map(|ai| ai.holders());
+            let images = if sections.terrain { TerrainArchive::image_holders(world)? } else { Vec::new() };
+            let external = controllers.iter().flat_map(|ai| ai.holders()).chain(images);
             let units = UnitArchive::capture_for_match(world, sections.units, &effects, external)?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
@@ -120,6 +121,9 @@ impl<'a> MatchArchive<'a> {
             (Some(bytes), None) => Some(TerrainArchive::decode(bytes)?),
             (None, _) => None,
         };
+        if let Some(grid) = &terrain {
+            grid.check_viewers(&roster)?;
+        }
         let ai = if ai.is_empty() {
             None
         } else {
@@ -141,8 +145,7 @@ impl<'a> MatchArchive<'a> {
         if self.roster.seats.iter().any(|seat| world.player(seat.id).is_none()) {
             return Err("install the roster before terrain and units");
         }
-        self.terrain.take().ok_or("missing terrain archive")?.install(world)?;
-        units.install(world)
+        self.terrain.take().ok_or("missing terrain archive")?.install_with_units(world, units)
     }
 
     /// Resume all supplied gameplay sections after installing the roster,
@@ -176,7 +179,7 @@ impl<'a> MatchArchive<'a> {
         }
         if let Some(units) = &self.units {
             // AI centers bind later, when the controllers are installed.
-            if &units.recapture_with_holders(world, [])? != units {
+            if &units.recapture_with_holders(world, TerrainArchive::image_holders(world)?)? != units {
                 return Err("restore the unit archive before the server turn");
             }
         }
