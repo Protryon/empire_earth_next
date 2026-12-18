@@ -1,4 +1,4 @@
-//! Stage player towns before the continent manager resolves (seat, slot)
+//! Stage player towns before the continent manager resolves (seat, town ID)
 //! serial references. Unlike a native save, vacant town slots matter here.
 use super::sections::{put_bytes, Reader};
 use crate::{
@@ -43,7 +43,8 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             if town.mPlayer.raw() as u64 != owner.as_handle() || town.mPatrolGroup.is_some() || town.mTownID <= 0 {
                 return Err("unsupported town binding");
             }
-            let row = town_split::snapshot(world, handle);
+            // The geometry block already carries the ordered hull.
+            let row = town_split::saved_town(town, Vec::new());
             out.extend(row.id.to_le_bytes());
             for value in row.counters {
                 out.extend(value.to_le_bytes());

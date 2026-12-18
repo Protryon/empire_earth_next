@@ -154,6 +154,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"GatherResource",
         b"CheckPreviousResource",
         b"ReacquireGoal",
+        b"LookForEnemies",
         b"RepairBuilding",
         b"WaitForTransport",
         b"ResourcesRotting",
@@ -890,7 +891,7 @@ fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
         class.fields.mDomains = EE_MOVEMENT_SEA;
         class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
     }
-    for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal"] {
+    for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal", b"LookForEnemies"] {
         let source = gather_order(true);
         let kind = script::action_id(name);
         let bytes = source.update(|w| {
