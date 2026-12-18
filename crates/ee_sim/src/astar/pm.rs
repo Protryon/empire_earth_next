@@ -2156,6 +2156,18 @@ impl Installed {
         self.manager.as_mut()
     }
 
+    /// Unit files precede the global tile and graph sections. Keep their
+    /// file order here so the normal search loaders can suppress retries.
+    pub(crate) fn stage_walkers(&mut self, walkers: impl Iterator<Item = Pending>) -> Result<(), &'static str> {
+        let manager = self.queues_mut().ok_or("native path queues unavailable")?;
+        manager.pending.extend(walkers);
+        Ok(())
+    }
+
+    pub(crate) fn has_pending_walkers(&self) -> Result<bool, &'static str> {
+        Ok(!self.queues().ok_or("native path queues unavailable")?.pending.is_empty())
+    }
+
     fn reserve(&mut self) -> Option<Running> {
         self.queues()?;
         let token = Arc::new(());

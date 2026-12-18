@@ -45,6 +45,7 @@ impl NativeSetup {
         if self.phase != Phase::Linked {
             return Err("native unit finish requires linked units");
         }
+        self.retry_pending_paths()?;
         for (state, _) in &self.pending.players {
             let owner = state.staged.player.player;
             let handle = self.world.player_handle(owner);

@@ -223,6 +223,14 @@ impl RunningState {
     /// Install native history and the repair clock after the matching
     /// continent graph. Search owners are restored separately.
     pub fn restore_native(self, world: &mut World) -> Result<()> {
+        self.validate_native(world)?;
+        let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+        manager.loaded_running = Some(self);
+        manager.apply_running();
+        Ok(())
+    }
+
+    pub(crate) fn validate_native(&self, world: &World) -> Result<()> {
         let manager = world.path_manager.as_ref().ok_or(Error::NotFound)?.queues().ok_or(Error::AlreadyExists)?;
         if !supported(manager, false)
             || manager.updating_regions
@@ -239,9 +247,6 @@ impl RunningState {
         {
             return Err(Error::Failed);
         }
-        let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
-        manager.loaded_running = Some(self);
-        manager.apply_running();
         Ok(())
     }
 }

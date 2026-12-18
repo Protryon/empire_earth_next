@@ -158,7 +158,12 @@ impl NativeSetup {
         }
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
-        start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
+        // StartGame retries pending unit routes with fresh history. The
+        // saved request cursor and region clock return on the first tick.
+        start.paths.validate_native(world).map_err(|_| "invalid native path schedule")?;
+        if pm::LoadedPaths::Running(start.paths.clone()).install(world) != 0 {
+            return Err("native path manager unavailable");
+        }
         self.restore_schedule(start.schedule)?;
         self.terrain = Some(TerrainInputs { images: terrain.images, tail: Some(roster.tail.clone()) });
         Ok(self)
