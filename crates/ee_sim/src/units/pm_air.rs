@@ -694,7 +694,7 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     if let Some(tags) = docked(c, &route) {
         follow_carrier(c, u, &route, tags);
     }
-    let mut t = c.h.carrier_pose(u.obj, false);
+    let t = c.h.carrier_pose(u.obj, false);
     let mut l = position(&t);
     let current = heading(&t);
     let angular = c.h.stats(u.obj).angular_acceleration;
