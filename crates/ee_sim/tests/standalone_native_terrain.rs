@@ -815,6 +815,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         let tech = world_save::NativeTechnologies::decode(&compile(b"dbtechtree")).unwrap();
         let mut data = SimulationData::default();
         data.install_world_entries(&compile(b"dbworld")).unwrap();
+        data.install_targeting(&compile(b"dbaiunittargeting")).unwrap();
         data.install_hit_factors(&compile(b"dbweapontohit")).unwrap();
         data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
         data.install_computer_inputs(
