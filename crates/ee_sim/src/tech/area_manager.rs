@@ -98,7 +98,7 @@ impl Healing {
 }
 
 #[cfg(not(test))]
-pub use live::tick;
+pub(crate) use live::{AreaSweep, Callback};
 
 #[cfg(not(test))]
 mod live {
@@ -148,9 +148,9 @@ mod live {
         Heal(Healing),
     }
 
-    enum Callback {
+    pub(crate) enum Callback {
         Show(UnitDot),
-        PublishGraphic,
+        Publish,
         Select { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Release(AreaLinks),
@@ -179,7 +179,7 @@ mod live {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
                                 world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
-                                return Some(Callback::PublishGraphic);
+                                return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
                             *cursor = world
@@ -221,28 +221,34 @@ mod live {
         }
     }
 
-    pub fn tick(owner: &dyn GameWorld, elapsed: f32, cinematic: bool) {
-        let mut tick = None;
-        let mut replacement = None;
-        while let Some(callback) = owner.update(|world| {
+    #[derive(Default)]
+    pub(crate) struct AreaSweep {
+        tick: Option<Tick>,
+        replacement: Option<(u64, EeAreaEffectList)>,
+    }
+
+    impl AreaSweep {
+        pub(crate) fn advance(&mut self, world: &mut World, elapsed: f32, cinematic: bool) -> Option<Callback> {
             // Re-resolve after the final destructor, before advancing the roster.
-            if let Some((unit, kept)) = replacement.take() {
+            if let Some((unit, kept)) = self.replacement.take() {
                 if let Some(target) = world.units_mut().get_by_handle_mut(unit) {
                     target.complex.mAffectingAreaEffects = kept;
                 }
             }
-            tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed, cinematic)
-        }) {
+            self.tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed, cinematic)
+        }
+
+        pub(crate) fn deliver(&mut self, owner: &dyn GameWorld, callback: Callback) {
             match callback {
                 Callback::Show(dot) => dot.apply(Movement::Show),
-                Callback::PublishGraphic => {}
+                Callback::Publish => {}
                 Callback::Select { unit, links, kept } => {
                     links.replace(owner, kept.items());
-                    replacement = Some((unit, kept));
+                    self.replacement = Some((unit, kept));
                 }
                 Callback::Replace { unit, links, kept } => {
                     links.release(owner);
-                    replacement = Some((unit, kept));
+                    self.replacement = Some((unit, kept));
                 }
                 Callback::Release(links) => links.release(owner),
                 Callback::Notify(ui) => ui.deliver(),
