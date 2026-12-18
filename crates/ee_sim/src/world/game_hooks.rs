@@ -793,6 +793,28 @@ mod phase_tests {
     }
 
     #[test]
+    fn read_only_preparation_leaves_pending_output_for_the_next_committed_edit() {
+        let session = Session::default();
+        let owner: &dyn GameWorld = &session;
+        session.store.update(|world| world.improvement_rejected(vec![1]));
+        let apply = |ready: bool| {
+            owner.prepare_update(|_| {
+                if !ready {
+                    return ControlFlow::Break(false);
+                }
+                ControlFlow::Continue(|world: &mut crate::World| {
+                    world.improvement_rejected(vec![2]);
+                    true
+                })
+            })
+        };
+        assert!(!apply(false));
+        assert!(session.delivered.lock().unwrap().is_empty());
+        assert!(apply(true));
+        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1), notice(2)]]);
+    }
+
+    #[test]
     fn presentation_alerts_can_wait_for_the_end_of_the_phase() {
         use crate::world::outputs::PlayerAlert;
         let session = Session::default();
