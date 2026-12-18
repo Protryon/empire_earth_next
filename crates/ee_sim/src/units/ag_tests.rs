@@ -201,8 +201,7 @@ impl AgHost for Mock {
     }
     fn advance_plan(&mut self, plan: &mut Plan) {
         self.plan_reads.set(self.plan_reads.get() + 1);
-        let location = plan.advance(self);
-        plan.check_target(|_, _| self.can_get_to);
+        let location = plan.prepare(self, false, |m, _, _| m.can_get_to);
         if let Some((goal, unload)) = location {
             if unload {
                 self.groups.get_mut(&plan.group).unwrap().moves_together = true;
@@ -522,6 +521,22 @@ fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
     assert_eq!(m.plan_reads.get(), 1);
     assert!(m.has(&format!("act {worker} {ACTION_PREPARE_TO_MOVE}")));
     assert!(m.log.iter().any(|line| line.starts_with("new location") && line.contains("[7.0, 8.0, 0.0]")));
+}
+
+#[test]
+fn deferred_gather_resumes_even_when_the_runner_retains_outputs() {
+    let mut m = Mock::new();
+    let resource = m.soldier(7., 8.);
+    let worker = m.soldier(1., 0.);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
+    let mut cursor = Plan::new(group);
+    cursor.prepare(&mut m, true, |_, _, _| panic!("must defer once"));
+    cursor.prepare(&mut m, true, |_, unit, tile| {
+        assert_eq!((unit, tile), (worker, (7, 8)));
+        false
+    });
+    assert!(matches!(cursor.pending, Some((_, MemberOrder::Gather { reachable: Some(false), .. }))));
 }
 
 #[test]

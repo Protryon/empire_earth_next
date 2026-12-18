@@ -185,11 +185,7 @@ fn group_key(group: u64) -> go::G {
 }
 
 pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Option<super::goal_obj::GoalCall> {
-    let location = plan.advance(world);
-    if !world.has_outputs() {
-        plan.check_target(|unit, tile| crate::astar::cm_unit::can_get_to_in(world, unit, tile));
-    }
-    let (goal, unload) = location?;
+    let (goal, unload) = plan.prepare(world, world.has_outputs(), crate::astar::cm_unit::can_get_to_in)?;
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..Default::default() }.apply_in(world);
     }
