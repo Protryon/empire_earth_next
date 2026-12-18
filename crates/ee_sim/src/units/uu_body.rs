@@ -971,7 +971,7 @@ impl ConversionPlan {
         matches!(&self.adaptation,Some(Adaptation::Upgrades(upgrades)) if upgrades.len()>1)
     }
 
-    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32])) -> Conversion {
+    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32]) -> bool) -> Conversion {
         let Self { input, player, purchases, class, settlement, adaptation } = self;
         let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
         note.i(source_id).i(player_index).b(conversion);
@@ -979,7 +979,9 @@ impl ConversionPlan {
             Adaptation::Power { power, category } => Some(Acquisition::Power { power, category }),
             Adaptation::Upgrades(mut upgrades) => {
                 // Shuffle before excluding upgrades already owned by the recipient.
-                shuffle(&mut upgrades);
+                if !shuffle(&mut upgrades) {
+                    return None;
+                }
                 upgrades.into_iter().find(|v| !purchases.upgrades.contains(v)).map(Acquisition::Upgrade)
             }
         });
@@ -1732,17 +1734,13 @@ pub mod game {
         }
 
         fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
-            let installed = self.owner.gameplay_random();
-            let (plan, pinned) = self.read_site(|world| {
+            let (plan, shuffle) = self.read_site(|world| {
                 let plan = ConversionPlan::read(world, unit, player_index);
-                let pinned = (plan.needs_draw() && installed.is_none()).then(|| world.shared.random.clone());
-                (plan, pinned)
+                let shuffle = plan.needs_draw().then(|| world.gameplay_shuffle());
+                (plan, shuffle)
             });
             plan.begin(player_index, conversion, |upgrades| {
-                if upgrades.len() > 1 {
-                    let random = installed.or(pinned.as_deref()).expect("adaptation stream");
-                    crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high));
-                }
+                shuffle.is_none_or(|order| order.apply(self.owner, upgrades))
             })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {

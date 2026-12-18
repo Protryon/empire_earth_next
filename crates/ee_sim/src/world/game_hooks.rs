@@ -161,6 +161,58 @@ impl PendingDraw {
     }
 }
 
+/// A shuffle uses the session that supplied the candidates. Only local
+/// slices are rearranged. The host cannot run code inside a swap.
+pub(crate) struct GameplayShuffle(std::sync::Weak<SharedWorld>);
+
+impl GameplayShuffle {
+    /// Dinkum's forward shuffle. Commit consecutive quiet draws together,
+    /// releasing the borrow for each traced draw before the next swap.
+    fn swaps(&self, owner: &dyn GameWorld, count: usize, mut swap: impl FnMut(usize, usize)) -> Option<()> {
+        let session = self.0.upgrade()?;
+        let mut at = 1;
+        let index = |draw, at| ee_base::random::RandomStream::integer_from_draw(draw, 0, at as i32) as usize;
+        while at < count {
+            // An index draw produces no world outputs. In particular, a
+            // preceding read-only probe may have left unrelated ones queued.
+            owner.edit_phase(|world| {
+                if !Arc::ptr_eq(&world.shared, &session) {
+                    return (None, false);
+                }
+                while at < count {
+                    let Some(draw) = world.shared.random.try_unobserved_draw() else { break };
+                    swap(at, index(draw, at));
+                    at += 1;
+                }
+                (Some(()), false)
+            })?;
+            if at < count {
+                let draw = owner.draw_after_delivery(&session)?;
+                swap(at, index(draw, at));
+                at += 1;
+            }
+        }
+        Some(())
+    }
+
+    #[must_use]
+    pub(crate) fn apply<T>(&self, owner: &dyn GameWorld, items: &mut [T]) -> bool {
+        self.swaps(owner, items.len(), |a, b| items.swap(a, b)).is_some()
+    }
+
+    /// A rejected mine list consumes the same draws but only needs slot
+    /// zero. Each new slot is untouched when it first swaps into zero.
+    pub(crate) fn first<T: Copy>(&self, owner: &dyn GameWorld, items: &[T]) -> Option<T> {
+        let mut first = 0;
+        self.swaps(owner, items.len(), |a, b| {
+            if b == 0 {
+                first = a;
+            }
+        })?;
+        items.get(first).copied()
+    }
+}
+
 impl crate::World {
     /// Construction, loading and the start message all install the raw
     /// protocol seed, including zero. A stale recipient cannot seed a new game.
@@ -184,6 +236,10 @@ impl crate::World {
         recipient: &'a SharedWorld,
     ) -> Option<(f32, ee_base::random::DrawNotice<'a>)> {
         std::ptr::eq(self.shared.as_ref(), recipient).then(|| recipient.random.begin_draw())
+    }
+
+    pub(crate) fn gameplay_shuffle(&self) -> GameplayShuffle {
+        GameplayShuffle(Arc::downgrade(&self.shared))
     }
 
     /// A required callback must precede this draw, even when tracing is off.
@@ -800,6 +856,39 @@ fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
         assert_eq!(Arc::strong_count(&data), 1);
         assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
+}
+
+#[test]
+fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
+    let store = Arc::new(WorldStore::default());
+    let order = store.inspect(crate::World::gameplay_shuffle);
+    let shared = store.shared();
+    let weak = Arc::downgrade(&store);
+    shared.random.set_trace(Some(Arc::new(move |stream, seed| {
+        stream.set_trace(None);
+        weak.upgrade().unwrap().update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            world.shared.random.set_seed(72);
+        });
+    })));
+    let mut actual = [1, 2, 3, 4, 5, 6, 7, 8];
+    let mut expected = actual;
+    let stream = ee_base::random::RandomStream::default();
+    crate::units::uu_direct::ai_random_shuffle(&mut expected, |lo, hi| {
+        let index = stream.generate_int(lo, hi);
+        if hi == 1 {
+            stream.set_seed(72);
+        }
+        index
+    });
+    assert!(order.apply(store.as_ref(), &mut actual));
+    assert_eq!(actual, expected);
+    assert_eq!(shared.random.seed(), stream.seed());
+
+    let other = WorldStore::default();
+    assert!(!order.apply(&other, &mut actual));
+    assert_eq!(actual, expected);
+    assert_eq!(other.shared().random.seed(), 1);
 }
 
 #[test]

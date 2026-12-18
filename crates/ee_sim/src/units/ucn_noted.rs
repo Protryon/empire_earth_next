@@ -508,9 +508,8 @@ impl<'a> ResourceSearch<'a> {
         let Self { unit, resource: wanted, kind, taken, farms } = self;
         let mut fallback: Option<(ResourceOrigin, u64)> = None;
         let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
-        let installed = owner.gameplay_random();
         loop {
-            let (n, mut search, more, shuffle, pinned) = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let (n, mut search, more, shuffle) = super::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;
                 let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
                     // Each reach query (including any planet assignment) ends
@@ -565,22 +564,19 @@ impl<'a> ResourceSearch<'a> {
                 } else {
                     fixed.is_some() && search.result == 0 && taken.len() > 1
                 };
-                (n, search, more, shuffle, (shuffle && installed.is_none()).then(|| world.shared.random.clone()))
+                (n, search, more, shuffle.then(|| world.gameplay_shuffle()))
             });
-            let random = installed.or(pinned.as_deref()).filter(|_| shuffle);
             if more {
-                if let Some(random) = random {
-                    super::uu_direct::ai_random_shuffle(search.tiles_for_shuffle(), |lo, hi| {
-                        random.generate_int(lo, hi)
-                    });
+                if shuffle.is_some_and(|order| !order.apply(owner, search.tiles_for_shuffle())) {
+                    return (0, None);
                 }
                 ring = Some((n, search));
             } else {
                 n.commit();
                 if search.result == 0 && fixed.is_some() && !taken.is_empty() {
                     // Only a mine search supplies rejected units around a fixed site.
-                    let mine = match random {
-                        Some(random) => super::gather_world::rejected_mine(taken, |lo, hi| random.generate_int(lo, hi)),
+                    let mine = match shuffle {
+                        Some(order) => order.first(owner, taken),
                         None => taken.first().copied(),
                     };
                     return (0, mine);

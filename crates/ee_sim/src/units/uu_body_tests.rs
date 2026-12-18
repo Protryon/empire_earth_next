@@ -118,6 +118,7 @@ impl ConstructionHost for Mock {
             assert_eq!(needs_draw, upgrades.len() > 1);
             self.shuffled.push(upgrades.to_vec());
             upgrades.reverse();
+            true
         })
     }
     fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
