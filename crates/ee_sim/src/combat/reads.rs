@@ -105,6 +105,7 @@ pub trait QueryHost: QueryReads {
     #[cfg(test)]
     fn ignore_target(&mut self, object: u64);
     /// a complex unit's `mPhysicalModel.GetLocation()`.
+    #[cfg(test)]
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation;
     /// a complex unit's location's x, y, z (the location's translation).
     #[cfg(test)]
@@ -944,6 +945,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn ignore_target(&mut self, object: u64) {
         self.host.ignore_target(object)
     }
+    #[cfg(test)]
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         self.host.location(object)
     }
@@ -1015,17 +1017,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
     #[cfg(test)]
     fn ignore_target(&mut self, _object: u64) {}
+    #[cfg(test)]
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
-        #[cfg(not(test))]
-        {
-            let m = crate::units::rec::with_unit_in(self.owner, object, |u| u.physical_model.location.m)
-                .unwrap_or_default();
-            GeTransformation { m }
-        }
-        #[cfg(test)]
-        {
-            matrix(&(self.location)(self.ctx, object))
-        }
+        matrix(&(self.location)(self.ctx, object))
     }
     #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {

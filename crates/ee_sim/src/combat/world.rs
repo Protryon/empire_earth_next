@@ -1134,6 +1134,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn ignore_target(&mut self, object: u64) {
         self.query.ignore_target(object)
     }
+    #[cfg(test)]
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
     }

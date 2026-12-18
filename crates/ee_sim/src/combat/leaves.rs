@@ -423,13 +423,30 @@ fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
         .map_or_else(|| Ge3DPoint::new(0., 0., 0.), |u| translation(&u.physical_model.location))
 }
 
-fn fallback_position(w: &crate::World, target: u64, complex: u64, out: &mut Ge3DPoint) {
-    if complex != 0 {
-        *out = physical_position(w, complex);
-    } else {
-        let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
-        out.x = x as f32 + 0.5;
-        out.y = y as f32 + 0.5;
+/// Only ring and wall searches produce an immediate point. Otherwise
+/// resolve the live model or tile alongside the destination update after
+/// all callbacks. The tile fallback preserves the caller's height.
+pub(super) enum FiringPoint {
+    Ready,
+    Model(u64),
+    Tile(u64),
+}
+
+impl FiringPoint {
+    pub(super) fn resolve(self, w: &crate::World, mut point: [u32; 3]) -> [u32; 3] {
+        match self {
+            Self::Ready => point,
+            Self::Model(unit) => {
+                let at = physical_position(w, unit);
+                [at.x, at.y, at.z].map(f32::to_bits)
+            }
+            Self::Tile(target) => {
+                let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+                point[0] = (x as f32 + 0.5).to_bits();
+                point[1] = (y as f32 + 0.5).to_bits();
+                point
+            }
+        }
     }
 }
 
@@ -445,7 +462,7 @@ pub(super) fn firing_position<H: WorldHost>(
     target: EeCombatHandle,
     #[cfg(not(test))] (target_unit, sample): (u64, ReachSample),
     out: &mut Ge3DPoint,
-) {
+) -> FiringPoint {
     #[cfg(not(test))]
     use super::query_views::QueryReads;
     #[cfg(not(test))]
@@ -465,24 +482,29 @@ pub(super) fn firing_position<H: WorldHost>(
             if !h.wall_spot(attacker, target, out) {
                 h.retarget_nearby(attacker, target_unit);
             }
-            return;
+            return FiringPoint::Ready;
         }
         ReachResult::Direct(false) | ReachResult::Ballistic(false) => {}
         ReachResult::Ballistic(true) if !h.ballistic_hit(target) => {}
         _ => {
-            *out = translation(&h.location(attacker));
-            return;
+            #[cfg(not(test))]
+            return FiringPoint::Model(attacker);
+            #[cfg(test)]
+            {
+                *out = translation(&h.location(attacker));
+                return FiringPoint::Ready;
+            }
         }
     }
     #[cfg(not(test))]
     if !super::cg_world::firing_ring(h.action_session(), attacker, target, out) {
-        h.read_records(|w| fallback_position(w, target, target_unit, out));
+        return if target_unit == 0 { FiringPoint::Tile(target) } else { FiringPoint::Model(target_unit) };
     }
     #[cfg(test)]
     {
         let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target)).max(0) / 2;
         if h.firing_ring(attacker, target, range, out) {
-            return;
+            return FiringPoint::Ready;
         }
         if target_unit != 0 {
             *out = h.position(target_unit);
@@ -491,6 +513,7 @@ pub(super) fn firing_position<H: WorldHost>(
             out.y = h.tile_y(target) as f32 + 0.5;
         }
     }
+    FiringPoint::Ready
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
