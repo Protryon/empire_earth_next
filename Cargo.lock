@@ -1471,7 +1471,6 @@ dependencies = [
  "log",
  "naga",
  "parking_lot",
- "raw-window-handle",
  "wgpu",
 ]
 

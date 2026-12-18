@@ -229,8 +229,8 @@ mod imp {
                 ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
             }
             AppCmd::MouseSetWindowBounds => {
-                let window = made_game_window().get();
-                let (w, h) = (window.width() as f32, window.height() as f32);
+                let (width, height) = super::super::published_window_size().expect("the game window");
+                let (w, h) = (width as f32, height as f32);
                 crate::rts::mouse::with(|m| {
                     m.set_bounds(ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
                 });
@@ -287,18 +287,8 @@ mod imp {
                 let manager = manager.shell();
                 graphics.with_gx(|gx| {
                     rast_on(sid).with_pair(|base, dx7| {
-                        dx7.activate_screen(
-                            gx,
-                            base,
-                            sid,
-                            manager,
-                            window,
-                            window.get().width(),
-                            window.get().height(),
-                            mode,
-                            full,
-                            format,
-                        )
+                        let (width, height) = super::super::published_window_size().expect("the game window");
+                        dx7.activate_screen(gx, base, sid, manager, window, width, height, mode, full, format)
                     })
                 }) as i64
             }

@@ -45,8 +45,8 @@ mod objects {
     use crate::dx7::scrobj::EeDx7Screen;
     use crate::ge::cppobj::{self, ManagerShell, ScreenShell, SurfaceShell, WindowShell};
 
-    fn display<'a>(screen: ScreenShell) -> &'a mut EeDx7Screen {
-        screen.get().dx7.as_deref_mut().expect("screen initialized")
+    fn display<R>(screen: ScreenShell, f: impl FnOnce(&mut EeDx7Screen) -> R) -> R {
+        f(screen.get().dx7.as_deref_mut().expect("screen initialized"))
     }
 
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen`.
@@ -62,27 +62,27 @@ mod objects {
 
     /// `((DX7Screen*)screen)->mDirectDraw`.
     pub(super) fn screen_display(screen: ScreenShell) -> GxDisplay {
-        display(screen).display()
+        display(screen, |dx7| dx7.display())
     }
 
     /// `screen->GetIsFullScreen()`.
     pub(super) fn screen_is_full_screen(screen: ScreenShell) -> bool {
-        display(screen).full_screen
+        display(screen, |dx7| dx7.full_screen)
     }
 
     /// `screen->GetCurrentMode()`.
     pub(super) fn screen_current_mode(screen: ScreenShell) -> VideoMode {
-        display(screen).current_video_mode()
+        display(screen, |dx7| dx7.current_video_mode())
     }
 
     /// `screen->GetModeCount()`.
     pub(super) fn screen_mode_count(screen: ScreenShell) -> u32 {
-        display(screen).mode_count()
+        display(screen, |dx7| dx7.mode_count())
     }
 
     /// `screen->GetMode(index)`.
     pub(super) fn screen_mode(screen: ScreenShell, index: u32) -> VideoMode {
-        display(screen).video_mode(index)
+        display(screen, |dx7| dx7.video_mode(index))
     }
 
     /// `screen->CreateSurface(description, &surface)`: the result and the surface.
@@ -92,7 +92,7 @@ mod objects {
         description: &mut SurfaceDescription,
     ) -> (i32, Option<SurfaceShell>) {
         let mut surface = None;
-        let result = display(screen).create_surface(gx, &mut RawHost, description, &mut surface);
+        let result = display(screen, |dx7| dx7.create_surface(gx, &mut RawHost, description, &mut surface));
         (result as i32, surface)
     }
 

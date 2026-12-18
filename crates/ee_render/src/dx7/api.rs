@@ -138,15 +138,16 @@ pub type PixelAccess<'a> = dyn FnMut(&mut [u8], Option<&mut [u8]>) + 'a;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceLock {
     #[cfg(test)]
-    pub memory: *mut u8,
+    pub memory: usize,
     pub pitch: i32,
 }
 
-/// What `GXSurface::Lock` returns for the whole surface.
+/// The recorder keeps a numeric trace token only.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct Locked {
     pub result: i32,
-    pub memory: *mut u8,
+    pub memory: usize,
     pub pitch: i32,
 }
 
@@ -815,7 +816,7 @@ pub(crate) mod test_recorder {
             self.line(format!("surface_lock {}", s));
             let result = self.result("lock");
             let ok = result == GX_OK;
-            let memory = if ok { core::ptr::without_provenance_mut(0x1000) } else { core::ptr::null_mut() };
+            let memory = if ok { 0x1000 } else { 0 };
             Locked { result, memory, pitch: if ok { 1280 } else { 0 } }
         }
         fn surface_unlock(&mut self, s: usize) -> i32 {

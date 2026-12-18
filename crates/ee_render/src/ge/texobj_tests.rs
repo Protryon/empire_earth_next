@@ -128,9 +128,6 @@ struct Replay {
 
 thread_local! {
     static REPLAY: RefCell<Option<Replay>> = const { RefCell::new(None) };
-    /// The driver can call back into this manager while replaying a texture load or dereference.
-    /// Keep the allocation until the corresponding free, outside the borrow of the replay log.
-    static MANAGER: RefCell<Option<Box<EeGeTextureManager<Mock>>>> = const { RefCell::new(None) };
     /// The shells the manager holds for the replay's screens and surfaces, by token.
     static SHELLS: RefCell<(Map<usize, ScreenShell>, Map<usize, SurfaceShell>)> = RefCell::default();
 }
@@ -138,14 +135,6 @@ thread_local! {
 /// `f` on the running replay (no call into the manager is made while it runs).
 fn replay<R>(f: impl FnOnce(&mut Replay) -> R) -> R {
     REPLAY.with_borrow_mut(|replay| f(replay.as_mut().expect("a running replay")))
-}
-
-/// The replay's manager, re-entered from its own calls out (the driver's nested calls).
-fn manager<'a>() -> &'a mut EeGeTextureManager<Mock> {
-    let manager = MANAGER.with_borrow_mut(|slot| Box::as_mut_ptr(slot.as_mut().expect("a made manager")));
-    // SAFETY: the replay owns the allocation through the final call. Nested calls run synchronously
-    // on this thread while the caller is suspended in its mock host.
-    unsafe { &mut *manager }
 }
 
 fn words(line: &[u8]) -> Vec<&[u8]> {
@@ -392,14 +381,14 @@ impl Replay {
 }
 
 /// The driver's nested calls (a fake that called the manager again).
-fn nested() {
+fn nested(manager: &mut EeGeTextureManager<Mock>) {
     while replay(|r| r.peek().starts_with(b"call ")) {
-        call();
+        call(manager);
     }
 }
 
 /// The fake texture's `Load`: the trace's line, its nested calls, then its result.
-fn replay_load(obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
+fn replay_load(manager: &mut EeGeTextureManager<Mock>, obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
     let o = tok(obj);
     let d = l.description;
     let want = cat(&[
@@ -414,7 +403,7 @@ fn replay_load(obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
         &desc_text(d),
     ]);
     replay(|r| r.expect(&want));
-    nested();
+    nested(manager);
     replay(|r| {
         r.sides();
         let line = r.peek().to_vec();
@@ -435,30 +424,16 @@ fn replay_load(obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
 }
 
 /// One of the driver's calls on the manager and its `ret` line.
-fn call() {
+fn call(m: &mut EeGeTextureManager<Mock>) {
     let line = replay(|r| {
         let line = r.peek().to_vec();
         r.take();
         line
     });
     let t = words(&line);
-    if t[1] == b"new" {
-        let pack = replay(|r| r.pack.clone());
-        // the textures know their manager by a number (the replay's one manager)
-        let made = EeGeTextureManager::new(&MOCK, Some(1), MockPath::of(t[2]).as_ref(), pack);
-        MANAGER.with_borrow_mut(|manager| *manager = Some(made));
-        replay(|r| r.expect(b"ret"));
-        return;
-    }
-    let m = manager();
     m.pack_mut().clone_from(&replay(|r| r.pack.clone()));
     let code = |r: Result<(), i32>| r.err().unwrap_or(OK).to_string().into_bytes();
     let ret: Vec<u8> = match t[1] {
-        b"free" => {
-            let made = MANAGER.with_borrow_mut(Option::take).expect("a made manager");
-            made.destroy(&mut crate::ge::cppobj::outer_gx());
-            Vec::new()
-        }
         b"load" | b"reload" => {
             let (_, name, after) = split_named(&line);
             let d = Replay::description(&after);
@@ -506,9 +481,22 @@ fn call() {
 
 /// A sequence of the driver's: its calls, the states and dumps it wrote, its end.
 fn sequence() {
+    let mut manager = None;
     loop {
-        if replay(|r| r.peek().starts_with(b"call ")) {
-            call();
+        let line = replay(|r| r.peek().to_vec());
+        if line.starts_with(b"call new ") {
+            let pack = replay(|r| {
+                r.take();
+                r.pack.clone()
+            });
+            manager = Some(EeGeTextureManager::new(&MOCK, Some(1), MockPath::of(words(&line)[2]).as_ref(), pack));
+            replay(|r| r.expect(b"ret"));
+        } else if line == b"call free" {
+            replay(|r| r.take());
+            manager.take().expect("a made manager").destroy(&mut crate::ge::cppobj::outer_gx());
+            replay(|r| r.expect(b"ret"));
+        } else if line.starts_with(b"call ") {
+            call(manager.as_deref_mut().expect("a made manager"));
         } else if replay(Replay::step) {
             return;
         }
@@ -624,18 +612,19 @@ impl ManagerHost for Mock {
     fn texture_release(&self, _gx: &mut dyn Gx, texture: usize) {
         replay(|r| r.expect(&cat(&[b"BaseDereference ", &tok(texture)])));
     }
-    fn texture_dereference(&self, _gx: &mut dyn Gx, texture: usize) {
+    fn texture_dereference(&self, manager: &mut EeGeTextureManager<Self>, _gx: &mut dyn Gx, texture: usize) {
         replay(|r| r.expect(&cat(&[b"TexDereference ", &tok(texture)])));
-        nested();
+        nested(manager);
     }
     fn texture_load(
         &self,
+        manager: &mut EeGeTextureManager<Self>,
         _gx: &mut dyn Gx,
         texture: usize,
         load: TextureLoad<'_, usize>,
         screen: Option<ScreenShell>,
     ) -> i32 {
-        replay_load(texture, load, screen_id(screen))
+        replay_load(manager, texture, load, screen_id(screen))
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {
         let x = replay(|r| r.t(texture).clone());

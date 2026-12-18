@@ -186,7 +186,7 @@ mod imp {
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
-        crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
+        crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
     /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
     pub(crate) fn surface_lock(

@@ -125,7 +125,7 @@ pub struct TextureLoad<'a, F: ?Sized> {
 /// surfaces, screens, textures and managers are their shells; a texture is one the manager caches or was handed. The search path is the host's
 /// [`ManagerHost::Path`], which the manager holds (a clone is `path->Reference()`, a drop `path->Dereference()`),
 /// and a dump goes to a [`ManagerHost::DumpFile`].
-pub trait ManagerHost: Sync + 'static {
+pub trait ManagerHost: Sync + Sized + 'static {
     /// The texture search path (`FSPath`, reference counted).
     type Path: Clone;
     /// The file a dump writes to.
@@ -163,10 +163,11 @@ pub trait ManagerHost: Sync + 'static {
     /// `texture->UReferenceCounter::Dereference()`.
     fn texture_release(&self, gx: &mut dyn Gx, texture: Self::Texture);
     /// `texture->Dereference()` (GETexture's own: it may remove the texture from its manager).
-    fn texture_dereference(&self, gx: &mut dyn Gx, texture: Self::Texture);
+    fn texture_dereference(&self, manager: &mut EeGeTextureManager<Self>, gx: &mut dyn Gx, texture: Self::Texture);
     /// `texture->Load(load's file, *load's description, screen, ...)`: its status.
     fn texture_load(
         &self,
+        manager: &mut EeGeTextureManager<Self>,
         gx: &mut dyn Gx,
         texture: Self::Texture,
         load: TextureLoad<'_, Self::File>,
@@ -243,7 +244,7 @@ mod game_host {
     use ee_base::png::PngTexture;
     use ee_base::ts::ReentrantMutex;
 
-    fn tex<'a>(texture: TextureShell) -> &'a mut EeGeTexture {
+    fn tex(texture: TextureShell) -> cppobj::Edit<EeGeTexture> {
         texture.get()
     }
 
@@ -290,11 +291,16 @@ mod game_host {
         fn texture_release(&self, gx: &mut dyn Gx, texture: TextureShell) {
             texture.shared().release(gx);
         }
-        fn texture_dereference(&self, gx: &mut dyn Gx, texture: TextureShell) {
-            texture.dereference(gx);
+        fn texture_dereference(&self, manager: &mut EeGeTextureManager<Self>, gx: &mut dyn Gx, texture: TextureShell) {
+            let handles = texture.get().handles();
+            handles.dereference_with(gx, |gx, owner, texture| {
+                assert_eq!(owner, manager.owner());
+                let _ = manager.remove(gx, texture);
+            });
         }
         fn texture_load(
             &self,
+            _manager: &mut EeGeTextureManager<Self>,
             gx: &mut dyn Gx,
             texture: TextureShell,
             load: TextureLoad<'_, PngTexture>,
@@ -458,8 +464,8 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     }
 
     /// `GETexture::Load(file, *description, mScreen, ...)`.
-    fn load_texture(&self, gx: &mut dyn Gx, tex: H::Texture, load: TextureLoad<'_, H::File>) -> i32 {
-        self.host.texture_load(gx, tex, load, self.screen)
+    fn load_texture(&mut self, gx: &mut dyn Gx, tex: H::Texture, load: TextureLoad<'_, H::File>) -> i32 {
+        self.host.texture_load(self, gx, tex, load, self.screen)
     }
 
     /// The cache's removal of `tex` (named `key`) at its reference count: released and uncached when the cache's
@@ -663,7 +669,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                     ] {
                         host.set_texture_stage(tex, setting);
                     }
-                    host.texture_dereference(gx, frame);
+                    host.texture_dereference(self, gx, frame);
                 }
                 // the original's file Close result (always kErrorOK for the in-memory file it read)
                 result = OK;

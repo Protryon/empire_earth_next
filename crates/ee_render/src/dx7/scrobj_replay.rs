@@ -403,7 +403,7 @@ impl Gx for ReplayGx {
         let lock = (res == GX_OK).then(|| {
             w(|w| {
                 let o = &mut w.gx[s.get() - 1];
-                SurfaceLock { memory: o.pixels.as_mut_ptr(), pitch: (o.width * (o.bits / 8)) as i32 }
+                SurfaceLock { memory: o.pixels.as_ptr().addr(), pitch: (o.width * (o.bits / 8)) as i32 }
             })
         });
         trace(format!("gx surface lock {} -> {:08x}", s.get(), res as u32));
@@ -754,15 +754,15 @@ fn dump_screen(s: &mut EeDx7Screen, owner: Serial) {
     }
 }
 
-fn memory_text(p: *mut u8) -> String {
-    if p.is_null() {
+fn memory_text(p: usize) -> String {
+    if p == 0 {
         return "null".into();
     }
     w(|w| {
         for (i, o) in w.gx.iter().enumerate() {
             let start = o.pixels.as_ptr() as usize;
-            if !o.pixels.is_empty() && (p as usize) >= start && (p as usize) < start + o.pixels.len() {
-                return format!("{}+{}", i + 1, p as usize - start);
+            if !o.pixels.is_empty() && p >= start && p < start + o.pixels.len() {
+                return format!("{}+{}", i + 1, p - start);
             }
         }
         "?".into()

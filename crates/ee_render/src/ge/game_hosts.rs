@@ -3,13 +3,10 @@
 //!
 //! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
-/// The game's texture manager (`GETextureManager`), boxed, owned here: the textures and the screen reach it by its
-/// [`ManagerShell`](crate::ge::cppobj::ManagerShell). Given back with [`OwnedManager::destroy`]. Its owner reaches
-/// it from several threads (the box's address is published once, before the owner is), but only inside its
-/// serialized section (`gamecpp::texture_manager`'s `access` lock and `Held`), never re-entered.
+/// The manager's unique owner. Textures hold checked keys into its table.
 #[cfg(not(test))]
 #[derive(Debug)]
-pub struct OwnedManager(std::sync::atomic::AtomicPtr<crate::ge::texobj::TextureManager>);
+pub struct OwnedManager(Option<crate::ge::cppobj::ManagerShell>);
 
 #[cfg(not(test))]
 impl OwnedManager {
@@ -19,27 +16,33 @@ impl OwnedManager {
         pack: crate::renderer::texture_files::TexturePack,
     ) -> Self {
         use crate::ge::texobj::{GameManagerHost, TextureManager};
-        let boxed = std::ptr::NonNull::from(Box::leak(TextureManager::new(&GameManagerHost, None, path, pack)));
-        let shell = crate::ge::cppobj::ManagerShell::of(boxed);
+        let shell = crate::ge::cppobj::ManagerShell::new(*TextureManager::new(&GameManagerHost, None, path, pack));
         shell.get().set_owner(shell);
-        Self(std::sync::atomic::AtomicPtr::new(shell.as_ptr()))
+        Self(Some(shell))
     }
 
     /// The `GETextureManager*` the textures and the screen hold.
     pub fn shell(&self) -> crate::ge::cppobj::ManagerShell {
-        let boxed = self.0.load(std::sync::atomic::Ordering::Acquire);
-        crate::ge::cppobj::ManagerShell::of(std::ptr::NonNull::new(boxed).expect("the owner's box"))
+        self.0.expect("live manager")
     }
 
     /// `f` on the manager. Its owner calls it only with the manager's calls serialized, and never from inside one.
     pub fn with<R>(&self, f: impl FnOnce(&mut crate::ge::texobj::TextureManager) -> R) -> R {
-        f(self.shell().get())
+        f(&mut self.shell().get())
     }
 
     /// `delete manager`: every texture it can release released (their surfaces through `gx`), then the box freed.
-    pub fn destroy(self, gx: &mut dyn crate::dx7::api::Gx) {
-        // SAFETY: the box `new` leaked, freed once here (the owner is consumed)
-        unsafe { Box::from_raw(self.0.into_inner()) }.destroy(gx);
+    pub fn destroy(mut self, gx: &mut dyn crate::dx7::api::Gx) {
+        self.0.take().unwrap().take().destroy(gx);
+    }
+}
+
+#[cfg(not(test))]
+impl Drop for OwnedManager {
+    fn drop(&mut self) {
+        if let Some(shell) = self.0.take() {
+            drop(shell.take());
+        }
     }
 }
 
@@ -70,7 +73,7 @@ fn new_window(
 pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> Option<OwnedWindow> {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
     crate::dx7::scrobj::create_platform_window(sim, x, y, width, height, title, style, new_window, dx7_window_error)
-        .map(OwnedWindow)
+        .map(|window| OwnedWindow(crate::ge::cppobj::WindowShell::new(*window)))
 }
 
 /// The DX7 screen's 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`),
@@ -81,16 +84,19 @@ pub fn create_probe_window() -> Option<Box<crate::ge::smallobj::GameWindow>> {
     crate::dx7::scrobj::create_platform_window(sim, 0.0, 0.0, 16, 16, "", 2, new_window, dx7_window_error)
 }
 
-/// The game owns the window behind its app-thread publication lock. The allocation stays in place while
-/// the screen and the game hold its shell. The owner drops the box after the screen releases it.
+/// Retire the window key when the game releases its owner.
 #[cfg(not(test))]
-pub struct OwnedWindow(Box<crate::ge::smallobj::GameWindow>);
+pub struct OwnedWindow(crate::ge::cppobj::WindowShell);
 
 #[cfg(not(test))]
 impl OwnedWindow {
-    /// Borrow the allocation's address without forming an exclusive reference to the window.
-    pub fn shell(&mut self) -> crate::ge::cppobj::WindowShell {
-        let address = std::ptr::NonNull::new(Box::as_mut_ptr(&mut self.0)).expect("a boxed window");
-        crate::ge::cppobj::WindowShell::of(address)
+    pub fn shell(&self) -> crate::ge::cppobj::WindowShell {
+        self.0
+    }
+}
+#[cfg(not(test))]
+impl Drop for OwnedWindow {
+    fn drop(&mut self) {
+        drop(self.0.take());
     }
 }

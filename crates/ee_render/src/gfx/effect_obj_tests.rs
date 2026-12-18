@@ -227,7 +227,7 @@ fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectId, sim
 }
 
 pub(crate) fn addr<T>(b: &T) -> u64 {
-    b as *const T as u64
+    std::ptr::from_ref(b).addr() as u64
 }
 
 #[test]

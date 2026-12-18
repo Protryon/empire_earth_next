@@ -11,7 +11,7 @@
 use ee_base::ustring::UString;
 use parking_lot::ReentrantMutex;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
@@ -147,14 +147,20 @@ pub trait RasterizerHost: Sync {
 /// the GE and DX7 paths in the same order, including activation (GE calls DX7).
 /// Separate cells permit that callback while rejecting a second edit of either
 /// half. Callers doing GX work enter the graphics system before this record.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct RasterizerRecord {
-    parts: OnceLock<ReentrantMutex<AtomicPtr<RasterizerParts>>>,
+    parts: OnceLock<ReentrantMutex<RasterizerParts>>,
 }
 
 struct RasterizerParts {
     base: RefCell<Box<EeGeRasterizer>>,
     dx7: RefCell<Box<RecordDx7>>,
+}
+
+impl std::fmt::Debug for RasterizerRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RasterizerRecord").field("initialized", &self.initialized()).finish()
+    }
 }
 
 impl RasterizerRecord {
@@ -166,7 +172,7 @@ impl RasterizerRecord {
         self.parts.get_or_init(|| {
             let (base, dx7) = make();
             let parts = RasterizerParts { base: RefCell::new(base), dx7: RefCell::new(dx7) };
-            ReentrantMutex::new(AtomicPtr::new(Box::leak(Box::new(parts))))
+            ReentrantMutex::new(parts)
         });
     }
 
@@ -176,14 +182,7 @@ impl RasterizerRecord {
 
     fn with_parts<R>(&self, f: impl FnOnce(&RasterizerParts) -> R) -> R {
         let guard = self.parts.get().expect("rasterizer not initialized").lock();
-        // SAFETY: initialize publishes one permanent allocation owned by the static
-        // record. No other path accesses its pointer. The guard excludes other
-        // threads for the whole callback, and RefCell checks same-thread reentry.
-        // The legacy screen/window/surface shells are non-owning pointers. They
-        // remain subject to the game's GX serialization and activation lifetime.
-        // Only the rasterizer state is guarded here, not independent shell users.
-        let parts = unsafe { &*guard.load(Ordering::Relaxed) };
-        f(parts)
+        f(&guard)
     }
 
     pub fn with_base<R>(&self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {

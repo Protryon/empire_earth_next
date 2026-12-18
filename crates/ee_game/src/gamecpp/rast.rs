@@ -271,7 +271,7 @@ pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraT
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
 pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
-    let texture = texture.get();
+    let mut texture = texture.get();
     for &setting in settings {
         texture.set_stage(setting);
     }
