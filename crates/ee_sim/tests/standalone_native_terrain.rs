@@ -73,6 +73,7 @@ struct Catalog {
     effects: Vec<u8>,
     area_effects: Vec<u8>,
     calamities: Vec<u8>,
+    graphics: Vec<u8>,
     graphic_effects: Vec<u8>,
     engines: Vec<manifest::Entry>,
     data: Arc<SimulationData>,
@@ -86,15 +87,20 @@ struct Catalog {
 impl Catalog {
     fn world(&self) -> World {
         use ee_sim::tech::civ::CivDatabase;
-        let mut world =
-            self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
-        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
-            .unwrap()
-            .install_in(world.tech_mut());
+        let mut world = World::new();
+        world.install_data(self.data.clone());
+        world.install_native_graphics(&self.graphics, |_, _| Default::default()).unwrap();
         // Match the default effect detail of the reference EE-SIM session.
         world.shared.graphic_effects.set_detail(2);
         world.install_native_calamity_templates(&self.calamities, &self.graphic_effects).unwrap();
         world.install_native_area_templates(&self.area_effects).unwrap();
+        let mut world = self
+            .objects
+            .build_world_from_templates(world, &self.tech, &self.families, &self.sets, &self.scripts)
+            .unwrap();
+        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
+            .unwrap()
+            .install_in(world.tech_mut());
         let price = &self.data.rules.civ_builder.powers_cost;
         let cost = if price.world_row < 0 {
             price.long
@@ -116,6 +122,8 @@ impl Catalog {
         let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
         assert_eq!(citizen.ai_script_name_str(), "Citizen");
         assert!(citizen.links.mBehavior.is_some());
+        let model = world.shared.graphics.fields(citizen.links.mModel.raw() as u64).unwrap();
+        assert!(model.mFrameCounts.iter().any(|&frames| frames > 1));
         assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
         assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);
         assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
@@ -779,6 +787,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         .unwrap();
         data.install_game_variants(&compile(b"dbgamevariant")).unwrap();
         let calamities = compile(b"dbcalamity");
+        let graphics = compile(b"dbgraphics");
         let graphic_effects = compile(b"dbgfxeffects");
         let area_effects = compile(b"dbareaeffect");
         let events = compile(b"dbevents");
@@ -821,6 +830,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             effects,
             area_effects,
             calamities,
+            graphics,
             graphic_effects,
             engines: manifest.entries,
             data,
