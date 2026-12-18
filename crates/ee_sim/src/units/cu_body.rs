@@ -2720,18 +2720,7 @@ pub mod game {
 
     impl crate::units::cu_cargo::CuCargoHost for Game<'_> {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
-            let request = crate::units::uc_produce::FindPlacement {
-                point: [0.; 3],
-                unit: p.unit,
-                class: 0,
-                x: p.x,
-                y: p.y,
-                size: p.size,
-                rings: p.rings,
-                flags: [p.corners, p.include_center, p.face_point, p.linked],
-                target: 0,
-            };
-            crate::units::uu_ffi::find_placement_of_in(self.world_owner(), &request, m)
+            p.find(self.world_owner(), m)
         }
     }
 

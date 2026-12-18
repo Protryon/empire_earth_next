@@ -966,7 +966,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
     world.units_mut().set_holders(other, 2);
     world.units_mut().set_holders(id, 1);
     let destination = identity();
-    let mut phase = TransferStep::StartUnload { index: 0, location: &destination };
+    let mut phase = TransferStep::StartUnload { index: 0, location: destination };
     let mut events = vec![];
     loop {
         match phase.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain) {
@@ -978,7 +978,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
                 match event {
                     TransferCallback::Place { cargo: handle, location, lift } => {
                         assert_eq!(handle, cargo);
-                        assert_eq!(location, &destination);
+                        assert_eq!(location, destination);
                         assert_eq!(lift, None);
                         events.push("place");
                     }
@@ -1022,13 +1022,13 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     world.units_mut().set_holders(id, 2);
     let location = identity();
     world.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX - 1;
-    let missing = TransferStep::Passenger { id: -2, location: &location };
+    let missing = TransferStep::Passenger { id: -2, location };
     assert!(matches!(
         missing.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
         ControlFlow::Break(None)
     ));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(id)]);
-    let start = TransferStep::Passenger { id: i64::from(u32::MAX - 1), location: &location };
+    let start = TransferStep::Passenger { id: i64::from(u32::MAX - 1), location };
     let ControlFlow::Continue((ground, TransferCallback::Place { lift: None, .. })) =
         start.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
@@ -1111,4 +1111,33 @@ fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() 
     let UnloadAction::Passenger(p) = emergency.next(&world, unit) else { panic!("third passenger") };
     assert_eq!((p.index, p.cargo), (0, third));
     assert!(matches!(emergency.next(&world, unit), UnloadAction::Done));
+}
+
+#[test]
+fn manifest_remembers_the_arrival_but_unloads_the_live_slot_after_placement() {
+    use std::ops::ControlFlow;
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (a, original) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (b, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo = vec![Some(a)];
+    world.units_mut().get_mut(b).unwrap().unit.mHitPoints = 1;
+    let mut manifest =
+        Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: Some(false) };
+    let UnloadAction::Passenger(p) = manifest.next(&world, unit) else { panic!("missing passenger") };
+    assert_eq!(p.cargo, original);
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo[0] = Some(b);
+    let mut matrix = identity();
+    matrix[2][3] = 22.;
+    let phase = manifest.placed(p.cargo, p.index as usize, matrix);
+    let ControlFlow::Continue((_, TransferCallback::Place { cargo, location, .. })) =
+        phase.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
+    else {
+        panic!("replacement must be placed")
+    };
+    assert_eq!(cargo, replacement);
+    assert_eq!(location, matrix);
+    assert!(
+        matches!(manifest, Manifest::Tile { walk: UnloadWalk {arrival: Some(handle), index: Some(-1)}, .. } if handle == original)
+    );
 }
