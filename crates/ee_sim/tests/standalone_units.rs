@@ -1132,6 +1132,17 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
         w.atcs_mut().get_mut(id).unwrap().used_cargo = used;
         id
     }
+    let (mut empty, _) = complex_roster(false);
+    let idle = setup(&mut empty, 1);
+    assert!(UnitArchive::capture(&empty).is_err());
+    empty.atcs_mut().get_mut(idle).unwrap().used_cargo = 0;
+    let archive = UnitArchive::capture(&empty).unwrap();
+    let (mut target, player, _, _) = content(true);
+    target.set_player(seat(), player);
+    setup(&mut target, 1);
+    assert!(archive.install(&mut target).is_err());
+    assert!(target.units().is_empty());
+
     let (mut source, [base, arrival, departure]) = complex_roster(false);
     let key = setup(&mut source, 4);
     for id in [arrival, departure] {

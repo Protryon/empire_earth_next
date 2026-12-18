@@ -1,4 +1,4 @@
-//! Scenario aircraft without linked airports. Pose, animation and the
+//! Scenario aircraft with or without linked airports. Pose, animation and the
 //! collision record use the shared movement codec. Controllers are resolved
 //! by seat and traffic type, never by the source arena key.
 use super::UnitArchive;
@@ -146,7 +146,16 @@ impl UnitArchive {
     // A complete seat owns every weight debit, including flights waiting
     // for clearance. Queue holders are independent of aircraft weight.
     pub(super) fn flight_controls(&self, w: &World, install: bool) -> Result<BTreeMap<AtcId, i32>, &'static str> {
+        // The last aircraft can leave a controller with no slots and no
+        // flights. Its used cargo must still reconcile to zero on both ends.
         let mut totals = BTreeMap::<AtcId, i32>::new();
+        for (seat, owner) in w.players() {
+            if self.player.is_none_or(|p| p == seat) {
+                for id in owner.objects.mAirTraffic.into_iter().flatten() {
+                    totals.insert(id, 0);
+                }
+            }
+        }
         for row in self.rows.values() {
             let Some(flight) = row.idle.as_ref().and_then(|cx| cx.flight.as_ref()) else { continue };
             let binding = row.binding.class.as_ref().ok_or("aircraft without class")?;
