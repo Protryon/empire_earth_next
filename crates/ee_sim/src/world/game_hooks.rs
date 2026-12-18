@@ -135,6 +135,19 @@ impl Default for SharedWorld {
     }
 }
 
+#[cfg(not(test))]
+impl crate::World {
+    /// Draw while the gameplay phase owns World. A pending output can
+    /// reenter and consume or reset the stream. In that case, or when a
+    /// draw itself has an observer, the driver draws only after release.
+    pub(crate) fn draw_before_delivery(&mut self) -> Option<f32> {
+        if self.has_outputs() {
+            return None;
+        }
+        self.shared.random.try_unobserved_draw()
+    }
+}
+
 /// Production owners select a concrete store. They cannot run, skip or
 /// repeat the caller's simulation edit.
 pub trait GameWorld: Sync {

@@ -890,6 +890,52 @@ fn tick_keeps_the_manufacturing_delay_installed_before_the_draw() {
 }
 
 #[test]
+fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
+    struct Connected(WorldStore);
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output {
+                    self.0.update(|world| {
+                        let saved = world.saved_physics();
+                        assert_eq!(saved.mGameTime, 500);
+                        assert_eq!(saved.mTicksToProcess, u32::from(unit_id.raw() == 123));
+                        world.shared.random.set_seed(unit_id.raw());
+                    });
+                }
+            }
+        }
+    }
+
+    let owner = Connected(WorldStore::default());
+    let shared = owner.0.shared();
+    owner.0.update(|world| {
+        world.set_physics_rate(2, 1.);
+        world.admit_live_batch(1);
+        world.request_replant(123);
+    });
+    let tick = TickDriver::begin(&owner, 14).unwrap();
+    let expected = RandomStream::default();
+    expected.set_seed(123);
+    assert_eq!(shared.clock.saved().mTickRandom, ee_base::math::um::lrintf(expected.generate()));
+    assert_eq!(shared.random.seed(), expected.seed());
+
+    let weather = tick.civilization(CivilizationInputs::default()).0.after_civilization();
+    owner.0.update(|world| world.request_replant(456));
+    expected.set_seed(456);
+    let (yaw, wind) = shared.clock.saved().advance_wind(0., &expected);
+    let (storms, sample) = weather.weather(0., 0., None);
+    assert_eq!((sample.yaw, sample.wind), (yaw, wind));
+    assert_eq!(shared.random.seed(), expected.seed());
+    assert!(storms.advance_storms().1.is_none());
+}
+
+#[test]
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
     use std::sync::Arc;
 

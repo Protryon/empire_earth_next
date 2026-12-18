@@ -591,12 +591,18 @@ impl Phase<'_> {
                     if !std::ptr::eq(session, world.shared.as_ref()) {
                         return DrainStep::Done;
                     }
-                    let Some((start, draw, data)) = resumed.take() else {
+                    let (start, draw, data) = if let Some(resumed) = resumed.take() {
+                        resumed
+                    } else {
                         setup.prepare(world);
-                        // The draw can reenter and install a different table.
-                        return world
-                            .start_physics_tick()
-                            .map_or(DrainStep::Done, |start| DrainStep::Draw(start, world.data().clone()));
+                        let Some(start) = world.start_physics_tick() else { return DrainStep::Done };
+                        // Clock publication precedes every draw. Only external
+                        // delivery can replace the rules or change current debt.
+                        let data = world.data().clone();
+                        let Some(draw) = world.draw_before_delivery() else {
+                            return DrainStep::Draw(start, data);
+                        };
+                        (start, draw, data)
                     };
                     let Some(timing) = world.consume_physics_tick(start, *start_ms, draw) else {
                         return DrainStep::Done;
