@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 281. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 282. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -44,7 +44,7 @@ can replace a unit before the continuation resumes. A standalone runner
 can buffer events until tick end. Every continuation must make progress
 with an undrained output queue.
 
-## Match inputs through round 281
+## Match inputs through round 282
 
 For observed gameplay draws, preserve the order of earlier outputs, seed
 advancement, observation and resumption. A read-only probe leaves queued

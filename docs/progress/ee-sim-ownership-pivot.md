@@ -68,6 +68,13 @@ paths. Stop at reentrant boundaries and audit any new owner API. A failed
 build is useful on an isolated worktree. Avoid publishing that state as
 the branch tip.
 
+### Second parallel pass, round 282
+
+The [full comparison](ee-sim-burndown.md) tracks the original ten families
+from 256 to 123 to 106. Direct sites went from 114 to 189 to 195. Use the
+same compiler technique to force callers to supply a borrow where one
+already exists. Record any new outer openings and callback boundaries.
+
 ### Group writes and utility follow-up, round 281
 
 At `119b1654e8`, the ten original target families have 123 calls left.
