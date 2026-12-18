@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 258, 2026-12-18. Simulation checkpoint `b92e6a3157`. Fetch `origin/rust`
+Round 260, 2026-12-18. Simulation checkpoint `d140759095`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -185,6 +185,7 @@ removed from the count before measuring round 65.
 | 245–254 (`3787f34084`) | 0 | 0 | 0 | 0 | 0 |
 | 255–256 (`c429923b13`) | 0 | 0 | 0 | 0 | 0 |
 | 257–258 (`b92e6a3157`) | 0 | 0 | 0 | 0 | 0 |
+| 259–260 (`d140759095`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -668,6 +669,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 245–254 | 16 | 43 | 59 | 1,115 |
 | 255–256 | 17 | 44 | 61 | 1,119 |
 | 257–258 | 19 | 44 | 63 | 1,122 |
+| 259–260 | 24 | 47 | 71 | 1,127 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1886,6 +1888,32 @@ restore it into a fresh world and compare both continuations. The current
 probe rejects unsupported complex actor state. Account for distinct sight
 images and AI resource centers when checking unit reference counts.
 
+## Rounds 259–260
+
+Herd, movement, boarding and landing code no longer takes the shared
+generator directly. The gameplay stream and mutex still exist. Direct
+acquisitions rose by eight. Herd sampling added four inspections, load
+added one, and flee and landing added three updates. The total includes
+24 inspections, 44 updates and three prepared updates. UnitStep callers
+fell from 155 to 148 and selection reads from 18 to 15. Continue by
+passing a borrow through the caller and its quiet draws. A trace can
+reseed between observed draws or replace the receiving session.
+
+The match archive now pairs AI center references with terrain images,
+including multiple tile aliases for a single image. Growth links, compound
+parts, build queues, projectile owners and airport controllers each have
+independent holders. A pending tile search retains its walker twice.
+A delivered route belongs to the unit and can survive without an active
+search machine. The roster also carries improvement queues. The match
+owns options and population rules when supplied.
+
+Run the [native checks](ee-sim-native-replay.md) with `--check-portable`
+to attempt a second save after the first advancing batch. The original
+session continues against the input tape. Separately require a fresh
+destination to install the same class tables, research, civilization
+and player progress, bind units and continue under the same commands.
+A successful capture and decode alone leaves this last test open.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1946,6 +1974,19 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 259–260 evidence.** Linux passed the Rust gate at `40197cdc81`
+with 10,076 tests and eight ignored. The simulation suite passed 5,669
+with one ignored. Windows x64 cross-target Clippy and the unsafe ratchet
+passed. The release at `d140759095` passed the UI tour, two-AI game, LAN,
+editor, 28 scenarios, 2,100-second restore and ten save/load comparisons.
+Twelve seed-2 profiles matched 662 C++ digests and 451 additional rows
+from round 159. Eight standalone replays matched all 11,428 communications
+ticks through PT 43,204 with required tapes. The four 1,000-second saves
+also passed portable capture and decode with two original-session ticks.
+The longer saves and independent installation are separate follow-up
+checks. Native Windows execution and the full merge check remain with
+the coordinator.
 
 **Rounds 257–258 evidence.** At `b92e6a3157`, Linux passed the Rust
 gate with 10,043 tests and eight ignored. The simulation suite passed

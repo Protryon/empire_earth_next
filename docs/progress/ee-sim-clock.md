@@ -115,7 +115,12 @@ non-RNG fields such as AI flags. A single access can supply many draws.
 | Game physics and RTS seed reads, stats capture (2), world scoring and weather | 6 | 6 |
 | **ee_game** | **10** | **6** |
 
-Track 11 additional downstream `.random` field expressions separately.
+At `d140759095`, the 11 herd and eight unit sites in this table have
+moved behind World, leaving 29 simulation and six game sites by the
+same definition. This still includes the seed helpers and live game
+observers. Collapse no longer retains a separate stream handle.
+
+At the earlier checkpoint above, track 11 additional downstream `.random` field expressions separately.
 Six belong to CP placement, player events and AI commands, two to scoring
 and one each to collapse, tick dispatch and media setup. This second
 measure misses stream parameters and local variables. Also search for
