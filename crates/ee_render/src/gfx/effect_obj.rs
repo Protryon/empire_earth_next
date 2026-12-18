@@ -362,8 +362,7 @@ pub struct EeGfxEffectAnswers2D {
     pub confirm_goal: fn(
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         goal_index: u32,
-        tile_x: i32,
-        tile_y: i32,
+        tile: [i32; 2],
     ) -> crate::gfx::effect_confirm::EeGfxConfirmGoal,
     pub animation_sound:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
@@ -2180,7 +2179,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         debug_assert!(false, "DrawPass2..6 invoked 2D confirm_enemy");
         false
     }
-    fn confirm_goal(&mut self, _: u32, _: i32, _: i32) -> crate::gfx::effect_confirm::EeGfxConfirmGoal {
+    fn confirm_goal(&mut self, _: u32, _: [i32; 2]) -> crate::gfx::effect_confirm::EeGfxConfirmGoal {
         debug_assert!(false, "DrawPass2..6 invoked 2D confirm_goal");
         crate::gfx::effect_confirm::EeGfxConfirmGoal::default()
     }

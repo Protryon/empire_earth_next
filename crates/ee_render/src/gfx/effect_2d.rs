@@ -50,7 +50,7 @@ pub struct EeGfxEffect2DHost<'a> {
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs<'a>,
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
     pub confirm_goal:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
+        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal,
     /// the kept graphic object's (`part0`: the first part's) animation 0 sound for `frame` at `location`
     /// (`PlayAnimationSound`), kept as the effect's (`SetSound`) and dereferenced
     pub animation_sound:
@@ -96,7 +96,7 @@ pub trait Effect2DHost {
     fn model(&mut self) -> EeGfxModel;
     fn selection_size(&mut self) -> f32;
     fn confirm_enemy(&mut self) -> bool;
-    fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal;
+    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal;
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
     fn unit_location(&mut self) -> GeTransformation;
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
@@ -249,8 +249,8 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn confirm_enemy(&mut self) -> bool {
         self.unit.with_views(|v| effect_views::confirm_enemy(v.world, v.source(), v.player()))
     }
-    fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal {
-        (self.confirm_goal)(self.call, goal_index, tile_x, tile_y)
+    fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal {
+        (self.confirm_goal)(self.call, goal_index, tile)
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
         self.ask().confirm_unit()

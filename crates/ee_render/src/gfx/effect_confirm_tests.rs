@@ -46,8 +46,8 @@ impl Effect2DHost for Host {
         self.calls.push("enemy".into());
         self.enemy
     }
-    fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal {
-        self.calls.push(format!("goal {goal_index} {tile_x} {tile_y}"));
+    fn confirm_goal(&mut self, goal_index: u32, [x, y]: [i32; 2]) -> EeGfxConfirmGoal {
+        self.calls.push(format!("goal {goal_index} {x} {y}"));
         self.goal
     }
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit {
