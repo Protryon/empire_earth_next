@@ -527,7 +527,7 @@ fn reload_saved_game(file: FileHandle) -> i64 {
     let st = game_state();
     let owner = crate::sim_world::cell();
     super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
-    let Some(owner) = loader_load(st, file) else { return PS_NOT_LOADED };
+    let Some((owner, source)) = loader_load(st, file) else { return PS_NOT_LOADED };
     if crate::gamecpp::records::state_record(st).mIsLoadedGame {
         if !crate::screens::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection();
@@ -539,6 +539,7 @@ fn reload_saved_game(file: FileHandle) -> i64 {
             owner,
             crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as *mut c_void,
             st as *mut c_void,
+            super::state::Start::Loaded(source),
             true,
         );
         super::state::ee_gamecpp_state_reset(st as *mut c_void);
@@ -740,7 +741,7 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: FileHandle, other:
 // ---------------------------------------------------------------------------------------------- the loader
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
-fn loader_load(state: P, file: FileHandle) -> Option<&'static crate::sim_world::WorldCell> {
+fn loader_load(state: P, file: FileHandle) -> Option<(&'static crate::sim_world::WorldCell, LoadSource)> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let scenario = super::persist_text::is_scenario_file(&file.file_name());
     let owner = crate::sim_world::cell();
@@ -751,12 +752,12 @@ fn loader_load(state: P, file: FileHandle) -> Option<&'static crate::sim_world::
     Pf(file).close();
     let result = load_game(owner, state, &mut memory, source);
     Pf(memory.handle()).close();
-    result
+    result.map(|owner| (owner, source))
 }
 
-/// `EEGameStateLoader::Load`'s C++ entry.
-pub fn ee_gamecpp_loader_load(state: *mut c_void, file: FileHandle) -> bool {
-    loader_load(state as P, file).is_some()
+/// Preserve the source through world startup. The saved header describes the original launch.
+pub fn ee_gamecpp_loader_load(state: *mut c_void, file: FileHandle) -> Option<LoadSource> {
+    loader_load(state as P, file).map(|(_, source)| source)
 }
 
 fn load_game(

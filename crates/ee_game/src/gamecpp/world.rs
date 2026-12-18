@@ -31,7 +31,7 @@ use ee_base::math::{
 };
 use ee_sim::units::player_body as pb;
 
-use super::P;
+use super::{state::Start, P};
 
 /// The per-player media the world loads and unloads, in the C++'s order: the foundations 1x1, 2x2, 3x3, 6x6 and
 /// the airport's, the citizen and the female citizen.
@@ -672,13 +672,19 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
     super::str_free(name);
 }
 
+/// An .ees saved during a campaign still carries the scenario's load type.
+/// Only fresh starts may discard script memory restored from the archive.
+fn fresh_engines(start: Start, load_type: u32) -> bool {
+    !matches!(start, Start::Loaded(ee_sim::save_versions::LoadSource::SavedGame)) && matches!(load_type, 1 | 3 | 4)
+}
+
 /// The computer players' AI from the game options' engine choices: a scenario's, a campaign's or the scenario editor's
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P, seed: u32) {
+pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P, seed: u32, start: Start) {
     let load_type = crate::gamecpp::records::world_options(w).mLoadType;
-    if load_type != 1 && load_type != 3 && load_type != 4 {
+    if !fresh_engines(start, load_type) {
         return;
     }
     let opt = crate::gamecpp::records::world_options_ptr(w);
@@ -724,7 +730,13 @@ fn start_teams(owner: &crate::sim_world::WorldCell, w: P) {
 
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
-pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut c_void, st: *mut c_void, locked: bool) {
+pub(crate) fn ee_gamecpp_world_start_game(
+    owner: &crate::sim_world::WorldCell,
+    w: *mut c_void,
+    st: *mut c_void,
+    start: Start,
+    locked: bool,
+) {
     let (w, st) = (w as P, st as P);
     let mut local: u32 = 0;
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
@@ -819,7 +831,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(w, i) as u64);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
-    apply_engines(owner, w, map_seed as u32);
+    apply_engines(owner, w, map_seed as u32, start);
     owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
     progress(22);
     start_teams(owner, w);
@@ -1436,6 +1448,18 @@ fn ui_post_pause_information(paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_save_keeps_the_loaded_ai_even_with_a_scenario_header() {
+        use ee_sim::save_versions::LoadSource;
+        for load_type in [1, 3, 4] {
+            assert!(!fresh_engines(Start::Loaded(LoadSource::SavedGame), load_type));
+            assert!(fresh_engines(Start::Loaded(LoadSource::Scenario), load_type));
+            assert!(fresh_engines(Start::New, load_type));
+        }
+        assert!(!fresh_engines(Start::New, 0));
+        assert!(!fresh_engines(Start::Loaded(LoadSource::SavedGame), 2));
+    }
 
     #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
