@@ -100,11 +100,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> u64 {
-            if crate::units::rec::standalone_orders(self) {
-                crate::units::uu_cases::scenario_unit_in(self, id)
-            } else {
-                crate::units::uu_cases::world_unit_in(self, id)
-            }
+            crate::units::uu_cases::saved_order_unit(self, id)
         }
 
         fn player_unit(&self, player: u64, id: u32) -> u64 {
