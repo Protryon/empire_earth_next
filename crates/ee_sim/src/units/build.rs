@@ -33,7 +33,7 @@ const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 const ACTION_CLOSED: i32 = 15001;
 
 const TRIGGER_BUILDING_DESTROYED: i64 = 2001;
-const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
+pub(super) const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
 const TRIGGER_REPAIR_SITE_IN_RANGE: i64 = 4014;
 const TRIGGER_BUILD_SITE_CLEAR: i64 = 4021;
 const TRIGGER_BUILD_SITE_VISIBLE: i64 = 4022;
@@ -553,29 +553,44 @@ fn at_build_site(b: &Build, worker: u64, records: &mut impl Construction) -> boo
 /// parts are filled, a mine starts gathering and the builder is uncounted (true).
 #[cfg(not(test))]
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
-    use super::goal_obj::{read_goal, GoalMutation};
-    let (missing, site) = read_goal(host.world_owner(), goal, |record| {
+    let check = super::goal_obj::read_goal(host.world_owner(), goal, |record| BuildingCheck::read(record, unit));
+    check.finish(goal, unit, host)
+}
+
+#[cfg(not(test))]
+pub(super) struct BuildingCheck {
+    missing: bool,
+    site: Option<ReadySite>,
+}
+
+#[cfg(not(test))]
+impl BuildingCheck {
+    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>, unit: u64) -> Self {
         let present = matches!(record.kind, Some(GoalKind::Build(b)) if b.target.object() != 0);
-        (!present, ReadySite::read(record, unit))
-    });
-    let Some(site) = site else { return missing };
-    let outer = site.outer;
-    if let Some((target_type, plan)) = site.new_building {
-        let player = plan.finish(host.world_owner()).player;
-        super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type);
+        Self { missing: !present, site: ReadySite::read(record, unit) }
     }
-    let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
-    if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
-        return false;
-    }
-    let mut parts = FinishParts { outer, goal, current: Some(outer) };
-    while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
-        match next {
-            PartCallback::Selected(ui) => ui.deliver(),
-            PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
+
+    pub(super) fn finish(self, goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
+        use super::goal_obj::GoalMutation;
+        let Some(site) = self.site else { return self.missing };
+        let outer = site.outer;
+        if let Some((target_type, plan)) = site.new_building {
+            let player = plan.finish(host.world_owner()).player;
+            super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type);
         }
+        let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
+        if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
+            return false;
+        }
+        let mut parts = FinishParts { outer, goal, current: Some(outer) };
+        while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
+            match next {
+                PartCallback::Selected(ui) => ui.deliver(),
+                PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
+            }
+        }
+        true
     }
-    true
 }
 
 struct ReadySite {

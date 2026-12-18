@@ -11,7 +11,9 @@ use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
 use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
-use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
+#[cfg(test)]
+use crate::units::goal_obj::read_goal;
+use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
 use crate::units::{rec, step::UnitStep};
 use crate::world::goal::GoalKind;
 
@@ -404,7 +406,7 @@ pub(super) fn destination<H: GoalHost>(
 
 /// IDs and target health must describe the same generation as the goal.
 /// A missing handle contributes zero to the checksum and NO_ID to the file.
-struct AttackSnapshot {
+pub(super) struct AttackSnapshot {
     state: EeCombatAttackGoal,
     target: Option<u32>,
     attacker: Option<u32>,
@@ -412,10 +414,7 @@ struct AttackSnapshot {
 }
 
 impl AttackSnapshot {
-    fn read(h: &impl GoalHost, goal: u64) -> Self {
-        read_goal(h.session(), goal, Self::from_record)
-    }
-    fn from_record(record: GoalRecord<'_>) -> Self {
+    pub(super) fn from_record(record: GoalRecord<'_>) -> Self {
         let state = record.attack();
         let target = rec::unit_in(record.world, state.target);
         let attacker = rec::unit_in(record.world, state.attacker);
@@ -446,8 +445,8 @@ pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
 /// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
-pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
-    let AttackSnapshot { state: a, target, attacker, alive } = AttackSnapshot::read(h, goal);
+pub(super) fn save_snapshot<H: GoalHost>(h: &mut H, snapshot: AttackSnapshot, live: bool, ghosts: bool) -> i32 {
+    let AttackSnapshot { state: a, target, attacker, alive } = snapshot;
     let id = if ghosts || alive { target.unwrap_or(NO_ID) } else { NO_ID };
     let mut r = h.file().write_u32(id);
     if r != 0 {
@@ -477,8 +476,13 @@ pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 
 /// `Load`'s own part after the base goal's (version `major`.`minor`): the target's and attacker's saved ids, the
 /// target's last tile, the convert flag (from 0.238), with the live state the destination and the sidestep count. A
 /// failed read keeps what was read before it; the first error is answered.
-pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: bool) -> i32 {
-    let mut a = attack_of_for(h.session(), goal);
+pub(super) fn load_snapshot<H: GoalHost>(
+    h: &mut H,
+    goal: u64,
+    mut a: EeCombatAttackGoal,
+    (major, minor): (u32, u32),
+    live: bool,
+) -> i32 {
     let result = 'read: {
         let mut file = h.file();
         let mut id = 0;

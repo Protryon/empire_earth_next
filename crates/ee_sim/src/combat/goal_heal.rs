@@ -46,6 +46,7 @@ pub(crate) fn create_in(world: &mut crate::World, goal: u64, target: u64) {
     debug_assert!(matches!(result, Ok(0)));
 }
 
+#[cfg(test)]
 pub fn heal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatHealGoal {
     super::goal_objects::read_goal(owner, goal, |r| r.heal())
 }
@@ -141,8 +142,7 @@ pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) 
 }
 
 /// `~EEUGHealUnit`: the target's heal effect ended and its reference released.
-pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    let x = heal_of_for(h.session(), goal);
+pub(super) fn destroy_patient<H: GoalHost>(h: &mut H, goal: u64, x: EeCombatHealGoal) {
     if x.target != 0 {
         h.release_heal_effect(x.target);
         h.dereference(x.target);
@@ -195,11 +195,7 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
     out
 }
 
-fn saved_patient(h: &impl GoalHost, goal: u64) -> (EeCombatHealGoal, u32) {
-    read_goal(h.session(), goal, patient_in)
-}
-
-fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
+pub(super) fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
     let state = record.heal();
     let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
     (state, id)
@@ -214,22 +210,6 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
     let (x, id) = patient_in(record);
     (id as i32).wrapping_add(x.elapsed as i32)
-}
-
-/// `Suits(inUnit)`: whether the unit can heal the target (`EECanHeal`); CBGO records it.
-pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let (result, check, capture) = read_goal(h.session(), goal, |record| {
-        let target = record.heal().target;
-        let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
-        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
-        let capture = record.observe(unit, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] });
-        (result, check, capture)
-    });
-    if let Some(check) = check {
-        check.commit();
-    }
-    capture.commit(h);
-    result
 }
 
 struct HealTick {
@@ -279,15 +259,14 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
         HealResult::Capture(capture) => capture,
         HealResult::SetHealth { target, hp } => {
             h.set_hit_points(target, hp);
-            super::goal_objects::read_goal(h.session(), goal, |record| observation(record, unit))
+            read_goal(h.session(), goal, |record| observation(record, unit))
         }
     };
     capture.commit(h);
 }
 
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
-pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let (x, id) = saved_patient(h, goal);
+pub(super) fn save_patient<H: GoalHost>(h: &mut H, (x, id): (EeCombatHealGoal, u32)) -> i32 {
     let has = x.target != 0;
     let r = h.file().write_bool(has);
     if r != 0 || !has {
@@ -302,8 +281,7 @@ pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 
 /// `Load` (no base goal data): the has-target flag, then the target's saved id and the elapsed time; a failed read
 /// keeps what was read before it; the first error.
-pub fn load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut x = heal_of_for(h.session(), goal);
+pub(super) fn load_patient<H: GoalHost>(h: &mut H, goal: u64, mut x: EeCombatHealGoal) -> i32 {
     let r = {
         let mut file = h.file();
         let mut has = false;

@@ -476,8 +476,12 @@ pub(super) fn ground_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goa
 
 /// `EEUGAttackGround::GetDestination(inUnit, outLocation)`: where the unit stands when it can reach the target's tile,
 /// else the target; the unit's group told. The caller copies the point before committing the observation.
-pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> ([u32; 3], GoalObservation) {
-    let target = ground_of_for(h.session(), goal).target;
+pub(super) fn reserve_ground<H: GoalHost>(
+    h: &mut H,
+    goal: u64,
+    unit: u64,
+    target: [u32; 3],
+) -> ([u32; 3], GoalObservation) {
     let y = ee_base::math::um::floor(f32::from_bits(target[1]));
     let x = ee_base::math::um::floor(f32::from_bits(target[0]));
     let reachable = h.can_reach(unit, [x as i32, y as i32]);
@@ -533,15 +537,13 @@ impl GoalMutation for GroundReservation {
 }
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).
-pub fn ground_save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let target = ground_of_for(h.session(), goal).target;
+pub(super) fn save_ground<H: GoalHost>(h: &mut H, target: [u32; 3]) -> i32 {
     save_point(&mut h.file(), target)
 }
 
 /// `Load`'s own part after the base goal's: the target point (`GE3DPoint::Load`: each coordinate read in place, the
 /// first error stops; the ones read are kept).
-pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut t = ground_of_for(h.session(), goal).target;
+pub(super) fn load_ground<H: GoalHost>(h: &mut H, goal: u64, mut t: [u32; 3]) -> i32 {
     let result = load_point(&mut h.file(), &mut t);
     set_goal_kind_for(h.session(), goal, GoalKind::AttackGround(GroundGoal { target: t }));
     result

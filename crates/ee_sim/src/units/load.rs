@@ -261,6 +261,7 @@ pub trait LoadHost: GoalHost {
     /// `mPhysicalModel.GetLocation()`'s translation
     fn unit_location(&mut self, unit: u64) -> [f32; 3];
     /// Resolve both endpoints from the same manifest and unit generation.
+    #[cfg(test)]
     fn boarding_line(&mut self, goal: u64, unit: u64) -> Option<(Tile, Tile)> {
         super::goal_obj::read_goal(self.world_owner(), goal, |record| {
             let GoalKind::Load(load) = record.kind? else { return None };
@@ -488,7 +489,15 @@ fn remaining_load(l: &Load, host: &mut dyn LoadHost) -> i32 {
 
 /// `IsLoadable`: a listed unit within loading distance of the container with a clear line to it.
 fn is_loadable(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
-    host.boarding_line(goal, unit).is_some_and(|(from, to)| !host.line_blocked(from, to))
+    #[cfg(test)]
+    return host.boarding_line(goal, unit).is_some_and(|(from, to)| !host.line_blocked(from, to));
+    #[cfg(not(test))]
+    super::goal_obj::read_goal(host.world_owner(), goal, |record| {
+        let world = record.world;
+        let Some(GoalKind::Load(load)) = record.kind else { return false };
+        load.boarding_line_in(world, unit)
+            .is_some_and(|(from, to)| !super::uu_adapt::blocked_in(world, from.into(), to.into()))
+    })
 }
 
 // ---- creation
