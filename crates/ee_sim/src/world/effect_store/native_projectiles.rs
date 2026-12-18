@@ -1,7 +1,7 @@
-//! Current native effect-manager chunk. Only shots, beams, area icons and
-//! weather have simulation state. Consume visual records by their saved
-//! layouts so they keep their handle slots without requiring a renderer.
-use super::{EffectHandle, GraphicKind, Projectiles};
+//! Native effect-manager chunk. Restore flights, unit references and weather.
+//! Consume other visual records by their saved layouts so they keep their
+//! handle slots without requiring a renderer.
+use super::{Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
 use crate::{
     app::storm::archive::SavedFootprint,
     ids::SavedUnitId,
@@ -146,6 +146,7 @@ fn visual(input: &mut NativeFields<'_>, kind: u32) -> Result<()> {
 }
 
 struct Admission {
+    binding: Binding,
     handle: EffectHandle,
     graphic: usize,
     unit: u64,
@@ -154,6 +155,7 @@ struct Admission {
 }
 
 struct SavedEffect {
+    keeps_unit: bool,
     kind: GraphicKind,
     graphic: usize,
     unit: u32,
@@ -162,12 +164,29 @@ struct SavedEffect {
 }
 
 fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) -> Result<Option<Admission>> {
-    let SavedEffect { kind, graphic, unit, handle, at } = saved;
+    let SavedEffect { kind, graphic, unit, handle, at, keeps_unit } = saved;
+    let mut binding = Binding { keeps_unit, attachment: None };
     let mut target = u32::MAX;
     let mut shot = ShotFlight { position: 0., speed: 0. };
     let mut path = Ge3DLine::default();
     let mut beam = Tracer::default();
     match kind.0 {
+        0xd | 0x29 => {
+            visual(input, kind.0 as u32)?;
+            binding.attachment = Some(if kind.0 == 0xd { Attachment::Glow } else { Attachment::Farm });
+        }
+        0x2e => {
+            skip(input, 12)?;
+            let age = scalar(input)?;
+            skip(input, 8)?;
+            let last_time = scalar(input)?;
+            let duration = world
+                .shared
+                .graphic_effects
+                .read(graphic, |row| row.fields.mDuration)
+                .ok_or("missing native particle definition")?;
+            binding.attachment = Some(Attachment::Particle { age, last_time, duration });
+        }
         0x21 | 0x26 => {
             shot.position = scalar(input)?;
             shot.speed = scalar(input)?;
@@ -208,6 +227,7 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
     let flight = ProjectileClock::admit(kind, shot, &beam, table, graphic)
         .map(|clock| clock.bind(Some(source), target).with_impact(linked as u64, path, at, beam.target_point));
     Ok(Some(Admission {
+        binding,
         handle,
         graphic,
         unit: world.units().handle_of(source).unwrap(),
@@ -234,7 +254,7 @@ impl World {
             skip(&mut input, 8)?; // region
             let unit = input.number()?;
             let handle = input.number()?;
-            input.flag()?; // keeps unit
+            let keeps_unit = input.flag()?;
             if handle <= previous || handle > last {
                 return Err("invalid native effect handle order");
             }
@@ -264,10 +284,20 @@ impl World {
             };
             match kind {
                 0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
-                0x21 | 0x26 | 0x40 | 0xf | 0x10 => {
+                0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e => {
+                    if unit == u32::MAX && matches!(kind, 0x2e | 0xd | 0x29) {
+                        visual(&mut input, kind)?;
+                        continue;
+                    }
                     let graphic = self.shared.graphic_effects.get(index);
-                    let saved =
-                        SavedEffect { kind: GraphicKind(kind as i32), graphic, unit, handle: EffectHandle(handle), at };
+                    let saved = SavedEffect {
+                        keeps_unit,
+                        kind: GraphicKind(kind as i32),
+                        graphic,
+                        unit,
+                        handle: EffectHandle(handle),
+                        at,
+                    };
                     if let Some(effect) = admission(self, &mut input, saved)? {
                         pending.push(effect);
                     }
@@ -299,7 +329,14 @@ impl World {
         // Each admission prepends, just as the live loader visits saved
         // handles in ascending order and updates the newest first.
         for effect in pending {
-            self.hold_effect(effect.graphic, effect.unit, effect.target, Some(effect.handle), effect.flight);
+            self.hold_effect(
+                effect.graphic,
+                effect.unit,
+                effect.target,
+                Some(effect.handle),
+                effect.flight,
+                effect.binding,
+            );
         }
         Ok(footprints)
     }

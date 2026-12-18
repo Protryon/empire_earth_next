@@ -89,6 +89,9 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         row(0xf, 0),
         row(0x10, 0),
+        row(0xd, 0),
+        row(0x29, 0),
+        row(0x2e, 1000),
     ]);
     (world, units)
 }
@@ -684,7 +687,7 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
         }
     }
     // A cosmetic glow does not need a model but still occupies its slot.
-    words(&mut bytes, &[0xd, 93, 0, 0, 2, 19]);
+    words(&mut bytes, &[0xd, 6, 0, 0, 2, 19]);
     bytes.push(1);
     words(&mut bytes, &[0; 6]);
     words(&mut bytes, &[3, 0, 19, 12]); // ignore null, cancel glow and newest beam
@@ -704,7 +707,7 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, u32::MAX - 1]);
     assert!(world.units_mut().set_holders(b, 1));
     assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
-    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 4]);
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 5]);
     assert!(world.restore_native_effects(&bytes).is_err());
     let graphic = world.shared.graphic_effects.get(3) as u64;
     queue_two_ticks(&mut world);
@@ -727,4 +730,60 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
         assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
         assert_eq!(world.create_effect(icon(world, 4, from)).handle.0, 22);
     });
+}
+
+#[test]
+fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() {
+    use ee_sim::{
+        app::active::flush_world,
+        world::{effects::EffectHandle, outputs::UnitSwap},
+    };
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[11, 5]);
+    for (kind, index, unit, handle, keeps_unit) in [
+        (0xd, 6, 1, 1, true),
+        (0x29, 7, 1, 3, false),
+        (0xd, 6, 1, 5, false),
+        (0xd, 6, 41, 8, true), // stale unit, discarded at repair
+        (0x2e, 8, 1, 11, false),
+    ] {
+        words(&mut bytes, &[kind, index, 0, 0, unit, handle]);
+        bytes.push(u8::from(keeps_unit));
+        match kind {
+            0x29 => bytes.extend([0; 98]),     // transform, radius, farm fields
+            0xd => words(&mut bytes, &[0; 6]), // empty sprite list and age
+            _ => {
+                words(&mut bytes, &[0; 8]); // empty sprite list and velocity
+                words(&mut bytes, &[2000f32.to_bits(), 0, 0, 0]); // overdue particle
+            }
+        }
+    }
+    words(&mut bytes, &[0]);
+    let (mut world, [(source, _), _]) = fixture(false);
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert_eq!(world.units().holders(source), Some(5));
+    let checkpoint = world.checkpoint_projectiles().unwrap();
+    let (mut resumed, [(old, _), (new, _)]) = fixture(true);
+    resumed.restore_projectiles(&checkpoint).unwrap();
+    assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
+    assert!(resumed.queue_unit_swap(UnitSwap { old, new }));
+    let store = Arc::new(WorldStore::new(resumed));
+    flush_world(store.as_ref());
+    let holders = || store.inspect(|w| [old, new].map(|key| w.units().holders(key).unwrap()));
+    // The farm and the pinned glow stayed with the original.
+    assert_eq!(holders(), [3, 3]);
+    store.update(|w| {
+        queue_two_ticks(w);
+        w.units_mut().get_mut(old).unwrap().unit.mHitPoints = 0;
+    });
+    let mut server = Server::default();
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), [1, 2]);
+    store.update(|w| w.destroy_effect(EffectHandle(5)));
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    assert_eq!(holders(), [1, 1]);
 }
