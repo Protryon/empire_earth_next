@@ -697,7 +697,6 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     let mut stage = Stage::Begin(admit);
     loop {
         let owner = h.world_owner();
-        let installed = owner.gameplay_random();
         let (unit, pause) = UnitStep::for_owner(owner, source, |mut step| {
             let unit = step.handle;
             let search = match stage {
@@ -710,12 +709,7 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
                             }
                             return Ok((unit, Break(None)));
                         }
-                        Some(Some(search)) => {
-                            return Ok((
-                                unit,
-                                Continue((search, installed.is_none().then(|| step.world.shared.random.clone()))),
-                            ))
-                        }
+                        Some(Some(search)) => return Ok((unit, Continue((search, step.world.defer_gameplay_draw())))),
                         Some(None) => None,
                     }
                 }
@@ -729,11 +723,10 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
         })?;
         source = StepUnit::Handle(unit);
         stage = match pause {
-            Continue((search, pinned)) => {
-                let random = installed.or(pinned.as_deref()).expect("waiting worker stream");
+            Continue((search, wait)) => {
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record();
-                let sample = random.generate();
+                let Some(sample) = wait.finish(owner) else { return Ok(0) };
                 Stage::Detach(Some(WaitingSearch { old, units, sample }))
             }
             Break(None) => return Ok(unit),

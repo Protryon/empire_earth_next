@@ -200,8 +200,14 @@ impl RandomStream {
     }
 
     pub fn generate_int(&self, min: i32, max: i32) -> i32 {
+        Self::integer_from_draw(self.generate(), min, max)
+    }
+
+    /// Convert a committed gameplay draw with the same signed wrapping
+    /// bounds and Windows rounding as [Self::generate_int].
+    pub fn integer_from_draw(draw: f32, min: i32, max: i32) -> i32 {
         let limit = max.wrapping_add(1);
-        let value = self.generate() * limit.wrapping_sub(min) as f32 + min as f32;
+        let value = draw * limit.wrapping_sub(min) as f32 + min as f32;
         let result = crate::math::um::lrintf(value);
         if result == limit {
             max
@@ -223,6 +229,19 @@ pub struct DrawNotice<'a> {
 }
 
 impl DrawNotice<'_> {
+    /// Only an observer can enter the simulation again. A file trace
+    /// writes the recorded seed and cannot replace the active session.
+    pub fn may_reenter(&self) -> bool {
+        #[cfg(any(test, feature = "test-rng"))]
+        {
+            self.observer.is_some()
+        }
+        #[cfg(not(any(test, feature = "test-rng")))]
+        {
+            false
+        }
+    }
+
     pub fn deliver(self) {
         if let Some(trace) = self.trace {
             let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(self.seed);
@@ -360,6 +379,7 @@ mod tests {
             source.set_seed(0);
         })));
         let (draw, notice) = stream.begin_draw();
+        assert!(notice.may_reenter());
         assert_eq!(draw, expected.generate());
         assert_eq!(stream.seed(), expected.seed);
         stream.set_trace(Some(Arc::new(|_, _| panic!("replacement observed an earlier draw"))));

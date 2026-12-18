@@ -64,7 +64,7 @@ enum Resume {
     #[cfg(not(test))]
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
-    Draw,
+    Draw(crate::world::game_hooks::PendingDraw),
     Cast(crate::tech::calamity_record::CastAdmission),
     Done(i32),
 }
@@ -106,7 +106,11 @@ impl PostFire {
         }
         let flight = Flight::read(w, unit);
         if flight.unit_type == super::shots::TYPE_FLAMING_ARROW && Shot::can_ignite(w, unit) {
-            return Resume::Draw;
+            let draw = match w.try_gameplay_draw() {
+                Ok(value) => value,
+                Err(wait) => return Resume::Draw(wait),
+            };
+            return Self::Roll(IgnitionRoll::from_draw(draw)).advance(step);
         }
         Resume::Done(flight.goal)
     }
@@ -253,18 +257,8 @@ impl Shot<'_> {
     /// Each callback may replace the shot or its goal before we continue.
     pub(super) fn settle_projectile(&self) -> i32 {
         let mut phase = PostFire::Fired;
-        let installed = self.owner.gameplay_random();
         loop {
-            // A VM only has a weak link to its world. Pin its draw source
-            // for an admitted roll, never across a sight, UI or cast callback.
-            let mut pinned = None;
-            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| {
-                let next = phase.advance(&mut step);
-                if matches!(next, Resume::Draw) && installed.is_none() {
-                    pinned = Some(step.world.shared.random.clone());
-                }
-                next
-            });
+            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| phase.advance(&mut step));
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
@@ -283,9 +277,9 @@ impl Shot<'_> {
                         PostFire::Ignite
                     }
                 }
-                Resume::Draw => {
-                    let random = installed.or(pinned.as_deref()).expect("admitted ignition stream");
-                    PostFire::Roll(IgnitionRoll::from_draw(random.generate()))
+                Resume::Draw(wait) => {
+                    let Some(draw) = wait.finish(self.owner) else { return -1 };
+                    PostFire::Roll(IgnitionRoll::from_draw(draw))
                 }
                 Resume::Cast(admission) => {
                     let _ = admission.finish(self.owner);

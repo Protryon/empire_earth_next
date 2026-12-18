@@ -1284,7 +1284,6 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
         use std::ops::ControlFlow::{Break, Continue};
-        let installed = self.owner.gameplay_random();
         let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let kind = crate::world::UnitView::from_world_handle(step.world, resource)
                 .expect("a unit handle")
@@ -1298,18 +1297,17 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             if let Some(action) = NavalAction::immediate(kind, computer) {
                 return Break(action);
             }
-            let pinned = installed.is_none().then(|| step.world.shared.random.clone());
+            let wait = step.world.defer_gameplay_draw();
             if let Some(worker) = step.goal_unit() {
                 worker.complex.mCurrentPhysicsAction = 4;
             }
-            Continue(pinned)
+            Continue(wait)
         });
         match action {
             Break(done) => done,
-            Continue(pinned) => {
-                let random = installed.or(pinned.as_deref()).expect("gathering stream");
+            Continue(wait) => {
                 self.face_target(unit, resource);
-                NavalAction::Wait(random.generate())
+                wait.finish(self.owner).map_or(NavalAction::Idle, NavalAction::Wait)
             }
         }
     }

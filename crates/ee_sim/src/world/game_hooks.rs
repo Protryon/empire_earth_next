@@ -146,6 +146,21 @@ impl Default for SharedWorld {
     }
 }
 
+/// One admitted draw that must wait for a callback or earlier outputs.
+/// This identity cannot keep the session alive or draw on its own.
+#[must_use]
+pub(crate) struct PendingDraw(std::sync::Weak<SharedWorld>);
+
+impl PendingDraw {
+    /// Stop the continuation if an earlier callback or the draw observer
+    /// installed a different world, even if it reused the original unit IDs.
+    #[track_caller]
+    pub(crate) fn finish(self, owner: &dyn GameWorld) -> Option<f32> {
+        let session = self.0.upgrade()?;
+        owner.draw_after_delivery(&session)
+    }
+}
+
 impl crate::World {
     /// Construction, loading and the start message all install the raw
     /// protocol seed, including zero. A stale recipient cannot seed a new game.
@@ -169,6 +184,17 @@ impl crate::World {
         recipient: &'a SharedWorld,
     ) -> Option<(f32, ee_base::random::DrawNotice<'a>)> {
         std::ptr::eq(self.shared.as_ref(), recipient).then(|| recipient.random.begin_draw())
+    }
+
+    /// A required callback must precede this draw, even when tracing is off.
+    pub(crate) fn defer_gameplay_draw(&self) -> PendingDraw {
+        PendingDraw(Arc::downgrade(&self.shared))
+    }
+
+    /// Run the quiet path in this edit. Capture session identity only
+    /// when a callback separates the decision to draw from the result.
+    pub(crate) fn try_gameplay_draw(&mut self) -> Result<f32, PendingDraw> {
+        self.draw_before_delivery().ok_or_else(|| self.defer_gameplay_draw())
     }
 
     /// Draw while the gameplay phase owns World. A pending output can
@@ -320,8 +346,14 @@ impl dyn GameWorld + '_ {
     /// the receiving World, then release it before tracing the result.
     #[track_caller]
     pub(crate) fn draw_after_delivery(&self, recipient: &SharedWorld) -> Option<f32> {
-        let (draw, notice) = self.update(|world| world.begin_gameplay_draw(recipient))?;
+        // This edit emits nothing. Leave any outputs queued by a preceding
+        // callback for its next normal dispatch boundary.
+        let (draw, notice) = self.edit_phase(|world| (world.begin_gameplay_draw(recipient), false))?;
+        let reentrant = notice.may_reenter();
         notice.deliver();
+        if reentrant && !self.inspect(|world| std::ptr::eq(world.shared.as_ref(), recipient)) {
+            return None;
+        }
         Some(draw)
     }
 
@@ -768,6 +800,38 @@ fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
         assert_eq!(Arc::strong_count(&data), 1);
         assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
+}
+
+#[test]
+fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
+    let store = Arc::new(WorldStore::default());
+    let other = WorldStore::default();
+    let first = store.shared();
+    let expected = ee_base::random::RandomStream::default();
+    let wait = store.inspect(crate::World::defer_gameplay_draw);
+    assert!(wait.finish(&other).is_none());
+    assert_eq!(first.random.seed(), expected.seed());
+    assert_eq!(other.shared().random.seed(), expected.seed());
+    let probe = Arc::downgrade(&store);
+    first.random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        probe.upgrade().unwrap().update(|world| *world = crate::World::new());
+    })));
+    let wait = store.update(|world| world.try_gameplay_draw().expect_err("observer requires delivery"));
+    assert_eq!(first.random.seed(), expected.seed());
+    assert!(wait.finish(store.as_ref()).is_none());
+    assert_eq!(store.inspect(|world| world.shared.random.seed()), expected.seed());
+    expected.generate();
+    assert_eq!(first.random.seed(), expected.seed());
+}
+
+#[test]
+fn a_pending_draw_neither_retains_the_session_nor_redirects_to_another_owner() {
+    let wait = crate::World::new().defer_gameplay_draw();
+    assert!(wait.0.upgrade().is_none());
+    let other = WorldStore::default();
+    assert!(wait.finish(&other).is_none());
+    assert_eq!(other.shared().random.seed(), 1);
 }
 
 #[test]
