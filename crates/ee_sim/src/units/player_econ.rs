@@ -197,6 +197,7 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
     e: &'a mut E,
 }
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
+    #[cfg(test)]
     pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
         let s = Decision::new(self.e);
         let (ty, count) = order;
@@ -231,25 +232,30 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self.p.refund_technology(owner, node, ty, fraction);
         s.record(Trace::Refund, &[ty, fraction.to_bits() as i32], 0, None, Some(node));
     }
+    #[cfg(test)]
     pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut UWideString>) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
         let ok = self.p.can_buy(ty, index, &mut why);
         s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why)
     }
+    #[cfg(test)]
     pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut UWideString>) -> bool {
         let s = Decision::new(self.e);
         let ok = self.p.can_improve(ty, index);
         s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None)
     }
+    #[cfg(test)]
     pub fn maxed(self, ty: u32, index: i32) -> bool {
         let s = Decision::new(self.e);
         s.finish(Trace::Maxed, &[ty as i32, index], self.p.is_improvement_maxed(ty, index))
     }
+    #[cfg(test)]
     pub fn level(self, ty: u32, index: i32) -> i32 {
         let s = Decision::new(self.e);
         s.finish(Trace::Level, &[ty as i32, index], self.p.level(ty, index))
     }
+    #[cfg(test)]
     pub fn queued(self, ty: u32, index: i32) -> i32 {
         let s = Decision::new(self.e);
         s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index))
@@ -264,10 +270,12 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
         s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok)
     }
+    #[cfg(test)]
     pub fn total_population(self, pending: bool, garrisoned: bool) -> i32 {
         let s = Decision::new(self.e);
         s.finish(Trace::Population, &[pending as i32, garrisoned as i32], self.p.total_population(pending, garrisoned))
     }
+    #[cfg(test)]
     pub fn heroes(self, living: bool, requests: bool) -> i32 {
         let s = Decision::new(self.e);
         s.finish(Trace::Heroes, &[living as i32, requests as i32], self.p.num_heroes(living, requests))
@@ -390,7 +398,10 @@ pub mod game {
         }
         fn player_record(&mut self, payment: Option<u64>) -> Balance {
             match &self.source {
-                BalanceSource::Live(refs) => refs.read(Receipt(payment)),
+                // Apply and Advance can call back into the game before the receipt.
+                BalanceSource::Live(refs) => {
+                    refs.owner.inspect(|world| Receipt(payment).read(world, refs.player as u64))
+                }
                 BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
                 BalanceSource::Production(edit) => Receipt(payment).read(edit.world, edit.player),
             }
@@ -484,19 +495,49 @@ pub mod game {
         Decision::new(&mut host).finish(Trace::Queue, &[order.unit_type as i32, order.index, 0, 0], 0);
     }
 
-    /// The unit lookup, affordability decision and traced balance all see
-    /// the same owner. The queue rechecks the quote before taking payment.
+    /// Read-only decisions and their PLEC balances use one player snapshot.
+    pub struct EconomyView<'a> {
+        pub world: &'a crate::World,
+        pub player: u64,
+    }
+    impl EconomyView<'_> {
+        pub fn can_buy(&self, unit_type: u32, index: i32, text: Option<&mut UWideString>) -> bool {
+            let mut host = borrowed_host(self.world, self.player);
+            let decision = Decision::new(&mut host);
+            let order = ImprovementOrder { unit_type, index };
+            let check = crate::units::player::CheckBuy(order).read(self.world, self.player);
+            let ok = matches!(check, Ok(Some(_)));
+            decision.explain(Trace::Buy, &[unit_type as i32, index, text.is_some() as i32], ok, text, check.err())
+        }
+        pub fn maxed(&self, unit_type: u32, index: i32) -> bool {
+            let mut host = borrowed_host(self.world, self.player);
+            let decision = Decision::new(&mut host);
+            let order = ImprovementOrder { unit_type, index };
+            let maxed = order.read(self.world, self.player).is_none_or(|offer| offer.maxed());
+            decision.finish(Trace::Maxed, &[unit_type as i32, index], maxed)
+        }
+        pub fn level(&self, unit_type: u32, index: i32) -> i32 {
+            ImprovementOrder { unit_type, index }.level_in(self.world, self.player)
+        }
+        pub fn queued(&self, unit_type: u32, index: i32) -> i32 {
+            let order = ImprovementOrder { unit_type, index };
+            let count =
+                crate::units::player::Progress(order).read(self.world, self.player).map_or(0, |(_, count)| count);
+            record_waiting(self.world, self.player, order, count);
+            count
+        }
+        pub fn total_population(&self, pending: bool, garrisoned: bool) -> i32 {
+            population_in(self.world, self.player, crate::units::player_views::TotalPopulation { pending, garrisoned })
+        }
+    }
+
     pub(crate) fn can_buy_in(
         world: &crate::World,
         player: u64,
         order: ImprovementOrder,
         text: &mut UWideString,
     ) -> bool {
-        let mut host = borrowed_host(world, player);
-        let decision = Decision::new(&mut host);
-        let check = crate::units::player::CheckBuy(order).read(world, player);
-        let ok = matches!(check, Ok(Some(_)));
-        decision.explain(Trace::Buy, &[order.unit_type as i32, order.index, 1], ok, Some(text), check.err())
+        EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text))
     }
 
     /// ResearchAll needs the same traced CanImprove decision as the live
@@ -605,10 +646,7 @@ pub mod game {
     }
     impl<'a> EeUnitsPlayerRefs<'a> {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
-            self.read(DecisionContext).decide(self, body)
-        }
-        pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
+            self.owner.inspect(|world| DecisionContext.read(world, self.player as u64)).decide(self, body)
         }
     }
 }

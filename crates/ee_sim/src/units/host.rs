@@ -137,6 +137,22 @@ pub(super) enum GroupTransfer {
     Release,
 }
 
+/// Resolve a group slot together with its eligibility. A dry order has its
+/// own membership and passes the resolved unit on to the live records.
+#[derive(Clone, Copy)]
+pub enum OrderMember {
+    Unit(u32),
+    Slot(HostRef, usize),
+}
+impl OrderMember {
+    pub(super) fn resolve(self, member: impl FnOnce(HostRef, usize) -> Option<u32>) -> Option<u32> {
+        match self {
+            Self::Unit(id) => Some(id),
+            Self::Slot(group, index) => member(group, index),
+        }
+    }
+}
+
 /// Membership is frozen before a command or its random draw may reenter.
 pub enum GroupRead<'a> {
     Ids,
@@ -298,8 +314,13 @@ pub trait Host {
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64);
-    /// Technology class and capitol count, absent if the node is missing.
-    fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)>;
+    /// First worker, technology class and capitol count. Absent if either the worker or the node is missing.
+    fn building_technology(
+        &mut self,
+        player: HostRef,
+        technology: i32,
+        builder: OrderMember,
+    ) -> Option<(u32, i32, i32)>;
     /// `player->CanProduce(technology, 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
@@ -338,7 +359,7 @@ pub trait Host {
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
     /// Check the target and the selected caster before issuing the order.
-    fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool;
+    fn cast_member(&mut self, player: HostRef, request: CastRequest<OrderMember>) -> Option<(u32, bool)>;
     /// Resolve the caster, technology and optional power requirement before dispatch.
     fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility>;
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
@@ -430,8 +451,6 @@ pub trait Host {
     fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>);
     /// The player's node of the technology (`player->GetTechTree()->Get(technology)`), None when it has none
     fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode>;
-    /// `gWorld.mGameOptions.mIsScenarioGame`
-    fn scenario_game(&mut self, player: HostRef) -> bool;
     /// The selected building, its class and its built complex unit in one read.
     fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate;
     /// `unit->GetBuildQueueSize()`, `mCurrentResearch`, `mIsDisabled`
@@ -497,6 +516,7 @@ pub mod game {
     use super::*;
 
     use crate::units::patrol_group as pg;
+    use crate::units::player::PlayerQuery;
     use crate::world::game_hooks::GameWorld;
 
     /// Wraps a handle integer as a [`HostRef`].
@@ -519,23 +539,12 @@ pub mod game {
         group.0.cast()
     }
 
-    struct CommandSender;
-    impl crate::units::player::PlayerQuery for CommandSender {
-        type Output = (u32, HostRef);
-        fn read(self, world: &crate::World, player: u64) -> Self::Output {
-            let Some(p) = crate::world::PlayerView::from_world_handle(world, player) else { return (0, href(0)) };
-            (p.id(), HostRef(p.player().objects.mActiveGroup.cast()))
-        }
-    }
     impl GameHost<&dyn GameWorld> {
         fn collect_farms(&self, search: crate::units::grp_fwd_view::FarmSearch, out: &mut Vec<u32>) {
             let notes = self.owner.update(|world| search.collect(world, out));
             notes.publish();
         }
 
-        pub(in crate::units) fn sender(&self, player: HostRef) -> (u32, HostRef) {
-            crate::units::player::ee_units_player_refs(self.owner, player.0).read(CommandSender)
-        }
         fn view_of<R>(&self, id: u32, f: impl FnOnce(&crate::World, &crate::world::UnitView) -> R) -> Option<R> {
             if id == EE_UNIT_ID_NONE {
                 return None;
@@ -572,6 +581,11 @@ pub mod game {
     fn member_ids(world: &crate::World, group: HostRef, out: &mut Vec<u32>) {
         out.clear();
         out.extend(go::members(world, grp(group)).iter().map(|&member| go::command_id(world, member)));
+    }
+
+    fn member_in(world: &crate::World, group: HostRef, index: usize) -> Option<u32> {
+        let &handle = go::members(world, grp(group)).get(index)?;
+        Some(go::command_id(world, handle))
     }
 
     impl Host for GameHost<&dyn GameWorld> {
@@ -819,9 +833,18 @@ pub mod game {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.player_event(player, x, y, 0x7c3b)
         }
-        fn building_technology(&mut self, player: HostRef, technology: i32) -> Option<(i32, i32)> {
-            crate::units::player::ee_units_player_refs(self.owner, player.0)
-                .read(crate::units::commands::BuildingTechnology(technology))
+        fn building_technology(
+            &mut self,
+            player: HostRef,
+            technology: i32,
+            builder: OrderMember,
+        ) -> Option<(u32, i32, i32)> {
+            self.owner.inspect(|world| {
+                let unit = builder.resolve(|group, index| member_in(world, group, index))?;
+                let (class, capitols) =
+                    crate::units::commands::BuildingTechnology(technology).read(world, player.0 as u64)?;
+                Some((unit, class, capitols))
+            })
         }
         // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
         #[allow(clippy::unnecessary_cast)]
@@ -908,14 +931,15 @@ pub mod game {
                 uh::calamity_of(&mut UhGame(self.owner), player.0 as usize as u64, technology);
             (class != 0).then_some((href(class), class_enum, all))
         }
-        fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
-            crate::units::player::ee_units_player_refs(self.owner, player.0).read(request)
+        fn cast_member(&mut self, player: HostRef, request: CastRequest<OrderMember>) -> Option<(u32, bool)> {
+            self.owner.inspect(|world| {
+                let request = request.resolve(|group, index| member_in(world, group, index))?;
+                Some((request.unit, request.read(world, player.0 as u64)))
+            })
         }
         fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
-            crate::units::player::ee_units_player_refs(self.owner, player.0).read(crate::units::commands::Caster {
-                unit,
-                technology,
-                check,
+            self.owner.inspect(|world| {
+                crate::units::commands::Caster { unit, technology, check }.read(world, player.0 as u64)
             })
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
@@ -953,7 +977,10 @@ pub mod game {
             );
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
-            self.sender(player).1
+            self.owner.inspect(|world| {
+                crate::world::PlayerView::from_world_handle(world, player.0 as u64)
+                    .map_or(href(0), |p| HostRef(p.player().objects.mActiveGroup.cast()))
+            })
         }
         fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>) -> bool {
             UnitQueries::order(target)
@@ -1110,17 +1137,18 @@ pub mod game {
             rejected.extend_from_slice(&buffer[..gone]);
         }
         fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            let (bits, kind) = uh::research_node(&mut UhGame(self.owner), player.0 as usize as u64, technology);
-            (bits & EE_UNITS_RESEARCH_FOUND != 0).then_some(crate::units::research::ResearchNode {
-                kind,
-                hero: bits & EE_UNITS_RESEARCH_HERO != 0,
-                bundeswehr: bits & EE_UNITS_RESEARCH_BUNDESWEHR != 0,
-                makes_unit: bits & EE_UNITS_RESEARCH_MAKES_UNIT != 0,
-                epoch: bits & EE_UNITS_RESEARCH_EPOCH != 0,
+            self.owner.inspect(|world| {
+                let player = player.0 as u64;
+                let node = uh::ResearchOptions(technology).read(world, player)?;
+                Some(crate::units::research::ResearchNode {
+                    kind: node.kind,
+                    hero: node.hero,
+                    scenario: node.hero && crate::units::player::Scenario.read(world, player),
+                    bundeswehr: node.bundeswehr,
+                    makes_unit: node.makes_unit,
+                    epoch: node.epoch,
+                })
             })
-        }
-        fn scenario_game(&mut self, player: HostRef) -> bool {
-            crate::units::player::scenario_for_player(self.owner, player.0 as usize as u64)
         }
         fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
             self.view_of(unit, |world, u| {
@@ -1157,7 +1185,7 @@ pub mod game {
             );
         }
         fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
-            crate::units::player::ee_units_player_refs(self.owner, sender.0).read(request)
+            self.owner.inspect(|world| request.read(world, sender.0 as u64))
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id)
@@ -1675,13 +1703,19 @@ pub(crate) mod tests {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.calls.push(Call::UnloadWarning(player, x, y));
         }
-        fn building_technology(&mut self, _player: HostRef, technology: i32) -> Option<(i32, i32)> {
+        fn building_technology(
+            &mut self,
+            _player: HostRef,
+            technology: i32,
+            builder: OrderMember,
+        ) -> Option<(u32, i32, i32)> {
+            let first = builder.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
             self.calls.push(Call::TechClass(technology));
             let class = self.tech_classes.get(&technology).copied()?;
             if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
                 self.calls.push(Call::Capitols);
             }
-            Some((class, self.capitols))
+            Some((first, class, self.capitols))
         }
         fn can_produce(&mut self, _player: HostRef, technology: i32) -> bool {
             self.calls.push(Call::CanProduce(technology));
@@ -1749,8 +1783,9 @@ pub(crate) mod tests {
             self.calls.push(Call::CalamityOf(technology));
             self.calamity.map(|(class, class_enum, all)| (HostRef(class as *mut c_void), class_enum, all))
         }
-        fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
-            request.allowed(self, player)
+        fn cast_member(&mut self, player: HostRef, request: CastRequest<OrderMember>) -> Option<(u32, bool)> {
+            let request = request.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            Some((request.unit, request.allowed(self, player)))
         }
         fn caster(&mut self, _player: HostRef, _technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
             let kind = if matches!(check, CastCheck::Split(_)) {
@@ -1978,10 +2013,9 @@ pub(crate) mod tests {
             rejected.extend(gone);
         }
         fn research_node(&mut self, _player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            self.research_nodes.get(&technology).copied()
-        }
-        fn scenario_game(&mut self, _player: HostRef) -> bool {
-            self.scenario
+            self.research_nodes
+                .get(&technology)
+                .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
         }
         fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
             let complex = self.unit_complex_id(unit);

@@ -990,16 +990,17 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
+    if !is_int(l, 2) || !(0..=15).contains(&l.to_integer(2)) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let improvement = int_at(l, 2);
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
-        Some((unit.id(), unit.class_in(world)?.unit_type() as u32))
+        let unit_type = unit.class_in(world)?.unit_type() as u32;
+        let economy = crate::units::player_econ::game::EconomyView { world, player: me_ptr.0 };
+        Some((unit.id(), me_ptr.0 != 0 && economy.can_buy(unit_type, improvement, None)))
     });
-    let Some((unit_id, unit_type)) = unit.filter(|_| is_int(l, 2) && (0..=15).contains(&l.to_integer(2))) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    let improvement = int_at(l, 2);
-    let affordable = crate::units::player::refs_of(s.command().state().owner, me_ptr.0)
-        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type, improvement, None)));
+    let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
     if !affordable {
         return result(l, CANNOT_AFFORD, 0, 0);
     }

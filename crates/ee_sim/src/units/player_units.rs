@@ -1783,6 +1783,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
     /// units in a fortress.
+    #[cfg(test)]
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
         use super::player::PlayerBacking;
         match &self.backing {
@@ -1813,6 +1814,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::GetNumHeroes`: the living heroes and/or those in production.
+    #[cfg(test)]
     pub fn num_heroes(&mut self, living: bool, in_production: bool) -> i32 {
         let total = HeroTotal { living, orders: in_production };
         #[cfg(test)]

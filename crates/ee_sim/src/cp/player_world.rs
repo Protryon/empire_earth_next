@@ -9,15 +9,6 @@ pub(super) fn building(category: u32) -> bool {
     crate::units::cls_dispatch::is_building(category as usize)
 }
 
-/// `EEPlayerRefs(player)` (the player's records and host).
-fn refs(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> crate::units::player::EeUnitsPlayerRefs<'_> {
-    crate::units::player::refs_of(owner, player).expect("a player was made")
-}
-
-pub(crate) fn total_population(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, a: bool, b: bool) -> i64 {
-    i64::from(refs(owner, player).economy(|e| e.total_population(a, b)))
-}
-
 pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
 }

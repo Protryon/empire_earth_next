@@ -5,6 +5,21 @@ use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 
 #[test]
+fn command_player_ids_are_frozen_with_the_selection() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    let handle = world.register_unplaced_player(player);
+    world.stage_player(slot, handle as usize);
+    assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle));
+    world.install_player_from_handle(slot, handle);
+    let snapshot = SweepInputs::read(&world, std::iter::empty());
+    world.take_player(slot);
+    assert_eq!(snapshot.players.get(&handle), Some(&7));
+}
+
+#[test]
 fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
@@ -197,7 +212,10 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     let mut h = dry(&[]);
     h.game.capitols = 2;
     h.game.tech_classes.insert(8, EE_UNIT_TYPE_CAPITOL);
-    assert_eq!(h.building_technology(player(), 8), Some((EE_UNIT_TYPE_CAPITOL, 2)));
+    assert_eq!(
+        h.building_technology(player(), 8, crate::units::host::OrderMember::Unit(42)),
+        Some((42, EE_UNIT_TYPE_CAPITOL, 2))
+    );
     h.game.object_hp.insert(42, 1);
     h.game.object_types.insert(42, 3);
     h.game.power.insert(42, 7);
