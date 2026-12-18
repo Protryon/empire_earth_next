@@ -55,6 +55,14 @@ python3 -I tools/sim_oracle.py native-trace build/native-late.txt \
   "$dir/ct-2.txt" "$dir/ct-2-load-1900.txt"
 ```
 
+For a separate portable save check, append `--check-portable` after the tape
+path. This stops at the first advancing batch, writes the match in memory,
+checks that the simulation sample stayed unchanged and decodes the envelope.
+It prints the physics tick and byte count on success. A rejection names
+the first unsupported state. Do not use this abbreviated output with
+`native-trace`. Installing into a fresh session and comparing both subsequent
+traces is still required for a complete save/load test.
+
 The standalone `LOADED` line follows first-tick repairs. Compare it to the
 original run's saved physics tick with the input count reset, as the
 report-based test does. EE-SIM prints its reload header before those

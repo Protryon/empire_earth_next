@@ -18,8 +18,12 @@ fn print_sample(label: &str, sample: &ee_sim::units::world_save::NativeSample, i
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let [root, archive, recording] = paths.as_slice() else {
-        return Err("usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE".into());
+    let (paths, check) = match paths.as_slice() {
+        [args @ .., flag] if flag == "--check-portable" => (args, true),
+        args => (args, false),
+    };
+    let [root, archive, recording] = paths else {
+        return Err("usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable]".into());
     };
     let chunks = NativeChunks::read(&std::fs::read(archive)?)?;
     let bytes = std::fs::read(recording)?;
@@ -49,9 +53,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if sample.completed != pt {
                 return Err(format!("expected PT {pt}, got {}", sample.completed).into());
             }
+            if check {
+                let size =
+                    session.check_portable_checkpoint().map_err(|e| format!("checkpoint at PT {pt} failed: {e}"))?;
+                println!("CHECKPOINT pt={pt} bytes={size}");
+                return Ok(());
+            }
             ct += 1;
             print_sample(&format!("CT {ct}"), &sample, session.processed_inputs());
         }
+    }
+    if check {
+        return Err("no advancing batch for portable checkpoint".into());
     }
     Ok(())
 }

@@ -103,6 +103,22 @@ impl NativeSession {
         Ok((ticks, steps))
     }
 
+    /// Exercise the full portable writer and decoder at a drained boundary.
+    /// Returns the encoded size. Installation and subsequent tick equality
+    /// require a separate fresh destination with matching definitions.
+    pub fn check_portable_checkpoint(&self) -> Result<usize, &'static str> {
+        use crate::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits};
+        let before = self.sample();
+        let sections = MatchSections { units: MatchUnits::All, round: Some(&self.round), ai: true, terrain: true };
+        let bytes = MatchArchive::save(&self.store, &self.server, sections);
+        if self.sample() != before {
+            return Err("checkpoint changed the native simulation sample");
+        }
+        let bytes = bytes?;
+        MatchArchive::decode(&bytes)?;
+        Ok(bytes.len())
+    }
+
     pub fn processed_inputs(&self) -> u32 {
         self.server.cursor.processed as u32
     }
