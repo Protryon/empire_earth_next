@@ -12,7 +12,7 @@ the release check. Create a fresh collection or reuse an existing one.
 Keep the saves until the standalone check finishes.
 
 ```sh
-python3 -I tools/sim_oracle.py saveload native-probe --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --expect tools/saveload_expect.txt
+python3 -I tools/sim_oracle.py saveload native-probe --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --input-tape --expect tools/saveload_expect.txt
 ```
 
 Run the standalone test against all eight files. The command checks that
@@ -21,8 +21,55 @@ saves from another checkout and `--data-root PATH` to select its matching
 Data directory explicitly. The Rust code always builds from this checkout.
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe
+python3 -I tools/sim_oracle.py native native-probe --require-tape --batches 11
 ```
+
+Keep each save with its own `ct-2.txt` and `inputs-2.eeib` from the same
+continued match. A successful save writes a marker at the current physics
+tick. The standalone reader starts immediately after that marker, admits
+zero-tick batches in order, then consumes the scheduled physics ticks.
+It compares the processed input count, RNG, simulation time, unit count,
+unit checksum, AI checksum and lockstep checksum at each boundary.
+The save resets the input counter, so compare changes since the marker.
+
+Use `--batches` to extend the comparison. Keep a continued trace long
+enough for the requested interval. Missing rows, malformed batches and
+missing required markers fail the check. Older fixtures lacking a tape
+can run without `--require-tape` only over intervals without new inputs.
+If a historical trace diverges, first compare a connected reload of
+that exact save against the original continuation. Separately check a
+fresh save and trace from the same release. Retain both results.
+
+## Check the rest of a match
+
+Keep `report-2.json` alongside the trace and input recording. To isolate
+one save first and then check the full matrix, run
+
+```sh
+python3 -I tools/sim_oracle.py native native-probe --setting late --at 1900 --through-end
+python3 -I tools/sim_oracle.py native native-probe --through-end
+```
+
+The optional `--release` flag uses optimized code. Build it separately from
+other large Rust jobs on a memory-constrained machine. The debug runner
+checks the same fields.
+
+`--through-end` requires the input tape. The runner verifies the seed, exit
+status, final physics tick and game time against the source report. Any
+unconsumed command fails the comparison, even in a zero-tick batch. Save
+markers at the final tick are harmless.
+
+When investigating a first difference, reload the last good save in EE-SIM
+and save again just before the difference. The new trace starts at
+`LOADED` and numbers subsequent communications ticks from one. Compare
+physics ticks to line up the runs. Test the original save again after a
+fix since a second load can change the state under investigation.
+
+If a recorded command precedes the difference, check sender and target
+independently. A replant order for another player's granary still needs
+the saved local player to own server slot 254. For an AI decision with
+identical prior commands, compare tile visibility. Rebuild sight only
+after civilization upgrades and unit links have been installed.
 
 ## What the evidence covers
 

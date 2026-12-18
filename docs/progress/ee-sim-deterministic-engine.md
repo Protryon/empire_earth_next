@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 244
+## Current implementation through round 248
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. World owns the authoritative clock. Retained readers sample a published copy. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, town patrols and wider terrain. Test full retail saves independently. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Extend native save comparisons across construction, movement and combat through the end of each match. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
@@ -116,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 244
+### Standalone restoration through round 248
 
 The native terrain probe restores the multiplayer clock and current RNG,
 the storm schedule and the path manager's running history. It replays a
@@ -134,13 +134,21 @@ before publishing the class graph. The [native save check](ee-sim-native-replay.
 players, upgrades, technology, civilizations, controller records, unit IDs,
 resource centers and ordered goals in a private World. Saved improvement
 levels start at one. One legal purchase with cap one produces level two.
-Native terrain and multiplayer timing now belong to the staged match.
-Restore the saved clock before player construction queues repair work.
-Bind saved attacks, goals, patrols, contact and cargo lists, groups and
-controller records after installing every unit identity. A resource can
-already be exhausted at load. Discard a stale reference only when the
-owner allocated that ID. A private candidate still needs the remaining
-chunk installers, first-tick repairs and a checksum comparison.
+Native archives now restore the scheduled players, terrain, air traffic,
+orders, combat models, civilization powers, effects and clock in a private
+candidate. First-tick repairs and the saved checksum must succeed before
+the caller can start a NativeSession. Standalone playback uses the game's
+frame mappings and collision geometry. The renderer and test data loader
+share the glTF feature of ee_models. Production ee_sim uses its model
+records without the decoder. Retain weapon damage factors and firing
+markers even when presentation is disabled.
+
+Load every seed-2 archive and compare multiple resumed communications
+ticks with the continued source. The standalone clock schedules herd
+growth, and newly placed animals join the player's live lists. Use
+`--input-tape` at capture and `--require-tape` for playback to check actual
+orders and zero-tick batches. A passive trace alone cannot reconstruct
+commands. Keep comparing beyond the first construction and combat events.
 
 See [clock ownership](ee-sim-clock.md) for the timing handoff. The
 observation mutex still synchronizes retained readers with publication,
