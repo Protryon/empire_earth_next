@@ -121,8 +121,9 @@ pub trait GoalHost {
     /// Test recorder for destination announcements.
     #[cfg(test)]
     fn tell_group(&mut self, _unit: u64, _point: [f32; 3]) {}
-    /// the unit's `SetCurrentPhysicsAction(a)`, `SetAnimation(a, -1, 0)`, `DropPath()`
-    fn set_physics_action(&mut self, unit: u64, action: i64);
+    // Test hosts observe physics changes in their own event log.
+    #[cfg(test)]
+    fn set_physics_action(&mut self, _unit: u64, _action: i64) {}
     fn set_animation(&mut self, unit: u64, animation: i64);
     #[cfg(test)]
     fn drop_path(&mut self, _unit: u64) {
@@ -720,13 +721,6 @@ impl GoalHost for OpHost<'_> {
             .flatten()
             .unwrap_or_default()
     }
-    fn set_physics_action(&mut self, unit: u64, action: i64) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            if let Some(unit) = step.goal_unit() {
-                unit.complex.mCurrentPhysicsAction = action as u32;
-            }
-        });
-    }
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(unit, animation as i32));
     }
@@ -906,14 +900,32 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// Select the command and enter its physics state before animation can
+/// change the caster, the goal, or the terrain under the target.
+struct BeginCastStep {
+    unit: u64,
+    goal: u64,
+}
+
+impl goal_obj::GoalMutation for BeginCastStep {
+    type Pending = Option<super::calamity::CastStep>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::calamity::{Cast, CastStep};
+        let Self { unit, goal } = self;
+        let cast = Cast::from_record(&goal_obj::GoalRecord::in_world(world, goal));
+        let command = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type();
+        let step = cast.next_step(i64::from(command), |technology| CastClass::read_in(world, unit, technology))?;
+        if matches!(step, CastStep::Cast(_) | CastStep::Face) {
+            UnitEdit::PhysicsAction(1).apply_in(world, unit);
+        }
+        Some(step)
+    }
+}
+
 impl CalamityHost for OpHost<'_> {
     fn next_step(&mut self, goal: u64, unit: u64) -> Option<super::calamity::CastStep> {
-        goal_obj::read_goal(self.owner, goal, |record| {
-            let cast = super::calamity::Cast::from_record(&record);
-            let command =
-                crate::world::UnitView::from_world_handle(record.world, unit).expect("a unit handle").command_type();
-            cast.next_step(i64::from(command), |technology| CastClass::read_in(record.world, unit, technology))
-        })
+        use goal_obj::GoalMutation;
+        BeginCastStep { unit, goal }.commit_for(self.owner)
     }
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
         #[cfg(not(test))]
@@ -2631,6 +2643,23 @@ mod work_site_tests {
         assert!(host.at_resource(worker, farm));
         host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.mTileY = 3);
         assert!(!host.at_resource(worker, farm));
+    }
+
+    #[test]
+    fn only_the_cast_and_face_commands_enter_cast_physics() {
+        use goal_obj::GoalMutation;
+        for (kind, expected) in [(2017, 1), (2012, 1), (0, 6)] {
+            let mut world = crate::World::new();
+            let command = Box::new(crate::units::script::Action::new(kind));
+            let mut caster = Box::new(crate::world::Unit::new(true));
+            caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            caster.complex.mCurrentPhysicsAction = 6;
+            caster.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+            let (key, unit) = world.units_mut().insert(caster, true);
+            let action = BeginCastStep { unit, goal: 0 }.prepare_in(&mut world);
+            assert_eq!(action.is_some(), kind != 0);
+            assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, expected);
+        }
     }
 
     #[test]
