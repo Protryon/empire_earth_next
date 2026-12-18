@@ -8,10 +8,6 @@ use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
-pub(super) fn patrol_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64
-}
-
 pub(super) fn explore_center_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
     let mut target = [0.; 3];
     goal_calls::goal_explore_center_in(owner, crate::units::rust_goal::GoalAction::ExploreTile, goal, &mut target);
@@ -72,10 +68,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>) -> FlightOrder {
         self.map_records(|world| FlightOrder::read(world, actor, retained))
     }
-    fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
-        let target = patrol_target_in(self.records.owner, goal);
-        self.tile_xy(target)
-    }
     fn explore_center(&mut self, goal: u64) -> [f32; 3] {
         explore_center_in(self.records.owner, goal)
     }
@@ -89,10 +81,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn step_goal(&mut self, goal: u64, unit: u64) {
         step_goal_in(self.records.owner, goal, unit);
     }
-    fn ground_target(&mut self, goal: u64) -> [f32; 3] {
-        let pt = crate::combat::goal_objects::ground_target_point_for(self.records.owner, goal);
-        [pt.x, pt.y, pt.z]
-    }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         goal_location_in(self.records.owner, goal)
     }
@@ -102,10 +90,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, target)
     }
-    fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
-        rec::with_unit_in(self.records.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
-
     fn airfield(&mut self, unit: u64) -> Airfield {
         rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read).unwrap_or_default()
     }
@@ -249,9 +233,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, (-10000., -10000.))
     }
-    fn install_return(&mut self, class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+    fn install_return(&mut self, class: u64, unit: u64) -> Option<([f32; 3], FlightOrder)> {
         use crate::units::{cls_move::RouteEdit, step::UnitStep};
         self.records.records(|world| {
+            let (aircraft, model) = rec::unit_and_class_in(world, unit)?;
+            let field = Airfield::read(world, aircraft, model);
+            field.control?;
+            let t = field.transform;
             UnitStep::for_tick(world, unit).drop_path();
             let ground = rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height());
             let cruise = ClassProfile::in_world(world, class).unwrap_or_default().cruise;
@@ -261,7 +249,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
                     .install(&mut UnitStep::for_tick(world, unit));
             }
             UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
-            points[1]
+            Some((points[1], FlightOrder::read(world, (class, unit), None)))
         })
     }
     fn spin_on_death(&mut self, class: u64, unit: u64, animal: bool) {
