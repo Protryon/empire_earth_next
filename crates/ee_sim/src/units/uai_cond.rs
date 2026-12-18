@@ -255,7 +255,25 @@ pub(super) struct NearbyTarget {
 impl super::goal_obj::GoalMutation for NearbyTarget {
     type Pending = TargetDecision;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        world.decide(self.unit, self.target)
+        let decision = world.decide(self.unit, self.target);
+        // An ignored target cannot run a goal callback. Finish the timer now.
+        if matches!(decision, TargetDecision::Ignore) {
+            SearchComplete { unit: self.unit, attacked: None }.prepare_in(world);
+        }
+        decision
+    }
+}
+
+/// After goal installation, re-read both owners before restarting the timer.
+pub(super) struct SearchComplete {
+    pub unit: u64,
+    pub attacked: Option<u64>,
+}
+
+impl super::goal_obj::GoalMutation for SearchComplete {
+    type Pending = ();
+    fn prepare_in(self, world: &mut crate::World) {
+        super::step::UnitStep::for_tick(world, self.unit).finish_search(self.attacked);
     }
 }
 
@@ -286,7 +304,7 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
     if let Some((kind, target)) = search {
         if target != 0 {
             let attack = match h.target_decision(unit, target) {
-                TargetDecision::Ignore => None,
+                TargetDecision::Ignore => return false,
                 TargetDecision::Attack(goal) => Some(goal),
                 TargetDecision::Convert(other) => {
                     // Conversion may reenter. Allocate only after it succeeds.
