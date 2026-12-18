@@ -23,7 +23,7 @@ pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
     Motion(mv::MotionChange),
     Centre,
-    Escape([f32; 2]),
+    Escape,
     Approach { class: u64, altitude: super::landing::Altitude, from: [f32; 3], target: [f32; 3], snap: bool },
     FlyOff { class: u64, point: [f32; 2] },
     CircleSide(super::cls_carrier::CircleSide),
@@ -41,6 +41,7 @@ pub(super) enum RoutePlan {
 }
 
 enum FollowUp {
+    Escape(u64),
     Destination(u64, u64),
     Centre(super::uc_create::CentreMove),
     Airfield(u64, super::ucn_noted::Flight, super::ucn_noted::FlightPlan),
@@ -64,7 +65,8 @@ impl RoutePlan {
                 return None;
             }
             Self::Centre => return Some(FollowUp::Centre(step.centre_move())),
-            Self::Escape([x, y]) => {
+            Self::Escape => {
+                let [x, y] = uu_ffi::computer_escape_point(step.world, unit)?;
                 step.drop_path();
                 let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
                     location: [x, y, 0.],
@@ -73,7 +75,7 @@ impl RoutePlan {
                 })
                 .insert_in(step.world, false)
                 .expect("a location needs no targets");
-                return Some(FollowUp::Centre(super::uc_create::CentreMove::Assign(goal)));
+                return Some(FollowUp::Escape(goal));
             }
             Self::PathToGoal(class) => {
                 let goal = step
@@ -160,6 +162,9 @@ impl RoutePlan {
         loop {
             let follow_up = owner.update(|world| plan.advance(world, unit));
             match follow_up {
+                Some(FollowUp::Escape(goal)) => {
+                    super::uc_create::start_escape(&mut super::uc_body::game::Game::for_owner(owner), unit, goal);
+                }
                 Some(FollowUp::Airfield(class, flight, start)) => start.finish(owner, class, unit, flight),
                 Some(FollowUp::Centre(action)) => match action {
                     super::uc_create::CentreMove::Step(t) => {

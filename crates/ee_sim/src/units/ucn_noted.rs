@@ -231,7 +231,7 @@ pub fn ee_units_ucn_rendezvous_tiles(
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let (mut n, meeting) = transport_input(
+    let (mut n, ()) = transport_input(
         owner,
         CaptureTag::FindRendezvousTiles,
         class,
@@ -240,9 +240,6 @@ pub fn ee_units_ucn_rendezvous_tiles(
         },
         |map, cls| tr::rendezvous_tiles(map, cls, units, transport, out_transport, out_unit),
     );
-    if let Some(meeting) = meeting {
-        meeting.finish(&mut ClsGame::new(owner), out_transport, out_unit);
-    }
     n.t(*out_transport).t(*out_unit);
     n.commit();
 }

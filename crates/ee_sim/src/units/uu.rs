@@ -723,6 +723,13 @@ pub trait SearchHost: UuHost {
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
 }
 
+/// Wall and goal actions can change a model. Terrain searches cannot.
+pub trait UnitEdits: UuHost {
+    fn set_animation(&mut self, complex: u64, animation: i32);
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4];
+    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
+}
+
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader));
@@ -798,13 +805,10 @@ pub trait UuHost {
     /// `EEGetFacingQuarter(x, y)`
     #[cfg(test)]
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
-    /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
-    /// true)`
+    /// A complex unit's `mPhysicalModel.GetLocation()`.
     fn location(&mut self, complex: u64) -> GeTransformation {
         self.read_placement(|reader| reader.transform(complex))
     }
-    fn set_animation(&mut self, complex: u64, animation: i32);
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4];
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
     #[cfg(test)]
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;
@@ -821,8 +825,6 @@ pub trait UuHost {
     }
     #[cfg(test)]
     fn stats_range(&mut self, unit: u64) -> f32;
-    /// `complex->AddCenterOffset(x, y)`
-    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
     /// `piece->mUnitClass->IsPartLeftOut(piece)`
     #[cfg(test)]
     fn part_left_out(&mut self, piece: u64) -> bool;
@@ -1685,7 +1687,7 @@ pub(super) fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Til
 /// `EEMakeWallJunctions` (0x243ae1): each wall piece with three or more neighbours (the player's live wall pieces on
 /// the eight tiles around it, and the placed tiles within one tile, the C++'s `unsigned long` differences) becomes the
 /// plain junction piece (frame set 11) facing south.
-pub fn make_wall_junctions<H: UuHost + ?Sized>(h: &mut H, units: &[u64], placed: &[Tile], player: u64, map: u64) {
+pub fn make_wall_junctions<H: UnitEdits + ?Sized>(h: &mut H, units: &[u64], placed: &[Tile], player: u64, map: u64) {
     for &u in units {
         let count = h.read_placement(|reader| {
             let unit = reader.record(u);

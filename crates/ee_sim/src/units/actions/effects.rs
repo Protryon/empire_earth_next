@@ -126,13 +126,7 @@ impl ActionReads<'_> {
     pub(super) fn find_safe_location(&mut self) {
         self.note(ActionNote::FindSafeLocation, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            crate::units::uc_create::find_safe_location(
-                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                unit,
-            );
-        }
+        crate::units::cls_move_host::RoutePlan::Escape.apply(self.owner, self.host.unit);
     }
     pub(super) fn release_unit(&mut self) {
         self.note(ActionNote::ReleaseUnit, 0, 0);

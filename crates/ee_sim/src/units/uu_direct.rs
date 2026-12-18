@@ -26,7 +26,7 @@ macro_rules! game {
 }
 
 /// Run the utility with the goal's session, borrowing the world only for each read.
-pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units::uu::UuHost) -> R) -> R {
+pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units::uu::UnitEdits) -> R) -> R {
     game!(f(&mut crate::units::uu_host::Session(owner)))
 }
 
@@ -211,19 +211,19 @@ pub fn ai_random_shuffle<T>(items: &mut [T], mut random: impl FnMut(i32, i32) ->
 }
 
 /// `EEGetResourceSpots(resource, tiles)` (into an empty list).
-pub fn resource_spots(owner: &dyn GameWorld, resource: u64) -> Vec<Tile> {
+pub fn resource_spots(world: &crate::World, resource: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        ffi::resource_spots_in(owner, resource, &mut tiles);
+        ffi::resource_spots_in(world, resource, &mut tiles);
         tiles
     })
 }
 
 /// Test one square at the proposed resource tile and discard the adjusted position.
-pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile) -> bool {
+pub fn place_on_tile(world: &crate::World, unit: u64, class: u64, [x, y]: Tile) -> bool {
     game!({
         let mut at = [0.; 3];
-        ffi::find_place_on_tile_in(owner, (unit, class), [x, y], 1, [x, y], 1, &mut at)
+        ffi::find_place_on_tile_in(world, (unit, class), [x, y], 1, [x, y], 1, &mut at)
     })
 }
 

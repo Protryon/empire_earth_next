@@ -24,15 +24,47 @@ pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_
 /// utility callbacks must finish one arena visit before beginning the next.
 pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-impl super::uu::SearchHost for Session<'_> {
+// A placement search may read many candidate tiles and lines. It never
+// changes a unit or calls back into the owner while checking them.
+impl super::uu::SearchHost for &crate::World {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn super::uu::SearchTerrain) -> R) -> R {
-        super::uu_cases::read_records_in(self.0, |view| read(view))
+        read(&mut super::uu_cases::View(self))
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of_for(self.0, obj)
+        crate::units::unit_geom::position_of_in(self, obj)
     }
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-        crate::units::uu_world::line_blocked(self, x1, y1, x2, y2).0
+        let mut reader = super::uu_cases::View(self);
+        let endpoints = super::uu_world::LineEndpoints::read(&mut reader, [x1, y1], [x2, y2]);
+        super::uu_world::check_line(&mut reader, endpoints).0
+    }
+}
+
+impl UuHost for &crate::World {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        read(&mut super::uu_cases::View(self))
+    }
+    fn published_map(&mut self) -> PublishedMap {
+        rec::MapSource::Published
+            .select(self)
+            .map(|m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
+            .unwrap_or_default()
+    }
+    fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
+        super::uu_cases::View(self).tile_handle(map, [x, y])
+    }
+    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
+        crate::World::map(self).is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+    }
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile> {
+        tile_line(capture, from, to, ends, thin)
     }
 }
 
@@ -190,6 +222,29 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
     }
 }
 
+impl crate::units::uu::UnitEdits for Session<'_> {
+    fn set_animation(&mut self, complex: u64, animation: i32) {
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::for_owner(self.0),
+            complex,
+            animation as i64,
+            -1,
+            false,
+        );
+    }
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+        crate::units::u12a_small::place_transform(
+            &mut crate::units::cu_body::game::Game::for_owner(self.0),
+            complex,
+            &m.m,
+            true,
+        )
+    }
+    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
+        crate::units::cu_more::game::center_offset(self.0, complex, x, y)
+    }
+}
+
 impl UuHost for Session<'_> {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         super::uu_cases::read_records_in(self.0, |view| read(view))
@@ -223,27 +278,6 @@ impl UuHost for Session<'_> {
         thin: bool,
     ) -> Vec<Tile> {
         tile_line(capture, from, to, ends, thin)
-    }
-
-    fn set_animation(&mut self, complex: u64, animation: i32) {
-        crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game::for_owner(self.0),
-            complex,
-            animation as i64,
-            -1,
-            false,
-        );
-    }
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
-        crate::units::u12a_small::place_transform(
-            &mut crate::units::cu_body::game::Game::for_owner(self.0),
-            complex,
-            &m.m,
-            true,
-        )
-    }
-    fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
-        crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
 }
 

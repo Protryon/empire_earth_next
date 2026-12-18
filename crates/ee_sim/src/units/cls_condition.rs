@@ -57,8 +57,6 @@ pub enum Member {
     SelectRelease,
     EruptVolcano,
     HasSunk,
-    EnemiesNear,
-    PasserNear,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapCheck {
@@ -460,6 +458,7 @@ pub struct Combatant {
 /// Records borrowed for the portion of a trigger that cannot invoke a
 /// goal, range or path callback.
 pub trait TriggerRecords {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool;
     fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing>;
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
     fn altitude(&mut self, unit: u64) -> f32;
@@ -477,6 +476,17 @@ pub trait TriggerRecords {
 }
 
 impl TriggerRecords for &crate::World {
+    fn gate_near(&mut self, source: &Condition, passers: bool) -> bool {
+        #[cfg(not(test))]
+        {
+            super::ucn_noted::gate_near_in(&mut super::uu_cases::View(self), source.class, source.unit, passers)
+        }
+        #[cfg(test)]
+        {
+            let _ = (source, passers);
+            unreachable!("gate trigger tests supply their own proximity query")
+        }
+    }
     fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing> {
         let source = super::unit_queries::UnitQueries { unit: x.unit, class: x.class };
         super::cls_air::landing_condition(source.resolve(self), x.event, animal)
@@ -872,7 +882,6 @@ enum Check {
     Mana(i32),
     TempleConversion,
     Member(Member),
-    NotMember(Member),
     Launch { clearance: bool },
 }
 
@@ -907,7 +916,6 @@ impl Check {
                 return h.assess(|r| priest(r, x)).finish(h, x, None);
             }
             Self::Member(which) => h.member(u, x.class, which),
-            Self::NotMember(which) => !h.member(u, x.class, which),
             Self::Launch { clearance } => h.launch(u, clearance),
         };
         Answer::Value(i32::from(flag))
@@ -1148,10 +1156,10 @@ fn gate(r: &mut impl TriggerRecords, x: &Condition) -> Check {
                 _ => !gate.locked,
             }
         }
-        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => return Check::Member(Member::EnemiesNear),
-        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::EnemiesNear),
-        TRIGGER_UNIT_IN_OPENING_RANGE => return Check::Member(Member::PasserNear),
-        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::PasserNear),
+        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => r.gate_near(x, false),
+        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, false),
+        TRIGGER_UNIT_IN_OPENING_RANGE => r.gate_near(x, true),
+        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => !r.gate_near(x, true),
         _ => return building(r, x),
     };
     Check::Known(flag)

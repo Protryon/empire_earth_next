@@ -292,8 +292,6 @@ pub trait UaiHost {
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
-    fn enemies_near(&mut self, unit: u64, class: u64) -> bool;
-    fn passer_near(&mut self, unit: u64, class: u64) -> bool;
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
@@ -467,8 +465,6 @@ pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, memb
         Member::SelectRelease => h.select_to_release(unit, class),
         Member::EruptVolcano => h.erupt_volcano(unit, class),
         Member::HasSunk => h.has_sunk(unit, class),
-        Member::EnemiesNear => h.enemies_near(unit, class),
-        Member::PasserNear => h.passer_near(unit, class),
     }
 }
 

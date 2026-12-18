@@ -1304,23 +1304,26 @@ pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
+#[cfg(test)]
 pub trait EscapeHost: PlacementHost {
     fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
 }
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
+#[cfg(test)]
 pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     let Some(point) = h.escape_point(unit) else {
         return;
     };
-    #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::Escape(point).apply(h.action_owner(), unit);
-    #[cfg(test)]
-    {
-        h.drop_unit_path(unit);
-        let goal = h.new_location_2d(point);
-        h.assign_unit_goal(unit, goal);
-    }
+    h.drop_unit_path(unit);
+    let goal = h.new_location_2d(point);
+    start_escape(h, unit, goal);
+}
+
+/// The path and escape goal were prepared together. Assignment and action
+/// changes can invoke other systems and run after releasing the world.
+pub(super) fn start_escape(h: &mut (impl UcHost + ?Sized), unit: u64, goal: u64) {
+    h.assign_unit_goal(unit, goal);
     h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
     h.unit_action_changed(unit);
 }
@@ -1470,12 +1473,6 @@ pub mod game {
                 let chain = mounts.chain(model.weapon_tag, model.frame);
                 Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&world.shared) })
             })
-        }
-    }
-
-    impl EscapeHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
-            crate::units::uu_ffi::computer_escape_point(self.records.owner, unit)
         }
     }
 
