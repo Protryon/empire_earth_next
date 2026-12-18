@@ -64,13 +64,12 @@ enum Resume {
     #[cfg(not(test))]
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
-    Draw(crate::world::game_hooks::PendingDraw),
     Cast(crate::tech::calamity_record::CastAdmission),
     Done(i32),
 }
 
 impl PostFire {
-    fn advance(self, step: &mut UnitStep<'_>) -> Resume {
+    fn advance(self, step: &mut UnitStep<'_>) -> Result<Resume, crate::world::game_hooks::PendingDraw> {
         let unit = step.handle;
         let sight = match self {
             Self::Fired => {
@@ -80,7 +79,7 @@ impl PostFire {
                     if let Some((prepared, point)) =
                         crate::units::sight_host::PreparedSight::complex(step.world, unit, None)
                     {
-                        return Resume::Sight(prepared, point, false);
+                        return Ok(Resume::Sight(prepared, point, false));
                     }
                 }
                 sight
@@ -89,30 +88,27 @@ impl PostFire {
             Self::Ignite => false,
             Self::Roll(roll) => {
                 let goal = Flight::read(step.world, unit).goal;
-                return Shot::try_fire(step, roll).map_or(Resume::Done(goal), Resume::Cast);
+                return Ok(Shot::try_fire(step, roll).map_or(Resume::Done(goal), Resume::Cast));
             }
         };
         let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
             if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
-                return Resume::Notify(notice, sight);
+                return Ok(Resume::Notify(notice, sight));
             }
         }
         #[cfg(not(test))]
         if sight {
             if let Some((prepared, point)) = crate::units::sight_host::PreparedSight::complex(w, unit, None) {
-                return Resume::Sight(prepared, point, true);
+                return Ok(Resume::Sight(prepared, point, true));
             }
         }
         let flight = Flight::read(w, unit);
         if flight.unit_type == super::shots::TYPE_FLAMING_ARROW && Shot::can_ignite(w, unit) {
-            let draw = match w.try_gameplay_draw() {
-                Ok(value) => value,
-                Err(wait) => return Resume::Draw(wait),
-            };
+            let draw = w.try_gameplay_draw()?;
             return Self::Roll(IgnitionRoll::from_draw(draw)).advance(step);
         }
-        Resume::Done(flight.goal)
+        Ok(Resume::Done(flight.goal))
     }
 }
 
@@ -275,9 +271,21 @@ impl Shot<'_> {
     /// Run local edits together up to the next sight, UI, RNG or cast callback.
     /// Each callback may replace the shot or its goal before we continue.
     pub(super) fn settle_projectile(&self) -> i32 {
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
         let mut phase = PostFire::Fired;
         loop {
-            let next = UnitStep::with_world(self.owner, self.unit, |mut step| phase.advance(&mut step));
+            let mut initial = Some(phase);
+            let next = self.owner.draw_phase(|world, resumed| {
+                let phase = match resumed {
+                    Some(((), draw)) => PostFire::Roll(IgnitionRoll::from_draw(draw)),
+                    None => initial.take().expect("one projectile phase"),
+                };
+                match phase.advance(&mut UnitStep::for_tick(world, self.unit)) {
+                    Err(wait) => Wait((), wait),
+                    Ok(next) => Done(Some(next)),
+                }
+            });
+            let Some(next) = next else { return -1 };
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
@@ -295,10 +303,6 @@ impl Shot<'_> {
                     } else {
                         PostFire::Ignite
                     }
-                }
-                Resume::Draw(wait) => {
-                    let Some(draw) = wait.finish(self.owner) else { return -1 };
-                    PostFire::Roll(IgnitionRoll::from_draw(draw))
                 }
                 Resume::Cast(admission) => {
                     let _ = admission.finish(self.owner);
@@ -808,13 +812,13 @@ mod tests {
             assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
             let end = PostFire::Clear.advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Resume::Done(super::super::shots::GOAL_ATTACK_UNIT)));
+            assert!(matches!(end, Ok(Resume::Done(super::super::shots::GOAL_ATTACK_UNIT))));
             let u = w.units_mut().get_mut(ids.shot_id).unwrap();
             assert_eq!(u.unit.mHitPoints, 0);
             // A traced draw can remove the goal even if no cast is admitted.
             u.complex.mGoalState = None;
             let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(&mut UnitStep::retained(w, ids.shot_id));
-            assert!(matches!(end, Resume::Done(-1)));
+            assert!(matches!(end, Ok(Resume::Done(-1))));
         });
     }
 
