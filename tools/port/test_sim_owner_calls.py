@@ -23,6 +23,13 @@ class OwnerCalls(unittest.TestCase):
         with self.assertRaises(ValueError):
             methods("fn resolve_mut(")
 
+    def test_imports_are_not_calls(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            path.write_text("pub(crate) use a::{\n    f as alias,\n};\nuse b::f; f();\nlet item = alias;\n")
+            sites = [("lib.rs", line, col, "f") for line, col in [(2, 5), (4, 8), (4, 11), (5, 12)]]
+            self.assertEqual(list(scan["without_imports"](path.parent, sites)), sites[2:])
+
     def test_resolution(self):
         # The two inspect calls have different columns. The unrelated
         # method, test-only call and mere type mentions must not count.

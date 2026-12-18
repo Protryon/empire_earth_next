@@ -3,7 +3,7 @@
 Run python -I tools/port/sim_owner_calls.py [REV] from the repository root.
 Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
-Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
+Excludes imports and tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
 --boundaries measures selected generic helpers and concrete stores separately.
 --all measures both sets in a single build. Its direct count excludes helpers.
 step.resolve reports already borrowed calls separately from step.for_owner.
@@ -144,6 +144,24 @@ def collect(messages, labels):
     return sorted(sites)
 
 
+def without_imports(root, sites):
+    # Rustc warns both where a deprecated function is imported and where
+    # the imported name is used. Keep the latter, including function items.
+    imports = {}
+    for site in sites:
+        path, line, col, _ = site
+        if path not in imports:
+            source = (root / path).read_text(encoding="utf-8")
+            ranges = []
+            for match in re.finditer(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+[^;]+;", source):
+                start = source.count("\n", 0, match.start()) + 1
+                end = start + match.group().count("\n")
+                ranges.append((start, end, len(match.group().splitlines()[-1])))
+            imports[path] = ranges
+        if not any(a <= line < b or (line == b and col <= last) for a, b, last in imports[path]):
+            yield site
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", nargs="?", default="HEAD")
@@ -187,6 +205,7 @@ def main():
             collect(check.stdout.splitlines(), marked)
             check.check_returncode()
         sites = checked_sites(check.stdout.splitlines(), marked, marked[-1])
+        sites = list(without_imports(root, sites))
     counts = collections.Counter(row[-1] for row in sites)
     for path, line, col, method in sites:
         print(f"{path}:{line}:{col}: {method}")
