@@ -294,8 +294,16 @@ pub fn launch_external(hosted: bool) -> bool {
 
 /// Input before the screens see it: the window's close leaves the lobby.
 pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
-    if matches!(event, ee_base::plat_ui::event::Event::Close) {
-        exit();
+    use ee_base::plat_ui::event::Event;
+    match event {
+        Event::Close => exit(),
+        // port: the screens hit-test where the game's pointer is, which the lobby's suspended game input leaves
+        // where the lobby opened: it follows the system pointer while the lobby is shown
+        #[cfg(not(test))]
+        Event::MouseMove { x, y, .. }
+        | Event::MouseDown(ee_base::plat_ui::event::MouseButtonEvent { x, y, .. })
+        | Event::MouseUp(ee_base::plat_ui::event::MouseButtonEvent { x, y, .. }) => game::pointer_moved(*x, *y),
+        _ => {}
     }
 }
 
@@ -429,6 +437,23 @@ mod game {
                 let _ = window.warp_mouse(x, y);
             }
         }
+    }
+
+    /// port: the system pointer at `x`, `y` (client pixels) over the shown lobby: the game's pointer there, in back
+    /// buffer pixels (the scaling of [`hide`]).
+    pub(super) fn pointer_moved(x: i32, y: i32) {
+        if !SHOWN.load(Ordering::Acquire) || !have!(gMouse) {
+            return;
+        }
+        let [cw, ch] = client_size();
+        // the back buffer now (a lobby page may lay out at another size than when the lobby was shown)
+        let [w, h] = back_buffer_size().unwrap_or([WIDTH.load(Ordering::Relaxed), HEIGHT.load(Ordering::Relaxed)]);
+        if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
+            return;
+        }
+        let at =
+            ee_base::math::types::Ge2DPoint { x: x as f32 * w as f32 / cw as f32, y: y as f32 * h as f32 / ch as f32 };
+        crate::rts::mouse::with(|m| m.set_position(at));
     }
 
     /// The game's window back: its input resumed, its pointer where the system pointer is.
