@@ -621,3 +621,10 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
     source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(h);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn unresolved_native_unit_links_still_block_a_portable_checkpoint() {
+    let (mut source, [_, old]) = roster(false, true);
+    source.units_mut().get_mut(old).unwrap().pending_load_refs_mut().last_attacker = 42;
+    assert!(UnitArchive::capture(&source).is_err());
+}
