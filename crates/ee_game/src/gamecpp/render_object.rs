@@ -1086,7 +1086,6 @@ fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
 fn fill_doppelganger_object(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
-    d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
     x: i32,
@@ -1129,7 +1128,6 @@ fn fill_doppelganger_object(
         sim_world,
     );
     let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
-    let image = dop::image(owner, d);
     let index = image.animation() as u32;
     let frame = image.frame();
     let frames = super::gfxops_direct::gobj_frame_count(&owner.shared(), object, index as usize);
@@ -1164,7 +1162,6 @@ fn fill_doppelganger_object(
 fn fill_doppelganger_unit(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
-    d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
     layer: Layer,
@@ -1240,7 +1237,6 @@ fn fill_doppelganger_unit(
     super::media_load(source, true);
     let water = terrain_in(sim_world).is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z(sim_world, [t.x(), t.y(), t.z()]) };
-    let image = dop::image(owner, d);
     if !image.object.is_built() && image.object.hit_points() != 1 {
         let maximum = image.maximum.expect("live image upgrade");
         let hit_points = image.object.hit_points();
@@ -1560,7 +1556,7 @@ pub fn fill_render_lists(
             }
             if !super::map::tile_seen_by(tile, player) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
-                    let image = dop::image(owner, d);
+                    let image = dop::image(sim_world, d);
                     if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
@@ -1574,7 +1570,6 @@ pub fn fill_render_lists(
                         fill_doppelganger_unit(
                             owner,
                             camera,
-                            d,
                             &image,
                             out,
                             Layer::drawn(obstacle),
@@ -1585,7 +1580,7 @@ pub fn fill_render_lists(
                         );
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info, sim_world);
+                        fill_doppelganger_object(owner, camera, &image, out, x, y, &info, sim_world);
                     }
                 }
             }

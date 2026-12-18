@@ -503,11 +503,11 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            owner.map_or(0, |owner| rec::dop::image(owner, dop).owner as i64)
+            rec::dop::image(sim_world, dop).owner as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            owner.map_or(0, |owner| rec::dop::image(owner, dop).object.base.mUnit.raw() as i64)
+            rec::dop::image(sim_world, dop).object.base.mUnit.raw() as i64
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());

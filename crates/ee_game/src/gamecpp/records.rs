@@ -1141,53 +1141,46 @@ pub mod dop {
         }
     }
 
-    #[track_caller]
-    pub fn image(owner: &crate::sim_world::WorldCell, id: DoppelgangerId) -> Image {
-        let caller = std::panic::Location::caller();
-        owner.inspect(caller, |world| {
-            let Some(&object) = world.doppelganger(id) else { return Image::default() };
-            let unit = world.units().get_by_handle(object.base.mUnit.raw() as u64);
-            let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
-            let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
-            let live_foundation = unit.is_some_and(|u| {
-                u.rts.mTileNode.is_some()
-                    && u.unit
-                        .mComplexUnit
-                        .and_then(|id| world.units().get(id))
-                        .is_some_and(|cx| cx.complex.mIsFoundation)
-            });
-            let upgrade = class.and_then(|c| {
-                let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
-                world.upgrade(*upgrades.get(c.fields.mUnitType as usize)?)
-            });
-            let model = object
-                .complex_fields()
-                .map_or_else(|| upgrade.map_or(0, |up| up.model_handle() as P), |cx| cx.mModel.raw());
-            Image {
-                object,
-                owner: owner as P,
-                class: class.map(|c| {
-                    let f = &c.fields;
-                    ImageClass {
-                        handle: c.as_handle() as P,
-                        tree: f.mIsTree,
-                        obstacle: f.mIsObstacle,
-                        faces_camera: f.mFacesCamera,
-                        air: f.mDomains & 1 != 0,
-                        scale: f.mScale,
-                        shadow: f.mShadowScale,
-                        ff4: f.mL170,
-                        collision: f.mInnerCollisionSphere,
-                        tile_size: f.mTileSize,
-                        category: f.mCategory,
-                        kind: f.mUnitType,
-                        family: f.mFamily,
-                    }
-                }),
-                live_foundation,
-                model,
-                maximum: upgrade.map(|up| up.fields.mMaxHitPoints),
-            }
-        })
+    pub fn image(world: &ee_sim::World, id: DoppelgangerId) -> Image {
+        let Some(&object) = world.doppelganger(id) else { return Image::default() };
+        let unit = world.units().get_by_handle(object.base.mUnit.raw() as u64);
+        let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
+        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+        let live_foundation = unit.is_some_and(|u| {
+            u.rts.mTileNode.is_some()
+                && u.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsFoundation)
+        });
+        let upgrade = class.and_then(|c| {
+            let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
+            world.upgrade(*upgrades.get(c.fields.mUnitType as usize)?)
+        });
+        let model = object
+            .complex_fields()
+            .map_or_else(|| upgrade.map_or(0, |up| up.model_handle() as P), |cx| cx.mModel.raw());
+        Image {
+            object,
+            owner: owner as P,
+            class: class.map(|c| {
+                let f = &c.fields;
+                ImageClass {
+                    handle: c.as_handle() as P,
+                    tree: f.mIsTree,
+                    obstacle: f.mIsObstacle,
+                    faces_camera: f.mFacesCamera,
+                    air: f.mDomains & 1 != 0,
+                    scale: f.mScale,
+                    shadow: f.mShadowScale,
+                    ff4: f.mL170,
+                    collision: f.mInnerCollisionSphere,
+                    tile_size: f.mTileSize,
+                    category: f.mCategory,
+                    kind: f.mUnitType,
+                    family: f.mFamily,
+                }
+            }),
+            live_foundation,
+            model,
+            maximum: upgrade.map(|up| up.fields.mMaxHitPoints),
+        }
     }
 }
