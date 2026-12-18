@@ -322,7 +322,12 @@ impl CastAdmission {
         };
         let class = prepared.class;
         let handle = prepared.handle();
-        let capture = db.recording.active();
+        // Sight callbacks run during binding. Preserve the capture decision
+        // made before invoking them, as for the other launch callbacks.
+        let capture = match &prepared.launch {
+            Some(CastLaunch::Sight(_, capture)) => *capture,
+            _ => db.recording.active(),
+        };
         if prepared.launch.is_none() {
             prepared.head.fields.mPlayerNumber = start.order.player;
             if capture {
@@ -408,12 +413,7 @@ impl CastAdmission {
                 }
                 true
             }
-            (_, Some(CastLaunch::Sight(change))) => {
-                if let Some(change) = change {
-                    change.apply(owner, class.sight_bonus);
-                }
-                true
-            }
+            (_, Some(CastLaunch::Sight(None, _))) => true,
             (_, Some(CastLaunch::Conscript(order))) => {
                 let result = order.execute(owner);
                 debug_assert_eq!(result, 1);
@@ -795,7 +795,7 @@ enum CastLaunch {
     Bomb(Option<super::calamity_bomb_fx::Launch>),
     Teleport(Option<super::calamity_teleport::Launch>),
     Morale(u32),
-    Sight(Option<super::calamity_orders::SightChange>),
+    Sight(Option<super::calamity_orders::SightChange>, bool),
     Conscript(super::calamity_orders::PreparedOrder),
 }
 
@@ -865,6 +865,7 @@ impl<'a> CastBinding<'a> {
             Infected(PreparedCast<'a>, ActiveHelper),
             Launch(PreparedCast<'a>),
             AfterPoint(PreparedCast<'a>),
+            Sight(PreparedCast<'a>, Arc<crate::world::game_hooks::SharedWorld>),
             Beam(PreparedCast<'a>, super::calamity_disease_fx::Beam, Arc<crate::world::game_hooks::SharedWorld>),
         }
         let player = match &self {
@@ -910,6 +911,13 @@ impl<'a> CastBinding<'a> {
                     }
                     Bind::Beam(cast, beam, origin) => {
                         beam.emit(world);
+                        return Some((origin, None, Break(BoundCast::Prepared(cast))));
+                    }
+                    Bind::Sight(mut cast, origin) => {
+                        let Some(CastLaunch::Sight(Some(change), _)) = &mut cast.launch else {
+                            unreachable!("sight resume")
+                        };
+                        change.apply_in(world);
                         return Some((origin, None, Break(BoundCast::Prepared(cast))));
                     }
                     Bind::AfterPoint(mut cast) => {
@@ -977,6 +985,13 @@ impl<'a> CastBinding<'a> {
             phase = match next {
                 Break(active @ BoundCast::Active(..)) => return Some((shared, active)),
                 Break(BoundCast::Prepared(mut ready)) => {
+                    if let Some(CastLaunch::Sight(change, _)) = &mut ready.launch {
+                        *change = change.take().and_then(|change| change.deliver(owner));
+                        if change.is_some() {
+                            phase = Bind::Sight(ready, shared);
+                            continue;
+                        }
+                    }
                     // Deliver each beam before the next draw. Keep the admitting
                     // session pinned while callbacks can change the live terrain.
                     if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
@@ -1116,9 +1131,10 @@ impl PreparedCast<'_> {
                 links.mCasterUnit as u64,
                 self.class,
             )),
-            kind::LINE_OF_SIGHT => {
-                CastLaunch::Sight(orders::SightChange::prepare(world, links.mCasterUnit as u64, true))
-            }
+            kind::LINE_OF_SIGHT => CastLaunch::Sight(
+                orders::SightChange::prepare(world, links.mCasterUnit as u64, true, self.class.sight_bonus),
+                capture,
+            ),
             kind::MORALE => CastLaunch::Morale(orders::start_morale(
                 world,
                 links.mCasterUnit as u64,
@@ -1397,7 +1413,6 @@ impl Calamities {
         slot: usize,
         snapshot: OrderSnapshot,
         unit_spell: Option<StoppingSpell<'_>>,
-        sight: Option<super::calamity_orders::SightChange>,
     ) {
         use super::calamity_update::kind;
         let (handle, kind, fields, links) = snapshot;
@@ -1454,11 +1469,6 @@ impl Calamities {
                 }
             }
             OrderMedia::StopSounds { handle }.emit(owner);
-        } else if kind == kind::LINE_OF_SIGHT {
-            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live sight class");
-            if let Some(change) = sight {
-                change.apply(owner, class.sight_bonus);
-            }
         }
         if self.recording.active() {
             OrderObservation::Stopped { handle }.emit(owner);
@@ -1478,10 +1488,14 @@ impl Calamities {
         enum Pause {
             #[cfg(not(test))]
             Stop(StopEvent),
+            #[cfg(not(test))]
+            Sight(usize, super::calamity_orders::SightChange),
             Final(crate::units::FinalRelease),
             Media(usize, Release),
         }
         let mut pass = None;
+        #[cfg(not(test))]
+        let mut sight: Option<(usize, super::calamity_orders::SightChange)> = None;
         let mut destruction = Destruction::default();
         let mut pending = None;
         loop {
@@ -1502,16 +1516,19 @@ impl Calamities {
             }
             #[cfg(not(test))]
             let mut spell = None;
-            #[cfg(not(test))]
-            let mut sight = None;
             let next = owner.update(|world| {
+                #[cfg(not(test))]
+                if let Some((handle, mut change)) = sight.take() {
+                    change.apply_in(world);
+                    return Continue(Pause::Sight(handle, change));
+                }
                 if pass.is_none() {
                     pass = scope.begin(&world.active_casts);
                 }
                 let Some(pass) = &mut pass else { return Break(false) };
                 #[cfg(not(test))]
                 if let Some(stop) = pass.advance_stop(world, self.recording.active()) {
-                    if let StopEvent::Dispatch { slot, snapshot: (_, kind, _, links), .. } = stop {
+                    if let StopEvent::Dispatch { slot, snapshot: (handle, kind, _, links), .. } = stop {
                         use super::calamity_update::kind;
                         if kind == kind::TIME_WARP || INFECTIONS.contains(&kind) {
                             let class =
@@ -1524,8 +1541,15 @@ impl Calamities {
                                 StoppingSpell::Infection(step)
                             });
                         } else if kind == kind::LINE_OF_SIGHT {
-                            sight =
-                                super::calamity_orders::SightChange::prepare(world, links.mCasterUnit as u64, false);
+                            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live sight class");
+                            if let Some(change) = super::calamity_orders::SightChange::prepare(
+                                world,
+                                links.mCasterUnit as u64,
+                                false,
+                                class.sight_bonus,
+                            ) {
+                                return Continue(Pause::Sight(handle, change));
+                            }
                         }
                     }
                     return Continue(Pause::Stop(stop));
@@ -1561,6 +1585,13 @@ impl Calamities {
             match next {
                 Break(found) => return found,
                 #[cfg(not(test))]
+                Continue(Pause::Sight(handle, change)) => {
+                    sight = change.deliver(owner).map(|change| (handle, change));
+                    if sight.is_none() && self.recording.active() {
+                        OrderObservation::Stopped { handle }.emit(owner);
+                    }
+                }
+                #[cfg(not(test))]
                 Continue(Pause::Stop(StopEvent::Cloak(callback))) => callback.deliver(owner),
                 #[cfg(not(test))]
                 Continue(Pause::Stop(StopEvent::Stopped(handle))) => OrderObservation::Stopped { handle }.emit(owner),
@@ -1571,7 +1602,7 @@ impl Calamities {
                     if observe {
                         OrderObservation::Stopping { handle: snapshot.0 }.emit(owner);
                     }
-                    self.dispatch_stop(owner, slot, snapshot, spell, sight);
+                    self.dispatch_stop(owner, slot, snapshot, spell);
                 }
                 Continue(Pause::Final(last)) => {
                     #[cfg(not(test))]
