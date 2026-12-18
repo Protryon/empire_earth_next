@@ -2922,7 +2922,7 @@ mod tests {
     fn install_selection(world: &mut crate::World, group: u64) {
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mSlot = 3;
-        player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        player.objects.mActiveGroup = crate::ids::GroupId::from_raw(group);
         assert!(world.set_player(crate::ids::PlayerId::new(1).unwrap(), player).is_none());
     }
 

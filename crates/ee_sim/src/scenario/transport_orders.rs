@@ -184,7 +184,7 @@ impl LoadStep {
                 if !carrier.effect().is_some_and(|u| u.transport) {
                     return Self::NotTransport;
                 }
-                let note = carrier.filter_transport(state.mGroup as u64, state.lists());
+                let note = carrier.filter_transport(state.task_group().to_raw(), state.lists());
                 if note.is_on() {
                     return Self::Capture(note);
                 }
@@ -377,12 +377,16 @@ mod live {
         }
         fn move_rejected(&mut self, tile: [i32; 2], sim_world: &mut crate::World) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            group_obj::finish(&mut group_host::GameGroups::for_owner(self.scene.owner()), state.mGroup, sim_world);
+            group_obj::finish(
+                &mut group_host::GameGroups::for_owner(self.scene.owner()),
+                state.task_group(),
+                sim_world,
+            );
             for i in 0..state.lists().rejected.len() {
                 let unit = state.lists().rejected[i];
                 group_obj::add_member(
                     &mut group_host::GameGroups::for_owner(self.scene.owner()),
-                    state.mGroup,
+                    state.task_group(),
                     unit,
                     true,
                     sim_world,

@@ -141,7 +141,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
                 assert_eq!(records.member_id(0), u32::MAX);
                 assert_eq!(records.complex_handle(u32::MAX), 0);
                 assert_eq!(records.load_target(ScenarioUnit::Handle(0)), (0, None));
-                let slot = records.group_slot(std::ptr::null_mut(), 0);
+                let slot = records.group_slot(None, 0);
                 assert_eq!((slot.count, slot.id), (0, None));
             },
             sim_world,

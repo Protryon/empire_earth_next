@@ -13,12 +13,11 @@ fn install(world: &mut World, index: u8) -> u64 {
 }
 
 fn init_groups(world: &mut World, player: u64) {
-    use super::super::player_objects::{GroupHandle, SelectedGroupHandle};
     use crate::world::group::{Group, GroupKind};
     let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
-    let active = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    let selected = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    let hot_keys = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    let active = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
+    let selected = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
+    let hot_keys = std::array::from_fn(|_| crate::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mActiveGroup = active;
     p.objects.mSelectedGroup = selected;
@@ -36,12 +35,12 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     let later = new_active_group(&mut world, player);
     let added = new_active_group(&mut world, player);
     let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.groups_mut().get_raw_mut(first).unwrap().units.push(unit);
+    world.groups_mut().get_mut(first).unwrap().units.push(unit);
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
     let mut sweep = PlayerSweep::new(TICK, None);
     assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),
         Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
-    world.groups_mut().get_raw_mut(first).unwrap().units.clear();
+    world.groups_mut().get_mut(first).unwrap().units.clear();
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
     for expected in [first, later] {
         assert!(matches!(sweep.advance(&mut world,PlayerResume::Validate(player)),
@@ -292,7 +291,6 @@ fn healing_uses_the_issuing_world_and_caps_only_living_set_members() {
 
 #[test]
 fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
-    use crate::units::player_objects::SelectedGroupHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut header = FakeWorld::default();
     let (mut w, p, ids) = healing(20);
@@ -303,7 +301,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     let member = w.units().handle_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());
     w.groups_mut().get_mut(group).unwrap().units.push(member);
-    w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+    w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = Some(group);
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
     u.unit.mComplexUnit = Some(ids[0]);

@@ -677,9 +677,9 @@ fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
-        pending: vec![1, 2],
-        running: vec![3],
-        finished: vec![4, 5, 6],
+        pending: [1, 2].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
+        running: [3].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
+        finished: [4, 5, 6].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
     });
     let handle = world.register_unplaced_player(player);
     let mut record = Record::payload(tag(b"SMEW"));

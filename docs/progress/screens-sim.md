@@ -47,7 +47,7 @@ The unit-store and influence tests cover generation reuse, current field reads, 
 
 The live event boundary maps warning variants to the original message IDs. The dry host still emits the original two distinct trace formats. The order of goal allocation, cloning and release is observable in replay, so those operations stay explicit. Dry goals live in a local vector. Their first index is zero, while a simulated load reference is one-based so zero can still mean a missing carrier goal.
 
-The role types prevent accidental substitution at call sites. The underlying player and calamity keys can still be legacy identifiers. The older group API expects a packed key in an opaque pointer slot, so `GroupRef::legacy` remains at that boundary. Removing it requires converting `group_obj::G` and its callers together. This change does not alter the AI ABI or wire format.
+The role types prevent accidental substitution at call sites. The underlying player and calamity keys can still be legacy identifiers. The later group ownership pass below removed the pointer adapter and its callers together. This change does not alter the AI ABI or wire format.
 
 The repository's six C-style indicators for `units/host.rs` fell from 50 to 6, and for `units/dry.rs` from 25 to 4. These are overlapping source patterns, including in-file mocks. Neither module now has a raw pointer parameter, a pointer cast or C primitive type counted by the census. The checks above exercise the host, dry traces and command tests, including the new test for a real generation and a simulated goal with the same numeric index.
 
@@ -68,3 +68,13 @@ The second pass replaced six active group entry points with [GroupAction](../../
 The third pass carries a single [GateOrder](../../crates/ee_sim/src/units/ucb_gate.rs) from either the network decoder or the editor through the construction survey. The network module re-exports the same type. The editor still reads tile, player, technology and direction in editor order. The network decoder still reads technology and direction before the player. No message fields changed.
 
 A gate has five indexed pieces. `GatePart` identifies the two posts, two doors and head, and `GatePieces` reserves a slot for each. Construction rotates pieces in tile order (0, 1, 2, 3, 4). Linking and activation follow the chain (4, 0, 3, 1, 2). Missing pieces skip their adjacent links during replacement. The existing tests check exact link, rotation, action and replacement sequences, including broken chains. Creation and replacement carry the dispatch class and unit together as `UnitQueries`. Animation and capture still use the original numeric indices.
+
+## World-owned group IDs
+
+[Group storage](../../crates/ee_sim/src/world/group.rs), [orders](../../crates/ee_sim/src/units/group_obj.rs), formations, path requests, markers and the running, pending and finished lists now take `GroupId`. Player selection slots, hot keys and scenario state use `Option<GroupId>`. The old pointer alias and casts are gone. The [order host](../../crates/ee_sim/src/units/host.rs) distinguishes a live ID from a missing selection and a dry run's local index. Resolving a live ID requires the owning world. Two worlds can issue identical IDs.
+
+`SelectionPair`, `PlayerGroupSlots`, network selection transactions and view replacements keep optional IDs through callbacks. A missing selection skips its membership change. View updates and any pending release still run. The missing-selection test checks this behavior and an invalid hot-key index.
+
+A `GroupUnit` snapshot carries an optional active ID. Admission, replacement, teardown and restoration preserve that type across releases. A unit without a previous group skips the release. Packed integers remain in numeric view, game and save adapters. A saved selection's `saved_group` field also carries the saved hot-key index or the absent sentinel until pointer repair. These values preserve the existing save and protocol encodings. The group operations use generational lookups. No new lock, world lookup service or AI ABI change is involved.
+
+The arena regression test reuses a slot, tries to read, mutate and delete through the stale ID, and checks a separate world holding an equal key. The [marker regression](../../crates/ee_sim/src/units/ag_marker.rs) issues identical requests against an expired ID and its replacement. Only the replacement may publish a marker. Existing group and save tests exercise member order, goal ownership, selection repair and archived bytes.

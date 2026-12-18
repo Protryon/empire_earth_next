@@ -149,7 +149,7 @@ fn hud_reads_over_the_views() {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle];
-        me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
         group
     });
@@ -208,7 +208,7 @@ fn hud_reads_over_the_views() {
     let selection_read = ee_sim::world::game_hooks::with_world(|world| cursor_selection(form.scope, world))
         .expect("the local player has a selected group");
     assert_eq!(selection_read.player, Some(me_id));
-    assert_eq!(selection_read.group_handle() as usize, group as usize);
+    assert_eq!(selection_read.group, Some(group));
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
     assert_eq!(local_player_id(&scope), 1);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), 0);

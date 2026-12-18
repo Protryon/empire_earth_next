@@ -137,7 +137,7 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
     let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle, 0], ..Default::default() });
     let mut player = crate::world::Player::new();
-    player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+    player.objects.mActiveGroup = Some(group);
     let mut game = Game { world: &world, player: PlayerView::from_player(&player) };
     assert_eq!(game.group_units(), vec![Some((44, 74)), None]);
     assert_eq!(game.target(91), Some((44, 0, 5, 8)));

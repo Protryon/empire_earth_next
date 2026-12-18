@@ -253,7 +253,7 @@ impl Session {
         self.store.inspect(|world| {
             let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
             assert!(!sender.fields.mJITManufacturing);
-            let active = sender.objects.mActiveGroup.raw();
+            let active = sender.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
             let group = world.groups().get_raw(active as u64).unwrap();
             let actual: Vec<_> =
                 group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
@@ -331,8 +331,8 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     session.execute(Framing::Command, LOCK, 19, lock, &[]);
     session.store.inspect(|world| {
         let groups = &world.player(slot).unwrap().objects;
-        let active = world.groups().get_raw(groups.mActiveGroup.raw() as u64).unwrap();
-        let key = groups.mGroups[3].raw() as u64;
+        let active = world.groups().get_raw(groups.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
+        let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
         let saved = world.groups().get_raw(key).unwrap();
         assert_eq!(active.saved_group, key);
         assert_ne!(active.formation, 0);
@@ -800,9 +800,12 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     store.inspect(|world| {
         let p = world.player(player_id).unwrap();
         let pending = &p.group_lists.as_ref().unwrap().pending;
-        let group = world.groups().get_raw(*pending.last().expect("pending construction")).unwrap();
+        let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
         assert_eq!(group.units, [worker]);
-        assert_eq!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units, [worker]);
+        assert_eq!(
+            world.groups().get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap().units,
+            [worker]
+        );
     });
 }
 

@@ -265,7 +265,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         world.take_player_by_addr(player as usize).unwrap();
     });
     assert_eq!(center_x(1), None);
-    assert_eq!(owner.inspect(|world| active_group(world, player)).raw(), 0);
+    assert_eq!(owner.inspect(|world| active_group(world, player)), None);
 }
 
 #[test]

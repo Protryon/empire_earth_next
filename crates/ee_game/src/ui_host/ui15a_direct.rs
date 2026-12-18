@@ -949,7 +949,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 
 fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world: &ee_sim::World) -> bool {
     (|world: &ee_sim::World| {
-        let group = crate::gamecpp::message::group(ctx.group_handle() as usize);
+        let group = ctx.group?;
         let selected = *ee_sim::units::group_obj::members(world, group).get(index as usize)?;
         let units = world.units();
         let unit = units.get_by_handle(selected)?;
@@ -1000,7 +1000,9 @@ pub(crate) fn cur_t_place(
 }
 
 pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::World) -> bool {
-    let group = crate::gamecpp::message::group(ctx.group_handle() as usize);
+    let Some(group) = ctx.group else {
+        return false;
+    };
     let target = ctx.target_handle(sim_world);
     r::read_unit_in(
         r::UnitKey::Handle(target),
@@ -1017,10 +1019,9 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
 }
 
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
-    let grp = ctx.group_handle() as usize;
     let target_cx = r::complex_of(ctx.target_handle(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
-    let u = crate::gamecpp::message::group_unit(owner, grp, index as i32, sim_world) as u64;
+    let u = ctx.members(sim_world).get(index as usize).copied().unwrap_or(0);
     let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target_cx as u64, sim_world);
     if let Some(value) = shielded {
         crate::ui_host::obj_direct::cur_set_shielded(value);

@@ -368,7 +368,7 @@ impl Pass {
                     (0, 0)
                 } else {
                     let p = command_sender(world, slot)?;
-                    (p.as_handle(), p.objects.mActiveGroup.raw() as u64)
+                    (p.as_handle(), p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
                 };
                 Members::start(&mut View(world), input, selection, map)?
             }

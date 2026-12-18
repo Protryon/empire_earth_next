@@ -267,7 +267,6 @@ mod tests {
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
         use crate::ids::{AreaEffectHandle, PlayerId, StatsHandle, TileNodeHandle};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
-        use crate::units::player_objects::SelectedGroupHandle;
         use crate::world::heads::AreaEffectHead;
 
         let mut world = World::new();
@@ -286,7 +285,7 @@ mod tests {
         let group = world.groups_mut().alloc(Default::default());
         world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
-        player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
         header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
         world.set_player(slot, player);

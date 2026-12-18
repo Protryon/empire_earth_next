@@ -165,7 +165,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<u6
     if let CheatAction::Kill { all } = action {
         if !all {
             if let Some(p) = local.and_then(|h| world.player_by_handle(h)) {
-                let active = world.groups().get_raw(p.objects.mActiveGroup.raw() as u64);
+                let active = world.groups().get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw));
                 if p.objects.mViewedUnit.raw() as u64 == unit
                     || complex.is_some_and(|cx| active.is_some_and(|g| g.units.contains(&cx)))
                 {

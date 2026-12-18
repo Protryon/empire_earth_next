@@ -436,7 +436,7 @@ impl EventRoster for crate::World {
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
         self.player_by_handle(target.player)
             .and_then(|p| p.objects.mGroups.get(index))
-            .and_then(|handle| self.groups().get_raw(handle.raw() as u64))
+            .and_then(|handle| self.groups().get((*handle)?))
             .and_then(|group| group.units.first())
             .is_some_and(|&first| {
                 first != 0

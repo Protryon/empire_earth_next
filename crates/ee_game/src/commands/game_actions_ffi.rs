@@ -136,7 +136,6 @@ fn record_case(
     use crate::commands::game_actions::*;
     use crate::commands::game_actions_host::*;
     use crate::gamecpp::globals::{get, have};
-    use crate::gamecpp::message::group;
     use crate::gamecpp::{h, O};
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::{group_host::GameGroups, group_obj};
@@ -244,12 +243,12 @@ fn record_case(
         (EE_SCREENS_GA_OP_GROUP, _) => {
             return (|arena: &ee_sim::World| {
                 let player = world.current_player();
-                let selected = group(player.map_or(0, |pl| pl.selected_group_handle() as usize));
-                let active = || player.map(|pl| group(pl.active_group_handle() as usize));
+                let selected = player?.player().objects.mSelectedGroup?;
+                let active = || player?.player().objects.mActiveGroup;
                 let index = i[1] as i32;
                 Some(match field {
                     EE_SCREENS_GA_G_COUNT => i64::from(group_obj::len(arena, selected) as u32),
-                    EE_SCREENS_GA_G_KIND_FLAGS => i64::from(group_obj::kind_flags_of(arena, selected as u64) as u32),
+                    EE_SCREENS_GA_G_KIND_FLAGS => i64::from(group_obj::kind_flags_of(arena, selected) as u32),
                     EE_SCREENS_GA_G_COUNT_KIND => {
                         i64::from(group_obj::count_units_of_kind(arena, selected, i64::from(index)))
                     }
@@ -319,7 +318,7 @@ fn record_case(
         _ if key == EE_SCREENS_GAH_N_ACTIVE_CLEAR => {
             ee_sim::units::group_obj::clear(
                 &mut GameGroups::for_owner(screen.owner?),
-                crate::gamecpp::message::group(world.player(i[1] as usize)?.active_group_handle() as usize),
+                world.player(i[1] as usize)?.player().objects.mActiveGroup?,
                 sim_world,
             );
             0
@@ -328,8 +327,8 @@ fn record_case(
             let pl = current()?;
             group_obj::copy_selection(
                 &mut GameGroups::for_owner(screen.owner?),
-                group(pl.selected_group_handle() as usize),
-                group(pl.active_group_handle() as usize),
+                pl.player().objects.mSelectedGroup?,
+                pl.player().objects.mActiveGroup?,
                 sim_world,
             );
             0

@@ -236,7 +236,7 @@ pub fn unit_order(
     let h = &mut GameHost::orders(owner);
     use Order::*;
     let p = PlayerRef(player as u64);
-    let g = GroupRef(group as u64);
+    let g = crate::ids::GroupId::from_raw(group).map_or(GroupRef::Missing, GroupRef::Live);
     match order {
         AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y, sim_world),
         AttackGround { x, y } => group::attack_ground(h, p, g, x, y, sim_world),

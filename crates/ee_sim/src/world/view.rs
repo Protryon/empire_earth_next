@@ -1440,7 +1440,7 @@ impl<'t> PlayerView<'t> {
     }
     /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
     pub fn selected_group_handle(&self) -> u64 {
-        self.player().objects.mSelectedGroup.raw() as u64
+        self.player().objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw)
     }
     /// `mSelectedGroup`
     pub fn selected_group(&self, token: &'t RecordRead<'t>) -> Option<GroupView<'t>> {
@@ -1464,11 +1464,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `mActiveGroup`'s handle (an `EESelectedGroup*`)
     pub fn active_group_handle(&self) -> u64 {
-        self.player().objects.mActiveGroup.raw() as u64
+        self.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
     }
     /// `mGroups[i]`'s handle (a hot-key `EEGroup*`; 0 past the 20)
     pub fn hot_key_group_handle(&self, i: usize) -> u64 {
-        self.player().objects.mGroups.get(i).map_or(0, |&g| g.raw() as u64)
+        self.player().objects.mGroups.get(i).copied().flatten().map_or(0, crate::ids::GroupId::to_raw)
     }
     /// `mEnemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {

@@ -625,7 +625,7 @@ mod tests {
         let running = |world: &mut World, player| {
             let id = super::super::group_obj::new_active_group(world, player);
             let goal = world.goals_mut().alloc(0, false, 0);
-            world.groups_mut().get_raw_mut(id).unwrap().goal = goal.to_raw();
+            world.groups_mut().get_mut(id).unwrap().goal = goal.to_raw();
             world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
             goal
         };

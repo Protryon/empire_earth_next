@@ -20,7 +20,10 @@ pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool 
         .unit_id_of_handle(unit)
         .and_then(|id| world.units().get(id))
         .map_or(0, |u| world.units().handle_of_opt(u.unit.mComplexUnit));
-    world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).is_some_and(|group| group.units.contains(&complex))
+    world
+        .groups()
+        .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+        .is_some_and(|group| group.units.contains(&complex))
         || p.objects.mViewedUnit.raw() as u64 == unit
 }
 
@@ -135,8 +138,7 @@ mod tests {
             assert!(!selected_by(world, player, unit));
             assert!(selected_by(world, player, 0x55));
             let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
-            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup =
-                crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
+            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
             assert!(selected_by(world, player, unit));
             world.groups_mut().remove(id);
             assert!(!selected_by(world, player, unit));

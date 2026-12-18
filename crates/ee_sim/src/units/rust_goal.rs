@@ -964,7 +964,7 @@ const ACTION_FIND_NEW_STORAGE: u32 = 4007;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum StorageAction {
-    Clear(u64),
+    Clear(crate::ids::GroupId),
     Search(u64, bool),
 }
 
@@ -1001,8 +1001,9 @@ impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
             if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_handle())) {
-                let group = cp.objects.mActiveGroup.raw() as u64;
-                if group != 0 && world.groups().get_raw(group).is_some_and(|g| !g.units.is_empty()) {
+                if let Some(group) =
+                    cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
+                {
                     return Self::Clear(group);
                 }
             }
@@ -3003,13 +3004,13 @@ mod work_site_tests {
     #[test]
     fn storage_clears_only_nonempty_ai_groups_then_uses_the_current_order() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::{ComputerPlayerHandle, SelectedGroupHandle};
+        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let cp_id = crate::ids::PlayerId::new(2).unwrap();
         let group = world.groups_mut().alloc(Default::default());
         let mut cp = Box::new(crate::world::Player::new());
-        cp.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
         player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.as_handle() as usize);
@@ -3029,7 +3030,7 @@ mod work_site_tests {
         );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(0, true));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
-        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group.to_raw()));
+        assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
         assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(0, true));
         assert_eq!(next(&world, 0), StorageAction::Search(0, true));

@@ -10,7 +10,6 @@ use crate::netmsg::{
     ai_units::{Action, Orders},
     bodies::Record,
 };
-use crate::units::player_objects::SelectedGroupHandle;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 /// Price the next improvement against the same class, queue and player balance.
@@ -55,7 +54,7 @@ struct Command<'a, 't> {
 }
 
 impl PlayerMutation for &mut Command<'_, '_> {
-    type Output = ControlFlow<Option<SelectedGroupHandle>, Action>;
+    type Output = ControlFlow<Option<crate::ids::GroupId>, Action>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(selection) = &mut self.selection {
             let g = self.g;
@@ -118,7 +117,7 @@ pub(super) fn exec(
             Continue(action) => cmd.orders.apply(owner, action, sim_world),
             Break(group) => {
                 if let Some(group) = group {
-                    clear_group(owner, group, sim_world);
+                    clear_group(owner, Some(group), sim_world);
                 }
                 break;
             }
@@ -128,16 +127,12 @@ pub(super) fn exec(
 
 fn clear_group(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    group: crate::units::player_objects::SelectedGroupHandle,
+    group: Option<crate::ids::GroupId>,
     sim_world: &mut crate::World,
 ) -> bool {
-    if group.is_null() {
+    let Some(group) = group else {
         return false;
-    }
-    crate::units::group_obj::clear(
-        &mut crate::units::group_host::GameGroups::for_owner(owner),
-        group.cast(),
-        sim_world,
-    );
+    };
+    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), group, sim_world);
     true
 }

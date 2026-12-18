@@ -167,14 +167,13 @@ impl Session {
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
         }
         if matches!(kind, TELEPORT | TIME_WARP) {
-            use ee_sim::units::player_objects::SelectedGroupHandle;
             use ee_sim::world::group::{Group, GroupKind};
 
             // Taking a unit off the map deselects it from both live groups.
             let owner = player.as_handle();
             let mut selection = || {
                 let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
-                SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+                Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();
             player.objects.mSelectedGroup = selection();

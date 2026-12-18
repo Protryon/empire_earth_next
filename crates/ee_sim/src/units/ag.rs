@@ -195,7 +195,7 @@ impl FormationScan {
     pub(super) fn held_aircraft(
         &mut self,
         records: &impl AgRecords,
-        group: u64,
+        group: crate::ids::GroupId,
         center: [f32; 3],
         facing: FormationFacing,
     ) -> Option<FormationStep> {
@@ -261,10 +261,10 @@ pub trait AgRecords {
     fn live_handle(&self, id: u32) -> u64;
     fn cast_target(&self, order: CastOrder) -> (u64, u64);
 
-    fn group(&self, g: u64) -> EeUnitsAgGroup;
-    fn group_unit(&self, g: u64, i: u32) -> u64;
+    fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup;
+    fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> u64;
     /// Resolve a member and its planning fields at the same point in the order.
-    fn member(&self, g: u64, i: u32) -> (u64, EeUnitsAgUnit) {
+    fn member(&self, g: crate::ids::GroupId, i: u32) -> (u64, EeUnitsAgUnit) {
         let u = self.group_unit(g, i);
         (u, self.unit(u))
     }
@@ -320,7 +320,7 @@ impl PlannerMarker {
 
 /// A split inherits its source group's queue setting when the goal is installed.
 pub struct SplitOrder {
-    pub group: u64,
+    pub group: crate::ids::GroupId,
     pub goal: SplitGoal,
     pub action: i32,
     pub marker: PlannerMarker,
@@ -389,15 +389,15 @@ pub trait AgHost {
     ) -> Option<(u64, Departure)>;
     fn advance_plan(&mut self, plan: &mut Plan, sim_world: &mut crate::World);
     /// `RemoveUnit(u)` (the virtual)
-    fn remove(&mut self, g: u64, u: u64, sim_world: &mut crate::World);
-    fn finish(&mut self, g: u64, sim_world: &mut crate::World);
-    fn request_all_paths(&mut self, g: u64, sim_world: &mut crate::World);
-    fn request_paths(&mut self, g: u64, units: &[u64], sim_world: &mut crate::World);
+    fn remove(&mut self, g: crate::ids::GroupId, u: u64, sim_world: &mut crate::World);
+    fn finish(&mut self, g: crate::ids::GroupId, sim_world: &mut crate::World);
+    fn request_all_paths(&mut self, g: crate::ids::GroupId, sim_world: &mut crate::World);
+    fn request_paths(&mut self, g: crate::ids::GroupId, units: &[u64], sim_world: &mut crate::World);
     /// `EESendGroupCommand(g, target, mPlayer->GetPlayerID(), command, 0)`
-    fn send_command(&mut self, g: u64, marker: PlannerMarker, sim_world: &mut crate::World);
+    fn send_command(&mut self, g: crate::ids::GroupId, marker: PlannerMarker, sim_world: &mut crate::World);
     fn arrange(
         &mut self,
-        g: u64,
+        g: crate::ids::GroupId,
         center: [f32; 3],
         facing: FormationFacing,
         scan: &mut FormationScan,
@@ -407,7 +407,7 @@ pub trait AgHost {
     fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute, sim_world: &mut crate::World);
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
-    fn launch(&mut self, source: u64, order: SplitOrder, sim_world: &mut crate::World);
+    fn launch(&mut self, source: crate::ids::GroupId, order: SplitOrder, sim_world: &mut crate::World);
     // the units
     fn clear_goal_queue(&mut self, u: u64, q: u32, sim_world: &mut crate::World);
     fn clear_goals(&mut self, u: u64, q: u32, sim_world: &mut crate::World);
@@ -491,7 +491,7 @@ impl Rect {
     }
 }
 
-pub(super) fn first_unit(records: &impl AgRecords, group: u64) -> u64 {
+pub(super) fn first_unit(records: &impl AgRecords, group: crate::ids::GroupId) -> u64 {
     if records.group(group).count == 0 {
         0
     } else {
@@ -503,7 +503,7 @@ pub(super) fn first_unit(records: &impl AgRecords, group: u64) -> u64 {
 /// the rest of the group, so only scan up to the next command.
 fn next_member(
     records: &impl AgRecords,
-    group: u64,
+    group: crate::ids::GroupId,
     start: u32,
     select: impl Fn(&EeUnitsAgUnit) -> bool,
 ) -> Option<(u32, u64, EeUnitsAgUnit)> {
@@ -611,7 +611,7 @@ pub enum Departure {
 }
 
 pub struct FilterWalk {
-    pub(super) group: u64,
+    pub(super) group: crate::ids::GroupId,
     filter: Filter,
     index: u32,
     target: Option<(u64, EeUnitsAgUnit)>,
@@ -713,20 +713,20 @@ impl FilterWalk {
                     self.checking_range = true;
                     self.index = 0;
                 }
-                Filter::AroundUnit(_) if groups.moving != 0 => {
-                    self.group = groups.moving;
+                Filter::AroundUnit(_) if groups.moving.is_some() => {
+                    self.group = groups.moving.unwrap();
                     self.index = 0;
                     self.filter = Filter::Mobile;
                 }
                 _ => {
                     if let Filter::Resource(target) = self.filter {
-                        if groups.moving != 0 {
+                        if groups.moving.is_some() {
                             let t = r.unit(target);
                             groups.point = [t.tile_x as f32, t.tile_y as f32];
                         }
                     }
                     if matches!(self.filter, Filter::Mobile) && count == 0 {
-                        groups.moving = 0;
+                        groups.moving = None;
                     }
                     return None;
                 }
@@ -737,7 +737,7 @@ impl FilterWalk {
 
 fn filter_members<H: AgHost + ?Sized>(
     h: &mut H,
-    group: u64,
+    group: crate::ids::GroupId,
     filter: Filter,
     sim_world: &mut crate::World,
 ) -> SplitGroups {
@@ -764,19 +764,19 @@ fn filter_members<H: AgHost + ?Sized>(
     groups
 }
 
-pub fn keep_attackers<H: AgHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+pub fn keep_attackers<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &mut crate::World) {
     filter_members(h, g, Filter::Attackers, sim_world);
 }
 
-pub fn keep_mobile<H: AgHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+pub fn keep_mobile<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &mut crate::World) {
     filter_members(h, g, Filter::Mobile, sim_world);
 }
 
 /// The split-off group's move to `point` facing from its first unit to the tile (x, y).
 fn launch_move<H: AgHost + ?Sized>(
     h: &mut H,
-    g: u64,
-    ng: u64,
+    g: crate::ids::GroupId,
+    ng: crate::ids::GroupId,
     point: [f32; 2],
     aim: [f32; 2],
     sim_world: &mut crate::World,
@@ -793,15 +793,15 @@ fn launch_move<H: AgHost + ?Sized>(
 /// mobile non-priests split off into a group moving to the target's tile.
 pub fn spread_around_unit<H: AgHost + ?Sized>(
     h: &mut H,
-    g: u64,
+    g: crate::ids::GroupId,
     target: SpreadTarget,
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
 ) {
     let ng = filter_members(h, g, Filter::AroundUnit(target), sim_world).moving;
-    if ng == 0 {
+    let Some(ng) = ng else {
         return;
-    }
+    };
     let (fx, fy) = (x as f32, y as f32);
     launch_move(h, g, ng, [fx, fy], [fx, fy], sim_world);
 }
@@ -817,16 +817,21 @@ pub enum SplitRoute {
 
 pub struct SplitGroups {
     cast: Option<(u64, u64)>,
-    pub(super) parent: u64,
-    moving: u64,
-    attacking: u64,
+    pub(super) parent: crate::ids::GroupId,
+    moving: Option<crate::ids::GroupId>,
+    attacking: Option<crate::ids::GroupId>,
     point: [f32; 2],
 }
 impl SplitGroups {
-    fn new(parent: u64) -> Self {
-        Self { cast: None, parent, moving: 0, attacking: 0, point: [0.; 2] }
+    fn new(parent: crate::ids::GroupId) -> Self {
+        Self { cast: None, parent, moving: None, attacking: None, point: [0.; 2] }
     }
-    pub(super) fn destination(&mut self, records: &impl AgRecords, unit: u64, route: SplitRoute) -> Option<&mut u64> {
+    pub(super) fn destination(
+        &mut self,
+        records: &impl AgRecords,
+        unit: u64,
+        route: SplitRoute,
+    ) -> Option<&mut Option<crate::ids::GroupId>> {
         match route {
             SplitRoute::Move => Some(&mut self.moving),
             SplitRoute::Animal(class) if records.can_attack_class(unit, class) => Some(&mut self.attacking),
@@ -845,15 +850,20 @@ impl SplitGroups {
 
 /// `SpreadAroundResource`: the citizens stay; the other mobile units split off to attack the resource (an animal
 /// they can attack) or into a group moving next to it.
-pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, sim_world: &mut crate::World) {
+pub fn spread_around_resource<H: AgHost + ?Sized>(
+    h: &mut H,
+    g: crate::ids::GroupId,
+    target: u64,
+    sim_world: &mut crate::World,
+) {
     let SplitGroups { moving: others, attacking: attackers, point: [x, y], .. } =
         filter_members(h, g, Filter::Resource(target), sim_world);
-    if others != 0 {
+    if let Some(others) = others {
         launch_move(h, g, others, [x + 0.5, y + 0.5], [x, y], sim_world);
     }
-    if attackers == 0 {
+    let Some(attackers) = attackers else {
         return;
-    }
+    };
     let goal = SplitGoal::Attack { target, inherit: false };
     h.launch(
         g,
@@ -882,27 +892,32 @@ fn spread_point(records: &impl AgRecords, unit: u64, on_map: bool, (x, y): (i32,
 /// split off into a group moving to the tile, or beside a building on it.
 pub fn spread_around_tile<H: AgHost + ?Sized>(
     h: &mut H,
-    g: u64,
+    g: crate::ids::GroupId,
     [x, y]: [i32; 2],
     for_unload: bool,
     sim_world: &mut crate::World,
 ) {
     let SplitGroups { moving: ng, point, .. } =
         filter_members(h, g, Filter::Tile { tile: (x, y), unload: for_unload }, sim_world);
-    if ng == 0 {
+    let Some(ng) = ng else {
         return;
-    }
+    };
     launch_move(h, g, ng, point, [x as f32, y as f32], sim_world);
 }
 
 /// `SplitCalamityCasters`: the units able to cast the calamity stay; the other living attackers split off into a
 /// group attacking the target.
-pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, order: CastOrder, sim_world: &mut crate::World) {
+pub fn split_calamity_casters<H: AgHost + ?Sized>(
+    h: &mut H,
+    g: crate::ids::GroupId,
+    order: CastOrder,
+    sim_world: &mut crate::World,
+) {
     let groups = filter_members(h, g, Filter::Calamity(order), sim_world);
     let ng = groups.attacking;
-    if ng == 0 {
+    let Some(ng) = ng else {
         return;
-    }
+    };
     let (_, target) = groups.cast.expect("resolved cast order");
     let goal = SplitGoal::Attack { target, inherit: true };
     h.launch(
@@ -1079,13 +1094,13 @@ impl AfterCheck {
 /// Keep the original member count and goal targets. Resolve each eligible
 /// member and its order together, stopping before the first callback.
 struct Orders {
-    group: u64,
+    group: crate::ids::GroupId,
     state: EeUnitsAgGroup,
     task: GroupTask,
     remaining: std::ops::Range<u32>,
 }
 impl Orders {
-    fn begin(r: &impl AgRecords, group: u64) -> Self {
+    fn begin(r: &impl AgRecords, group: crate::ids::GroupId) -> Self {
         let state = r.group(group);
         let goal = state.goal;
         let task = if state.count == 0 {
@@ -1181,7 +1196,7 @@ impl Orders {
 
 /// Carry only decisions and the original scan bounds across callbacks.
 pub struct Plan {
-    pub(super) group: u64,
+    pub(super) group: crate::ids::GroupId,
     orders: Option<Orders>,
     resume: Option<AfterCheck>,
     pending: Option<(u64, MemberOrder)>,
@@ -1189,7 +1204,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub(super) fn new(group: u64) -> Self {
+    pub(super) fn new(group: crate::ids::GroupId) -> Self {
         Self { group, orders: None, resume: None, pending: None, location: None }
     }
 
@@ -1235,7 +1250,7 @@ impl Plan {
 }
 
 /// `Plan`: hands the group's goal to its units by the group's action.
-pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &mut crate::World) {
     let mut cursor = Plan::new(g);
     h.advance_plan(&mut cursor, sim_world);
     plan_from(h, cursor, sim_world);
@@ -1484,7 +1499,7 @@ fn issue_attack<H: AgHost + ?Sized>(
 /// requests the paths.
 fn lay_out_formation<H: AgHost + ?Sized>(
     h: &mut H,
-    g: u64,
+    g: crate::ids::GroupId,
     gs: EeUnitsAgGroup,
     location: [f32; 3],
     sim_world: &mut crate::World,
@@ -1655,7 +1670,7 @@ fn assign_nearest(
 /// tile, an airport's squadron, a navy yard's two queues, the others' first queue), then the paths.
 fn give_slot_goals<H: AgHost + ?Sized>(
     h: &mut H,
-    g: u64,
+    g: crate::ids::GroupId,
     gs: &EeUnitsAgGroup,
     slots: &[Slot],
     tile: Option<(f32, i32)>,

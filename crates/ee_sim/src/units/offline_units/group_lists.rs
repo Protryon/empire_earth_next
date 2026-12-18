@@ -26,13 +26,13 @@ impl GroupLists {
         if !lists.pending.starts_with(&lists.running[running - promoted..]) {
             return Err("inconsistent pending group promotion");
         }
-        keys.extend_from_slice(&lists.running);
-        keys.extend_from_slice(&lists.pending[promoted..]);
+        keys.extend(lists.running.iter().map(|g| g.to_raw()));
+        keys.extend(lists.pending[promoted..].iter().map(|g| g.to_raw()));
         let mut finished = Vec::new();
         for key in &lists.finished {
             let index = keys[start..]
                 .iter()
-                .position(|k| k == key)
+                .position(|&k| k == key.to_raw())
                 .and_then(|i| u8::try_from(i).ok())
                 .ok_or("unlisted finished group")?;
             if finished.contains(&index) {
@@ -46,6 +46,7 @@ impl GroupLists {
         self.finished.contains(&(index as u8))
     }
     pub fn restore(&self, lists: &mut EeUnitsPlayerGroups, keys: &[u64]) {
+        let keys: Vec<_> = keys.iter().map(|&k| crate::ids::GroupId::from_raw(k).expect("restored group")).collect();
         lists.running.extend_from_slice(&keys[..self.running]);
         lists.pending.extend_from_slice(&keys[self.running - self.promoted..]);
         lists.finished.extend(self.finished.iter().map(|&i| keys[i as usize]));

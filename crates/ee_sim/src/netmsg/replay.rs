@@ -466,7 +466,7 @@ impl OrderRoute {
                 }
             }
         };
-        Some((player.as_handle(), player.objects.mActiveGroup.raw() as u64))
+        Some((player.as_handle(), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)))
     }
 }
 

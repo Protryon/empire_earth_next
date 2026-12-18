@@ -176,7 +176,7 @@ impl Sender {
     fn snapshot(source: Option<&Player>) -> Self {
         Self {
             player: source.map_or(0, Player::as_handle),
-            group: source.map_or(0, |p| p.objects.mActiveGroup.raw() as u64),
+            group: source.map_or(0, |p| p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)),
         }
     }
 }

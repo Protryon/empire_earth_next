@@ -26,7 +26,7 @@ impl<'a, 'view> Transition<'a, 'view> {
 
     /// A published slot can refer to a staged player. Require that its
     /// allocation still belongs to this world before following group links.
-    pub(super) fn selection(&self, index: usize) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
+    pub(super) fn selection(&self, index: usize) -> Option<[Option<crate::ids::GroupId>; 2]> {
         let player = match self.view {
             Some(view) => self.world.player_by_handle(view.player(index)?.handle())?,
             None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
@@ -45,7 +45,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             Some(copy) => copy,
             None => {
                 let [selected, active] = self.selection(index)?;
-                crate::units::group_obj::SelectionCopy::prepare(self.world, selected.cast(), active.cast())
+                crate::units::group_obj::SelectionCopy::prepare(self.world, selected?, active?)
             }
         };
         let last = copy.advance(self.world)?;

@@ -37,7 +37,7 @@ pub use crate::tech::calamity_class::EeCalamityClassFields;
 pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail, EeCalamityTile};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
 pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
-pub use crate::units::group_obj::EeUnitsGroup;
+
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};

@@ -10,9 +10,7 @@
 
 use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
-use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
-};
+use crate::world::unit_fields::{EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 
@@ -26,14 +24,10 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 define_player_handle! {
     /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
     UnitPtrHandle => EeCxxUnit;
-    /// Opaque handle to a player hot-key `EEGroup`.
-    GroupHandle => EeCxxGroup;
     /// Opaque handle to a `EEComputerPlayer`.
     ComputerPlayerHandle => EeCxxComputerPlayer;
     /// Opaque handle to a human `EEPlayer`.
     HumanPlayerHandle => EeCxxPlayer;
-    /// Opaque handle to a `EESelectedGroup`.
-    SelectedGroupHandle => EeCxxSelectedGroup;
     /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
     UnitSetHandle => EeCxxUnitSet;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
@@ -97,14 +91,14 @@ pub struct EeUnitsPlayerObjects {
     pub mFirstUnit: UnitPtrHandle,
     pub mLastUnit: UnitPtrHandle,
     /// the saved (hot-key) groups, indexed by a byte
-    pub mGroups: [GroupHandle; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+    pub mGroups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
     /// EEHumanPlayer is folded into EEPlayer)
     pub mComputerPlayer: ComputerPlayerHandle,
     pub mHumanPlayer: HumanPlayerHandle,
     /// the selection the messages act on, the selected group
-    pub mActiveGroup: SelectedGroupHandle,
-    pub mSelectedGroup: SelectedGroupHandle,
+    pub mActiveGroup: Option<crate::ids::GroupId>,
+    pub mSelectedGroup: Option<crate::ids::GroupId>,
     /// the unit types its healing heals (`ComputeLoadDistance`)
     pub mHealedUnitSet: UnitSetHandle,
     /// the air traffic controls (atc.rs)
@@ -131,11 +125,11 @@ impl Default for EeUnitsPlayerObjects {
         EeUnitsPlayerObjects {
             mFirstUnit: UnitPtrHandle::NONE,
             mLastUnit: UnitPtrHandle::NONE,
-            mGroups: [GroupHandle::NONE; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+            mGroups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
             mComputerPlayer: ComputerPlayerHandle::NONE,
             mHumanPlayer: HumanPlayerHandle::NONE,
-            mActiveGroup: SelectedGroupHandle::NONE,
-            mSelectedGroup: SelectedGroupHandle::NONE,
+            mActiveGroup: None,
+            mSelectedGroup: None,
             mHealedUnitSet: UnitSetHandle::NONE,
             mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
             mTechnologies: None,

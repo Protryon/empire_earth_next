@@ -13,7 +13,7 @@ pub struct GroupSlot {
 }
 
 impl GroupSlot {
-    pub(super) fn read(world: &crate::World, group: group_obj::G, index: u32) -> Self {
+    pub(super) fn read(world: &crate::World, group: crate::ids::GroupId, index: u32) -> Self {
         let members = group_obj::members(world, group);
         let id = members.get(index as usize).and_then(|&unit| world.units().get_by_handle(unit)).map(|u| u.rts.mUnitID);
         Self { count: members.len() as u32, id }
@@ -33,9 +33,9 @@ pub(super) enum Members<'a> {
     Stance(u32),
 }
 
-fn queue_group(world: &mut crate::World, player: u64, group: group_obj::G) {
+fn queue_group(world: &mut crate::World, player: u64, group: crate::ids::GroupId) {
     let player = world.player_by_handle_mut(player).expect("live group owner");
-    player.group_lists.as_mut().expect("live player for group lists").pending.push(group as u64);
+    player.group_lists.as_mut().expect("live player for group lists").pending.push(group);
 }
 
 impl Members<'_> {
@@ -62,8 +62,8 @@ impl Members<'_> {
                     let player = super::world_views::roster_player(world, view, player as i32)
                         .expect("task source owner")
                         .handle();
-                    state.mGroup = group_obj::new_in(world, GroupKind::Active, player, 0);
-                    queue_group(world, player, state.mGroup);
+                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
+                    queue_group(world, player, state.task_group());
                 }
                 let id = *units.get(index)? as u32;
                 let handle = member(world, id);
@@ -84,10 +84,10 @@ impl Members<'_> {
                 let unit = rec::complex_handle_in(world, member(world, id));
                 let player = rec::unit_in(world, unit).map_or(0, |u| rec::player_handle_in(world, u.rts.mPlayer));
                 if index == 0 {
-                    state.mGroup = group_obj::new_in(world, GroupKind::Active, player, 0);
+                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
                     Some(unit)
                 } else {
-                    queue_group(world, player, state.mGroup);
+                    queue_group(world, player, state.task_group());
                     None
                 }
             }
@@ -124,7 +124,7 @@ pub(super) fn assemble_group<T>(
         ) else {
             break;
         };
-        group_obj::add_member(&mut groups, state.mGroup, unit, true, sim_world);
+        group_obj::add_member(&mut groups, state.task_group(), unit, true, sim_world);
     }
     result
 }
@@ -148,7 +148,7 @@ impl PatrolPhase {
         match self {
             Self::Begin { require_on_map } => {
                 state.mGroupGoal = goal_calls::empty_patrol_in(world, true);
-                let first = group_obj::unit_at(world, state.mGroup, 0);
+                let first = group_obj::unit_at(world, state.task_group(), 0);
                 let start = world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY]);
                 let tile = patrol_start(start, require_on_map)?;
                 Some((patrol::group_in(world, state.mGroupGoal), tile.map(|v| v as f32), Self::Destination))
@@ -156,7 +156,7 @@ impl PatrolPhase {
             Self::Destination => Some((patrol::group_in(world, state.mGroupGoal), destination, Self::Register)),
             Self::Register => {
                 let route = patrol::group_in(world, state.mGroupGoal);
-                let leader = group_obj::unit_at(world, state.mGroup, 0);
+                let leader = group_obj::unit_at(world, state.task_group(), 0);
                 patrol_group::register_route(world, leader, route);
                 None
             }
@@ -284,7 +284,12 @@ impl Finishing {
         Self { task, index: 0, limit: None }
     }
 
-    pub(super) fn advance(&mut self, world: &mut crate::World, group: group_obj::G, player: u32) -> Option<Repair> {
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        group: crate::ids::GroupId,
+        player: u32,
+    ) -> Option<Repair> {
         use super::unit_views::SavedUnit;
         if let GroupFinish::Repair(target) = self.task {
             let slot = GroupSlot::read(world, group, self.index);
@@ -299,7 +304,7 @@ impl Finishing {
             }
         }
         if self.task.acknowledge(&GroupSlot::read(world, group, 0)) {
-            crate::units::upgrade_media::GroupCue::ScenarioOrder(group as u64)
+            crate::units::upgrade_media::GroupCue::ScenarioOrder(group.to_raw())
                 .queue_in(world, crate::units::player_units::Roster::Slot(player as usize));
         }
         None
@@ -481,7 +486,7 @@ impl GroupTask {
             Self::Rejected(tile) => (Some(location(tile.map(|v| v as f32), true)), Action::kActionPrepareToMove),
             Self::Patrol => (None, Action::kActionMoveToNextPatrolPoint),
             Self::Attack(id) => {
-                let first = group_obj::unit_at(world, state.mGroup, 0);
+                let first = group_obj::unit_at(world, state.task_group(), 0);
                 let target = resolve(world, id);
                 return Some(GoalPlan::attack(true, first, target, false).stage(world));
             }
@@ -501,7 +506,13 @@ impl GroupTask {
         if let Some(seed) = seed {
             state.mGroupGoal = seed.insert_in(world, true).expect("a resolved scenario goal");
         }
-        group_obj::install_goal::<GameGroups<'_>>(world, state.mGroup, state.mGroupGoal, false, Some(action as i32));
+        group_obj::install_goal::<GameGroups<'_>>(
+            world,
+            state.task_group(),
+            state.mGroupGoal,
+            false,
+            Some(action as i32),
+        );
         None
     }
 }
@@ -515,19 +526,26 @@ impl crate::scenario::host::EeScenarioHost<'_> {
         // A patrol point is retained before the old goal is destroyed. The
         // rejected transport group is already rebuilt without a current goal.
         if !matches!(task, GroupTask::PatrolPoint(_) | GroupTask::Rejected(_)) {
-            group_obj::clear_goal(&mut groups, state.mGroup, sim_world);
+            group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
         }
         if let Some(pending) = self.scene.edit(|edit| edit.install_group_task(state, task), sim_world) {
             state.mGroupGoal = crate::units::goal_spec::finish(owner, pending, sim_world);
             let action = if matches!(task, GroupTask::PatrolPoint(_)) {
-                group_obj::clear_goal(&mut groups, state.mGroup, sim_world);
+                group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
                 Action::kActionMoveToNextPatrolPoint
             } else {
                 Action::kActionAttackEnemyUnit
             };
-            group_obj::order_goal(&mut groups, state.mGroup, state.mGroupGoal, false, Some(action as i32), sim_world);
+            group_obj::order_goal(
+                &mut groups,
+                state.task_group(),
+                state.mGroupGoal,
+                false,
+                Some(action as i32),
+                sim_world,
+            );
         }
-        ag::GroupAction::Plan.apply(owner, state.mGroup as u64, sim_world);
+        ag::GroupAction::Plan.apply(owner, state.task_group(), sim_world);
     }
 }
 
@@ -540,7 +558,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     fn group_keep_mobile(&mut self, sim_world: &mut crate::World) {
         ag::GroupAction::KeepMobile.apply(
             self.scene.owner(),
-            self.ctx.run_state_mut().expect("effect run").mGroup as u64,
+            self.ctx.run_state_mut().expect("effect run").task_group(),
             sim_world,
         );
     }
@@ -582,7 +600,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         );
     }
     fn group_can_gather(&mut self, target: u32, sim_world: &crate::World) -> bool {
-        let group = self.ctx.run_state_mut().expect("effect run").mGroup;
+        let group = self.ctx.run_state_mut().expect("effect run").task_group();
         self.scene.records(
             |records| {
                 can_gather(
@@ -603,19 +621,19 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         let (unit, [x, y]) = target_tile(self.scene, target, sim_world).unwrap_or_default();
         ag::GroupAction::AroundUnit { target: unit, tile: [x, y] }.apply(
             self.scene.owner(),
-            state.mGroup as u64,
+            state.task_group(),
             sim_world,
         );
         self.plan_group(GroupTask::Attack(target), sim_world);
     }
     fn group_spread(&mut self, x: i32, y: i32, sim_world: &mut crate::World) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        ag::GroupAction::AroundTile([x, y]).apply(self.scene.owner(), state.mGroup as u64, sim_world);
+        ag::GroupAction::AroundTile([x, y]).apply(self.scene.owner(), state.task_group(), sim_world);
     }
     fn finish_group(&mut self, player: u32, task: GroupFinish, sim_world: &mut crate::World) {
         let mut finish = Finishing::new(task);
         loop {
-            let group = self.ctx.run_state_mut().expect("effect run").mGroup;
+            let group = self.ctx.run_state_mut().expect("effect run").task_group();
             let Some(repair) = self.scene.edit(|edit| edit.finish_group(&mut finish, group, player), sim_world) else {
                 break;
             };
@@ -767,10 +785,10 @@ mod tests {
         let owner = world.player_handle(slot);
         let group = group_obj::new_in(&mut world, GroupKind::Active, owner, 0);
         let mut state = EeScenarioRunState::default();
-        state.mGroup = group;
+        state.mGroup = Some(group);
         assert!(GroupTask::Gather(saved).install(&mut world, &mut state, true).is_none());
         assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (unit, 0));
-        world.groups_mut().get_raw_mut(group as u64).unwrap().units.push(unit);
+        world.groups_mut().get_mut(group).unwrap().units.push(unit);
         let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
         assert_eq!(crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target, unit);
     }
@@ -808,7 +826,7 @@ mod tests {
             crate::scenario::world_views::ScenarioEdit::new(&mut world, None).group_member(&mut state, &tasks, 0),
             Some(unit)
         );
-        let task = state.mGroup as u64;
+        let task = state.task_group();
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.player_mut(a).unwrap().buckets[7].count = 0;
         assert_eq!(tasks.next_member(&mut world, &mut state, 1, None), Some(0));
@@ -820,7 +838,7 @@ mod tests {
             assert!(super::super::world_views::ScenarioEdit::new(world, None)
                 .install_group_task(&mut state, task)
                 .is_none());
-            let group = world.groups().get_raw(state.mGroup as u64).unwrap();
+            let group = world.groups().get(state.task_group()).unwrap();
             assert_eq!(group.fields.mAction, action as i32);
             assert!(!group.fields.mIsQueued && !group.fields.mMovesTogether);
             assert_eq!(group.goal, state.mGroupGoal);
@@ -843,7 +861,7 @@ mod tests {
         let existing = install(GroupTask::Explore, Action::kActionFindUnexploredArea, &mut world);
         assert_eq!(install(GroupTask::Patrol, Action::kActionMoveToNextPatrolPoint, &mut world), existing);
 
-        world.groups_mut().get_raw_mut(task).unwrap().units.push(unit);
+        world.groups_mut().get_mut(task).unwrap().units.push(unit);
         let holders = world.units().holders(id).unwrap();
         let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
@@ -851,7 +869,7 @@ mod tests {
         assert_eq!((attack.attacker, attack.target, attack.convert), (unit, unit, 0));
         assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_ne!(goal, existing);
-        assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
+        assert_eq!(world.groups().get(task).unwrap().goal, existing);
         // Patrol construction retains both references before the previous
         // group goal is cleared.
         let route = world.patrol_groups_mut().alloc(Default::default());
@@ -861,14 +879,14 @@ mod tests {
         assert!(deferred.is_none());
         assert_eq!(crate::units::patrol::group_in(&world, patrol), route.to_raw());
         assert_eq!(world.units().holders(id), Some(holders + 1));
-        assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
+        assert_eq!(world.groups().get(task).unwrap().goal, existing);
         assert_eq!(state.mGroupGoal, existing);
         let stance = Members::Stance(saved);
         assert_eq!(stance.next_member(&mut world, &mut state, 0, None), Some(unit));
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(b);
         assert_eq!(stance.next_member(&mut world, &mut state, 1, None), None);
-        assert_eq!(world.player(b).unwrap().group_lists.as_ref().unwrap().pending, [state.mGroup as u64]);
+        assert_eq!(world.player(b).unwrap().group_lists.as_ref().unwrap().pending, [state.task_group()]);
     }
 
     #[test]
@@ -881,7 +899,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 18;
             let (_, handle) = world.units_mut().insert(unit, false);
-            world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![handle; 2];
+            world.groups_mut().get_mut(group).unwrap().units = vec![handle; 2];
             group
         });
         let mut repair = Finishing::new(GroupFinish::Repair(42));
@@ -889,7 +907,7 @@ mod tests {
             || owner.update(|sim_world| owner.scene().edit(|edit| edit.finish_group(&mut repair, group, 1), sim_world));
         let first = step().unwrap();
         assert_eq!((first.id, first.unit, first.target), (18, 0, 0));
-        owner.update(|world| world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![0]);
+        owner.update(|world| world.groups_mut().get_mut(group).unwrap().units = vec![0]);
         let second = step().unwrap();
         assert_eq!((second.id, second.unit, second.target), (u32::MAX, 0, 0));
         assert!(step().is_none());
@@ -915,7 +933,7 @@ mod tests {
                 world.set_player(slot, player);
             }
             let player = world.player_handle(a);
-            state.mGroup = group_obj::new_in(world, GroupKind::Active, player, 0);
+            state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
             for (slot, number) in [(a, 18), (b, 29)] {
                 let mut unit = Box::new(Unit::new(true));
                 unit.rts.mPlayer = Some(slot);
@@ -923,7 +941,7 @@ mod tests {
                 unit.rts.mTileX = 4;
                 unit.rts.mTileY = 6;
                 let (_, handle) = world.units_mut().insert(unit, false);
-                world.groups_mut().get_raw_mut(state.mGroup as u64).unwrap().units.push(handle);
+                world.groups_mut().get_mut(state.task_group()).unwrap().units.push(handle);
             }
         });
         let target = [10.75, 2.25];
@@ -933,7 +951,7 @@ mod tests {
         let (route, at, next) = step(PatrolPhase::Begin { require_on_map: true }, &mut state).unwrap();
         assert_eq!(at, [4., 6.]);
         let replacement = session.update(|world| {
-            let leader = GroupSlot::read(world, state.mGroup, 0);
+            let leader = GroupSlot::read(world, state.task_group(), 0);
             assert_eq!((leader.count, leader.id), (2, Some(18)));
             let other = goal_calls::empty_patrol_in(world, true);
             let replacement = patrol::group_in(world, other);
@@ -946,8 +964,8 @@ mod tests {
         let (route, at, next) = step(next, &mut state).unwrap();
         assert_eq!((route, at), (replacement, target));
         session.update(|world| {
-            world.groups_mut().get_raw_mut(state.mGroup as u64).unwrap().units.remove(0);
-            let leader = GroupSlot::read(world, state.mGroup, 0);
+            world.groups_mut().get_mut(state.task_group()).unwrap().units.remove(0);
+            let leader = GroupSlot::read(world, state.task_group(), 0);
             assert_eq!((leader.count, leader.id), (1, Some(29)));
         });
         assert!(step(next, &mut state).is_none());

@@ -1720,7 +1720,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (resource, 0));
             }
@@ -1971,7 +1971,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+            assert_eq!(world.groups().get(group).unwrap().units, [worker]);
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => assert_eq!(heal.target, target),
@@ -2530,7 +2530,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (0, granary));
             }
@@ -2740,10 +2740,15 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let group_id = store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        assert!(world
+            .groups()
+            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+            .unwrap()
+            .units
+            .is_empty());
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
-        let group = world.groups().get_raw(groups.running[0]).unwrap();
+        let group = world.groups().get(groups.running[0]).unwrap();
         assert_eq!(group.units, [worker]);
         use ee_sim::units::group_obj::GroupRecords;
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
@@ -2761,12 +2766,12 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     });
     for tick in 2..=4 {
         play(&store, tick, &mut replies);
-        if store.inspect(|world| world.groups().get_raw(group_id).unwrap().requests.is_empty()) {
+        if store.inspect(|world| world.groups().get(group_id).unwrap().requests.is_empty()) {
             break;
         }
     }
     store.inspect(|world| {
-        let group = world.groups().get_raw(group_id).unwrap();
+        let group = world.groups().get(group_id).unwrap();
         assert!(group.requests.is_empty());
         let unit = world.units().get_by_handle(worker).unwrap();
         let queue = unit.owned_goal_queue(0).unwrap();
@@ -2810,12 +2815,17 @@ fn check_wall_order(funded: bool) {
     store.inspect(|world| {
         let p = world.player(me).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        assert!(world
+            .groups()
+            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+            .unwrap()
+            .units
+            .is_empty());
         // The active phase promotes the pending group before the tick returns.
         let groups = p.group_lists.as_ref().unwrap();
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
-        let wall = world.groups().get_raw(groups.running[0]).unwrap();
+        let wall = world.groups().get(groups.running[0]).unwrap();
         assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, player);
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
@@ -3075,7 +3085,7 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             store.inspect(|world| {
                 let owner = world.player(slot).unwrap();
                 assert_eq!(owner.rts.mSlot, 8);
-                let group = owner.objects.mActiveGroup.raw() as u64;
+                let group = owner.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
                 assert!(world.groups().get_raw(group).unwrap().units.is_empty());
                 assert_eq!(world.units().holders(gate), Some(1));
                 assert_eq!(world.units().get(gate).unwrap().complex.mIsLocked, tick == 1);
@@ -3374,8 +3384,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
         let player = world.player(slot).unwrap();
-        let active = player.objects.mActiveGroup.raw() as u64;
-        let saved = player.objects.mGroups[2].raw() as u64;
+        let active = player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
+        let saved = player.objects.mGroups[2].map_or(0, ee_sim::ids::GroupId::to_raw);
         world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
         let store = WorldStore::new(world);
         let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));

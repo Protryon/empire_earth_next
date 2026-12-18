@@ -50,13 +50,43 @@ macro_rules! order_refs {
         }
     )*};
 }
-order_refs!(PlayerRef, GroupRef, PatrolRef, CalamityRef, LoadGoalRef);
+order_refs!(PlayerRef, PatrolRef, CalamityRef, LoadGoalRef);
 
-#[cfg(not(test))]
+/// Dry runs address a local vector while live orders retain the entire generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupRef {
+    #[default]
+    Missing,
+    Live(crate::ids::GroupId),
+    Simulated(usize),
+}
+
 impl GroupRef {
-    /// The remaining group object API expects packed keys in a pointer slot.
-    pub(super) fn legacy(self) -> super::group_obj::G {
-        std::ptr::without_provenance_mut(self.0 as usize)
+    pub fn is_missing(self) -> bool {
+        matches!(self, Self::Missing)
+    }
+    #[cfg(not(test))]
+    pub(super) fn id(self) -> crate::ids::GroupId {
+        let Self::Live(id) = self else { panic!("live group required") };
+        id
+    }
+    pub(super) fn simulated(self) -> usize {
+        match self {
+            Self::Simulated(index) => index,
+            Self::Missing => 0,
+            Self::Live(_) => panic!("simulated group required"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<usize> for GroupRef {
+    fn from(index: usize) -> Self {
+        if index == 0 {
+            Self::Missing
+        } else {
+            Self::Simulated(index)
+        }
     }
 }
 
@@ -802,11 +832,17 @@ pub mod game {
     /// Freeze IDs before an order can change membership, preserving holes.
     fn member_ids(world: &crate::World, group: GroupRef, out: &mut Vec<u32>) {
         out.clear();
-        out.extend(go::members(world, group.legacy()).iter().map(|&member| go::command_id(world, member)));
+        let GroupRef::Live(group) = group else {
+            return;
+        };
+        out.extend(go::members(world, group).iter().map(|&member| go::command_id(world, member)));
     }
 
     fn member_in(world: &crate::World, group: GroupRef, index: usize) -> Option<u32> {
-        let &handle = go::members(world, group.legacy()).get(index)?;
+        let GroupRef::Live(group) = group else {
+            return None;
+        };
+        let &handle = go::members(world, group).get(index)?;
         Some(go::command_id(world, handle))
     }
 
@@ -886,13 +922,13 @@ pub mod game {
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
         fn active_group_new(&mut self, player: PlayerRef, sim_world: &mut crate::World) -> GroupRef {
-            GroupRef(go::raw_of(go::new(
+            GroupRef::Live(go::new(
                 &mut GameGroups::for_owner(self.owner),
                 crate::world::group::GroupKind::Active,
                 player.raw(),
                 0,
                 sim_world,
-            )))
+            ))
         }
         fn form_group(
             &mut self,
@@ -901,38 +937,36 @@ pub mod game {
             formation: Formation,
             sim_world: &mut crate::World,
         ) -> Option<GroupRef> {
-            let (group, resource) = go::form_group(
-                &mut GameGroups::for_owner(self.owner),
-                player.raw(),
-                selection.legacy(),
-                formation,
-                sim_world,
-            )?;
+            let GroupRef::Live(selection) = selection else {
+                return None;
+            };
+            let (group, resource) =
+                go::form_group(&mut GameGroups::for_owner(self.owner), player.raw(), selection, formation, sim_world)?;
             if let Some(target) = resource {
                 crate::units::ag::spread_around_resource(
                     &mut AgGame { owner: self.owner, markers: self.markers },
-                    group as u64,
+                    group,
                     target,
                     sim_world,
                 );
             }
-            Some(GroupRef(go::raw_of(group)))
+            Some(GroupRef::Live(group))
         }
         fn group_release(&mut self, group: GroupRef, sim_world: &mut crate::World) {
-            go::dereference(&mut GameGroups::for_owner(self.owner), group.legacy(), sim_world)
+            go::dereference(&mut GameGroups::for_owner(self.owner), group.id(), sim_world)
         }
         fn pending_push(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
             GameGroups::for_owner(self.owner).player_groups_push(
                 player.raw(),
                 crate::units::group_obj::GroupList::Pending,
-                group.raw(),
+                group.id(),
                 sim_world,
             )
         }
         fn group_keep_mobile(&mut self, group: GroupRef, sim_world: &mut crate::World) {
             crate::units::ag::keep_mobile(
                 &mut AgGame { owner: self.owner, markers: self.markers },
-                group.raw(),
+                group.id(),
                 sim_world,
             )
         }
@@ -946,10 +980,10 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             let mut game = AgGame { owner: self.owner, markers: self.markers };
-            game.issue(group.raw(), goal, queued, action, start, sim_world);
+            game.issue(group.id(), goal, queued, action, start, sim_world);
         }
         fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
-            crate::units::selection::acknowledge_group(self.owner, player.raw(), group.raw(), sim_world);
+            crate::units::selection::acknowledge_group(self.owner, player.raw(), group.id(), sim_world);
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -969,7 +1003,7 @@ pub mod game {
             )?
         }
         fn group_keep_ground_attackers(&mut self, group: GroupRef, sim_world: &mut crate::World) {
-            go::keep(&mut GameGroups::for_owner(self.owner), group.legacy(), 1, sim_world)
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 1, sim_world)
         }
         fn send_group_command(
             &mut self,
@@ -982,7 +1016,7 @@ pub mod game {
         ) {
             if self.markers {
                 crate::units::ag_host::MarkerSource::Player { player: player.raw(), target, queue }.send(
-                    group.raw(),
+                    group.id(),
                     command,
                     sim_world,
                 );
@@ -1019,7 +1053,7 @@ pub mod game {
         fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
             crate::units::ag::spread_around_tile(
                 &mut AgGame { owner: self.owner, markers: self.markers },
-                group.raw(),
+                group.id(),
                 [x as i32, y as i32],
                 false,
                 sim_world,
@@ -1032,10 +1066,10 @@ pub mod game {
             uh::unit_order_repair(&mut UhGame(self.owner), unit, target, sim_world)
         }
         fn group_add_member(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
-            go::CommandMember::Linked(unit).join(self.owner, group.legacy(), sim_world)
+            go::CommandMember::Linked(unit).join(self.owner, group.id(), sim_world)
         }
         fn group_keep_non_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World) {
-            go::keep(&mut GameGroups::for_owner(self.owner), group.legacy(), 0, sim_world)
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 0, sim_world)
         }
         fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, sim_world: &mut crate::World) {
             uh::patrol_new_lone(&mut UhGame(self.owner), player.raw(), x, y, sim_world)
@@ -1109,7 +1143,7 @@ pub mod game {
             let target = crate::units::ag::SpreadTarget::Live(target);
             crate::units::ag::spread_around_unit(
                 &mut AgGame { owner: self.owner, markers: self.markers },
-                group.raw(),
+                group.id(),
                 target,
                 [x as i32, y as i32],
                 sim_world,
@@ -1130,7 +1164,7 @@ pub mod game {
             self.route_leader(member, |_, order| order.path_to_point(x, y), sim_world)
         }
         fn group_keep_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World) {
-            go::keep(&mut GameGroups::for_owner(self.owner), group.legacy(), 2, sim_world)
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 2, sim_world)
         }
         fn wall_plan(
             &mut self,
@@ -1153,12 +1187,12 @@ pub mod game {
             pieces
         }
         fn wall_build(&mut self, group: GroupRef, pieces: &[u64], sim_world: &mut crate::World) {
-            crate::units::uu_ffi::build_wall(self.owner, group.raw(), pieces, sim_world)
+            crate::units::uu_ffi::build_wall(self.owner, group.id().to_raw(), pieces, sim_world)
         }
         fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
             crate::units::ag::spread_around_tile(
                 &mut AgGame { owner: self.owner, markers: self.markers },
-                group.raw(),
+                group.id(),
                 [x as i32, y as i32],
                 true,
                 sim_world,
@@ -1311,7 +1345,7 @@ pub mod game {
         }
         fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
             GameGroups::for_owner(self.owner).end_order(
-                group.raw(),
+                group.id(),
                 go::OrderEnd::FinishPending(player.raw()),
                 sim_world,
             );
@@ -1367,7 +1401,7 @@ pub mod game {
         ) {
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
-                group.raw(),
+                group.id(),
                 crate::units::ag::CastOrder { player: player.raw(), class: class.raw(), technology, target },
                 sim_world,
             );
@@ -1379,7 +1413,7 @@ pub mod game {
         fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
             // `UnitOf(unit)->GetComplexUnit()`
             let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world), sim_world).unwrap_or(0);
-            go::remove_unit(&mut GameGroups::for_owner(self.owner), group.legacy(), complex, sim_world)
+            go::remove_unit(&mut GameGroups::for_owner(self.owner), group.id(), complex, sim_world)
         }
         fn unit_clear_goals(&mut self, unit: u32, sim_world: &mut crate::World) {
             crate::units::cu_life::clear_actor_goals(
@@ -1392,8 +1426,9 @@ pub mod game {
         fn player_selection(&mut self, player: PlayerRef, sim_world: &crate::World) -> GroupRef {
             {
                 let world = &*sim_world;
-                crate::world::PlayerView::from_world_handle(world, player.raw())
-                    .map_or(GroupRef::default(), |p| GroupRef(p.player().objects.mActiveGroup.raw() as u64))
+                crate::world::PlayerView::from_world_handle(world, player.raw()).map_or(GroupRef::default(), |p| {
+                    p.player().objects.mActiveGroup.map_or(GroupRef::Missing, GroupRef::Live)
+                })
             }
         }
         fn rally_attack(
@@ -1601,7 +1636,7 @@ pub mod game {
             }
         }
         fn group_add_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
-            go::CommandMember::Live(unit).join(self.owner, group.legacy(), sim_world)
+            go::CommandMember::Live(unit).join(self.owner, group.id(), sim_world)
         }
         fn transport_filter(
             &mut self,
@@ -2019,7 +2054,7 @@ pub(crate) mod tests {
             sim_world: &mut crate::World,
         ) -> Option<u32> {
             out.clear();
-            out.extend(self.groups.get(&(group.0 as usize)).into_iter().flatten());
+            out.extend(self.groups.get(&(group.simulated())).into_iter().flatten());
             request.finish(self, out, |host, len, _sim_world| Some(host.random(0, len as i32 - 1) as usize), sim_world)
         }
         fn goal_new(&mut self, spec: &EeGoalSpec, _sim_world: &mut crate::World) -> Option<GoalHandle> {
@@ -2054,7 +2089,7 @@ pub(crate) mod tests {
         fn active_group_new(&mut self, player: PlayerRef, _sim_world: &mut crate::World) -> GroupRef {
             self.made += 1;
             let group = GroupRef::from(0x1000 + self.made);
-            self.groups.insert(group.0 as usize, Vec::new());
+            self.groups.insert(group.simulated(), Vec::new());
             self.calls.push(Call::NewGroup(player, group));
             group
         }
@@ -2069,7 +2104,7 @@ pub(crate) mod tests {
             let slot = formation.slot();
             let ids = self.fills.get(&slot).cloned().unwrap_or_default();
             let empty = ids.is_empty();
-            self.groups.insert(group.0 as usize, ids);
+            self.groups.insert(group.simulated(), ids);
             self.calls.push(Call::Fill(group, selection, i32::from(formation.by_speed()), slot));
             if let Formation::Attack { queued, .. } = formation {
                 self.calls.push(Call::Queued(group, queued));
@@ -2085,7 +2120,7 @@ pub(crate) mod tests {
             if let Formation::Resource { target, queued } = formation {
                 self.calls.push(Call::Queued(group, queued));
                 if !self.mobile.is_empty() {
-                    if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+                    if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                         ids.retain(|id| self.mobile.contains(id));
                     }
                 }
@@ -2094,7 +2129,7 @@ pub(crate) mod tests {
             Some(group)
         }
         fn group_release(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
-            self.groups.remove(&(group.0 as usize));
+            self.groups.remove(&(group.simulated()));
             self.calls.push(Call::Release(group));
         }
         fn pending_push(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
@@ -2102,7 +2137,7 @@ pub(crate) mod tests {
         }
         fn group_keep_mobile(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
             let mobile = self.mobile.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 ids.retain(|id| mobile.contains(id));
             }
             self.calls.push(Call::KeepMobile(group));
@@ -2135,7 +2170,7 @@ pub(crate) mod tests {
             self.calls.push(Call::Plan(group));
         }
         fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
-            let count = self.groups.get(&(group.0 as usize)).map_or(0, Vec::len);
+            let count = self.groups.get(&(group.simulated())).map_or(0, Vec::len);
             if count != 0 {
                 let index = self.random(0, count as i32 - 1);
                 self.calls.push(Call::Acknowledge(player, group, index));
@@ -2147,7 +2182,7 @@ pub(crate) mod tests {
         }
         fn group_keep_ground_attackers(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
             let ground = self.ground.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 ids.retain(|id| ground.contains(id));
             }
             self.calls.push(Call::KeepGround(group));
@@ -2172,7 +2207,7 @@ pub(crate) mod tests {
             nearest: bool,
             _sim_world: &crate::World,
         ) -> Option<(u32, Option<u32>)> {
-            let unit = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             let point = if nearest {
                 self.calls.push(Call::TownPoint(unit));
                 self.town_point
@@ -2210,7 +2245,7 @@ pub(crate) mod tests {
         }
         fn group_keep_non_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
             let keep = self.non_citizens.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 ids.retain(|id| keep.contains(id));
             }
             self.calls.push(Call::KeepNonCitizens(group));
@@ -2224,7 +2259,7 @@ pub(crate) mod tests {
             _: PlayerRef,
             sim_world: &crate::World,
         ) -> Option<PatrolTarget> {
-            let unit = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             if self.command_unit_type(unit, sim_world) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
                 return Some(PatrolTarget::Insert(PatrolInsert { unit, object: 0, route: 0, sender: 0 }));
             }
@@ -2272,7 +2307,7 @@ pub(crate) mod tests {
             // the spread keeps the ids in `mobile` when it is set
             if !self.mobile.is_empty() {
                 let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+                if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                     ids.retain(|id| mobile.contains(id));
                 }
             }
@@ -2289,13 +2324,13 @@ pub(crate) mod tests {
             y: f32,
             _sim_world: &crate::World,
         ) -> Option<(f32, f32, f32)> {
-            let first = member.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let first = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             self.calls.push(Call::PathPoint(first, x.to_bits(), y.to_bits()));
             Some(self.path_point.unwrap_or((x, y, 0.0)))
         }
         fn group_keep_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
             let keep = self.citizens.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 ids.retain(|id| keep.contains(id));
             }
             self.calls.push(Call::KeepCitizens(group));
@@ -2347,7 +2382,7 @@ pub(crate) mod tests {
             builder: BuildingRequest,
             _sim_world: &mut crate::World,
         ) -> Option<(u32, i32, i32)> {
-            let first = builder.first(|group| self.groups.get(&(group.0 as usize))?.first().copied())?;
+            let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
             self.calls.push(Call::TechClass(technology));
             let class = self.tech_classes.get(&technology).copied()?;
             if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
@@ -2449,7 +2484,7 @@ pub(crate) mod tests {
             request: CastRequest<OrderMember>,
             sim_world: &crate::World,
         ) -> Option<(u32, bool)> {
-            let request = request.resolve(|group, index| self.groups.get(&(group.0 as usize))?.get(index).copied())?;
+            let request = request.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             Some((request.unit, request.allowed(self, player, sim_world)))
         }
         fn caster(
@@ -2500,7 +2535,7 @@ pub(crate) mod tests {
             // the split keeps the ids in `mobile` when it is set
             if !self.mobile.is_empty() {
                 let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+                if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                     ids.retain(|id| mobile.contains(id));
                 }
             }
@@ -2513,7 +2548,7 @@ pub(crate) mod tests {
             Some(GoalHandle::simulated(usize::from(kind)))
         }
         fn group_remove_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 if let Some(at) = ids.iter().position(|&id| id == unit) {
                     ids.remove(at);
                 }
@@ -2715,7 +2750,7 @@ pub(crate) mod tests {
         }
         fn group_add_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
             self.calls.push(Call::AddUnit(group, unit));
-            self.groups.entry(group.0 as usize).or_default().push(unit);
+            self.groups.entry(group.simulated()).or_default().push(unit);
         }
         fn transport_filter(
             &mut self,
@@ -2857,9 +2892,9 @@ pub(crate) mod tests {
         let mut host = MockHost::default();
         host.groups.insert(0x10, vec![0x0100_0002, 0x0100_0001]);
         let mut ids = vec![7];
-        host.group_ids(GroupRef(0x10), &mut ids, sim_world);
+        host.group_ids(GroupRef::Simulated(0x10), &mut ids, sim_world);
         assert_eq!(ids, vec![0x0100_0002, 0x0100_0001]);
-        host.group_ids(GroupRef(0x20), &mut ids, sim_world);
+        host.group_ids(GroupRef::Simulated(0x20), &mut ids, sim_world);
         assert!(ids.is_empty());
         let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false }, sim_world).unwrap();
         assert_eq!(host.goal_kind(&goal), 10);

@@ -755,7 +755,7 @@ enum CitizenSearch<'c, 'a> {
 }
 enum SearchPause<'c, 'a> {
     Ring(&'c mut ResourceCursor<'a>, bool, Option<crate::world::game_hooks::GameplayShuffle>),
-    Clear(u64),
+    Clear(crate::ids::GroupId),
     Publish(super::gather_world::FarmNotes, CitizenSearch<'c, 'a>),
     Done(Note, u64),
 }
@@ -808,11 +808,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
         loop {
             self = match self.advance(sim_world, unit) {
                 SearchPause::Clear(group) => {
-                    super::group_obj::clear(
-                        &mut super::group_host::GameGroups::for_owner(owner),
-                        group as usize as *mut _,
-                        sim_world,
-                    );
+                    super::group_obj::clear(&mut super::group_host::GameGroups::for_owner(owner), group, sim_world);
                     Self::Storage(super::rust_goal::StorageRequest::Cleared)
                 }
                 SearchPause::Publish(notes, next) => {

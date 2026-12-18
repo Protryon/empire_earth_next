@@ -29,7 +29,6 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::bodies::*;
 
-use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::{group_host as gh, group_obj, selection};
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
@@ -73,53 +72,10 @@ const IDS_COMPUTER: i64 = 30241;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
 const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
-// ---- the unit groups: Rust objects (ee_sim units group_host.rs), called by path as EEGroup's inline members call
-// them (ee/EEPlayer.h; `g` an EEGroup*, EESelectedGroup* or EEActiveGroup*, all at the record's address)
-
-pub(crate) fn group(g: P) -> *mut EeUnitsGroup {
-    g as *mut EeUnitsGroup
-}
-
-/// Use a single borrow for the player, the selection handle and its members.
-pub(crate) fn with_selected_members<R>(pl: P, read: impl FnOnce(&[u64]) -> R, sim_world: &ee_sim::World) -> R {
-    {
-        let world = &*sim_world;
-        let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup.raw() as P)
-            .unwrap_or(0);
-        read(group_obj::members(world, group(selected)))
-    }
-}
-
-fn with_members<R>(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    g: P,
-    read: impl FnOnce(&[u64]) -> R,
-    sim_world: &ee_sim::World,
-) -> R {
-    read(group_obj::members(sim_world, group(g)))
-}
-
-pub(crate) fn group_len(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, sim_world: &ee_sim::World) -> u32 {
-    with_members(owner, g, |members| members.len() as u32, sim_world)
-}
-
-/// Check the bound and read the handle in the same generation, including null members.
-fn group_member(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    g: P,
-    i: usize,
-    sim_world: &ee_sim::World,
-) -> Option<P> {
-    with_members(owner, g, |members| members.get(i).map(|&unit| unit as P), sim_world)
-}
-
-pub(crate) fn group_unit(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    g: P,
-    i: i32,
-    sim_world: &ee_sim::World,
-) -> P {
-    group_member(owner, g, i as usize, sim_world).unwrap_or(0)
+/// Use a single borrow for the player, the selection and its members.
+pub(crate) fn with_selected_members<R>(pl: P, read: impl FnOnce(&[u64]) -> R, world: &ee_sim::World) -> R {
+    let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup).flatten();
+    read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
 
 // ---- the records

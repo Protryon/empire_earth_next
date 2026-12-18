@@ -94,11 +94,11 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)> {
-        let group = self.0.player_by_handle(player)?.objects.mActiveGroup;
-        if self.0.groups().get_raw(group.raw() as u64)?.units.is_empty() {
+        let group = self.0.player_by_handle(player)?.objects.mActiveGroup?;
+        if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
-        let id = super::group_obj::continent_in(self.0, self.0, group.cast());
+        let id = super::group_obj::continent_in(self.0, self.0, group);
         let region = self.build_region(id);
         (region != 0)
             .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))

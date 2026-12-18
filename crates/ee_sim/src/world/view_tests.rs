@@ -133,7 +133,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.saved.mEnemies[2] = 1;
     sim_player.saved.mResourceCaps[3] = 500;
     sim_player.fields.mTributeFee = 0.4;
-    sim_player.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    sim_player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
     sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
@@ -226,7 +226,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.saved.mEnemies[2] = 1;
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;
-    f.player.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    f.player.head.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     f.player.head.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
     f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
@@ -441,7 +441,7 @@ fn players_world_map_and_tiles() {
     assert_eq!((p.id(), p.slot(), p.sees_all(), p.observer()), (1, 0xff, true, false));
     assert_eq!(
         (p.color(), p.selected_group_handle(), p.enemy(2), p.enemy(3), p.enemy(99)),
-        ([0.25, 0.5, 0.75], 0x77, 1, 0, 0)
+        ([0.25, 0.5, 0.75], crate::ids::GroupId::from_parts(0x77, 1).to_raw(), 1, 0, 0)
     );
     assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
     let ids: Vec<u32> = crate::world::game_hooks::with_world(|world| {
@@ -635,7 +635,7 @@ fn group_and_stats_links() {
         (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
     });
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
+    p.head.objects.mSelectedGroup = Some(g);
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let class = world.unit_classes_mut().insert(id, UnitClass::new());
@@ -644,14 +644,14 @@ fn group_and_stats_links() {
     let t = read_token();
     let player = player_view(&t, &p);
     let group = player.selected_group(&t).unwrap();
-    assert_eq!(group.handle(), g as u64);
+    assert_eq!(group.handle(), g.to_raw());
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
     assert_eq!(group.first_unit_handle(), 0x1000);
     assert_eq!(group.unit_handle(1), 0x2000);
     assert_eq!(group.unit_handle(2), 0);
     assert!(group.contains(0x2000) && !group.contains(0x3000));
-    let group = GroupView::of(&t, empty as u64).unwrap();
+    let group = GroupView::of(&t, empty.to_raw()).unwrap();
     assert!(group.is_empty());
     assert_eq!(group.first_unit_handle(), 0);
     let stats = { super::view::StatsView::of(&t, addr(&*s) as u64) }.unwrap();
@@ -659,7 +659,7 @@ fn group_and_stats_links() {
     assert_eq!(owner, id);
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
-    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
+    p.head.objects.mSelectedGroup = None;
     assert!(player.selected_group(&t).is_none());
     crate::world::game_hooks::with_world_mut(|w| {
         crate::units::group_obj::free_detached(w, g);

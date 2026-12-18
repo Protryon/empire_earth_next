@@ -7,7 +7,6 @@ use ee_sim::netmsg::bodies::{
     Record,
 };
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
-use ee_sim::units::player_objects::SelectedGroupHandle;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
 fn message(kind: EEMessageID) -> Message<'static> {
@@ -59,7 +58,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             references: 1,
             ..Default::default()
         });
-        player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(selected.to_raw() as usize);
+        player.objects.mSelectedGroup = Some(selected);
         let group = world.groups_mut().alloc(Group {
             player: player.as_handle(),
             kind: GroupKind::Selected,
@@ -67,7 +66,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             units: vec![a, b],
             ..Default::default()
         });
-        player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        player.objects.mActiveGroup = Some(group);
         world.set_player(owner, player);
         (first, second, flying, landed)
     });

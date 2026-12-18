@@ -195,11 +195,11 @@ fn bits(v: f32) -> u32 {
 
 /// A group as the bodies hold it: its tag + 1 (never dereferenced: every group call is the dry host's).
 fn group_ref(tag: usize) -> GroupRef {
-    GroupRef((tag + 1) as u64)
+    GroupRef::Simulated(tag + 1)
 }
 
 fn tag(group: GroupRef) -> usize {
-    group.0 as usize - 1
+    group.simulated() - 1
 }
 
 /// `EEGroup::RemoveUnit` over a dry group: its first place.
@@ -1048,7 +1048,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             self.group_ids(selection, ids, sim_world);
         }
         // The sweep owns selection order. Only the target is live.
-        self.game.airport_selection(GroupRef(0), player, target, &mut Vec::new(), sim_world)
+        self.game.airport_selection(GroupRef::Missing, player, target, &mut Vec::new(), sim_world)
     }
     fn rally_attack(
         &mut self,

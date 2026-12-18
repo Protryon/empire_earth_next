@@ -828,7 +828,7 @@ impl FillHost for GameFill<'_> {
     fn group_contains(&mut self, player: u64, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
-        let g = p.objects.mSelectedGroup.raw() as u64;
+        let g = p.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
         self.0.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {

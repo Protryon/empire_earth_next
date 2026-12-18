@@ -30,7 +30,7 @@ struct MockGoal {
 
 #[derive(Default)]
 struct Mock {
-    groups: BTreeMap<u64, MockGroup>,
+    groups: BTreeMap<crate::ids::GroupId, MockGroup>,
     units: BTreeMap<u64, EeUnitsAgUnit>,
     goals: BTreeMap<u64, MockGoal>,
     slots: Vec<Slot>,
@@ -56,8 +56,8 @@ impl Mock {
         self.next += 1;
         self.next
     }
-    fn group_of(&mut self, units: &[u64], goal: u64, action: i32) -> u64 {
-        let g = self.obj();
+    fn group_of(&mut self, units: &[u64], goal: u64, action: i32) -> crate::ids::GroupId {
+        let g = crate::ids::GroupId::from_parts(self.obj() as u32, 1);
         self.groups.insert(g, MockGroup { units: units.to_vec(), goal, action, ..Default::default() });
         g
     }
@@ -109,7 +109,7 @@ impl AgRecords for Mock {
         (order.technology as u64, self.live_handle(order.target))
     }
 
-    fn group(&self, g: u64) -> EeUnitsAgGroup {
+    fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup {
         let m = &self.groups[&g];
         let kind = if m.goal != 0 { self.goals[&m.goal].kind } else { -1 };
         EeUnitsAgGroup {
@@ -123,7 +123,7 @@ impl AgRecords for Mock {
             special_attack: m.special as u8,
         }
     }
-    fn group_unit(&self, g: u64, i: u32) -> u64 {
+    fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> u64 {
         self.groups[&g].units[i as usize]
     }
     fn unit(&self, u: u64) -> EeUnitsAgUnit {
@@ -214,29 +214,29 @@ impl AgHost for Mock {
             plan.location = Some(self.goals[&goal].location);
         }
     }
-    fn remove(&mut self, g: u64, u: u64, _sim_world: &mut crate::World) {
+    fn remove(&mut self, g: crate::ids::GroupId, u: u64, _sim_world: &mut crate::World) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
-        self.say(format!("remove {g} {u}"));
+        self.say(format!("remove {g_id} {u}", g_id = g.index()));
         if let Some(effect) = self.remove_effect.take() {
             effect(self, u);
         }
     }
-    fn finish(&mut self, g: u64, _sim_world: &mut crate::World) {
-        self.say(format!("finish {g}"));
+    fn finish(&mut self, g: crate::ids::GroupId, _sim_world: &mut crate::World) {
+        self.say(format!("finish {g_id}", g_id = g.index()));
     }
-    fn request_all_paths(&mut self, g: u64, _sim_world: &mut crate::World) {
-        self.say(format!("paths {g}"));
+    fn request_all_paths(&mut self, g: crate::ids::GroupId, _sim_world: &mut crate::World) {
+        self.say(format!("paths {g_id}", g_id = g.index()));
     }
-    fn request_paths(&mut self, g: u64, units: &[u64], _sim_world: &mut crate::World) {
-        self.say(format!("paths {g} {units:?}"));
+    fn request_paths(&mut self, g: crate::ids::GroupId, units: &[u64], _sim_world: &mut crate::World) {
+        self.say(format!("paths {g_id} {units:?}", g_id = g.index()));
     }
-    fn send_command(&mut self, g: u64, marker: PlannerMarker, _sim_world: &mut crate::World) {
+    fn send_command(&mut self, g: crate::ids::GroupId, marker: PlannerMarker, _sim_world: &mut crate::World) {
         let (target, command) = marker.encode();
-        self.say(format!("send {g} {target} {command:#x}"));
+        self.say(format!("send {g_id} {target} {command:#x}", g_id = g.index()));
     }
     fn arrange(
         &mut self,
-        g: u64,
+        g: crate::ids::GroupId,
         center: [f32; 3],
         facing: FormationFacing,
         scan: &mut FormationScan,
@@ -254,7 +254,7 @@ impl AgHost for Mock {
                 Some(unload_heading((10, 20), (u.tile_x, u.tile_y)))
             }
         };
-        self.say(format!("arrange {g} {center:?} {yaw:?}"));
+        self.say(format!("arrange {g_id} {center:?} {yaw:?}", g_id = g.index()));
         let group = &self.groups[&g];
         let members = group
             .units
@@ -281,26 +281,25 @@ impl AgHost for Mock {
     fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute, _sim_world: &mut crate::World) {
         assert!(!self.groups[&groups.parent].units.contains(&unit), "remove from parent before split admission");
         let Some(split) = groups.destination(self, unit, route) else { return };
-        let mut group = *split;
-        if group == 0 {
-            group = self.obj();
+        let group = *split.get_or_insert_with(|| {
+            let group = crate::ids::GroupId::from_parts(self.obj() as u32, 1);
             self.groups.insert(group, MockGroup::default());
-            self.say(format!("new group {group}"));
-        }
+            self.say(format!("new group {group_id}", group_id = group.index()));
+            group
+        });
         self.groups.get_mut(&group).unwrap().units.push(unit);
-        *split = group;
     }
-    fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder, sim_world: &mut crate::World) {
+    fn launch(&mut self, g: crate::ids::GroupId, order: crate::units::ag::SplitOrder, sim_world: &mut crate::World) {
         let crate::units::ag::SplitOrder { group: ng, goal, action, marker } = order;
         let goal = match goal {
             SplitGoal::Move { point, aim } => {
-                self.say(format!("formation {ng} {g}"));
+                self.say(format!("formation {ng_id} {g_id}", ng_id = ng.index(), g_id = g.index()));
                 let leader = self.unit(first_unit(self, ng)).location;
                 self.new_location(SplitGoal::movement(point, aim, leader), sim_world)
             }
             SplitGoal::Attack { target, inherit } => {
                 if inherit {
-                    self.say(format!("formation {ng} {g}"));
+                    self.say(format!("formation {ng_id} {g_id}", ng_id = ng.index(), g_id = g.index()));
                 }
                 let first = first_unit(self, ng);
                 let id = self.goal(MockGoal { kind: 2, target, ..Default::default() });
@@ -310,7 +309,11 @@ impl AgHost for Mock {
         };
         let queued = self.group(g).queued != 0;
         let (target, command) = marker.encode();
-        self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
+        self.say(format!(
+            "launch {g_id} {ng_id} goal {goal} {queued} {action} {target} {command:#x}",
+            ng_id = ng.index(),
+            g_id = g.index()
+        ));
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32, _sim_world: &mut crate::World) {
         self.say(format!("clear queue {u} {q}"));
@@ -467,7 +470,10 @@ fn keep_filters_remove_in_index_order() {
     let g = m.group_of(&[a, b, c], 0, ACTION_IDLE);
     keep_attackers(&mut m, g, sim_world);
     assert_eq!(m.groups[&g].units, vec![b]);
-    assert_eq!(m.log, vec![format!("remove {g} {a}"), format!("remove {g} {c}")]);
+    assert_eq!(
+        m.log,
+        vec![format!("remove {g_id} {a}", g_id = g.index()), format!("remove {g_id} {c}", g_id = g.index())]
+    );
     m.set(b, |u| u.max_velocity = 0.0);
     keep_mobile(&mut m, g, sim_world);
     assert!(m.groups[&g].units.is_empty());
@@ -622,12 +628,12 @@ fn plan_heal_sends_heal_or_move() {
     let g = m.group_of(&[a], goal, ACTION_HEAL_UNIT);
     plan(&mut m, g, sim_world);
     assert!(m.has(&format!("act {a} {ACTION_TURN_TO_FACE_HEALEE}")));
-    assert_eq!(m.log.last().unwrap(), &format!("send {g} {target} 0xba"));
+    assert_eq!(m.log.last().unwrap(), &format!("send {g_id} {target} 0xba", g_id = g.index()));
     m.goals.get_mut(&goal).unwrap().suits = false;
     m.log.clear();
     plan(&mut m, g, sim_world);
     assert!(m.log.iter().any(|l| l.starts_with("new location") && l.contains("[7.0, 8.0, 0.0] false true")));
-    assert_eq!(m.log.last().unwrap(), &format!("send {g} {target} 0xb8"));
+    assert_eq!(m.log.last().unwrap(), &format!("send {g_id} {target} 0xb8", g_id = g.index()));
 }
 
 #[test]
@@ -649,13 +655,13 @@ fn lay_out_near_takes_the_nearest_free_slot_slowest_first() {
         Slot { position: [4.0, 5.0, 0.0], heading: 0.2, unit: 0 },
     ];
     plan(&mut m, g, sim_world);
-    assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] Some(0.25)"));
+    assert_eq!(m.log[0], format!("arrange {g_id} [5.0, 5.0, 0.0] Some(0.25)", g_id = g.index()));
     // the slow unit first: (6, 6) is nearer slot 0; the fast one takes slot 1
     assert_eq!(m.log[1], format!("place {slow} Some(0) 0"));
     assert!(m.log[2].starts_with("new location") && m.log[2].contains("[6.0, 5.0, 0.0] true false true 0.1 1"));
     assert!(m.has(&format!("place {fast} Some(1) 2")));
     assert!(m.has(&format!("act {fast} {ACTION_PREPARE_TO_MOVE}")));
-    assert_eq!(m.log.last().unwrap(), &format!("paths {g}"));
+    assert_eq!(m.log.last().unwrap(), &format!("paths {g_id}", g_id = g.index()));
 }
 
 #[test]
@@ -700,10 +706,10 @@ fn lay_out_gives_held_aircraft_both_queues_and_queued_units_paths() {
     assert!(m.log[3].starts_with(&format!("add {held}")) && m.log[3].ends_with(" 0"));
     assert!(m.log[5].starts_with(&format!("add {held}")) && m.log[5].ends_with(" 1"));
     assert_eq!(m.log[6], format!("time {held}"));
-    assert_eq!(m.log[7], format!("remove {g} {held}"));
+    assert_eq!(m.log[7], format!("remove {g_id} {held}", g_id = g.index()));
     assert!(m.log.iter().any(|l| l.starts_with("path state")));
     assert!(m.log.iter().any(|l| l.starts_with(&format!("queue {busy}"))));
-    assert_eq!(m.log.last().unwrap(), &format!("paths {g} [{idle}]"));
+    assert_eq!(m.log.last().unwrap(), &format!("paths {g_id} [{idle}]", g_id = g.index()));
 }
 
 #[test]
@@ -724,9 +730,12 @@ fn lay_out_unload_sends_the_unload_command() {
     assert!(m.groups[&g].moves_together);
     assert_eq!(m.plan_reads.get(), 1);
     // heading from the first unit's tile (10, 10) to the destination (10, 20)
-    assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] {:?}", Some(um::um_arctan2(-0.0, 10.0))));
+    assert_eq!(
+        m.log[0],
+        format!("arrange {g_id} [5.0, 5.0, 0.0] {:?}", Some(um::um_arctan2(-0.0, 10.0)), g_id = g.index())
+    );
     assert!(m.log.iter().any(|l| l.starts_with("new unload") && l.ends_with(&format!("{t} 5 4"))));
-    assert!(m.has(&format!("send {g} 0 0xbb")));
+    assert!(m.has(&format!("send {g_id} 0 0xbb", g_id = g.index())));
 }
 
 #[test]
@@ -762,13 +771,16 @@ fn spread_around_unit_splits_the_unable() {
     m.groups.get_mut(&g).unwrap().units.push(ranged);
     m.log.clear();
     spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), [9, 9], sim_world);
-    let ng: u64 = m.log.iter().find_map(|l| l.strip_prefix("new group ")).unwrap().parse().unwrap();
+    let ng = crate::ids::GroupId::from_parts(
+        m.log.iter().find_map(|l| l.strip_prefix("new group ")).unwrap().parse().unwrap(),
+        1,
+    );
     let heading = um::um_arctan2(-(9.0 + 0.5 - 1.0), 9.0 + 0.5 - 0.0);
     assert!(m
         .log
         .iter()
         .any(|l| l.starts_with("new location") && l.contains(&format!("[9.0, 9.0, 0.0] true true true {heading} 0"))));
-    assert!(m.log.last().unwrap().starts_with(&format!("launch {g} {ng}")));
+    assert!(m.log.last().unwrap().starts_with(&format!("launch {g_id} {ng_id}", ng_id = ng.index(), g_id = g.index())));
 }
 
 #[test]
@@ -818,7 +830,10 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     let group = m.group_of(&[unit], 0, ACTION_IDLE);
     m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
     split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: 0 }, sim_world);
-    assert_eq!(m.log, [format!("ref {unit}"), format!("remove {group} {unit}"), format!("deref {unit}")]);
+    assert_eq!(
+        m.log,
+        [format!("ref {unit}"), format!("remove {group_id} {unit}", group_id = group.index()), format!("deref {unit}")]
+    );
 }
 
 #[test]
@@ -844,7 +859,7 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     assert!(m.log.iter().any(|l| l.starts_with("new attack ") && l.ends_with(&format!(" {target}"))));
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
-    assert_eq!(m.log[r + 1], format!("remove {g} {weak}"));
+    assert_eq!(m.log[r + 1], format!("remove {g_id} {weak}", g_id = g.index()));
     assert!(m.log[r + 3] == format!("deref {weak}") || m.log[r + 2] == format!("deref {weak}"));
     assert!(m.log.last().unwrap().contains(&format!("true {ACTION_ATTACK_ENEMY_UNIT} 0 0xb8")));
 }

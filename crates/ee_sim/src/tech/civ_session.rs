@@ -8,7 +8,6 @@ use super::civ_file::Civilization;
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
 use crate::ids::{PlayerId, TechNodeId};
-use crate::units::player_objects::SelectedGroupHandle;
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
@@ -317,7 +316,7 @@ fn research_target(world: &crate::World, player: u64, prerequisite: i32, tech: i
 
 enum Resume {
     Health(HealthUpgrade),
-    Area(SelectedGroupHandle),
+    Area(crate::ids::GroupId),
 }
 
 /// The class list is frozen by the purchase, but every callback may
@@ -412,7 +411,7 @@ impl<'a> CivilizationEdit<'a> {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
                         crate::units::uu_body::mark_generated(world, player);
-                        return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup));
+                        return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup?));
                     }
                 }
                 StatStep::HitPoints => {
@@ -551,7 +550,7 @@ impl CivHost for Session<'_> {
                 Some(Resume::Health(post)) => post.apply(self.owner, sim_world),
                 Some(Resume::Area(group)) => crate::units::group_obj::show_selection_areas(
                     &mut GameGroups::for_owner(self.owner),
-                    group.cast(),
+                    group,
                     sim_world,
                 ),
                 None => {}
@@ -1032,7 +1031,7 @@ mod tests {
         let old = w.register_upgrade(old);
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![0, old];
-        p.objects.mSelectedGroup = SelectedGroupHandle::from_raw(73);
+        p.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(73, 1));
         let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
@@ -1045,7 +1044,7 @@ mod tests {
         let batch = civ_apply::StatBatch { units: &[0, 1, 2], value: LevelValue::Fixed(2.), changes: &changes };
         let mut walk = StatWalk { batch, active: None };
         assert!(
-            matches!(walk.advance(CivilizationEdit::new(&mut w, handle.into())), Some(Resume::Area(group)) if group.raw() == 73)
+            matches!(walk.advance(CivilizationEdit::new(&mut w, handle.into())), Some(Resume::Area(group)) if group.index() == 73)
         );
         assert!(walk.pending());
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);

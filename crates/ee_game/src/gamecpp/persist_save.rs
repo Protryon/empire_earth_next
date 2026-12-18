@@ -466,18 +466,17 @@ fn unmute(
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     if !loading {
-        ee_sim::units::group_obj::show_selection_areas(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
-            super::message::group(
-                super::records::with_player(
-                    crate::gamecpp::map::local_player(sim_world),
-                    |p| p.objects.mActiveGroup,
-                    sim_world,
-                )
-                .raw(),
-            ),
+        if let Some(group) = super::records::with_player(
+            crate::gamecpp::map::local_player(sim_world),
+            |p| p.objects.mActiveGroup,
             sim_world,
-        );
+        ) {
+            ee_sim::units::group_obj::show_selection_areas(
+                &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
+                group,
+                sim_world,
+            );
+        }
     }
     set_volume(false, f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)));
     set_volume(true, f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed)));

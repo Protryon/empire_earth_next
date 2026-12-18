@@ -5,7 +5,7 @@ use crate::{
     formations::units::{replace_group_in, FormationSource},
     ids::{PlayerId, StatsHandle},
     units::{
-        group_obj::{self as go, AddedMember, GroupRecords, MemberSource},
+        group_obj::{AddedMember, GroupRecords, MemberSource},
         player::PlayerEdit,
         player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
         player_units::player_unit_in,
@@ -33,10 +33,10 @@ impl super::NativePlayerState {
 fn copy_selection(world: &mut World, seat: PlayerId) -> Result<(), &'static str> {
     let player = world.player_handle(seat);
     let selected = world.selection_pair(player).selected;
-    if world.groups().get_raw(selected).is_none_or(|g| !g.units.is_empty()) {
+    if selected.and_then(|id| world.groups().get(id)).is_none_or(|g| !g.units.is_empty()) {
         return Err("expected empty native local selection");
     }
-    let mut copy = PlayerEdit { world, player }.repair_selection();
+    let mut copy = PlayerEdit { world, player }.repair_selection().ok_or("missing native selection")?;
     if copy.advance(world).is_some() {
         return Err("unexpected native selection release");
     }
@@ -51,18 +51,19 @@ fn install(
     hotkeys: &[NativeGroup; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
 ) -> Result<(), &'static str> {
     let player = world.player(seat).ok_or("missing native selection player")?;
-    let active = player.objects.mActiveGroup.cast();
-    let keys = player.objects.mGroups.map(|group| group.cast());
+    let active = player.objects.mActiveGroup.ok_or("missing native player group")?;
+    let keys = player.objects.mGroups;
     let remembered = match selected_slot {
         None => 0,
-        Some(i) => go::raw_of(*keys.get(i).ok_or("invalid native hotkey index")?),
+        Some(i) => keys.get(i).ok_or("invalid native hotkey index")?.ok_or("missing native player group")?.to_raw(),
     };
     let mut retained = BTreeMap::new();
     let mut plans = Vec::new();
-    let groups = std::iter::once((active, selection)).chain(keys.into_iter().zip(hotkeys));
+    let groups = std::iter::once((Some(active), selection)).chain(keys.into_iter().zip(hotkeys));
     for (index, (handle, saved)) in groups.enumerate() {
+        let handle = handle.ok_or("missing native player group")?;
         let kind = if index == 0 { GroupKind::Selected } else { GroupKind::Saved };
-        let group = world.groups().get_raw(go::raw_of(handle)).ok_or("missing native player group")?;
+        let group = world.groups().get(handle).ok_or("missing native player group")?;
         if group.player != player.as_handle()
             || group.kind != kind
             || group.index != index as i32
@@ -126,7 +127,7 @@ fn install(
     }
     for (group, formation, members) in plans {
         if formation != 8 {
-            replace_group_in(world, go::raw_of(group), FormationSource::New(formation as i32));
+            replace_group_in(world, group, FormationSource::New(formation as i32));
         }
         for member in members {
             // Button notices have no consumer during private staging.
@@ -136,13 +137,14 @@ fn install(
             }
         }
     }
-    world.groups_mut().get_raw_mut(go::raw_of(active)).unwrap().saved_group = remembered;
+    world.groups_mut().get_mut(active).unwrap().saved_group = remembered;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::group_obj as go;
     use crate::{
         formations::units::formation_fields_in,
         ids::{ClassId, SavedUnitId},
@@ -196,10 +198,10 @@ mod tests {
         let player = world.player_handle(seat);
         let running = world.player_groups(player, go::GroupList::Running)[0];
         let pending = world.player_groups(player, go::GroupList::Pending)[0];
-        assert_eq!(world.groups().get_raw(running).unwrap().units, [second, first]);
-        assert_eq!(world.groups().get_raw(pending).unwrap().units, [first]);
-        assert_eq!(world.snapshot(first).active_group, pending);
-        assert_eq!(world.snapshot(second).active_group, running);
+        assert_eq!(world.groups().get(running).unwrap().units, [second, first]);
+        assert_eq!(world.groups().get(pending).unwrap().units, [first]);
+        assert_eq!(world.snapshot(first).active_group, Some(pending));
+        assert_eq!(world.snapshot(second).active_group, Some(running));
         use crate::astar::request;
         assert!(
             matches!(request::begin_resolve(&mut world).remove(&42),Some(request::Attach::Group{group,key:17}) if group == running)
@@ -233,23 +235,23 @@ mod tests {
         hotkeys[19].members = vec![own, own];
         assert!(install(&mut world, seat, &selection, Some(19), &hotkeys).is_err());
         assert_eq!(world.units().holders(key), Some(1));
-        assert!(world.groups().get_raw(slots.active).unwrap().units.is_empty());
+        assert!(world.groups().get(slots.active.unwrap()).unwrap().units.is_empty());
         hotkeys[19].members = vec![zero, own];
         install(&mut world, seat, &selection, Some(19), &hotkeys).unwrap();
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0.001f32.to_bits() as i32);
-        assert!(world.groups().get_raw(slots.selected).unwrap().units.is_empty());
+        assert!(world.groups().get(slots.selected.unwrap()).unwrap().units.is_empty());
         world.player_mut(seat).unwrap().fields.mQueued.map.insert(5, (0., vec![1]));
         copy_selection(&mut world, seat).unwrap();
         assert!(world.player(seat).unwrap().fields.mQueued.map.is_empty());
         assert_eq!(world.units().holders(key), Some(4));
-        let hotkey = world.groups().get_raw(slots.hot_keys[19]).unwrap();
+        let hotkey = world.groups().get(slots.hot_keys[19].unwrap()).unwrap();
         assert_eq!(hotkey.units, [handles[1]]);
         assert_eq!(formation_fields_in(&world, hotkey.formation).mType, 5);
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
-            let group = world.groups().get_raw(raw).unwrap();
+            let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, handles);
-            assert_eq!(group.saved_group, slots.hot_keys[19]);
+            assert_eq!(group.saved_group, slots.hot_keys[19].unwrap().to_raw());
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, 4);
             assert!(group.needs_sort);

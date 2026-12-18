@@ -26,7 +26,7 @@ enum Resume {
 }
 
 pub(crate) enum Action {
-    Select(crate::units::player_objects::SelectedGroupHandle, u64),
+    Select(Option<crate::ids::GroupId>, u64),
     Unit {
         player: u64,
         group: u64,
@@ -72,7 +72,7 @@ impl Orders {
             let group = match route {
                 OrderRoute::Independent | OrderRoute::Sender => 0,
                 OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
-                    actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64)
+                    actor.map_or(0, |p| p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
                 }
             };
             return Some(Action::Unit { player, group, order });
@@ -81,7 +81,8 @@ impl Orders {
             AcceptedImprovement::decode(record)?.apply_in(world)?;
             return Some(Action::Publish);
         }
-        let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
+        let selection = sender
+            .map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)));
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
@@ -138,7 +139,7 @@ impl Orders {
         match action {
             Action::Select(group, unit) => crate::units::group_obj::add(
                 &mut crate::units::group_host::GameGroups::for_owner(owner),
-                group.cast(),
+                group.expect("selection"),
                 unit,
                 sim_world,
             ),

@@ -141,3 +141,26 @@ mod tests {
         assert!(groups.get_raw(raw).is_none());
     }
 }
+
+// A stale group must never change its successor or a similarly keyed group in a different world.
+#[cfg(test)]
+#[test]
+fn group_members_and_goals_are_scoped_to_the_arena_generation() {
+    use crate::units::group_obj::{detached, free_detached, members};
+    let mut a = crate::World::new();
+    let mut b = crate::World::new();
+    let stale = detached(&mut a, &[3, 4]);
+    let other = detached(&mut b, &[9, 8]);
+    assert_eq!(stale, other);
+    free_detached(&mut a, stale);
+    let current = detached(&mut a, &[1, 7]);
+    assert_eq!(stale.index(), current.index());
+    assert_ne!(stale.gen(), current.gen());
+    assert!(members(&a, stale).is_empty());
+    assert!(a.groups_mut().get_mut(stale).is_none());
+    assert!(a.groups_mut().remove(stale).is_none());
+    assert!(GroupId::from_raw(0).is_none());
+    assert_eq!(members(&a, current), [1, 7]);
+    assert_eq!(a.groups().get(current).unwrap().goal, 0);
+    assert_eq!(members(&b, other), [9, 8]);
+}

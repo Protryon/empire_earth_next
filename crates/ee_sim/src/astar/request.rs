@@ -218,7 +218,7 @@ pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32
 /// The restored group holds a reference until the search resolves or fails.
 pub(crate) enum Attach {
     Group {
-        group: u64,
+        group: crate::ids::GroupId,
         key: i64,
     },
     #[cfg(test)]
@@ -236,7 +236,7 @@ impl Attach {
     ) -> Option<crate::units::group_obj::RestorePause> {
         use crate::units::group_obj;
         match self {
-            Self::Group { group, key } => group_obj::path_resolved(world, group as group_obj::G, key, request),
+            Self::Group { group, key } => group_obj::path_resolved(world, group, key, request),
             #[cfg(test)]
             Self::Observe(observer) => Some(group_obj::RestorePause::Observe(observer, request)),
         }
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn queued_resolution_is_local_to_each_world() {
         let mut first = crate::World::new();
-        register(&mut first, 7, Attach::Group { group: 3, key: 17 });
+        register(&mut first, 7, Attach::Group { group: crate::ids::GroupId::from_parts(3, 1), key: 17 });
         let second = crate::World::new();
         assert!(second.fixups.is_empty());
         assert!(!first.fixups.is_empty());

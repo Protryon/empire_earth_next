@@ -1098,7 +1098,7 @@ impl GoalCallback {
         match self {
             Self::Leave(group) => crate::units::group_obj::remove_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(owner),
-                ptr_mut(group.to_raw()),
+                group,
                 unit,
                 sim_world,
             ),

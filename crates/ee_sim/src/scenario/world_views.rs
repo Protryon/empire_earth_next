@@ -1113,8 +1113,11 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Garrison orders keep the group's order and its missing slots. Resolve
     /// each member through the saved player bucket before preparing the goal.
-    pub(super) fn garrison_members(&self, group: crate::units::group_obj::G, load: &mut Vec<u64>) {
+    pub(super) fn garrison_members(&self, group: Option<crate::ids::GroupId>, load: &mut Vec<u64>) {
         load.clear();
+        let Some(group) = group else {
+            return;
+        };
         let members = crate::units::group_obj::members(self.world, group);
         load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
     }
@@ -1128,11 +1131,14 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn group_worker(&self, group: crate::units::group_obj::G, flags: u32) -> u64 {
+    pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> u64 {
         crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
     }
 
-    pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
+    pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {
+        let Some(group) = group else {
+            return super::group_orders::GroupSlot { count: 0, id: None };
+        };
         super::group_orders::GroupSlot::read(self.world, group, index)
     }
 
@@ -1191,7 +1197,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn finish_group(
         self,
         finish: &mut super::group_orders::Finishing,
-        group: crate::units::group_obj::G,
+        group: crate::ids::GroupId,
         player: u32,
     ) -> Option<super::group_orders::Repair> {
         finish.advance(self.world, group, player)

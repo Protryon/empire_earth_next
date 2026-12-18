@@ -467,7 +467,7 @@ impl IconFrame {
         fn selected(world: &crate::World, id: crate::ids::UnitId) -> Option<bool> {
             let complex = world.units().get(id)?;
             let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
-            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
+            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
             let group = world.groups().get_raw(group as u64)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
             // Town centers and capitols share a selection.
@@ -962,7 +962,6 @@ mod tests {
     #[test]
     fn surviving_icon_projection_reads_the_current_selection_and_ghosts_without_advancing_counts() {
         use crate::ids::{ClassId, GhostId, PlayerId};
-        use crate::units::player_objects::SelectedGroupHandle;
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView};
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
@@ -971,7 +970,7 @@ mod tests {
         let slot = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         let group = world.groups_mut().alloc(Default::default());
-        player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        player.objects.mActiveGroup = Some(group);
         header.rts.mPlayers[1] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

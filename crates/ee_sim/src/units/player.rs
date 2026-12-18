@@ -445,7 +445,7 @@ pub struct PlayerEdit<'w> {
     pub(super) player: u64,
 }
 impl PlayerEdit<'_> {
-    pub(super) fn repair_selection(&mut self) -> super::group_obj::SelectionCopy {
+    pub(super) fn repair_selection(&mut self) -> Option<super::group_obj::SelectionCopy> {
         if self.player != 0 {
             self.requeue();
         }

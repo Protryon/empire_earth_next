@@ -923,7 +923,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
         let player = PlayerRef(0x500);
-        let selection = GroupRef(0x600);
+        let selection = GroupRef::Simulated(0x600);
         // the mock's Fill: slot 2 takes three units, KeepMobileUnits keeps two of them
         host.fills.insert(2, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);
         host.mobile = vec![0x0100_0001, 0x0100_0003];
@@ -962,7 +962,7 @@ mod tests {
         host.fills.insert(1, vec![7]);
         host.fills.insert(3, vec![8, 9]);
         host.mobile = vec![9];
-        explore(&mut host, PlayerRef(0), GroupRef(0), sim_world);
+        explore(&mut host, PlayerRef(0), GroupRef::Missing, sim_world);
         let draws: Vec<_> = host.calls.iter().filter(|c| matches!(c, Call::Random(..))).collect();
         assert_eq!(draws, vec![&Call::Random(0, 0)]);
         let plans = host.calls.iter().filter(|c| matches!(c, Call::Plan(_))).count();

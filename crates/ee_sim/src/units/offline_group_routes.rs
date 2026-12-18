@@ -26,7 +26,7 @@ impl GroupRoutes {
                 if !seen.insert(id) {
                     continue;
                 }
-                let g = w.groups().get_raw(id).ok_or("missing route group")?;
+                let g = w.groups().get(id).ok_or("missing route group")?;
                 for (&key, path) in &g.requests {
                     let key = u32::try_from(key).map_err(|_| "invalid group path key")?;
                     if path.flags_player != 0

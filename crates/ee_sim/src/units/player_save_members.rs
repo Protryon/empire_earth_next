@@ -66,9 +66,9 @@ pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Se
         Section::Active | Section::Group(_) => {
             let pl = w.player_by_handle(p).expect("group owner");
             let group = if let Section::Group(i) = section {
-                pl.objects.mGroups[i as usize].cast()
+                pl.objects.mGroups[i as usize].expect("saved group")
             } else {
-                pl.objects.mActiveGroup.cast()
+                pl.objects.mActiveGroup.expect("active group")
             };
             let mut file = super::player_save::SaveCtx::of(f);
             if save {

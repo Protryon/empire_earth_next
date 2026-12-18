@@ -136,7 +136,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let unit_id = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
     let first = world
         .groups()
-        .get_raw(p.objects.mSelectedGroup.raw() as u64)
+        .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
         .and_then(|g| g.units.first())
         .map(|&u| unit_id(u));
     let viewed = p.objects.mSelectedViewedUnit.raw() as u64;

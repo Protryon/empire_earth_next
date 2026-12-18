@@ -141,22 +141,13 @@ pub fn fixture_direct(
             let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
                 return 0;
             };
-            ee_sim::units::player_lists::active_group(world, player.handle()).raw() as i64
+            ee_sim::units::player_lists::active_group(world, player.handle()).map_or(0, |group| group.to_raw() as i64)
         })(sim_world),
-        Op::FxGroupUnitCount => {
-            if c.h == 0 {
-                0
-            } else {
-                i64::from(gc::message::group_len(owner, c.h as usize, sim_world))
-            }
-        }
-        Op::FxGroupUnit => {
-            if c.h == 0 {
-                0
-            } else {
-                gc::message::group_unit(owner, c.h as usize, i[0] as i32, sim_world) as i64
-            }
-        }
+        Op::FxGroupUnitCount => ee_sim::ids::GroupId::from_raw(c.h)
+            .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
+        Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
+            .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
+            .map_or(0, |&unit| unit as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0

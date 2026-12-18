@@ -82,7 +82,7 @@ mod live {
 
     impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
         /// A new active group of the player: the units that live and are valid added, formation kind `formation` set
-        fn group(&mut self, units: &[u64], formation: i64, sim_world: &mut crate::World) -> u64 {
+        fn group(&mut self, units: &[u64], formation: i64, sim_world: &mut crate::World) -> crate::ids::GroupId {
             self.group_when(units, formation, |_, _| Some(()), sim_world).unwrap().0
         }
 
@@ -94,7 +94,7 @@ mod live {
             formation: i64,
             prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
             sim_world: &mut crate::World,
-        ) -> Option<(u64, T)> {
+        ) -> Option<(crate::ids::GroupId, T)> {
             self.build(units, formation, prepare, |_, _, target| target, sim_world)
         }
 
@@ -103,9 +103,9 @@ mod live {
             units: &[u64],
             formation: i64,
             prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
-            finish: impl FnOnce(&mut crate::World, u64, T) -> R,
+            finish: impl FnOnce(&mut crate::World, crate::ids::GroupId, T) -> R,
             sim_world: &mut crate::World,
-        ) -> Option<(u64, R)> {
+        ) -> Option<(crate::ids::GroupId, R)> {
             let mut finish = Some(finish);
             let mut completed = None;
             let mut prepare = Some(prepare);
@@ -145,7 +145,7 @@ mod live {
         /// `mIsSpecialAttack` first
         fn run(
             &mut self,
-            g: u64,
+            g: crate::ids::GroupId,
             goal: impl Into<SweepGoal>,
             action: i64,
             queued: bool,
@@ -165,7 +165,7 @@ mod live {
                     queued: Some(queued),
                     action: (action >= 0).then_some(action as i32),
                     special_attack: special,
-                    ..Default::default()
+                    ..GroupOrder::new(g)
                 };
                 publish::<G>(world, order);
                 if action >= 0 {
@@ -179,7 +179,7 @@ mod live {
                 ag::plan_from(&mut ag_host::AgGame { owner: self.arena, markers: true }, plan, sim_world);
             }
         }
-        fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]], sim_world: &mut crate::World) {
+        fn record(&mut self, g: crate::ids::GroupId, units: &[u64], probes: &[[f32; 3]], sim_world: &mut crate::World) {
             let case = self.case;
             self.case += 1;
             let mut r = capture_record::Record::for_recording(TAG, self.owner.clone());
@@ -448,12 +448,12 @@ fn publish<G: go::GroupHost>(world: &mut crate::World, mut order: GroupOrder) {
     }
 }
 
-fn reserve_positions(world: &mut crate::World, group: u64, units: &[u64]) -> Vec<[f32; 3]> {
+fn reserve_positions(world: &mut crate::World, group: crate::ids::GroupId, units: &[u64]) -> Vec<[f32; 3]> {
     let mut probes = Vec::with_capacity(5);
     for &unit in units {
         let reservation = UnitView::from_world_handle(world, unit).map(|u| (u.id(), position(&u)));
         let (id, at) = reservation.unwrap_or_default();
-        go::tell_group(world, group as go::G, id, at);
+        go::tell_group(world, group, id, at);
         if probes.len() < 5 {
             probes.push(reservation.expect("a live unit").1);
         }
@@ -476,10 +476,16 @@ fn probe_answers(world: &crate::World, group: &crate::world::Group, probes: &[[f
 }
 
 /// The group and its owner's pending count are recorded before any per-unit goal calls.
-fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g: u64, probes: &[[f32; 3]]) {
+fn record_group(
+    r: &mut capture_record::Record,
+    w: &crate::World,
+    player: u64,
+    g: crate::ids::GroupId,
+    probes: &[[f32; 3]],
+) {
     let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id());
     r.u32(pid);
-    let group = w.groups().get_raw(g);
+    let group = w.groups().get(g);
     r.u32(group.map_or(0, |group| probe_answers(w, group, probes)));
     let members = group.map_or(&[][..], |gr| gr.units.as_slice());
     r.u32(members.len() as u32);
@@ -499,7 +505,7 @@ fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g
 /// is copied only as we reach it. A location call may edit a later queue.
 struct CapturePass<'a> {
     player: u64,
-    group: u64,
+    group: crate::ids::GroupId,
     probes: Option<&'a [[f32; 3]]>,
     members: std::slice::Iter<'a, u64>,
     current: Option<u64>,
@@ -532,7 +538,7 @@ fn write_draw(
 }
 
 impl<'a> CapturePass<'a> {
-    fn new(player: u64, group: u64, members: &'a [u64], probes: &'a [[f32; 3]]) -> Self {
+    fn new(player: u64, group: crate::ids::GroupId, members: &'a [u64], probes: &'a [[f32; 3]]) -> Self {
         Self {
             player,
             group,
@@ -570,7 +576,7 @@ impl<'a> CapturePass<'a> {
                     r.u32(c.mFormationSlot);
                     r.i32(c.mFormationRank);
                     r.u32(u32::from(c.mIsSpecialAttack));
-                    r.u32(u32::from(v.active_group_handle() == self.group));
+                    r.u32(u32::from(v.active_group_id() == Some(self.group)));
                     r.u32(u32::from(v.active_group_handle() != 0));
                     self.current = None;
                     self.queues = None;

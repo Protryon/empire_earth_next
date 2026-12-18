@@ -29,7 +29,7 @@ impl AcceptedReplant {
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
             let player = super::accepted::sender(world, self.slot)?;
-            (player.as_handle(), player.objects.mActiveGroup.raw() as u64)
+            (player.as_handle(), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
         } else {
             (0, 0)
         };
@@ -153,7 +153,6 @@ mod tests {
     use super::*;
     use crate::{
         ids::{ClassId, PlayerId, TileNodeHandle},
-        units::player_objects::SelectedGroupHandle,
         world::{outputs::Output, Group, Player, Unit, UnitClass},
     };
 
@@ -220,7 +219,7 @@ mod tests {
         assert!(world.set_player(id, player).is_none());
         let [a, b, c] = [1, 2, 3].map(|n| granary(&mut world, id, SavedUnitId::from_parts(id, n).raw()));
         let group = world.groups_mut().alloc(Group { units: vec![a, b], ..Default::default() });
-        world.player_mut(id).unwrap().objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        world.player_mut(id).unwrap().objects.mActiveGroup = Some(group);
         assert!(AcceptedReplant::new(7, u32::MAX).resolve(&world).is_none());
         let mut orders = AcceptedReplant::new(8, u32::MAX).resolve(&world).unwrap();
         assert_eq!(orders.player, world.player_handle(id));

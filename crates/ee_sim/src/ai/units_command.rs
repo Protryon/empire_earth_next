@@ -41,7 +41,7 @@ pub(super) struct RestoreSlot {
 
 pub(super) enum CommandStep<'t> {
     /// The slot has already been restored. Clear a selection only after this edit ends.
-    Complete(Option<crate::units::player_objects::SelectedGroupHandle>),
+    Complete(Option<crate::ids::GroupId>),
     /// Release the world before an order can reenter. Keep the resolved sender
     /// and restore any temporary slot only after dispatch returns.
     Dispatch { sender: Option<PlayerView<'t>>, restore: Option<RestoreSlot> },
@@ -84,16 +84,13 @@ impl<'t> CommandSlot<'t> {
 }
 
 impl RestoreSlot {
-    pub(super) fn restore_in(
-        self,
-        world: &mut crate::World,
-    ) -> Option<crate::units::player_objects::SelectedGroupHandle> {
+    pub(super) fn restore_in(self, world: &mut crate::World) -> Option<crate::ids::GroupId> {
         if let Some((id, slot)) = self.saved {
             if let Some(p) = world.player_mut(id) {
                 p.rts.mSlot = slot;
             }
         }
-        Some(world.player_by_handle(self.selection?)?.objects.mActiveGroup)
+        world.player_by_handle(self.selection?)?.objects.mActiveGroup
     }
 }
 
@@ -166,13 +163,12 @@ mod tests {
         assert_eq!(world.player(id).unwrap().rts.mSlot, BORROWED_SLOT);
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
-        world.player_mut(id).unwrap().objects.mActiveGroup =
-            crate::units::player_objects::SelectedGroupHandle::from_raw(14);
+        world.player_mut(id).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(14, 1));
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
         let CommandStep::Complete(Some(group)) = start(CommandSlot { roster: None, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
         };
-        assert_eq!(group.raw(), 14);
+        assert_eq!(group.index(), 14);
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
     }
 
@@ -183,7 +179,7 @@ mod tests {
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
-        p.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        p.objects.mActiveGroup = Some(group);
         let player = p.as_handle();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
@@ -195,7 +191,7 @@ mod tests {
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("gate order should finish in the slot edit")
         };
-        assert_eq!(active.raw() as u64, group.to_raw());
+        assert_eq!(active, group);
         assert!(world.units().get(uid).unwrap().complex.mIsLocked);
         assert_eq!(world.player(id).unwrap().rts.mSlot, 7);
     }

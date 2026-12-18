@@ -401,8 +401,8 @@ pub struct EeScreensCursorRead<'a> {
 }
 
 impl<'a> EeScreensCursorRead<'a> {
-    pub(crate) fn group_handle(&self) -> u64 {
-        self.group.map_or(0, GroupId::to_raw)
+    pub(crate) fn members<'w>(&self, world: &'w ee_sim::World) -> &'w [u64] {
+        self.group.map_or(&[], |group| ee_sim::units::group_obj::members(world, group))
     }
 
     pub(crate) fn player_handle(&self, world: &ee_sim::World) -> u64 {
@@ -434,16 +434,13 @@ pub(crate) fn cursor(
     sim_world: &ee_sim::World,
 ) -> Option<i32> {
     use crate::input::cursor::*;
-    use ee_sim::world::{GroupView, PlayerView, UnitView};
+    use ee_sim::world::{PlayerView, UnitView};
     let t = &ee_sim::world::WorldRead::borrowed(sim_world);
-    let group = read.group_handle();
+    let members = read.members(sim_world);
     let player = read.player_handle(sim_world);
     let first = read.first_handle(sim_world);
     let unit = |handle| UnitView::of(t, handle);
-    let selected = || {
-        let g = GroupView::of(t, group)?;
-        unit(g.unit_handle(a as usize))
-    };
+    let selected = || unit(*members.get(a as usize)?);
     let cargo = || selected()?.complex_unit()?.cargo(b as usize);
     let target = || unit(read.target_handle(sim_world) as u64);
     let class_flag = |u: Option<UnitView<'_>>, k: fn(&ee_sim::world::ClassView<'_>) -> bool| {
@@ -495,7 +492,7 @@ pub(crate) fn cursor(
             target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32
         }
         EE_SCREENS_CURSOR_OP_T_COMPLEX => target().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(t, group).map_or(0, |g| g.len() as i32),
+        EE_SCREENS_CURSOR_OP_SEL_COUNT => members.len() as i32,
         EE_SCREENS_CURSOR_OP_SEL_KIND => kind_flags(selected()),
         EE_SCREENS_CURSOR_OP_SEL_ATTACK => attack(selected()),
         EE_SCREENS_CURSOR_OP_SEL_BUILT => {
