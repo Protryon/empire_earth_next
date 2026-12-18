@@ -240,7 +240,7 @@ mod live {
             self.world_owner().update(f)
         }
         fn remove_member(&mut self, group: G, source: go::RemovalSource<'_>) -> Option<usize> {
-            go::remove_live(self, group, source)
+            go::RemovePass::new(group, source).run(self)
         }
         fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
             let mut pending = None;
