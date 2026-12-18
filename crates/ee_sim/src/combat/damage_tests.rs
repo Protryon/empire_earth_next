@@ -216,14 +216,21 @@ impl DamageHost for World {
             input.fanatic =
                 i32::from(call.form == DAMAGE_DIRECT && self.cloak_timer(if owner == 0 { unit } else { owner }) != 0);
         }
-        DamageSample { input, before: self.hit_points(target), ..Default::default() }
+        DamageSample::evaluate(input, self.hit_points(target), 0)
     }
-    fn advance_hit(&mut self, plan: &mut HitPlan, previous: Option<Strike>) -> HitStep {
-        self.deliver(previous);
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep {
+        match phase {
+            HitPhase::Scan(previous) => self.deliver(previous),
+            HitPhase::Finish(strike) => {
+                self.deliver(strike);
+                self.log.push((Event::EndHit, plan.unit, plan.target, 0));
+                return HitStep::Done(HitResult::Complete);
+            }
+        }
         let (unit, target) = (plan.unit, plan.target);
         if plan.scan.is_none() {
             if plan.kind == HitKind::Obstacle && self.unit_player(unit) == self.unit_player(target) {
-                return HitStep::Friendly;
+                return HitStep::Done(HitResult::Friendly);
             }
             let complex = if target == 0 { 0 } else { self.complex_unit(target) };
             if self.immune(unit, complex) {
@@ -250,11 +257,6 @@ impl DamageHost for World {
         }
         plan.prepare_direct(|call| self.sample_damage(unit, target, call));
         HitStep::Direct
-    }
-    fn finish_hit(&mut self, plan: &HitPlan, strike: Option<Strike>) -> HitResult {
-        self.deliver(strike);
-        self.log.push((Event::EndHit, plan.unit, plan.target, 0));
-        HitResult::Complete
     }
 }
 impl World {
@@ -415,24 +417,43 @@ fn a_friendly_obstacle_skips_both_damage_and_hit_capture() {
 }
 
 #[test]
+fn immediate_settlement_is_limited_to_direct_misses_and_empty_targets() {
+    let mut plan = HitPlan::new(UNIT, TARGET, HitKind::Direct);
+    assert!(!plan.needs_delivery());
+    for attack in [0., -1., 10.] {
+        for factor in [0., -0.5, 0.5, f32::NAN] {
+            let input = EeCombatDamageIn {
+                form: DAMAGE_DIRECT,
+                attack,
+                attack_factor: factor,
+                weapon_factor: 1.,
+                ..Default::default()
+            };
+            plan.sample = Some(DamageSample::evaluate(input, 7, 1));
+            assert_eq!(plan.needs_delivery(), attack > 0. && (factor > 0. || factor.is_nan()));
+        }
+    }
+}
+
+#[test]
 fn direct_damage_samples_at_entry_or_after_the_last_splash() {
     let mut w = World::new();
     w.set(Field::HitPoints, TARGET, 45);
     let mut direct = HitPlan::new(UNIT, TARGET, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut direct, None), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut direct, HitPhase::Scan(None)), HitStep::Direct);
     assert_eq!(direct.sample.unwrap().before, 45);
     w.set_class(10., 1.);
     w.tiles.insert((0, 0), vec![OTHER]);
     let mut splash = HitPlan::new(UNIT, TARGET, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut splash, None), HitStep::Splash(OTHER));
+    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None)), HitStep::Splash(OTHER));
     assert_eq!(splash.sample.take().unwrap().before, 100);
     w.set(Field::HitPoints, TARGET, 12);
-    assert_eq!(w.advance_hit(&mut splash, None), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut splash, HitPhase::Scan(None)), HitStep::Direct);
     assert_eq!(splash.sample.unwrap().before, 12);
     assert!(w.ops().contains(&Event::Area));
     w.tiles.clear();
     let mut empty = HitPlan::new(UNIT, 0, HitKind::Direct);
-    assert_eq!(w.advance_hit(&mut empty, None), HitStep::Direct);
+    assert_eq!(w.advance_hit(&mut empty, HitPhase::Scan(None)), HitStep::Direct);
     assert!(empty.sample.is_none());
 }
 

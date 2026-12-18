@@ -4,7 +4,7 @@
 //! (the splash). A moving space unit samples its reaction after damage delivery.
 
 #[cfg(not(test))]
-use crate::combat::reads::{QueryHost, Stored};
+use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 #[cfg(not(test))]
 use crate::combat::world::EeCombatWorldHost;
@@ -37,6 +37,7 @@ pub struct EeCombatDamageCall {
 #[derive(Default)]
 pub(super) struct DamageSample {
     input: EeCombatDamageIn,
+    out: super::EeCombatDamageOut,
     factor: Option<super::EeCombatAttackFactorIn>,
     elevation: Option<super::EeCombatElevationIn>,
     before: i32,
@@ -44,6 +45,12 @@ pub(super) struct DamageSample {
 }
 
 impl DamageSample {
+    /// A miss can settle in the current edit. Keep the same decision for
+    /// capture and delivery after the arena has been released.
+    fn evaluate(input: EeCombatDamageIn, before: i32, player: u32) -> Self {
+        Self { input, out: damage(&input), before, player, ..Default::default() }
+    }
+
     fn read(world: &crate::World, class: u64, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
         use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let [unit, target] = pair;
@@ -109,7 +116,7 @@ impl DamageSample {
         }
         let player =
             world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.mPlayer?)).map_or(0, |p| p.rts.mPlayerID);
-        Self { input, factor, elevation, before: victim.hit_points, player }
+        Self { factor, elevation, ..Self::evaluate(input, victim.hit_points, player) }
     }
 
     fn record(&self, trace: &super::captured::FormulaTrace) {
@@ -147,9 +154,14 @@ pub(crate) enum HitResult {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HitStep {
-    Friendly,
+    Done(HitResult),
     Splash(u64),
     Direct,
+}
+
+pub(super) enum HitPhase {
+    Scan(Option<Strike>),
+    Finish(Option<Strike>),
 }
 
 pub(super) struct Strike {
@@ -188,8 +200,7 @@ impl Strike {
 pub(super) trait DamageHost: WorldHost {
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
     fn record_factors(&self, sample: &DamageSample);
-    fn advance_hit(&mut self, plan: &mut HitPlan, previous: Option<Strike>) -> HitStep;
-    fn finish_hit(&mut self, plan: &HitPlan, strike: Option<Strike>) -> HitResult;
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep;
 }
 
 #[cfg(not(test))]
@@ -203,96 +214,114 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             sample.record(trace);
         }
     }
-    fn advance_hit(&mut self, plan: &mut HitPlan, previous: Option<Strike>) -> HitStep {
+    fn advance_hit(&mut self, plan: &mut HitPlan, phase: HitPhase) -> HitStep {
+        use super::capture_units::game::ActionSample;
         let class = self.combat_class();
         let owner = self.host.action_session();
         let (unit, target) = (plan.unit, plan.target);
-        if let Some(strike) = &previous {
-            strike.hit.deliver(owner);
-        }
-        // No callback separates a splash settlement from the next tile read.
-        // Re-resolve the source after TakeHit, including its kill count.
-        let mut area = None;
-        let step = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            let trace = self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&world.shared));
-            if let Some(strike) = previous {
-                strike.hit.settle_in(world, step.key, strike.hunt);
-            }
-            let source = super::store::unit_of_in(world, unit).unwrap_or_default();
-            if plan.scan.is_none() {
-                if plan.kind == HitKind::Obstacle && super::reads::friendly_blocker(world, unit, target) {
-                    return HitStep::Friendly;
-                }
-                let complex = super::reads::stored_complex(world, target).unwrap_or(0);
-                if let Some(effect) = immunity(world, source.unit_type, complex) {
-                    show_immunity(world, complex, effect);
-                    return HitStep::Direct;
-                }
-                plan.start(complex, hit_class(world, class, unit), [source.tile_x, source.tile_y]);
-            }
-            if let Some(scan) = &mut plan.scan {
-                if let Some(victim) = scan.next(&AreaMap { world, unit }) {
-                    if let Some(effect) = immunity(world, source.unit_type, victim) {
-                        show_immunity(world, victim, effect);
-                    } else {
-                        plan.sample = Some(DamageSample::read(world, class, [unit, victim], &plan.splash_call()));
-                    }
-                    return HitStep::Splash(victim);
-                }
-                area = trace.recording().map(|recording| {
-                    let snapshot = super::world_views::AreaSnapshot::read(world, unit, target, &scan.victims);
-                    (recording, snapshot)
-                });
-            }
-            // The final victim can change direct armor, ownership and health.
-            plan.prepare_direct(|call| DamageSample::read(world, class, [unit, target], call));
-            HitStep::Direct
-        });
-        if let Some((recording, snapshot)) = area {
-            snapshot.commit(recording, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
-        }
-        step
-    }
-
-    fn finish_hit(&mut self, plan: &HitPlan, strike: Option<Strike>) -> HitResult {
-        use super::capture_units::game::ActionSample;
-        let (unit, target) = (plan.unit, plan.target);
-        let owner = self.action_session();
+        let (scan, strike) = match phase {
+            HitPhase::Scan(previous) => (true, previous),
+            HitPhase::Finish(direct) => (false, direct),
+        };
         if let Some(strike) = &strike {
             strike.hit.deliver(owner);
         }
-        // Only a pending output or observed recoil draw interrupts settlement.
+
         let mut roll = None;
-        let (sample, idle) = loop {
-            let result: Result<_, crate::units::cls_status::Recoil> =
+        let mut area = None;
+        let mut action = None;
+        let next = loop {
+            let result: Result<HitStep, crate::units::cls_status::Recoil> =
                 crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                    let world = step.world;
+                    // An observed recoil resumes settlement without delivering the hit again.
                     if let Some(strike) = &strike {
-                        if !strike.settle(step.world, step.key, roll.take())? {
-                            return Ok((None, false));
+                        if !strike.settle(world, step.key, roll.take())? {
+                            return Ok(HitStep::Done(HitResult::Complete));
                         }
                     }
-                    let sample = ActionSample::read(step.world, unit, target);
-                    let idle = plan.kind == HitKind::CapitalSpecial
-                        && !super::retaliation::can_attack_in(step.world, unit, target);
-                    Ok((sample, idle))
+                    if scan {
+                        let trace =
+                            self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&world.shared));
+                        let next = plan.scan_in(world, class);
+                        if next != HitStep::Direct {
+                            return Ok(next);
+                        }
+                        if let Some(scan) = &plan.scan {
+                            area = trace.recording().map(|recording| {
+                                let snapshot =
+                                    super::world_views::AreaSnapshot::read(world, unit, target, &scan.victims);
+                                (recording, snapshot)
+                            });
+                        }
+                        if world.has_outputs() || plan.needs_delivery() {
+                            return Ok(HitStep::Direct);
+                        }
+                    }
+                    action = ActionSample::read(world, unit, target);
+                    let idle =
+                        plan.kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(world, unit, target);
+                    Ok(HitStep::Done(if idle { HitResult::Idle } else { HitResult::Complete }))
                 });
             match result {
-                Ok(done) => break done,
+                Ok(next) => break next,
                 Err(recoil) => {
-                    let Some(drawn) = recoil.finish(owner) else { return HitResult::Complete };
+                    let Some(drawn) = recoil.finish(owner) else { return HitStep::Done(HitResult::Complete) };
                     roll = Some(drawn);
                 }
             }
         };
-        if let Some(sample) = sample {
+        if let Some((recording, snapshot)) = area {
+            snapshot.commit(recording, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
+        }
+        // An ineffective direct hit still records its formula after the area
+        // capture and before the final action. It cannot trigger TakeHit.
+        if let HitStep::Done(_) = next {
+            if let Some(sample) = plan.sample.take() {
+                let hit = resolve_sample(self, unit, target, sample);
+                debug_assert!(hit.is_none());
+            }
+        }
+        if let Some(sample) = action {
             sample.commit(super::world_views::XA_APPLY_HIT, 0);
         }
-        if idle {
-            HitResult::Idle
-        } else {
-            HitResult::Complete
+        next
+    }
+}
+
+impl HitPlan {
+    fn needs_delivery(&self) -> bool {
+        self.sample.as_ref().is_some_and(|s| s.out.hit != 0)
+    }
+
+    #[cfg(not(test))]
+    fn scan_in(&mut self, world: &mut crate::World, class: u64) -> HitStep {
+        let (unit, target) = (self.unit, self.target);
+        let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+        if self.scan.is_none() {
+            if self.kind == HitKind::Obstacle && super::reads::friendly_blocker(world, unit, target) {
+                return HitStep::Done(HitResult::Friendly);
+            }
+            let complex = super::reads::stored_complex(world, target).unwrap_or(0);
+            if let Some(effect) = immunity(world, source.unit_type, complex) {
+                show_immunity(world, complex, effect);
+                return HitStep::Direct;
+            }
+            self.start(complex, hit_class(world, class, unit), [source.tile_x, source.tile_y]);
         }
+        if let Some(scan) = &mut self.scan {
+            if let Some(victim) = scan.next(&AreaMap { world, unit }) {
+                if let Some(effect) = immunity(world, source.unit_type, victim) {
+                    show_immunity(world, victim, effect);
+                } else {
+                    self.sample = Some(DamageSample::read(world, class, [unit, victim], &self.splash_call()));
+                }
+                return HitStep::Splash(victim);
+            }
+        }
+        // The final victim can change direct armor, ownership and health.
+        self.prepare_direct(|call| DamageSample::read(world, class, [unit, target], call));
+        HitStep::Direct
     }
 }
 
@@ -303,8 +332,7 @@ fn resolve<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDama
 
 fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: DamageSample) -> Option<Hit> {
     h.record_factors(&sample);
-    let DamageSample { input, before, player, .. } = sample;
-    let out = damage(&input);
+    let DamageSample { input, out, before, player, .. } = sample;
     h.capture_damage(unit, target, &input, &out);
     (out.hit != 0).then_some(Hit { source: unit, target, player, before, amount: out.amount })
 }
@@ -541,41 +569,26 @@ impl AreaRead for AreaMap<'_> {
 /// the class has a shot effect), the kill count and a hunted animal's food.
 pub(super) fn apply_hit(h: &mut impl DamageHost, unit: u64, target: u64, kind: HitKind) -> HitResult {
     let mut plan = HitPlan::new(unit, target, kind);
-    let mut previous = None;
+    let mut phase = HitPhase::Scan(None);
     loop {
-        let victim = match h.advance_hit(&mut plan, previous.take()) {
-            HitStep::Friendly => return HitResult::Friendly,
-            HitStep::Direct => break,
-            HitStep::Splash(victim) => victim,
+        let (victim, splash) = match h.advance_hit(&mut plan, phase) {
+            HitStep::Done(result) => return result,
+            HitStep::Direct => (target, false),
+            HitStep::Splash(victim) => (victim, true),
         };
-        let Some(sample) = plan.sample.take() else {
-            continue;
-        };
-        let Some(hit) = resolve_sample(h, unit, victim, sample) else {
-            continue;
-        };
-        previous = Some(Strike {
+        let hit = plan.sample.take().and_then(|sample| resolve_sample(h, unit, victim, sample));
+        let strike = hit.map(|hit| Strike {
             hit,
-            react: false,
-            hunt: Some(Hunt {
-                victim,
-                category: plan.class.splash_category,
+            react: !splash && plan.complex != 0 && !plan.class.shot_effect,
+            hunt: (splash || hit.amount > 0).then_some(Hunt {
+                victim: if splash { victim } else { plan.complex },
+                category: if splash { plan.class.splash_category } else { plan.class.category },
                 share: plan.class.dead_food_share,
-                splash: true,
+                splash,
             }),
         });
+        phase = if splash { HitPhase::Scan(strike) } else { HitPhase::Finish(strike) };
     }
-    let strike = plan.sample.take().and_then(|sample| resolve_sample(h, unit, target, sample)).map(|hit| Strike {
-        hit,
-        react: plan.complex != 0 && !plan.class.shot_effect,
-        hunt: (hit.amount > 0).then_some(Hunt {
-            victim: plan.complex,
-            category: plan.class.category,
-            share: plan.class.dead_food_share,
-            splash: false,
-        }),
-    });
-    h.finish_hit(&plan, strike)
 }
 
 // ---- the C ABI
