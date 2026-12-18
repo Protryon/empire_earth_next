@@ -621,20 +621,19 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(&ready, chain);
         assert_eq!(&lists, steps);
         let mut session = prepared.into_session(Default::default()).unwrap();
-        let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok().map(|s| s.parse::<usize>().unwrap());
+        let required = std::env::var("EE_SIM_NATIVE_BATCHES").ok();
+        let count = match required.as_deref() {
+            Some("end") => None,
+            Some(n) => Some(n.parse::<usize>().expect("native batch count")),
+            None => Some(1),
+        };
         let bytes = native_reference::tape(path);
-        let require_tape = std::env::var_os("EE_SIM_NATIVE_REQUIRE_TAPE").is_some();
+        let require_tape = count.is_none() || std::env::var_os("EE_SIM_NATIVE_REQUIRE_TAPE").is_some();
         let pt = clock.saved_physics().mNumTicksDone;
         let mut tape = native_reference::open_tape(bytes.as_deref(), pt, require_tape)
             .unwrap_or_else(|error| panic!("{} at PT {pt}: {error}", path.display()));
-        let trace = native_reference::continued(
-            path,
-            &clock.saved_physics(),
-            header.speed,
-            required.unwrap_or(1),
-            tape.is_some(),
-        )
-        .unwrap();
+        let trace =
+            native_reference::continued(path, &clock.saved_physics(), header.speed, count, tape.is_some()).unwrap();
         assert!(
             trace.is_some() || (required.is_none() && !require_tape),
             "missing continuation for {}",

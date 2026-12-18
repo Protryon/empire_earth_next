@@ -7,7 +7,7 @@
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE]
-  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N] [--require-tape]
+  python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
 
@@ -487,6 +487,8 @@ def native(a):
     saves = native_saves(build, a.name, a.setting, a.at)
     if not saves:
         sys.exit("native: no saves selected")
+    if a.through_end:
+        a.require_tape = True
     if a.batches < 1:
         sys.exit("native: --batches must be positive")
     for path in [data / "ai" / "ais.json", *saves, *(save.with_name("ct-2.txt") for save in saves)]:
@@ -496,7 +498,7 @@ def native(a):
     if missing:
         sys.exit("native: missing required input tapes: " + ", ".join(map(str, missing)))
     env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)), EE_SIM_DATA_ROOT=str(data),
-               EE_SIM_NATIVE_BATCHES=str(a.batches))
+               EE_SIM_NATIVE_BATCHES="end" if a.through_end else str(a.batches))
     if a.require_tape:
         env["EE_SIM_NATIVE_REQUIRE_TAPE"] = "1"
     else:
@@ -516,7 +518,8 @@ def native(a):
             return 1
     if seen != [str(path).encode() for path in saves]:
         sys.exit(f"native: expected all {len(saves)} saves in order, saw {len(seen)}")
-    print(f"native: PASS ({len(saves)} saves) through {a.batches} communications ticks per save")
+    goal = "the reported final tick" if a.through_end else f"{a.batches} communications ticks per save"
+    print(f"native: PASS ({len(saves)} saves) through {goal}")
     return 0
 
 
@@ -543,7 +546,9 @@ def main():
     n.add_argument("--root", type=pathlib.Path, default=ROOT, help="checkout holding the saves and staged Data")
     n.add_argument("--setting", choices=NATIVE_SETTINGS, help="limit replay to one profile of the eight-save set")
     n.add_argument("--at", choices=NATIVE_TIMES, type=int, help="limit replay to one save time in game seconds")
-    n.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
+    length = n.add_mutually_exclusive_group()
+    length.add_argument("--through-end", action="store_true", help="require tapes and replay to each reported final tick")
+    length.add_argument("--batches", type=int, default=2, help="consecutive communications ticks per save")
     n.add_argument("--require-tape", action="store_true", help="require recorded input batches for every save")
     n.add_argument("--data-root", type=pathlib.Path, help="override the staged Data directory")
     s = sub.add_parser("saveload")

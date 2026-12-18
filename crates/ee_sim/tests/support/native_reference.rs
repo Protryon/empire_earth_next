@@ -56,7 +56,7 @@ pub fn continued(
     path: &Path,
     saved: &EeUnitsPhysicsSaved,
     speed: f32,
-    count: usize,
+    count: Option<usize>,
     recorded: bool,
 ) -> Result<Option<Vec<Expected>>, String> {
     let Some(log) = sidecar(path) else { return Ok(None) };
@@ -65,7 +65,23 @@ pub fn continued(
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", log.display())),
     };
-    expected(&text, saved, speed, count, recorded).map(Some).map_err(|error| format!("{}: {error}", log.display()))
+    let batches =
+        expected(&text, saved, speed, count, recorded).map_err(|error| format!("{}: {error}", log.display()))?;
+    if count.is_none() {
+        let seed = log.file_stem().unwrap().to_str().unwrap().strip_prefix("ct-").unwrap();
+        let report = path.with_file_name(format!("report-{seed}.json"));
+        let bytes = std::fs::read(&report).map_err(|error| format!("{}: {error}", report.display()))?;
+        let result: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", report.display()))?;
+        if !matches_end(&result, &batches.last().unwrap().resumed) {
+            return Err(format!("{}: continued trace does not reach the reported end", report.display()));
+        }
+    }
+    Ok(Some(batches))
+}
+
+fn matches_end(report: &serde_json::Value, last: &NativeSample) -> bool {
+    report["exit_code"] == 0 && report["pt"] == last.completed && report["game_ms"] == last.ms
 }
 
 #[derive(Clone, Copy)]
@@ -121,7 +137,7 @@ fn expected(
     text: &str,
     saved: &EeUnitsPhysicsSaved,
     speed: f32,
-    count: usize,
+    count: Option<usize>,
     recorded: bool,
 ) -> Result<Vec<Expected>, &'static str> {
     if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
@@ -135,6 +151,7 @@ fn expected(
     if (at.pt, at.tick, at.ms) != (saved.mNumTicksDone, saved.mCurrentTick, saved.mGameTime) {
         return Err("continued trace does not match save time");
     }
+    let count = count.unwrap_or_else(|| rows.clone().count());
     if count == 0 {
         return Err("empty native continuation");
     }
@@ -202,11 +219,26 @@ mod tests {
     }
 
     #[test]
+    fn entire_trace_requires_a_successful_matching_end_and_no_malformed_tail() {
+        let rows = expected(LOG, &clock(), 2.5, None, true).unwrap();
+        let last = &rows.last().unwrap().resumed;
+        let mut report = serde_json::json!({"exit_code":0,"pt":16016,"game_ms":1001000});
+        assert!(matches_end(&report, last));
+        report["pt"] = 16030.into();
+        assert!(!matches_end(&report, last));
+        report["pt"] = 16016.into();
+        report["exit_code"] = 1.into();
+        assert!(!matches_end(&report, last));
+        assert!(expected(&format!("{LOG}CT 1145"), &clock(), 2.5, None, true).is_err());
+        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, None, true).is_err());
+    }
+
+    #[test]
     fn continued_ct_matches_fresh_oracle_load() {
         assert_eq!(sidecar(Path::new("oracle/save-2-1000.ees")), Some(PathBuf::from("oracle/ct-2.txt")));
         assert_eq!(sidecar(Path::new("save-x-1000.ees")), None);
         assert_eq!(
-            expected(LOG, &clock(), 2.5, 1, false).unwrap().remove(0),
+            expected(LOG, &clock(), 2.5, Some(1), false).unwrap().remove(0),
             Expected {
                 ct: 1144,
                 processed: 0,
@@ -237,19 +269,19 @@ mod tests {
     #[test]
     fn continuation_validates_every_boundary_and_batch_size() {
         let trace = format!("{LOG}CT 1145 pt=16028 tick=16028 ms=1001750 rng=5f211294 oos=4a6fa8fd units=230/b2802574 ai=38ce3254 inputs=3\n");
-        let batches = expected(&trace, &clock(), 2.5, 2, false).unwrap();
+        let batches = expected(&trace, &clock(), 2.5, Some(2), false).unwrap();
         assert_eq!(batches[0].resumed, batches[1].loaded);
         assert_eq!(batches[1].header.ticks, 12);
-        assert!(expected(&trace, &clock(), 2.5, 3, false).is_err());
-        assert!(expected(&trace.replace("1145", "1146"), &clock(), 2.5, 2, false).is_err());
-        assert!(expected(&trace.replace("inputs=3\n", "inputs=4\n"), &clock(), 2.5, 2, false).is_err());
-        assert!(expected(&trace, &clock(), 2.5, 0, false).is_err());
+        assert!(expected(&trace, &clock(), 2.5, Some(3), false).is_err());
+        assert!(expected(&trace.replace("1145", "1146"), &clock(), 2.5, Some(2), false).is_err());
+        assert!(expected(&trace.replace("inputs=3\n", "inputs=4\n"), &clock(), 2.5, Some(2), false).is_err());
+        assert!(expected(&trace, &clock(), 2.5, Some(0), false).is_err());
     }
 
     #[test]
     fn recorded_inputs_subtract_only_the_save_boundary_count() {
         let text = LOG.replacen("inputs=3", "inputs=2", 1);
-        let rows = expected(&text, &clock(), 2.5, 1, true).unwrap();
+        let rows = expected(&text, &clock(), 2.5, Some(1), true).unwrap();
         assert_eq!(rows[0].resumed.oos, 0x70c4b589);
         assert_eq!(rows[0].processed, 1);
     }
@@ -259,9 +291,9 @@ mod tests {
         for (from, to) in
             [("1000125", "1000126"), ("1144", "1145"), ("16016", "16516"), ("70c4b58b", "?"), ("inputs=3", "inputs=4")]
         {
-            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5, 1, false).is_err());
+            assert!(expected(&LOG.replacen(from, to, 1), &clock(), 2.5, Some(1), false).is_err());
         }
-        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, 1, false).is_err());
-        assert!(expected(LOG, &clock(), 0., 1, false).is_err());
+        assert!(expected(LOG.lines().next().unwrap(), &clock(), 2.5, Some(1), false).is_err());
+        assert!(expected(LOG, &clock(), 0., Some(1), false).is_err());
     }
 }
