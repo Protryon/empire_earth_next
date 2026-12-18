@@ -43,6 +43,11 @@ impl NativeSetup {
             // Map restrictions precede research. There is no HUD to notify.
             let mut docks = MapRestrictions::new(handle);
             while docks.advance(&mut self.world).is_break() {}
+            // Saved counts already include units and alerts. Keep exploration
+            // but clear their contributions before restoring either source.
+            if self.world.map().is_some_and(|map| id.index() < map.player_count() as usize) {
+                crate::units::tile_sight::MapPass::Fog(handle).run(&mut self.world, None);
+            }
             plan.push((handle, bound));
         }
 

@@ -158,6 +158,24 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
 }
 
+// Shared sight can send an alert to a different seat. Exclude every
+// active alert tile, then check the remaining sources of live visibility.
+fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
+    let map = setup.map().unwrap();
+    let alerts: std::collections::BTreeSet<_> = setup
+        .pending()
+        .players
+        .iter()
+        .flat_map(|(state, _)| &state.events)
+        .filter(|event| event.active)
+        .filter_map(|event| map.tile(event.x.into(), event.y.into()))
+        .map(|tile| tile.as_handle())
+        .collect();
+    (0..map.grid_len()).filter_map(|i| map.tile_by_grid_index(i)).any(|tile| {
+        !alerts.contains(&tile.as_handle()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
+    })
+}
+
 // Late starts omit researched technologies from earlier epochs unless
 // obsolete. The purchased powers must reconstruct those flags and any
 // replacement upgrades they grant, independently for every player.
@@ -429,7 +447,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert_eq!(upgrade.total_cost, saved.saved_cost);
             }
         }
+        let had_unit_sight = sees_outside_alerts(&setup);
         let linked = setup.stage_links().unwrap();
+        assert!(!sees_outside_alerts(&linked), "saved unit visibility carried into alert replay");
         check_power_research(&linked, source);
         let mut clock = World::new();
         clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
@@ -545,6 +565,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         }
         assert!(linked.pending_event_sight().is_empty());
         let finished = linked.finish_units().unwrap();
+        if had_unit_sight {
+            assert!(sees_outside_alerts(&finished), "placed units did not restart sight");
+        }
         for (state, _) in &finished.pending().players {
             let owner = state.staged.player.player;
             for (base, complex) in &state.staged.units {
