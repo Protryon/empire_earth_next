@@ -560,3 +560,48 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
         assert_eq!(live.inspect(snapshot), restored.inspect(snapshot));
     }
 }
+
+#[test]
+fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
+    let slot = PlayerId::new(1).unwrap();
+    let id = SavedUnitId::from_parts(slot, 7);
+    let configure = |world: &mut World| {
+        let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+        let tech = world.tech_mut();
+        let epoch = tech.prepare_epoch(tree, 1);
+        let data = &mut tech.node_data_mut(epoch).unwrap().fields;
+        data.mID = 1;
+        data.mUnitClass = -1;
+        data.mBuildTime = 500;
+        data.mCosts[3] = 2;
+        tech.node_data_mut(epoch).unwrap().classes.classes.push(52);
+        let fields = tech.fields_mut(epoch);
+        fields.mRequiredSOL = 4;
+        fields.mCurrentSOL = 4;
+        fields.mIsAvailable = true;
+        fields.mIsAllowed = true;
+        tech.finish_database(tree, 2);
+        epoch
+    };
+    let (store, handle) = training_session();
+    store.update(configure);
+    let mut host = Game::for_owner(store.as_ref());
+    queue_research(&mut host, handle, 1, false);
+    start_production(&mut host, handle);
+    let (roster, bytes) = store.inspect(|world| {
+        assert_eq!(world.units().get_by_saved(id).unwrap().complex.mCurrentResearch, 1);
+        (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
+    });
+    let (mut dest, _) = definitions(&roster);
+    training_ground(&mut dest);
+    let epoch = configure(&mut dest);
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    dest.tech_mut().fields_mut(epoch).mCurrentSOL = 3;
+    assert_eq!(archive.install(&mut dest), Err("production definition mismatch"));
+    assert!(dest.units().get_by_saved(id).is_none());
+    assert!(dest.tech().fields(epoch).mIsAllowed);
+    dest.tech_mut().fields_mut(epoch).mCurrentSOL = 4;
+    archive.install(&mut dest).unwrap();
+    assert!(!dest.tech().fields(epoch).mIsAllowed);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+}

@@ -28,6 +28,17 @@ struct Job {
     scale: u32,
     costs: [i32; 5],
     flags: u8,
+    epoch: Option<EpochProgress>,
+}
+
+// Advancing the age depends on the paying tree's progress, even with
+// matching prices. The destination installs its technology tree separately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EpochProgress {
+    current: i32,
+    required: i32,
+    earned: i32,
+    counting: bool,
 }
 
 impl Job {
@@ -44,8 +55,7 @@ impl Job {
         let node = tech.node(id).ok_or("missing production node")?;
         let definition = tech.node_data(id).ok_or("missing production data")?;
         let data = &definition.fields;
-        if node.is_epoch()
-            || data.mID != technology
+        if data.mID != technology
             || node.fields.mTree != Some(tree)
             || technology <= 0
             || technology == TECH_NONE
@@ -82,6 +92,20 @@ impl Job {
         } else {
             1f32.to_bits()
         };
+        let epoch = if node.is_epoch() {
+            let tree = tech.tree_fields(tree);
+            if data.mMakesUnit || tree.epoch(i64::from(technology)) != Some(id) {
+                return Err("invalid production epoch");
+            }
+            Some(EpochProgress {
+                current: tree.mCurrentEpoch,
+                required: node.fields.mRequiredSOL,
+                earned: node.fields.mCurrentSOL,
+                counting: node.fields.mIsCountingSOL,
+            })
+        } else {
+            None
+        };
         let costs = PreparedCost::in_world(world, id, producer)
             .reservation_costs()
             .map(|cost| player.computer().map_or(cost, |cp| cp.fields.scale_cost(cost)));
@@ -92,7 +116,7 @@ impl Job {
             | u8::from(class.is_none() && data.mKind != 3) << 4
             | u8::from(!definition.unit_classes().is_empty()) << 5
             | u8::from(tech.is_available(id)) << 6;
-        Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags }))
+        Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags, epoch }))
     }
 
     // Non-repeatable research without a unit class takes a lock at payment.
@@ -108,7 +132,14 @@ impl Job {
         for cost in self.costs {
             file.write_i32(cost)?;
         }
-        file.write_u8(self.flags)
+        file.write_u8(self.flags | (u8::from(self.epoch.is_some()) << 7))?;
+        if let Some(entry) = &self.epoch {
+            file.write_i32(entry.current)?;
+            file.write_i32(entry.required)?;
+            file.write_i32(entry.earned)?;
+            file.write_u8(entry.counting.into())?;
+        }
+        Ok(())
     }
 
     fn read(file: &mut MemoryBuffer) -> fs::Result<Self> {
@@ -122,10 +153,27 @@ impl Job {
             *value = file.read_i32()?;
         }
         let flags = file.read_u8()?;
-        if flags > 127 || technology <= 0 || technology == TECH_NONE {
+        if technology <= 0 || technology == TECH_NONE {
             return Err(Error::Failed);
         }
-        Ok(Self { technology, product, kind, duration, scale, costs, flags })
+        let epoch = if flags & 128 != 0 {
+            if flags & 1 != 0 {
+                return Err(Error::Failed);
+            }
+            Some(EpochProgress {
+                current: file.read_i32()?,
+                required: file.read_i32()?,
+                earned: file.read_i32()?,
+                counting: match file.read_u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(Error::Failed),
+                },
+            })
+        } else {
+            None
+        };
+        Ok(Self { technology, product, kind, duration, scale, costs, flags: flags & 127, epoch })
     }
 }
 
