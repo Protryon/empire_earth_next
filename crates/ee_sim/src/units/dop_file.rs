@@ -173,7 +173,7 @@ impl RecordUpdate for ObserveUnit {
         } else {
             let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
             let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let map = rec::MapSource::Order.select(world).expect("terrain map");
             let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
             Appearance::Simple { scale, position }
         };
