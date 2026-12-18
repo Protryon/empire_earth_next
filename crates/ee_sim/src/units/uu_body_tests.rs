@@ -263,6 +263,11 @@ impl UbHost for Mock {
     fn action_changed(&mut self, class: u64, unit: u64) {
         self.changed.push((class, unit));
     }
+    fn restart_action(&mut self, unit: u64, action: i64) {
+        self.start_action(unit, action);
+        let class = self.unit_class(unit);
+        self.action_changed(class.handle, unit);
+    }
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
         self.assigned.push((worker, farm, repair_owner));
     }
@@ -1211,6 +1216,8 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
     work_farm(&mut h, 60, UNIT as u32);
     assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
     assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
+    assert_eq!(h.site_reads.get(), 2);
+    assert_eq!(h.changed.len(), 2);
 }
 
 #[test]
