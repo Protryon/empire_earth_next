@@ -175,6 +175,7 @@ pub trait PriestPath: UcHost {
     #[cfg(test)]
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
+    #[cfg(test)]
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
     #[cfg(test)]
@@ -260,10 +261,10 @@ impl Helicopter {
     }
 
     #[cfg(not(test))]
-    pub(super) fn approach(self, h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> ([f32; 3], [f32; 3]) {
+    pub(super) fn approach(self, h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) {
         let (origin, goal, approach) = h.map_records(|world| self.prepare(world, unit));
         let owner = h.action_owner();
-        let mut target = match approach {
+        let target = match approach {
             Approach::Aim => {
                 let mut enemy = [0.; 3];
                 crate::combat::cg_query::find_drop_location_for(owner, unit, 0, &mut enemy);
@@ -278,8 +279,14 @@ impl Helicopter {
                 target
             }
         };
-        super::landing::Altitude::Explore(goal).land(owner, class, unit, &mut target);
-        (origin, target)
+        super::cls_move_host::RoutePlan::Approach {
+            class,
+            altitude: super::landing::Altitude::Explore(goal),
+            from: origin,
+            target,
+            snap: false,
+        }
+        .apply(owner, unit);
     }
 }
 
@@ -287,7 +294,7 @@ impl Helicopter {
 /// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
 pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (position, target) = Helicopter::Priest.approach(h, class, unit);
+    Helicopter::Priest.approach(h, class, unit);
     #[cfg(test)]
     let (position, target) = {
         let position = position_of(&location(&mut UnitContext { h: &mut *h, class, unit }, unit));
@@ -309,6 +316,7 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, uni
         h.landing_point(unit, &mut target);
         (position, target)
     };
+    #[cfg(test)]
     h.path_toward(unit, position, target, false);
 }
 
@@ -759,19 +767,6 @@ pub mod game {
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
         fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
             self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
-        }
-        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
-            crate::units::cls_move_host::ee_units_mv_path_toward_in(
-                self.records.owner,
-                unit,
-                from[0],
-                from[1],
-                from[2],
-                to[0],
-                to[1],
-                to[2],
-                u8::from(snap),
-            );
         }
     }
 

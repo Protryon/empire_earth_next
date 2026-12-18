@@ -63,7 +63,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         );
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_select_to_release(self.owner, class, unit)
+        super::cls_host::ConditionAction::Select(class).run(self, unit)
     }
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit)

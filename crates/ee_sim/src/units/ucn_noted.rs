@@ -344,22 +344,25 @@ pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo
 }
 
 /// `SelectUnitToRelease` (note 30).
-pub fn ee_units_ucn_select_to_release(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let (mut n, choice) = super::step::UnitStep::with_world(owner, unit, |step| {
-        let mut n = note(step.world, CaptureTag::SelectUnitToRelease);
+pub(super) struct Selection(Note, Option<super::ucb_release::Departure>);
+impl Selection {
+    pub(super) fn prepare(world: &mut crate::World, class: u64, unit: u64) -> Self {
+        let mut n = note(world, CaptureTag::SelectUnitToRelease);
         if n.is_on() {
-            n.c(step.world, class).u(step.world, unit);
+            n.c(world, class).u(world, unit);
         }
-        let choice = k::game::select_to_release(step.world, class, unit);
-        (n, choice)
-    });
-    let selected = choice.is_some();
-    if let Some(choice) = choice {
-        super::ucb_release::finish_selection(&mut super::uc_body::game::Game::for_owner(owner), unit, choice);
+        Self(n, k::game::select_to_release(world, class, unit))
     }
-    n.i(i64::from(selected));
-    n.commit();
-    selected
+    pub(super) fn finish(self, owner: &dyn GameWorld, unit: u64) -> bool {
+        let Self(mut n, choice) = self;
+        let selected = choice.is_some();
+        if let Some(choice) = choice {
+            super::ucb_release::finish_selection(&mut super::uc_body::game::Game::for_owner(owner), unit, choice);
+        }
+        n.i(i64::from(selected));
+        n.commit();
+        selected
+    }
 }
 
 // ---- EEUnitClassAir.cpp: the landable's flight
@@ -420,64 +423,65 @@ pub(super) enum Flight {
     Takeoff,
 }
 
-impl Flight {
-    /// Read the live airfield and UCBD inputs before dropping the path.
-    /// Goal, transform, and traffic callbacks run only after the borrow ends.
-    pub(super) fn run(self, h: &mut (impl super::uca_air::UcaRust + ?Sized), (class, unit): (u64, u64)) {
-        use super::{
-            cls_air,
-            cls_carrier::{CarrierHost, DeckLaunch, Landing},
-            cls_carrier_host,
-            uca_air::{self, Airfield, FlightRoute},
-        };
-        enum Plan {
-            Assign(Option<crate::ids::AtcId>),
-            Runway(Note, cls_air::RunwayStart, (i32, i32)),
-            Land(Note, Option<Landing>),
-            Launch(Note, DeckLaunch),
-        }
+pub(super) enum FlightPlan {
+    Assign(Option<crate::ids::AtcId>),
+    Runway(Note, super::cls_air::RunwayStart, (i32, i32)),
+    Land(Note, Option<super::cls_carrier::Landing>),
+    Launch(Note, super::cls_carrier::DeckLaunch),
+}
 
+impl Flight {
+    pub(super) fn prepare(self, step: super::step::UnitStep<'_>, class: u64) -> FlightPlan {
+        use super::{
+            cls_air, cls_carrier_host,
+            uca_air::{Airfield, FlightRoute},
+        };
+        let unit = step.handle;
         let landing = matches!(self, Self::Approach(_) | Self::CarrierApproach(_));
-        let owner = h.action_owner();
-        let plan = super::step::UnitStep::with_world(owner, unit, |step| {
-            let world = &*step.world;
-            let route = match self {
-                Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
-                Self::Approach(_) | Self::Takeoff => Airfield::route_in(world, unit, landing),
-            };
-            match route {
-                FlightRoute::Assign(control) => Plan::Assign(control),
-                FlightRoute::Runway((dx, dy)) => {
-                    let mut n =
-                        note(world, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
-                    if n.is_on() {
-                        n.c(world, class).s(world, unit);
-                        if landing {
-                            n.home(world, unit);
-                        }
-                        n.i(i64::from(dx)).i(i64::from(dy));
+        let world = &*step.world;
+        let route = match self {
+            Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
+            Self::Approach(_) | Self::Takeoff => Airfield::route_in(world, unit, landing),
+        };
+        match route {
+            FlightRoute::Assign(control) => FlightPlan::Assign(control),
+            FlightRoute::Runway((dx, dy)) => {
+                let mut n =
+                    note(world, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
+                if n.is_on() {
+                    n.c(world, class).s(world, unit);
+                    if landing {
+                        n.home(world, unit);
                     }
-                    Plan::Runway(n, cls_air::RunwayStart::begin(step, class, landing), (dx, dy))
+                    n.i(i64::from(dx)).i(i64::from(dy));
                 }
-                FlightRoute::Carrier => {
-                    let mut n =
-                        note(world, if landing { CaptureTag::ApproachCarrier } else { CaptureTag::TakeOffFromCarrier });
-                    if n.is_on() {
-                        n.c(world, class).s(world, unit).home(world, unit);
-                    }
-                    if let Self::Approach(steep) | Self::CarrierApproach(steep) = self {
-                        n.i(i64::from(steep));
-                        Plan::Land(n, cls_carrier_host::approach(step, class, steep))
-                    } else {
-                        Plan::Launch(n, cls_carrier_host::launch(step, class))
-                    }
+                FlightPlan::Runway(n, cls_air::RunwayStart::begin(step, class, landing), (dx, dy))
+            }
+            FlightRoute::Carrier => {
+                let mut n =
+                    note(world, if landing { CaptureTag::ApproachCarrier } else { CaptureTag::TakeOffFromCarrier });
+                if n.is_on() {
+                    n.c(world, class).s(world, unit).home(world, unit);
+                }
+                if let Self::Approach(steep) | Self::CarrierApproach(steep) = self {
+                    n.i(i64::from(steep));
+                    FlightPlan::Land(n, cls_carrier_host::approach(step, class, steep))
+                } else {
+                    FlightPlan::Launch(n, cls_carrier_host::launch(step, class))
                 }
             }
-        });
-
-        match plan {
-            Plan::Assign(control) => uca_air::assign_takeoff(h, (class, unit), control),
-            Plan::Runway(n, start, (dx, dy)) => {
+        }
+    }
+}
+impl FlightPlan {
+    pub(super) fn finish(self, owner: &dyn GameWorld, class: u64, unit: u64, flight: Flight) {
+        use super::{cls_air, cls_carrier::CarrierHost, uca_air};
+        let landing = matches!(flight, Flight::Approach(_) | Flight::CarrierApproach(_));
+        match self {
+            Self::Assign(control) => {
+                uca_air::assign_takeoff(&mut super::uc_body::game::Game::for_owner(owner), (class, unit), control)
+            }
+            Self::Runway(n, start, (dx, dy)) => {
                 let mut game = ClsGame::new(owner);
                 if landing {
                     cls_air::approach_runway(&mut game, class, start, unit, dx, dy);
@@ -486,13 +490,13 @@ impl Flight {
                 }
                 ResultNote::State(unit).commit(owner, n);
             }
-            Plan::Land(n, approach) => {
+            Self::Land(n, approach) => {
                 if let Some(approach) = approach {
                     ClsGame::new(owner).land(unit, approach);
                 }
                 ResultNote::State(unit).commit(owner, n);
             }
-            Plan::Launch(n, launch) => {
+            Self::Launch(n, launch) => {
                 launch.finish(&mut ClsGame::new(owner), class, unit);
                 ResultNote::Takeoff(unit).commit(owner, n);
             }

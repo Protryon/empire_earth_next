@@ -238,7 +238,7 @@ pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (position, target) = super::uc_rest::Helicopter::Transport.approach(h, class, unit);
+    super::uc_rest::Helicopter::Transport.approach(h, class, unit);
     #[cfg(test)]
     let (position, target) = {
         let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
@@ -247,6 +247,7 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: 
         h.landing_point(unit, &mut target);
         (position, target)
     };
+    #[cfg(test)]
     h.path_toward(unit, position, target, false);
 }
 

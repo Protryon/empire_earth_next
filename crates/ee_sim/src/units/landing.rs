@@ -188,20 +188,6 @@ impl Altitude {
         }
         target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
     }
-
-    #[cfg(not(test))]
-    pub(super) fn land(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-        target: &mut [f32; 3],
-    ) {
-        super::step::UnitStep::with_world(owner, unit, |mut step| {
-            self.apply(step.world, class, target);
-            step.landing_point(target);
-        });
-    }
 }
 
 /// Keep the heading and jitter UUTL records in order around the draw.
