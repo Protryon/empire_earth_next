@@ -22,6 +22,8 @@ pub struct ResearchNode {
     pub kind: i32,
     /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == kAIKindHero`
     pub hero: bool,
+    /// Match rule sampled with the selected technology.
+    pub scenario: bool,
     /// `gCivPowersManager.GetPower(kCivPowerBundeswehr, power) && power.mTechnology == mData->mPrerequisite1`
     pub bundeswehr: bool,
     /// `mData->mMakesUnit`
@@ -101,7 +103,7 @@ pub fn research_technology(
             continue;
         }
         for _ in 0..count {
-            if all || (node.hero && !host.scenario_game(player)) {
+            if all || (node.hero && !node.scenario) {
                 let (queue, current, _) = host.unit_research_state(complex);
                 let queue = queue + usize::from(current != TECH_NONE);
                 if queue < best_queue {
@@ -116,7 +118,7 @@ pub fn research_technology(
             }
         }
     }
-    if all || (node.hero && !host.scenario_game(player)) {
+    if all || (node.hero && !node.scenario) {
         if let Some((other, complex)) = best {
             if power2 {
                 interrupt(host, player, other, complex);

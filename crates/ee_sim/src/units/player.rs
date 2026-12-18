@@ -179,6 +179,7 @@ pub trait PlayerHost {
     fn local(&self) -> bool {
         panic!("test did not provide a local player");
     }
+    #[cfg(test)]
     fn play_state(&mut self) -> PlayState {
         self.live().read(CurrentPlay)
     }
@@ -418,10 +419,12 @@ impl Metals {
 
 #[path = "player_improvement.rs"]
 mod improvement;
-#[cfg(not(test))]
-pub(super) use improvement::CheckBuy;
+#[cfg(test)]
+use improvement::Offer;
 pub(crate) use improvement::Order as ImprovementOrder;
-use improvement::{Offer, Order};
+use improvement::Order;
+#[cfg(not(test))]
+pub(super) use improvement::{CheckBuy, Progress};
 
 /// A live player and the world it belongs to, borrowed until the next callback.
 pub struct PlayerEdit<'w> {
@@ -482,14 +485,15 @@ impl PlayerQuery for AffordQuote {
         let Self { node, unit_class, count } = self;
         let id = super::player_econ::technology_id(world, node);
         let price = Price { node, unit_class };
-        let allowed = node != 0 && payment::PriceCheck { price, check: Afford::Either, count }.read(world, player);
+        let allowed = price.can_afford(world, player, count);
         (id, allowed)
     }
 }
 
+pub use payment::Price;
 #[cfg(test)]
 use payment::TestAccount;
-use payment::{Account, Afford, Payment, Price};
+use payment::{Account, Afford, Payment};
 
 /// The decisions over the host and the player's records.
 pub struct Player<'a, H: PlayerHost + ?Sized> {
@@ -527,6 +531,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             PlayerBacking::_Marker(_) => unreachable!(),
         }
     }
+    #[cfg(test)]
     fn check_price(&mut self, price: Price, count: i32, check: Afford) -> bool {
         if price.node == 0 {
             return false;
@@ -540,14 +545,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
     }
 
+    #[cfg(test)]
     pub fn can_afford_scaled(&mut self, node: u64, unit_class: i32, scale: f32, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Scaled(scale))
     }
 
+    #[cfg(test)]
     pub fn can_afford_single(&mut self, node: u64, unit_class: i32, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Single)
     }
 
+    #[cfg(test)]
     pub fn can_afford(&mut self, node: u64, unit_class: i32, count: i32) -> bool {
         self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
@@ -592,6 +600,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
     }
 
+    /// Test and debit a single reservation against the same player ledger.
+    pub fn try_pay(&mut self, node: u64, unit_class: i32) -> bool {
+        if node == 0 {
+            return false;
+        }
+        let session = self.h.live();
+        PlayerEdit::run(session.owner, session.player as u64, |edit| {
+            let price = Price { node, unit_class };
+            if !price.can_afford(edit.world, edit.player, 1) {
+                return false;
+            }
+            edit.settle(price, Payment::Technology(1.));
+            true
+        })
+    }
     pub fn pay(&mut self, node: u64, unit_class: i32, fraction: f32) {
         if node != 0 {
             self.settle(Price { node, unit_class }, Payment::Technology(fraction), None);
@@ -610,6 +633,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// The node and the cost scale of unit type `unit_type`'s improvement at its queued level (`PayImprovement`'s
     /// and `RefundImprovement`'s start), or None.
+    #[cfg(test)]
     fn improvement_scale(&mut self, unit_type: u32, improvement: i32) -> Option<(u64, f32)> {
         let order = Order { unit_type, index: improvement };
         #[cfg(test)]
@@ -637,10 +661,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32) {
         if let PlayerBacking::World(player) = self.backing {
             let order = Order { unit_type, index: improvement };
-            return PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order));
+            PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order));
+            #[cfg(test)]
+            return;
         }
-        let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
-        self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
+        #[cfg(test)]
+        if let Some((node, scale)) = self.improvement_scale(unit_type, improvement) {
+            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
+        }
     }
 
     #[cfg(test)]
@@ -656,6 +684,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     // ---- the improvements
+    #[cfg(test)]
     fn progress(&mut self, order: Order) -> Option<(i32, i32)> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
@@ -669,14 +698,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// Include the running upgrade in the level but skip it in CountQueued.
+    #[cfg(test)]
     pub fn level(&mut self, unit_type: u32, improvement: i32) -> i32 {
         self.progress(Order { unit_type, index: improvement }).map_or(-1, |(level, _)| level)
     }
 
+    #[cfg(test)]
     pub fn count_queued(&mut self, unit_type: u32, improvement: i32) -> i32 {
         self.progress(Order { unit_type, index: improvement }).map_or(0, |(_, count)| count)
     }
 
+    #[cfg(test)]
     fn offer(&mut self, order: Order) -> Option<Offer> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
@@ -697,14 +729,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.live().read(order)
     }
 
+    #[cfg(test)]
     pub fn can_improve(&mut self, unit_type: u32, improvement: i32) -> bool {
         self.offer(Order { unit_type, index: improvement }).as_ref().is_some_and(Offer::can_improve)
     }
 
+    #[cfg(test)]
     pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: &mut Option<Rejection>) -> bool {
         self.purchase_class(Order { unit_type, index: improvement }, reason).is_some()
     }
 
+    #[cfg(test)]
     fn purchase_class(&mut self, order: Order, reason: &mut Option<Rejection>) -> Option<u64> {
         let result = match &self.backing {
             PlayerBacking::World(_) => self.h.live().read(improvement::CheckBuy(order)),
@@ -725,6 +760,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         })
     }
 
+    #[cfg(test)]
     pub fn is_improvement_maxed(&mut self, unit_type: u32, improvement: i32) -> bool {
         self.offer(Order { unit_type, index: improvement }).as_ref().is_none_or(Offer::maxed)
     }
@@ -1090,11 +1126,6 @@ impl PlayerQuery for Scenario {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn scenario_for_player(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
-    refs_of(owner, player).is_some_and(|refs| refs.read(Scenario))
-}
-
 /// A query copies its result from a borrowed simulation world. A result
 /// cannot borrow the world across subsequent operations or callbacks.
 pub(crate) trait PlayerQuery: Sized {
@@ -1426,8 +1457,9 @@ impl EeUnitsPlayerRefs<'_> {
             other
         }
     }
+    #[cfg(test)]
     pub(crate) fn read<Q: PlayerQuery>(&self, q: Q) -> Q::Output {
-        self.owner.inspect(|w| q.read(w, self.player as u64))
+        self.owner.inspect(|world| q.read(world, self.player as u64))
     }
 }
 

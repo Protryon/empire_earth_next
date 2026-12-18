@@ -2,6 +2,7 @@
 //! unit records and class data together before issuing actions. Recheck the
 //! selection after a cast because the command can change membership.
 
+use super::host::OrderMember;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
 
@@ -72,13 +73,20 @@ enum CastScope {
 }
 
 #[derive(Clone, Copy)]
-pub struct CastRequest {
-    pub(super) unit: u32,
+pub struct CastRequest<T = u32> {
+    pub(super) unit: T,
     pub(super) target: u32,
     pub(super) tile: [i32; 2],
     class: u64,
     technology: i32,
     scope: CastScope,
+}
+
+impl CastRequest<OrderMember> {
+    pub(super) fn resolve(self, member: impl FnOnce(HostRef, usize) -> Option<u32>) -> Option<CastRequest> {
+        let Self { unit, target, tile, class, technology, scope } = self;
+        Some(CastRequest { unit: unit.resolve(member)?, target, tile, class, technology, scope })
+    }
 }
 
 pub(super) trait CastChecks {
@@ -289,10 +297,10 @@ pub fn build_unit(
     }
     let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_keep_citizens(group);
-    host.group_ids(group, &mut ids);
-    let Some(&first) = ids.first() else { return };
-    // Behaviour change: a technology the player has no node of is refused (the original read through NULL)
-    let Some((class, capitols)) = host.building_technology(player, technology) else { return };
+    let Some((first, class, capitols)) = host.building_technology(player, technology, OrderMember::Slot(group, 0))
+    else {
+        return;
+    };
     if class == EE_UNIT_TYPE_CAPITOL && capitols != 0 {
         return;
     }
@@ -433,7 +441,7 @@ pub fn cast_calamity(
     let mut ids = Vec::new();
     let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.0 as u64, technology, scope };
     if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
-        if !host.permits_cast(player, request(caster, CastScope::Group)) {
+        if !matches!(host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group)), Some((_, true))) {
             return;
         }
         let group = host.form_group(player, selection, Formation::Whole).expect("whole selection keeps empty groups");
@@ -464,9 +472,11 @@ pub fn cast_calamity(
         let count = ids.len();
         let mut i = 0usize;
         while i < count {
-            host.group_ids(selection, &mut ids);
-            let Some(&unit) = ids.get(i) else { break };
-            let casts = host.permits_cast(player, request(unit, CastScope::Single));
+            let Some((unit, casts)) =
+                host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::Single))
+            else {
+                break;
+            };
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
@@ -486,10 +496,9 @@ pub fn cast_calamity(
         }
     } else {
         let mut i = 0usize;
-        loop {
-            host.group_ids(selection, &mut ids);
-            let Some(&unit) = ids.get(i) else { break };
-            let casts = host.permits_cast(player, request(unit, CastScope::All));
+        while let Some((unit, casts)) =
+            host.cast_member(player, request(OrderMember::Slot(selection, i), CastScope::All))
+        {
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
@@ -838,14 +847,14 @@ mod tests {
     fn group_cast_preserves_signed_coordinates_and_the_missing_target() {
         let mut host = host_with(&[]);
         let request = CastRequest {
-            unit: 1,
+            unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
             class: 51,
             technology: 900,
             scope: CastScope::Group,
         };
-        assert!(!host.permits_cast(r(P), request));
+        assert_eq!(host.cast_member(r(P), request), Some((1, false)));
         assert_eq!(host.calls, vec![Call::CanCast(1, -1, 2, EE_UNIT_ID_NONE)]);
     }
 

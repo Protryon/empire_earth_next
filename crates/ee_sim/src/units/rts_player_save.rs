@@ -429,10 +429,10 @@ pub(super) fn ee_units_rts_player_save(
 }
 
 fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo) -> i32 {
-    let source = super::player::refs_of(owner, player).expect("saving player");
+    assert_ne!(player, 0, "saving player");
     let mut roster = RosterSave { stream, pending: None, observer: None, next_bucket: 0, link: None };
     loop {
-        let (unit, pause) = match source.read(&mut roster) {
+        let (unit, pause) = match owner.inspect(|world| roster.read(world, player)) {
             Ok(Some(unit)) => unit,
             Ok(None) => return OK,
             Err(result) => return result,

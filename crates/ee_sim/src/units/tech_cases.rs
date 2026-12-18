@@ -610,17 +610,6 @@ pub(super) fn wall_class_in(world: &crate::World, player: u64, tech: i64) -> u64
     TechnologyClass(tech as i32).query_in(world, player).class.unwrap_or(0)
 }
 
-#[cfg(not(test))]
-impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame<'_> {
-    fn research_properties(
-        &mut self,
-        player: u64,
-        technology: i32,
-    ) -> Option<crate::units::uh_body::ResearchProperties> {
-        super::player::refs_of(self.0, player)?.read(super::uh_body::ResearchOptions(technology))
-    }
-}
-
 /// Both technologies belong to the garrison owner. A missing replacement
 /// class still reports the upgrade, but cannot authorize replacement.
 pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
