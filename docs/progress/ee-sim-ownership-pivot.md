@@ -6,6 +6,79 @@ Decision adopted after round 80 on `rust`, 2026-12-16. This supersedes
 the migration strategy in [World threading](world-threading-plan.md).
 The [handoff](ee-sim-handoff.md) tracks checkpoints and verification.
 
+## Compiler-driven migration trial, rounds 277–278
+
+At `bd1516a786` we required a borrowed World at the unit step entry in a
+disposable branch. Checking the production library found 115 callers in 64
+files. Successive checks reported 115, 103, 94, 80, 75, 45, 36, 26, 16, 10,
+4, 1 and zero errors in about 14 minutes. The library build alone missed a
+game fixture and a bounded-search test that read a slot after consuming its
+result. Run the workspace tests before accepting the changes.
+
+At `5852c3fccb`, `UnitStep::for_owner` is gone. The caller supplies the
+edit. `UnitStep::resolve` handles retained generations, saved IDs and
+complex links within that edit. Its 14 calls already have a World.
+Direct acquisitions rose from 62 to 114, including 4 prepared edits and
+10 draw phases in the new total. Explicit owner type mentions rose from
+1,107 to 1,115. Other helpers changed too, including seven new calls to
+the lifecycle driver. These counts overlap. The 115 deleted calls measure
+the reach of the API change. They cannot establish 115 fewer acquisitions.
+
+For the next trial, force each helper to take a World on a separate branch.
+Use compiler errors to find whole decisions that can share a borrow. When
+a release, gameplay callback or event can re-enter, finish the edit first
+and resolve the IDs again afterwards. Keep an existing boundary when it
+still serves a real entry point. Count replacements as well as deletions
+with `python3 -I tools/port/sim_owner_calls.py --all REV`. Check imports,
+macro invocations and newly introduced helpers when interpreting the diff.
+
+### Ten parallel trials, rounds 279–280
+
+The same compiler probe at `d8a2614997` and `77dad2ec20` gives these
+production library counts. Run the latest scanner against **both** revisions.
+It excludes Rust imports and test-only references and counts each expansion
+of the physics write macro at its invocation. Earlier counts included five
+goal imports, one tech import and two imports of unit record helpers.
+
+| Forced parameter | Before | After | What changed |
+| --- | ---: | ---: | --- |
+| CP select | 22 | 0 | Placement uses the borrowed game. Save, load and final releases still require edits. |
+| Scenario records | 33 | 23 | Area, placement and capture decisions share reads. |
+| Stored combat reads | 10 | 6 | Trample and line checks reuse combat records. |
+| Goal reads | 17 | 12 | Prepare decisions from snapshots. Read again after base archive callbacks. |
+| Class map_records | 37 | 30 | Share aircraft setup, queues and ripple work. |
+| Group inspect | 18 | 0 | Use the session at the remaining save and selection boundaries. |
+| Physics write_cx | 27 | 16 | Combine retry and blocker phases. Five action entry points still permit callbacks. |
+| Utility read_records_in | 47 | 39 | Placement, gate and transport searches share terrain queries. |
+| Player read | 24 | 0 | Fourteen direct reads and a reservation edit remain in these paths. |
+| Tech with_in and edit_in | 21 | 0 | Sixteen direct reads and edits remain across tree, media, civ and contagion work. |
+| **Targeted helper sites** | **256** | **126** | **130 fewer calls through these APIs** |
+
+Direct sites grew by 45 (27 reads and 18 updates). Other measured changes
+were CP notify −4, media submit −1, scenario edit +1, scenario edit_unit −1,
+player edit +1 and unit transition +1. Report each layer separately. A
+direct call inside one helper can serve many callers. The owner type census
+fell by 11. None of these figures estimates elapsed gameplay time.
+
+The initial library checks took about 5–10 minutes per lane including
+editing and a cold build, with the lanes running concurrently. Integration
+and verification take longer. Keep using the compiler to enumerate callers
+and find repeated decisions. Prefer a single borrowed decision for these
+paths. Stop at reentrant boundaries and audit any new owner API. A failed
+build is useful on an isolated worktree. Avoid publishing that state as
+the branch tip.
+
+### Replay failure exposed by the trial
+
+The portable `next` save at 1,900 seconds reached a gather order with
+pending outputs. The original trial waited for an empty output queue
+before checking reachability. Standalone runners can keep events until
+tick end, so that check retried indefinitely. The fix at `0fa7f220ba`
+defers once, keeps the chosen worker and tile, and checks them on reentry
+even when events remain buffered. It leaves the queue intact. When adding
+an output check, test that each retry advances its cursor, consumes an item
+or completes with outputs still present.
+
 ## Why change direction
 
 Production `ee_sim` has zero detected implicit World accesses and zero
