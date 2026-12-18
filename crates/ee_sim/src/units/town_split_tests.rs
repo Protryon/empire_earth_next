@@ -208,3 +208,28 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     assert_eq!(restored.tables().area(22), herd);
     assert_eq!(restored.last_serial, 101);
 }
+
+#[test]
+fn town_restart_recomputes_saved_flags_across_empty_slots() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let towns = [10, 11].map(|id| {
+        let (_, town) = world.towns_mut().alloc_town(owner);
+        let fields = &mut world.towns_mut().get_mut(town).unwrap().town;
+        fields.mTownID = id;
+        fields.mNearWater = true;
+        fields.mNearMapEdge = true;
+        fields.mContinent = 0;
+        town
+    });
+    slots_mut(&mut world, owner).extend([towns[0], 0, towns[1]]);
+    restart(&mut world, owner);
+    assert_eq!(slots(&world, owner), &[towns[0], 0, towns[1]]);
+    for (index, town) in towns.into_iter().enumerate() {
+        let fields = &world.towns().get(town).unwrap().town;
+        assert_eq!(fields.mTownID, index as i32 + 10);
+        assert!(!fields.mNearWater && !fields.mNearMapEdge);
+    }
+}

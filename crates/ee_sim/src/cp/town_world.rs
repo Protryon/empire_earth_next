@@ -175,6 +175,18 @@ impl PatrolPoints {
     }
 }
 
+/// Restart only recomputes geometry flags. Unlike a patrol refresh it cannot
+/// create or retire units, so the player roster can retain the same world.
+pub(crate) fn update_near_water_in(world: &mut crate::World, town: u64) {
+    let Some(mut fields) = world.towns().get(town).map(|t| t.town) else { return };
+    let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+    super::town::Town::new(&mut phase, &mut fields).update_near_water();
+    if let Some(town) = world.towns_mut().get_mut(town) {
+        town.town.mNearWater = fields.mNearWater;
+        town.town.mNearMapEdge = fields.mNearMapEdge;
+    }
+}
+
 pub(super) struct TownPhase<'w> {
     pub world: &'w mut crate::World,
     pub transition: (bool, bool),

@@ -54,8 +54,48 @@ impl NativeSetup {
             }
         }
         self.elect_herd_leaders()?;
+        if self.terrain.is_some() {
+            self.restart_units()?;
+        }
         self.phase = Phase::Finished;
         Ok(self)
+    }
+
+    /// Like StartGame, finish every player's town and patrol work before
+    /// removing stranded units. Only pending orders and deaths can reenter.
+    /// Keep the common case on the borrowed candidate and recompute planet
+    /// membership from the final tile list, before live overrides are applied.
+    fn restart_units(&mut self) -> Result<(), &'static str> {
+        use crate::units::{group_host::GameGroups, player_body, player_lists::PlayerList, town_split, uu_cloak};
+        use crate::world::game_hooks::WorldStore;
+
+        for pass in [PlayerList::Repatrol, PlayerList::Stranded] {
+            for (state, _) in &self.pending.players {
+                let id = state.staged.player.player;
+                let player = self.world.player(id).ok_or("missing native restart player")?;
+                let handle = player.as_handle();
+                let pending = !player.lists.as_deref().ok_or("missing native restart lists")?[pass].is_empty();
+                if pass == PlayerList::Repatrol {
+                    town_split::restart(&mut self.world, handle);
+                }
+                if !pending {
+                    continue;
+                }
+                let store = WorldStore::new(std::mem::take(&mut self.world));
+                let mut groups = GameGroups::for_owner(&store);
+                if pass == PlayerList::Repatrol {
+                    player_body::restore_patrols(&mut groups, handle);
+                } else {
+                    player_body::kill_stranded_units(&mut groups, handle);
+                }
+                self.world = store.into_world();
+                if self.world.has_outputs() {
+                    return Err("native unit restart requires external delivery");
+                }
+            }
+        }
+        uu_cloak::update_land_continents(&mut self.world);
+        Ok(())
     }
 
     /// Replay the first-tick per-unit overrides after FinishLoad. The
