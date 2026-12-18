@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::place_host::{
     corner_tiles_all, distance_squared, distance_to, existing_docks, shuffle, square_block_ring_all, within, Building,
-    CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, LandAccess, Layout, OwnedPlacement, PlaceHost, Rect,
+    CandidateAreas, CitizenTarget, DockInputs, EeCpUnitInfo, Layout, OwnedPlacement, PlaceHost, Rect, SiteAccess,
     SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
@@ -22,6 +22,7 @@ pub(crate) struct Fake {
     pub town: Tile,
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
+    pub corner_queries: usize,
     pub effects: BTreeSet<(i32, i32, i32)>,
     pub centers: Vec<(Vec<u32>, u32, bool)>,
     pub load_words: Vec<u32>,
@@ -47,6 +48,7 @@ impl Default for Fake {
             town: [CP_NO_TILE, CP_NO_TILE],
             epoch: 1,
             threats: BTreeSet::new(),
+            corner_queries: 0,
             effects: BTreeSet::new(),
             centers: Vec::new(),
             load_words: Vec::new(),
@@ -267,6 +269,9 @@ impl PlaceHost for Fake {
         }
     }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
+        if class == CP_TYPE_SPACE_DOCK {
+            return false;
+        }
         let area = self.tile_continent(tile);
         let site = BuilderSite::new(tile, class, &self.layout(), || self.class_size);
         self.own.clone().into_iter().any(|unit| {
@@ -297,8 +302,21 @@ impl PlaceHost for Fake {
         self.tile_terrain(t)?;
         self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
     }
-    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
-        if access.is_some_and(|land| self.tile_continent(t) != land.continent) || self.threats.contains(&t) {
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
+        self.corner_queries += 1;
+        corner_tiles_all(t[0], t[1], size)
+    }
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
+        match access {
+            SiteAccess::Perimeter { tiles, continent }
+                if !tiles.iter().any(|&p| self.tile_continent(p) == continent) =>
+            {
+                return SiteSafety::Disconnected
+            }
+            SiteAccess::Land { continent, .. } if self.tile_continent(t) != continent => return SiteSafety::Blocked,
+            _ => {}
+        }
+        if self.threats.contains(&t) {
             SiteSafety::Blocked
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
@@ -312,9 +330,6 @@ impl PlaceHost for Fake {
     fn random(&mut self, max: i32) -> i32 {
         self.draws.push(max);
         self.random_value.min(max)
-    }
-    fn space_dock_open(&mut self, _t: Tile) -> bool {
-        false
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -657,6 +672,22 @@ fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     assert!(!h.has_builder_for(tile, tower_class(2)));
     h.units[0].hit_points = 0;
     assert!(!h.has_builder_for(tile, CP_TYPE_DOCK));
+}
+
+#[test]
+fn dock_retries_corners_only_when_sides_are_disconnected() {
+    let mut h = Fake::default();
+    let tile = [8, 9];
+    let allowed = |h: &mut Fake| can_build_at(h, 2, CP_TYPE_DOCK, tile, 1, false, false, [-1, -1]);
+    assert!(!allowed(&mut h));
+    h.set([7, 8], WATER);
+    assert!(allowed(&mut h));
+    assert_eq!(h.corner_queries, 2);
+    h.set([7, 9], WATER);
+    assert!(allowed(&mut h));
+    h.threats.insert(tile);
+    assert!(!allowed(&mut h));
+    assert_eq!(h.corner_queries, 2);
 }
 
 #[test]

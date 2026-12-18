@@ -11,7 +11,7 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
-use super::place_host::{AreaSite, Building, CandidateAreas, LandAccess, Layout};
+use super::place_host::{AreaSite, Building, CandidateAreas, Layout, SiteAccess};
 use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
@@ -116,19 +116,28 @@ impl crate::units::player::PlayerMutation for RecountMorale {
 /// Threat evaluation lazily creates strategy memory. Inspect the same map's
 /// hazards before releasing the player, without querying terrain for a
 /// threatened site or a non-strict search.
-struct AssessSite {
+struct AssessSite<'a> {
     player: crate::ai::CpHandle,
     tile: Tile,
     strict_class: Option<i32>,
-    access: Option<LandAccess>,
+    access: SiteAccess<'a>,
 }
 
-impl crate::units::player::PlayerMutation for AssessSite {
+impl crate::units::player::PlayerMutation for AssessSite<'_> {
     type Output = SiteSafety;
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         // A rejected site must not initialize the strategy VM or run its threat check.
-        if let Some(LandAccess { from, continent }) = self.access {
+        if let SiteAccess::Perimeter { tiles, continent } = self.access {
+            if tiles.is_empty() {
+                return SiteSafety::Disconnected;
+            }
+            let regions = Regions.select_in(world).expect("live continent manager");
+            if !tiles.iter().any(|&[x, y]| regions.region_id_in(world, TilePoint { x, y }, 2) == continent) {
+                return SiteSafety::Disconnected;
+            }
+        }
+        if let SiteAccess::Land { from, continent } = self.access {
             let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
             let pathfinding = world
                 .player_by_handle(self.player.0)
@@ -387,19 +396,16 @@ impl PlaceHost for Game<'_> {
             .select(Regions, |w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, 2))
             .expect("live continent manager")
     }
-    fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
-        !tiles.is_empty()
-            && self
-                .cp
-                .select(Regions, |w, r| {
-                    tiles.iter().any(|&[x, y]| r.region_id_in(w, TilePoint { x, y }, 2) == continent)
-                })
-                .expect("live continent manager")
-    }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
         self.cp
-            .select((Regions, Owner::Player(self.cp.me())), |world, (cm, player)| {
+            .select(Owner::Player(self.cp.me()), |mut world, player| {
                 let [x, y] = tile;
+                if class == pl::names::CP_TYPE_SPACE_DOCK
+                    && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, self.cp.me())
+                {
+                    return false;
+                }
+                let cm = search_terrain(world).expect("live continent manager");
                 let area = cm.area_at_in(world, CmArea::PathArea, TilePoint { x, y });
                 let layout = pw::layout_in(world, player);
                 let edge = world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y));
@@ -421,7 +427,7 @@ impl PlaceHost for Game<'_> {
                     )
                 })
             })
-            .expect("live continent manager and player")
+            .expect("registered player")
     }
     fn next_open_choke(
         &mut self,
@@ -460,18 +466,11 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
+    fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
         self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict_class, access })
     }
     fn random(&mut self, max: i32) -> i32 {
         self.random.generate_int(0, max)
-    }
-    fn space_dock_open(&mut self, t: Tile) -> bool {
-        self.cp
-            .select(pw::Grid, |mut world, _| {
-                crate::units::uu_cloak::space_dock_site_open(&mut world, t[0], t[1], self.cp.me())
-            })
-            .unwrap_or(false)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
