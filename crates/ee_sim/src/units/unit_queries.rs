@@ -236,7 +236,9 @@ impl ActionQueries<'_> {
         self.inspect_target(|target| target.inspect_class(f))
     }
     pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
-        super::step::UnitStep::with_world(self.owner, self.unit, apply)
+        // Each action batch can queue presentation work. Resolve the actor
+        // again after a callback before any subsequent batch.
+        self.owner.update(|world| apply(super::step::UnitStep::for_tick(world, self.unit)))
     }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()

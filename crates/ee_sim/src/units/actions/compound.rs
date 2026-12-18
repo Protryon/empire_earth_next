@@ -5,7 +5,6 @@ use super::{ActionNote, ActionReads};
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{
-    audio,
     uai_fwd_view::{self as live, p},
     ucn_noted,
 };
@@ -289,22 +288,6 @@ impl ActionReads<'_> {
             if let Some((atc, airport)) = request {
                 crate::units::atc::host_queue_request(self.owner, atc, p(unit), p(airport), 0);
             }
-        }
-    }
-    pub(super) fn gate_sound(&mut self) {
-        self.note(ActionNote::GateSound, 0, 0);
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::step::UnitStep::with_world(self.owner, self.host.unit, |step| {
-                let world = step.world;
-                let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
-                if sound != 0 {
-                    let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), sound)
-                        .resolve(world, self.host.unit);
-                    audio::Cue::new(world, sound).queue_once(world, params);
-                }
-            });
         }
     }
     pub(super) fn gate_parts_action(&mut self, action: u32) {

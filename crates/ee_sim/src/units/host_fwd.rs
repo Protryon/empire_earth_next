@@ -415,27 +415,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         super::uc_create::RemainsSource::Dying(unit).spawn(owner);
     }
-    fn ignore_target(&mut self, unit: u64, target: u64) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::with_world(owner, unit, |step| {
-            crate::combat::world::ignore_target(step.world, step.handle, target)
-        });
-    }
-    fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        crate::units::step::UnitStep::with_world(owner, unit, |step| {
-            crate::combat::world::is_target_ignored(step.world, step.handle, target, check_location)
-        })
-    }
-    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
-        let (x, y) = tile;
-        crate::astar::cm_unit::can_get_to_unit(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            x as i32,
-            y as i32,
-        )
-    }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);
     }
