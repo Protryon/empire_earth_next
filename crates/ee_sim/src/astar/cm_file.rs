@@ -27,7 +27,7 @@ pub fn load(file: &mut impl FsFile) -> Result<Vec<u8>> {
 /// Capture the manager registered by this save's world and the areas it owns.
 /// The caller writes these bytes only after releasing the world borrow.
 pub fn encode_regions(world: &crate::World) -> Vec<u8> {
-    let manager = super::world_view::RegisteredManager::in_world(world).record().expect("registered continent manager");
+    let manager = world.continent_record.as_deref().expect("registered continent manager");
     super::cm_io::write_regions_in(world, manager)
 }
 

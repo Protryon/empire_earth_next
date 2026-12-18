@@ -255,7 +255,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
 
     let mut header = Box::new(FakeWorld::default());
-    let mut manager = EeAStarCmRecord::new();
+    let manager = EeAStarCmRecord::new();
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     owner.rts.mPlayerID = 1;
@@ -300,9 +300,9 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
 
     pending.players.get_mut(&1).unwrap().pop();
     world.pending_towns = Some(std::sync::Arc::new(pending));
-    *world.continent_record.get_mut() = &mut manager;
+    world.continent_record = Some(std::sync::Arc::new(manager));
     assert_eq!(repair_in(&mut world, player, false), (true, None));
-    *world.continent_record.get_mut() = std::ptr::null_mut();
+    let manager = world.continent_record.take().unwrap();
     let list = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Towns];
     assert_eq!(list.len(), 1);
     let restored = list[0];

@@ -91,15 +91,15 @@ mod tests {
         let points: Vec<_> = (0..7).flat_map(|y| (0..7).rev().map(move |x| TilePoint { x, y })).collect();
         cm_host::area_create_in(&mut world, forest, &points);
         cm_io::set_forest_next_renewal_in(&mut world, forest, 0);
-        crate::astar::world_view::install_manager(&mut world, |mut r| {
+        {
+            let r = crate::astar::world_view::install_manager(&mut world);
             r.width = 7;
             r.height = 7;
             r.continent_ids = Some(vec![1; 49].into());
             let tables = &mut r.tables_mut().tables;
             tables[Table::Continents as usize] = vec![0, land];
             tables[Table::Forests as usize] = vec![0, forest];
-            Box::into_raw(Box::new(r))
-        });
+        }
         let mut tree = Box::new(Unit::new(false));
         tree.rts.mTileX = 3;
         tree.rts.mTileY = 3;

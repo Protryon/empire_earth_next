@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_sim::astar::cm_passes::RegionJob;
+use ee_sim::astar::cm_passes::{self, RegionJob};
 
 use super::{records as rec, P};
 
@@ -34,24 +34,21 @@ pub(crate) fn clear_effects(manager: P) {
     }
 }
 
-/// `&gContinentManager.mRecord` (its only member).
-fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
-    rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
-}
-
 /// A nonempty pending block is restored after player creation. Rebuilding a
 /// damaged block re-enters simulation, so keep each world borrow local.
 pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u8]) {
     use std::panic::Location;
 
-    if let Some(restored) = owner.update(Location::caller(), |world| continents().restore_loaded_in(world, block)) {
-        continents().finish_region_restore(restored);
+    if let Some(diagnostics) = owner.update(Location::caller(), |world| cm_passes::restore_regions(world, block)) {
+        for message in diagnostics {
+            ee_base::error::debug_out_str(&message);
+        }
         return;
     }
     ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
     run_regions(owner, RegionJob::clear(None));
     run_regions(owner, RegionJob::build(None));
-    owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
+    owner.update(Location::caller(), cm_passes::register_rebuilt_areas);
 }
 
 /// Capture writers may consult or change the current map.
@@ -112,7 +109,7 @@ pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map:
 
 /// `EEAIContinentManager::Shutdown()`.
 pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
-    owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
+    owner.update(std::panic::Location::caller(), cm_passes::shutdown);
 }
 
 /// A retained network packet must never change a replacement game's

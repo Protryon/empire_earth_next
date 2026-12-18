@@ -28,7 +28,8 @@ fn reach_world() -> crate::World {
     rec.is_stale = false;
     let (_, first) = world.areas_mut().alloc(Table::Continents);
     let (_, second) = world.areas_mut().alloc(Table::Continents);
-    crate::astar::world_view::install_manager(&mut world, |mut r| {
+    {
+        let r = crate::astar::world_view::install_manager(&mut world);
         r.width = 2;
         r.height = 2;
         r.continent_ids = Some(vec![1, 2, 1, 2].into());
@@ -37,8 +38,7 @@ fn reach_world() -> crate::World {
         tables[Table::Continents as usize] = vec![0, first, second];
         tables[Table::PathSubSectors as usize] = vec![0, sub];
         tables[Table::PathAreas as usize] = vec![0, area];
-        Box::into_raw(Box::new(r))
-    });
+    }
     world
 }
 

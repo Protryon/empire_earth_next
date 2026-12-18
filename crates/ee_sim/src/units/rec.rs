@@ -273,7 +273,7 @@ pub(crate) fn order_terrain(world: &crate::World) -> Option<&crate::astar::cm::E
     if standalone_orders(world) {
         crate::astar::world_view::search_terrain(world)
     } else {
-        crate::astar::world_view::RegisteredManager::in_world(world).record()
+        world.continent_record.as_deref()
     }
 }
 

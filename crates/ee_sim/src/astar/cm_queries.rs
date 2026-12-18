@@ -336,11 +336,11 @@ mod tests {
             land.base.area.area_type = 7;
             land.base.tiles.set.create(&[TilePoint { x: 2, y: 4 }]);
             let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
-            crate::astar::world_view::install_manager(world, |mut manager| {
+            {
+                let manager = crate::astar::world_view::install_manager(world);
                 manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
                 manager.tables_mut().add_area(1, handle);
-                Box::into_raw(Box::new(manager))
-            });
+            }
             (handle, world.shared.random.clone())
         });
         // Terrain selection draws from the request. Its chosen point belongs

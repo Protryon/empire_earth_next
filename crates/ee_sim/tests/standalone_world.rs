@@ -262,11 +262,11 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             u.physical_model.location.m[0][3] = unit_type as f32;
             let (uid, unit_handle) = w.units_mut().insert(u, true);
             w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
-            ee_sim::astar::world_view::install_manager(w, |mut rec| {
+            {
+                let rec = ee_sim::astar::world_view::install_manager(w);
                 rec.width = 4;
                 rec.height = 4;
-                Box::into_raw(Box::new(rec))
-            });
+            }
             (cls_handle, pl_handle, unit_handle)
         })
     };

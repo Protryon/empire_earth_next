@@ -1866,13 +1866,13 @@ mod tests {
                 cont.rec.category = 1;
                 cont.base.tiles.set.create(&[target]);
                 w.areas_mut().insert_continent_for_test(CONTINENT, cont);
-                crate::astar::world_view::install_manager(w, |mut rec| {
+                {
+                    let rec = crate::astar::world_view::install_manager(w);
                     rec.width = 8;
                     rec.height = 8;
                     rec.continent_ids = Some(vec![1u16; 64].into_boxed_slice());
                     rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, CONTINENT];
-                    Box::into_raw(Box::new(rec))
-                });
+                }
                 let pid = crate::ids::PlayerId::new(1).unwrap();
                 let mut player = Box::new(crate::world::Player::new());
                 player.rts.mPlayerID = 1;

@@ -135,19 +135,27 @@ impl EeAStarCmRecord {
     }
 
     pub fn finish_region_restore(&mut self, restored: RestoredRegions) {
+        for message in self.apply_region_restore(restored) {
+            debug(&message);
+        }
+    }
+
+    pub(super) fn apply_region_restore(&mut self, restored: RestoredRegions) -> Vec<String> {
+        let mut diagnostics = Vec::new();
         let RestoredRegions { info, counts: (unmatched, towns_left, herds_left), .. } = restored;
         let r = self;
         if info.unknown_owners != 0 {
-            debug(&format!(
+            diagnostics.push(format!(
                 "EEAIContinentSave: {} serials named areas of no known owner in the saved game\n",
                 info.unknown_owners
             ));
         }
         if info.unfiled_sub_sectors != 0 {
-            debug(&format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
+            diagnostics
+                .push(format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
         }
         if unmatched != 0 || towns_left != 0 || herds_left != 0 {
-            debug(&format!(
+            diagnostics.push(format!(
             "EEAIContinentSave: {} herds and towns of the load are not the saved ones ({} saved towns, {} saved herds left)\n",
             unmatched,
             towns_left,
@@ -159,7 +167,7 @@ impl EeAStarCmRecord {
         let last = r.tables().areas.last().map(|a| a.serial);
         match last {
             Some(s) if s > info.last_serial => {
-                debug(&format!(
+                diagnostics.push(format!(
                     "EEAIContinentSave: an area of the load has serial {} past the saved {}: the counter stays\n",
                     s, info.last_serial
                 ));
@@ -167,5 +175,6 @@ impl EeAStarCmRecord {
             }
             _ => r.last_serial = info.last_serial,
         }
+        diagnostics
     }
 }

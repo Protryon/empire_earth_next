@@ -1190,8 +1190,8 @@ impl Pending {
                 return StepRestore::new(lists).advance(world, warnings);
             }
             Self::Forests(forests) => {
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
-                if !restore_forests(world, manager, &forests, ForestLayout::Rebuilt) {
+                let manager = world.continent_record.clone();
+                if !restore_forests(world, manager.as_deref(), &forests, ForestLayout::Rebuilt) {
                     warnings.push_str(
                         "EEPWorldHelper: a rebuilt forest is not the saved one: its renewal is the saved forest's\n",
                     );
