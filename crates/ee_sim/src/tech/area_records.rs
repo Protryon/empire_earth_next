@@ -105,7 +105,12 @@ pub struct AreaSnapshot {
 
 impl AreaSnapshot {
     pub fn strength_in(&self, world: &crate::World) -> u32 {
-        ae::strength(&mut ModifierOwner { world, owner: self.fields.mUnit }, &self.fields, &self.template) as u32
+        ae::strength(&mut self.modifier_owner(world), &self.fields, &self.template)
+    }
+
+    /// Use the same owner inputs for strength, scale and modifiers during capture.
+    pub fn modifier_owner<'a>(&self, world: &'a crate::World) -> impl ae::AreaEffectHost + 'a {
+        ModifierOwner { world, owner: self.fields.mUnit } as u32
     }
 }
 

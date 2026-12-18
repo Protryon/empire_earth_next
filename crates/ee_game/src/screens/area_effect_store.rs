@@ -41,3 +41,40 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod morale_tests {
+    use crate::screens::area_effect_store::fixture;
+    use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
+    use ee_sim::tech::area_effect::{EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+
+    fn template(kind: i32) -> EeAreaEffectTemplateFields {
+        EeAreaEffectTemplateFields {
+            mKind: kind,
+            mMaxLevel: 4,
+            mLevel: 3,
+            mRadius: 2.0,
+            mMode: 4,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn marking_morale_dirty_preserves_links_and_leaves_other_effects_alone() {
+        let mut world = ee_sim::World::new();
+        let source = fixture::template(&world, template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
+        let fields_before =
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, mCount: 3, ..Default::default() };
+        let morale = fixture::effect(&mut world, source.clone(), fields_before);
+        let healing = fixture::effect(
+            &mut world,
+            source,
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+        );
+        world.area_effects.mark_dirty(morale.raw());
+        world.area_effects.mark_dirty(healing.raw());
+        assert_eq!(world.area_effects.template_fields(morale.raw()).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+        assert_eq!(world.area_effects.fields(morale.raw()), EeAreaEffectFields { mDirty: true, ..fields_before });
+        assert!(!world.area_effects.fields(healing.raw()).mDirty);
+    }
+}
