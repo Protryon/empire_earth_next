@@ -272,7 +272,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
         #[cfg(not(test))]
         HostCmd::RastClear(graphics, surf, rect) => {
             use ee_render::dx7::gx::RawHost;
-            let surface = surf.expect("a surface").surface();
+            let surface = surf.expect("a surface");
+            let surface = surface.surface();
             graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
             0
         }

@@ -30,7 +30,8 @@ pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
 
 /// The surface locked (`lock`) or unlocked through the caller's GX.
 pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: bool) {
-    let object = checked(surface).surface();
+    let surface = checked(surface);
+    let mut object = surface.surface();
     if lock {
         object.lock(&mut gx, &mut RawHost);
     } else {
@@ -214,7 +215,7 @@ pub fn find_in_manager(
 pub fn surf_load_png(mut gx: &mut dyn Gx, surface: Option<SurfaceShell>, file: &TextureFile) -> i32 {
     let Some(surface) = surface else { return 9 };
     file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(&mut gx, checked(surface).surface(), f)
+        ee_render::openformats::surface_file::load_surface_png(&mut gx, &mut checked(surface).surface(), f)
             .err()
             .unwrap_or(0)
     })
@@ -232,7 +233,7 @@ pub(crate) fn save_capture(
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = save_screenshot(&mut gx, checked(surface).surface(), file, format);
+        let _ = save_screenshot(&mut gx, &mut checked(surface).surface(), file, format);
     }
 }
 

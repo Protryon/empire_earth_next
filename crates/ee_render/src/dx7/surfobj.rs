@@ -63,9 +63,8 @@ pub trait DxObjects: 'static {
     fn list_screen(&self, _screen: Self::Screen, _listed: bool) {}
 }
 
-/// The game's objects: a surface is a `cppobj::SurfaceShell` (an `Arc`-counted `CppSurface` over its
-/// [`EeDx7Surface`]), a screen a `cppobj::ScreenShell`, a window a `GEWindow` the game window calls made. Under
-/// `cargo test` only its types are used (nothing makes a game surface or window there).
+/// The game's counted surface shell owns its [`EeDx7Surface`]. Its screen and window shells
+/// borrow the objects held by the screen and window owners.
 pub struct GameObjects;
 
 impl DxObjects for GameObjects {

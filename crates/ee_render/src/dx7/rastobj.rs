@@ -109,7 +109,7 @@ mod objects {
     /// `surface->AttachSurface(attached)`.
     pub(super) fn surface_attach<G: Gx>(gx: &mut G, s: SurfaceShell, attached: SurfaceShell) -> i32 {
         let other = attached.surface();
-        s.surface().attach_surface(gx, &mut RawHost, other) as i32
+        s.surface().attach_surface(gx, &mut RawHost, &other) as i32
     }
 
     /// `(GXSurface*)*(DX7Surface*)surface`.
