@@ -97,6 +97,7 @@ pub trait UnitOrders {
     fn load_valid(&mut self, goal: u64) -> bool;
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
+    #[cfg(test)]
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
 }
 
@@ -306,6 +307,7 @@ impl Target<'_> {
 }
 
 /// `ee_units_host_free_farms`: `EEFindFreeFarm` from ring 1 until it finds none (none for a unit no id resolves).
+#[cfg(test)]
 pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) {
     out.clear();
     h.free_farm_ids(unit, out);
