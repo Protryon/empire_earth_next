@@ -113,6 +113,7 @@ const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 // EEUB carries the complex-unit allocation mode and contact-location pool.
 const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 // EEUC stores the shared routes once, after the nested unit payload.
+const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
 const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
@@ -728,6 +729,14 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        let statuses = self.rows.iter().filter_map(|(&id, row)| {
+            let status = row.idle.as_ref()?.status;
+            (status != idle::Status::default()).then_some((id, status))
+        });
+        let status_count = statuses.clone().count() as u32; // bounded by the checked row count
+        if status_count != 0 {
+            file.write_u32(STATUS).map_err(|_| "cannot write unit status header")?;
+        }
         if self.patrols.present() {
             file.write_u32(PATROLS).map_err(|_| "cannot write patrol header")?;
         }
@@ -805,12 +814,22 @@ impl UnitArchive {
         if self.patrols.present() {
             self.patrols.write(&mut file)?;
         }
+        if status_count != 0 {
+            file.write_u32(status_count).map_err(|_| "cannot write status count")?;
+            for (id, status) in statuses {
+                file.write_u32(id.raw())
+                    .and_then(|_| status.write(&mut file))
+                    .map_err(|_| "cannot write unit status")?;
+            }
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_status = first == STATUS;
+        let first = if has_status { file.read_u32().map_err(|_| "missing status payload")? } else { first };
         let has_patrols = first == PATROLS;
         let first = if has_patrols { file.read_u32().map_err(|_| "missing patrol payload")? } else { first };
         let has_pool = first == POOL;
@@ -901,6 +920,23 @@ impl UnitArchive {
         } else {
             Patrols::default()
         };
+        if has_status {
+            let count = file.read_u32().map_err(|_| "missing status count")? as usize;
+            if count == 0 || count > rows.len() {
+                return Err("invalid status count");
+            }
+            let mut previous = None;
+            for _ in 0..count {
+                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing status ID")?);
+                let unit =
+                    rows.get_mut(&id).and_then(|row| row.idle.as_mut()).ok_or("missing complex unit for status")?;
+                unit.status = idle::Status::read(&mut file).map_err(|_| "invalid unit status")?;
+                if previous.is_some_and(|last| last >= id) || unit.status == idle::Status::default() {
+                    return Err("noncanonical unit status");
+                }
+                previous = Some(id);
+            }
+        }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }

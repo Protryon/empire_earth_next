@@ -490,3 +490,36 @@ fn roster_only_excludes_detached_objects_but_never_drops_a_member() {
     source.player_mut(seat()).unwrap().rts.mUnitCount += 1;
     assert!(UnitArchive::capture_roster(&source).is_err());
 }
+
+#[test]
+fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
+    for opening in [0.375_f32, -0.] {
+        let (mut source, [_, old]) = roster(false, true);
+        let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+        cx.mOpenFraction = opening;
+        cx.mGateDirection = 3;
+        cx.mIsDisabled = true;
+        cx.mDisabledReason = 0x10;
+        cx.mIsTinted = true;
+        cx.mExperience = 137;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        assert_eq!(&bytes[..4], b"EEUD");
+        let (mut target, [_, new]) = roster(true, true);
+        UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+        let restored = &target.units().get(new).unwrap().complex;
+        assert_eq!(restored.mOpenFraction.to_bits(), opening.to_bits());
+        assert_eq!(restored, &source.units().get(old).unwrap().complex);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let mut damaged = bytes.clone();
+        *damaged.last_mut().unwrap() = 4;
+        assert!(UnitArchive::decode(&damaged).is_err());
+        let start = bytes.len() - 15;
+        for (offset, word) in [(start, f32::NAN.to_bits()), (start - 4, u32::MAX), (start - 8, 0)] {
+            let mut damaged = bytes.clone();
+            damaged[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+            assert!(UnitArchive::decode(&damaged).is_err());
+        }
+        source.units_mut().get_mut(old).unwrap().complex.mOpenFraction = f32::INFINITY;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}

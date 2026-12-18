@@ -10,8 +10,43 @@ use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 // occur in running sessions. Preserve the distinction without admitting a job.
 pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
+/// Gate animation and disable state can outlast the action that set them.
+/// Keep the signed zero of the opening fraction for bitwise comparisons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Status {
+    opening: u32,
+    direction: u32,
+    disabled: bool,
+    reason: u32,
+    tinted: bool,
+    experience: u16,
+}
+
+impl Status {
+    pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
+        file.write_u32(self.opening)?;
+        file.write_u32(self.direction)?;
+        file.write_u32(self.reason)?;
+        file.write_u16(self.experience)?;
+        file.write_u8(u8::from(self.disabled) | u8::from(self.tinted) << 1)
+    }
+
+    pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
+        let opening = file.read_u32()?;
+        let direction = file.read_u32()?;
+        let reason = file.read_u32()?;
+        let experience = file.read_u16()?;
+        let flags = file.read_u8()?;
+        if !f32::from_bits(opening).is_finite() || flags > 3 {
+            return Err(Error::Failed);
+        }
+        Ok(Self { opening, direction, reason, experience, disabled: flags & 1 != 0, tinted: flags & 2 != 0 })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
+    pub(super) status: Status,
     pub(super) orders: Orders,
     pub(super) flight: Option<Flight>,
     pub(super) worker: Option<Box<Worker>>,
@@ -60,7 +95,18 @@ impl Idle {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
         let flight = Flight::capture(world, unit)?;
+        if !cx.mOpenFraction.is_finite() {
+            return Err("invalid gate fraction");
+        }
         let idle = Self {
+            status: Status {
+                opening: cx.mOpenFraction.to_bits(),
+                direction: cx.mGateDirection,
+                disabled: cx.mIsDisabled,
+                reason: cx.mDisabledReason,
+                tinted: cx.mIsTinted,
+                experience: cx.mExperience,
+            },
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
 
@@ -126,6 +172,12 @@ impl Idle {
 
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
+            mOpenFraction: f32::from_bits(self.status.opening),
+            mGateDirection: self.status.direction,
+            mIsDisabled: self.status.disabled,
+            mDisabledReason: self.status.reason,
+            mIsTinted: self.status.tinted,
+            mExperience: self.status.experience,
             mCommand: command,
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
@@ -278,6 +330,7 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            status: Status::default(),
             initial_angle: None,
             pending_icons: 0,
             last_attacker: None,
