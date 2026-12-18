@@ -49,9 +49,7 @@ pub trait PartModels<M: Copy = ModelHandle> {
     fn sub_models(&self, model: M) -> Vec<M>;
 }
 
-pub fn is_turret_name(name: &[u8]) -> bool {
-    name.starts_with(b"turret_")
-}
+pub use ee_models::is_turret_name;
 
 pub fn scan_parts<M: Copy>(
     models: &impl PartModels<M>,
