@@ -184,7 +184,7 @@ pub trait CalamityHost: GoalHost {
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
     /// Always drop the path after animation. Only the cast animation issues an order.
     fn after_animation(&mut self, unit: u64, order: Option<Cast>);
-    fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool;
+    fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: CastTrigger) -> bool;
     fn unit_height(&mut self, unit: u64) -> f32;
     /// the unit's `mComplexUnit`
     fn complex_unit(&mut self, unit: u64) -> u64;
@@ -344,7 +344,30 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
-    host.evaluate_cast(goal, unit, event)
+    host.evaluate_cast(goal, unit, event.into())
+}
+
+pub enum CastTrigger {
+    Range,
+    ValidTarget,
+    Facing,
+    EnemyGone { check_death: bool },
+    Known(bool),
+}
+
+impl From<i64> for CastTrigger {
+    fn from(event: i64) -> Self {
+        match event {
+            TRIGGER_UNIT_IN_WEAPON_RANGE => Self::Range,
+            TRIGGER_CALAMITY_TARGET_STILL_VALID => Self::ValidTarget,
+            TRIGGER_FACING_ENEMY_UNIT => Self::Facing,
+            TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
+                Self::EnemyGone { check_death: event == TRIGGER_ENEMY_UNIT_DESTROYED }
+            }
+            TRIGGER_UNIT_FACING_NOT_REQUIRED => Self::Known(true),
+            _ => Self::Known(base_condition(event)),
+        }
+    }
 }
 
 /// The trigger shares the goal's read. Facing can lock a graphic model
@@ -356,16 +379,14 @@ pub(super) enum CastCondition {
 }
 
 impl CastCondition {
-    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>, unit: u64, event: i64) -> Self {
+    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>, unit: u64, trigger: CastTrigger) -> Self {
         let world = record.world;
         let order = Cast::from_record(&record);
-        Self::Known(match event {
-            TRIGGER_UNIT_IN_WEAPON_RANGE => order.in_range(world, unit),
-            TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
-                order.enemy_gone(world, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
-            }
+        Self::Known(match trigger {
+            CastTrigger::Range => order.in_range(world, unit),
+            CastTrigger::EnemyGone { check_death } => order.enemy_gone(world, unit, check_death),
             #[cfg(not(test))]
-            TRIGGER_CALAMITY_TARGET_STILL_VALID => {
+            CastTrigger::ValidTarget => {
                 let Some(class) =
                     super::tech_cases::Caster::read_in(world, unit, order.technology).and_then(|caster| caster.class)
                 else {
@@ -376,7 +397,7 @@ impl CastCondition {
                         .is_some_and(|cast| cast.check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0)
             }
             #[cfg(not(test))]
-            TRIGGER_FACING_ENEMY_UNIT => {
+            CastTrigger::Facing => {
                 use crate::combat::cg_query::{Aim, AimAt};
                 let (caster, class) = super::rec::unit_and_class_in(world, unit).expect("a live unit");
                 let class = class.expect("a unit's class").as_handle();
@@ -390,9 +411,8 @@ impl CastCondition {
                 return Self::Facing(Box::new(Aim::read(world, (class, unit), caster, at)));
             }
             #[cfg(test)]
-            TRIGGER_CALAMITY_TARGET_STILL_VALID | TRIGGER_FACING_ENEMY_UNIT => false,
-            TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
-            _ => base_condition(event),
+            CastTrigger::ValidTarget | CastTrigger::Facing => false,
+            CastTrigger::Known(value) => value,
         })
     }
 
@@ -888,16 +908,13 @@ mod tests {
         fn complex_unit(&mut self, u: u64) -> u64 {
             u
         }
-        fn evaluate_cast(&mut self, goal: u64, unit: u64, event: i64) -> bool {
-            match event {
-                TRIGGER_UNIT_IN_WEAPON_RANGE => self.in_cast_range(goal, unit),
-                TRIGGER_CALAMITY_TARGET_STILL_VALID => self.can_cast_at(goal, unit),
-                TRIGGER_FACING_ENEMY_UNIT => self.facing(goal, unit),
-                TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
-                    self.enemy_gone(goal, unit, event == TRIGGER_ENEMY_UNIT_DESTROYED)
-                }
-                TRIGGER_UNIT_FACING_NOT_REQUIRED => true,
-                _ => base_condition(event),
+        fn evaluate_cast(&mut self, goal: u64, unit: u64, trigger: CastTrigger) -> bool {
+            match trigger {
+                CastTrigger::Range => self.in_cast_range(goal, unit),
+                CastTrigger::ValidTarget => self.can_cast_at(goal, unit),
+                CastTrigger::Facing => self.facing(goal, unit),
+                CastTrigger::EnemyGone { check_death } => self.enemy_gone(goal, unit, check_death),
+                CastTrigger::Known(value) => value,
             }
         }
     }

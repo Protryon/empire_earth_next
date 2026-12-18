@@ -273,7 +273,7 @@ impl<'a> GoalRecord<'a> {
         }
         let dispatch = match (kind, action, targets) {
             (super::rust_goal::GOAL_CAST_CALAMITY, GoalAction::Evaluate, Some((unit, event))) => {
-                Dispatch::CastCondition(super::calamity::CastCondition::read(self, unit, event as i64))
+                Dispatch::CastCondition(super::calamity::CastCondition::read(self, unit, (event as i64).into()))
             }
             (GOAL_BUILD_REPAIR, GoalAction::Checksum, _) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
             (GOAL_BUILD_REPAIR, GoalAction::Dump, _) => Dispatch::BuildDump(BuildIdentity::read(self)),
@@ -514,13 +514,13 @@ pub(super) enum GoalLinks {
     SavedCast,
     SavedLoad(u8),
     SavedPatrol,
-    SavedUnload { snapshot: Option<super::unload::Unload>, major: u32, minor: u32 },
+    SavedUnload { snapshot: Option<super::unload::Unload>, version: super::dop_repair::Version },
 }
 impl GoalLinks {
     /// Resume the queue walk in the same borrow for orders that only
     /// resolve IDs and retain links. Leave all callback-capable bodies to
     /// normal goal dispatch, including gather's missing-resource creation.
-    pub(super) fn repair_queued(world: &mut World, goal: u64, major: u32, minor: u32) -> Option<i32> {
+    pub(super) fn repair_queued(world: &mut World, goal: u64, version: super::dop_repair::Version) -> Option<i32> {
         use super::{
             build::GOAL_BUILD_REPAIR,
             load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
@@ -531,10 +531,10 @@ impl GoalLinks {
             return None;
         }
         let links = match world.goals().get_raw(goal)?.kind {
-            GOAL_BUILD_REPAIR => Self::SavedBuild { major, minor },
+            GOAL_BUILD_REPAIR => Self::SavedBuild { major: version.major, minor: version.minor },
             GOAL_CAST_CALAMITY => Self::SavedCast,
             GOAL_PATROL => Self::SavedPatrol,
-            GOAL_UNLOAD_TRANSPORT => Self::SavedUnload { snapshot: None, major, minor },
+            GOAL_UNLOAD_TRANSPORT => Self::SavedUnload { snapshot: None, version },
             kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) => Self::SavedLoad(kind),
             _ => return None,
         };
@@ -547,9 +547,7 @@ impl GoalLinks {
             Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
             Self::SavedCast => return super::calamity::restore(world, goal),
             Self::SavedPatrol => return super::patrol::restore(world, goal),
-            Self::SavedUnload { snapshot, major, minor } => {
-                return super::unload::restore(world, goal, snapshot, major, minor)
-            }
+            Self::SavedUnload { snapshot, version } => return super::unload::restore(world, goal, snapshot, version),
             Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
         }
         0

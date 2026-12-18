@@ -14,9 +14,9 @@ const NODE_KIND_WONDER: i32 = 4;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
-struct Version {
-    major: u32,
-    minor: u32,
+pub(super) struct Version {
+    pub(super) major: u32,
+    pub(super) minor: u32,
 }
 
 pub(super) struct BeginRepair(pub (u32, u32));
@@ -334,13 +334,24 @@ impl GoalRepairs {
     fn new(version: Version, phase: RepairPhase) -> Self {
         Self { version, phase, queue: 0, index: 0, failed: false, status: 0, auto: false }
     }
-    fn repaired(&mut self, world: &mut crate::World, unit: u64, goal: u64, status: i32, classed: bool) {
+    fn repaired(
+        &mut self,
+        world: &mut crate::World,
+        unit: u64,
+        RepairResult { goal, status }: RepairResult,
+        classed: bool,
+    ) {
         self.status = status;
         self.failed |= status != 0;
         self.auto = Repaired { goal, version: self.version, classed, primary: self.queue == 0, success: status == 0 }
             .apply(world, unit);
         self.index += 1;
     }
+}
+
+struct RepairResult {
+    goal: u64,
+    status: i32,
 }
 
 enum Returned {
@@ -368,7 +379,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         let classed = matches!(walk.phase, RepairPhase::Goals);
         match returned {
             Returned::Goal { goal, status } => {
-                walk.repaired(world, unit, goal, status, classed);
+                walk.repaired(world, unit, RepairResult { goal, status }, classed);
             }
             Returned::Cleared(0)
                 if classed
@@ -395,10 +406,8 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
                 break;
             }
             if let Some(goal) = record.and_then(|u| u.owned_goal_queue(walk.queue)?.goal(walk.index)) {
-                if let Some(status) =
-                    super::goal_obj::GoalLinks::repair_queued(world, goal, walk.version.major, walk.version.minor)
-                {
-                    walk.repaired(world, unit, goal, status, classed);
+                if let Some(status) = super::goal_obj::GoalLinks::repair_queued(world, goal, walk.version) {
+                    walk.repaired(world, unit, RepairResult { goal, status }, classed);
                     continue;
                 }
                 let call = super::goal_obj::GoalCall::from_record(
