@@ -15,7 +15,7 @@
 use std::ffi::{c_int, CStr};
 
 use super::*;
-use crate::cp::placement::PlacementMode;
+use crate::cp::{placement::PlacementMode, Selection};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Additional Lua command records
