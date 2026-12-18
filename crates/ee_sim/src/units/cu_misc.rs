@@ -907,7 +907,7 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
     }
 }
 
-enum PartLink {
+pub(super) enum PartLink {
     Detach,
     ClearNext(u64),
     Install,
@@ -917,7 +917,7 @@ impl PartLink {
     /// A final release runs its destructor before clearing the link. Keep
     /// the original previous handle for its release, but resolve the link
     /// to clear again after any destructor changed the chain.
-    fn advance(
+    pub(super) fn advance(
         &mut self,
         mut step: super::step::UnitStep<'_>,
         previous: u64,

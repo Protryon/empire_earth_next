@@ -26,13 +26,9 @@ impl RunwayHost for ClsGame<'_> {
     }
     fn finish(&mut self, chain: super::cls_level::RunwayChain) {
         use super::step::UnitStep;
-        if UnitStep::for_owner(self.owner, chain.airport, |step| chain.attach_new(step.world)) {
-            return;
+        let mut construction = chain.construction();
+        while let Some(last) = UnitStep::for_owner(self.owner, chain.airport, |step| construction.advance(step.world)) {
+            last.finish(self.owner);
         }
-        let mut game = super::cu_body::game::Game::for_owner(self.owner);
-        for (part, previous) in chain.links() {
-            super::cu_misc::link_part(&mut game, part, previous);
-        }
-        UnitStep::for_owner(self.owner, chain.airport, |step| chain.face(step.world));
     }
 }
