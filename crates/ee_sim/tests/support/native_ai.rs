@@ -1,14 +1,18 @@
 //! Freeze the Data/ai tree before native load, including every nested
 //! module reachable through the engine's restricted require().
+use ee_data::content::{text_extension, Content};
 use ee_sim::{
-    ai::{llm::ReplyReplay, lua_host::module_name, manifest::Entry, Inputs, LuaModules},
+    ai::{llm::ReplyReplay, lua_host::module_name, manifest::Entry, names_db, Inputs, LuaModules},
     tech::civ_file::Civilization,
     units::tick_driver::offline::Scripts,
     World,
 };
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{cell::RefCell, collections::BTreeMap, fs, io, path::Path};
+
+const AI_TABLES: [&str; 2] = ["dbobjects", "dbtechtree"];
 
 pub struct ScriptsData {
+    names: RefCell<Content>,
     modules: BTreeMap<String, Vec<u8>>,
     // Native setup admits already-started managers. Their civilization and
     // upgrades come from the player chunk, with no startup file request.
@@ -61,7 +65,20 @@ impl ScriptsData {
                 return Err(io::Error::new(io::ErrorKind::NotFound, path));
             }
         }
-        Ok(Self { modules, civilizations: BTreeMap::new() })
+        // The connected loader publishes these names before Lua starts.
+        // Freeze the epoch layout too, since it determines technology keys.
+        let mut files = BTreeMap::new();
+        for table in ["epochs", "dbobjects", "dbtechtree"] {
+            let extension = text_extension(table.as_bytes()).expect("AI database table");
+            files.insert(table, fs::read(root.join("db").join(format!("{table}{extension}")))?);
+        }
+        let mut names = Content::new(Box::new(move |table| files.remove(table)));
+        for table in AI_TABLES {
+            names.ids(table).map_err(|e| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("{table}: {}", String::from_utf8_lossy(&e.text)))
+            })?;
+        }
+        Ok(Self { names: RefCell::new(names), modules, civilizations: BTreeMap::new() })
     }
 
     /// The seed comes from chunk 2. Lua runs module initialization on the
@@ -70,6 +87,9 @@ impl ScriptsData {
         let mut modules = LuaModules::default();
         for (name, bytes) in &self.modules {
             modules.insert(name.clone(), Some(bytes.clone()));
+        }
+        for table in AI_TABLES {
+            names_db::capture(world.ai_session(), &mut self.names.borrow_mut(), table.as_bytes());
         }
         world.set_ai_seed(seed);
         world.ai_session().configure(Inputs::default());
@@ -121,12 +141,20 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"main".to_vec(), ..Default::default() }];
     assert_eq!(ScriptsData::read(&root, &catalog).err().unwrap().kind(), io::ErrorKind::NotFound);
     fs::write(root.join("ai/main.lua"), b"error('wrong script')").unwrap();
+    fs::create_dir(root.join("db")).unwrap();
+    fs::write(root.join("db/epochs.yaml"), b"records:\n  - id: stone_age\n    slots: 2\n").unwrap();
+    fs::write(root.join("db/dbobjects.csv"), b"#rows 1\nrow,id\n0,scout\n").unwrap();
+    fs::write(root.join("db/dbtechtree.csv"), b"epoch,row,id\nmissing,1,tracking\n").unwrap();
+    assert_eq!(ScriptsData::read(&root, &catalog).err().unwrap().kind(), io::ErrorKind::InvalidData);
+    fs::write(root.join("db/dbtechtree.csv"), b"epoch,row,id\nstone_age,1,tracking\n").unwrap();
     let data = ScriptsData::read(&root, &catalog).unwrap();
     fs::remove_dir_all(root).unwrap();
 
     let mut world = World::new();
     let seed = 0xabc12345;
     data.install(&mut world, seed);
+    assert_eq!(names_db::class_name(world.ai_session(), 0), b"scout");
+    assert_eq!(names_db::tech_by_name(world.ai_session(), b"tracking"), 1001);
     let id = PlayerId::new(2).unwrap();
     let computer = ComputerSeat { started: true, active: true, next_population_time: i32::MAX, ..Default::default() };
     Roster { seats: vec![Seat::human(PlayerId::new(1).unwrap()), Seat::computer(id, computer)], teams: vec![] }
