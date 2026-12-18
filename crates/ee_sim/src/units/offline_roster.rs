@@ -2,6 +2,7 @@
 //! controller inputs, the player's scalar ledger and team ordering. Units,
 //! technology trees, script state, schedules and the turn are separate.
 //! EERS stores little-endian fields, never group, AI or player addresses.
+//! Version 5 allows Gaia and a reserved server slot with the version 4 layout.
 //! Version 4 preserves command mode, damage history and production counts.
 //! Version 3 adds player modifiers for scenarios, civilizations and commands.
 //! Version 2 adds the next unit number. Version 1 starts every seat at zero.
@@ -10,6 +11,7 @@ use crate::{
     app::teams_ffi,
     cp::placement::EeCpPlacementObj,
     ids::PlayerId,
+    netmsg::session::SLOT_SERVER,
     units::{
         player_kind::EeUnitsPlayerKindTag as Kind,
         player_objects::{ComputerPlayerHandle, HumanPlayerHandle},
@@ -20,6 +22,7 @@ use crate::{
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
+const WITH_NATIVE_SEATS: &[u8] = b"EERS\x05";
 const WITH_ACTIVITY: &[u8] = b"EERS\x04";
 const WITH_MODIFIERS: &[u8] = b"EERS\x03";
 const WITH_CURSORS: &[u8] = b"EERS\x02";
@@ -63,7 +66,7 @@ pub struct SeatActivity {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seat {
     pub id: PlayerId,
-    /// Transport slot, independent of the player ID. 0xff means unassigned.
+    /// Transport slot, independent of the player ID. 0xfe is the server and 0xff means unassigned.
     pub slot: u8,
     /// The low 24 bits of the next unit ID, independent of surviving units.
     pub next_unit: u32,
@@ -155,6 +158,7 @@ impl Roster {
             return Err("invalid roster size");
         }
         let mut previous = None;
+        let mut server = false;
         let mut slots = [false; PlayerId::MAX_SLOTS];
         for seat in &self.seats {
             if previous.is_some_and(|id| seat.id.raw() <= id) {
@@ -164,7 +168,11 @@ impl Roster {
             if seat.next_unit > 0xff_ffff {
                 return Err("invalid next unit number");
             }
-            if seat.slot != u8::MAX {
+            if seat.slot == SLOT_SERVER {
+                if std::mem::replace(&mut server, true) {
+                    return Err("duplicate server slot");
+                }
+            } else if seat.slot != u8::MAX {
                 let used = slots.get_mut(usize::from(seat.slot)).ok_or("invalid lobby slot")?;
                 if std::mem::replace(used, true) {
                     return Err("duplicate lobby slot");
@@ -305,7 +313,8 @@ impl Roster {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         self.validate()?;
         // Preserve negative zero even when all other modifiers are zero.
-        let activity = self.seats.iter().any(|seat| seat.activity != SeatActivity::default());
+        let native = self.seats.iter().any(|seat| seat.id.raw() == 0 || seat.slot == SLOT_SERVER);
+        let activity = native || self.seats.iter().any(|seat| seat.activity != SeatActivity::default());
         let modifiers = activity
             || self.seats.iter().any(|seat| {
                 seat.modifiers != PlayerModifiers::default()
@@ -313,7 +322,9 @@ impl Roster {
                     || seat.modifiers.conversion_factor.is_sign_negative()
             });
         let cursors = modifiers || self.seats.iter().any(|seat| seat.next_unit != 0);
-        let mut out = if activity {
+        let mut out = if native {
+            WITH_NATIVE_SEATS
+        } else if activity {
             WITH_ACTIVITY
         } else if modifiers {
             WITH_MODIFIERS
@@ -372,10 +383,13 @@ impl Roster {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        let activity = bytes.starts_with(WITH_ACTIVITY);
+        let native = bytes.starts_with(WITH_NATIVE_SEATS);
+        let activity = native || bytes.starts_with(WITH_ACTIVITY);
         let modifiers = activity || bytes.starts_with(WITH_MODIFIERS);
         let cursors = modifiers || bytes.starts_with(WITH_CURSORS);
-        let magic = if activity {
+        let magic = if native {
+            WITH_NATIVE_SEATS
+        } else if activity {
             WITH_ACTIVITY
         } else if modifiers {
             WITH_MODIFIERS
@@ -392,6 +406,9 @@ impl Roster {
         let mut seats = Vec::new();
         for _ in 0..count {
             let [id, slot] = input.read()?;
+            if !native && (id == 0 || slot == SLOT_SERVER) {
+                return Err("unexpected native seat in legacy roster");
+            }
             let id = PlayerId::new(id).ok_or("invalid player ID")?;
             let observer = flag(&mut input)?;
             let sees_all = flag(&mut input)?;
