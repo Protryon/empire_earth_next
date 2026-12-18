@@ -34,7 +34,7 @@ pub(super) fn set_speed(step: UnitStep<'_>, scale: f32) -> Option<&mut crate::wo
     Some(unit)
 }
 
-fn orient(step: UnitStep<'_>, height: f32) -> Option<GeTransformation> {
+pub(super) fn orient(step: UnitStep<'_>, height: f32) -> Option<GeTransformation> {
     let unit = set_speed(step, um_cos(PITCH))?;
     let mut pose = unit.physical_model.location;
     let direction = pose.apply_vector(GeVector::new(0., 1., 0.));
@@ -60,44 +60,6 @@ pub(super) fn launch(
     spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal);
 }
 
-/// Only a creation effect or another pending notification separates
-/// creation from launcher assignment. Resume on the original generation
-/// even if the creation observer reassigns the part's complex link.
-fn attach_launcher(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    part: u64,
-    class: u64,
-) -> Option<(crate::ids::UnitId, u64)> {
-    use crate::{
-        units::step::StepUnit,
-        world::effects::{EffectPlace, EffectRequest},
-    };
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut retained = None;
-    loop {
-        let source = retained.map_or(StepUnit::ComplexOf(part), StepUnit::Retained);
-        match UnitStep::with_world(owner, source, |step| {
-            let id = step.key?;
-            if retained.is_none() {
-                let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
-                if graphic_effect != 0 {
-                    let place = EffectPlace::Unit { unit: step.handle, keeps_unit: false, tag_point: 0, goal_index: 0 };
-                    step.world.emit_effect(EffectRequest { graphic_effect, place });
-                }
-                if step.world.has_outputs() {
-                    return Some(Continue(id));
-                }
-            }
-            let launcher = step.world.unit_classes().id_of_handle(class);
-            step.world.units_mut().get_mut(id)?.complex.mLauncherClass = launcher;
-            Some(Break((id, step.handle)))
-        })? {
-            Continue(id) => retained = Some(id),
-            Break(meteor) => return Some(meteor),
-        }
-    }
-}
-
 #[cfg(not(test))]
 fn spawn(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -106,24 +68,20 @@ fn spawn(
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
 ) {
-    use crate::units::{cu_body::game::Game, step::StepUnit, u12a_small, uck_dispatch, uu_body};
+    use crate::units::uck_dispatch;
     use ee_base::math::um::floor;
 
     let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)])
     else {
         return;
     };
-    let Some((id, meteor)) = attach_launcher(owner, created.unit, created.class) else { return };
-    let mut game = Game::for_owner(owner);
-    u12a_small::set_owner(&mut game, meteor, meteor);
-    let order = super::calamity_drop::ProjectileOrder::Meteor { key: id, actor: meteor, point: goal_at };
-    if order.launch(owner, start).is_none() {
-        return;
+    let _ = super::calamity_drop::Launch::Meteor {
+        part: created.unit,
+        class: created.class,
+        point: goal_at,
+        retained: None,
     }
-    u12a_small::set_location(&mut game, meteor, [start.x, start.y, start.z], true);
-    if let Some(pose) = UnitStep::with_world(owner, StepUnit::Retained(id), |step| orient(step, start.z)) {
-        uu_body::game::update_tile(owner, meteor, &pose.m);
-    }
+    .run(owner, start);
 }
 
 #[cfg(test)]
@@ -188,7 +146,10 @@ mod tests {
             unit.unit.mComplexUnit = Some(parent);
             let (part, handle) = world.units_mut().insert(unit, false);
             let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
-            assert_eq!(attach_launcher(&probe, handle, class), Some((parent, meteor)));
+            use super::super::calamity_drop::{Launch, ProjectileOrder};
+            let at = Ge3DPoint::new(0., 0., 0.);
+            let result = Launch::Meteor { part: handle, class, point: at, retained: None }.run(&probe, at);
+            assert!(matches!(result, Some(ProjectileOrder::Meteor { key, actor, .. }) if (key,actor)==(parent,meteor)));
             assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));
             probe.store.inspect(|world| {
                 assert_eq!(world.units().get(parent).unwrap().complex.mLauncherClass, Some(id));
@@ -234,7 +195,9 @@ mod tests {
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
         let point = Ge3DPoint::new(12., 15., 0.);
         let start = Ge3DPoint::new(12., 22., 7.);
-        ProjectileOrder::Meteor { key, actor, point }.launch(&probe, start).unwrap();
+        super::super::calamity_drop::Launch::Install(ProjectileOrder::Meteor { key, actor, point })
+            .run(&probe, start)
+            .unwrap();
         assert_eq!(probe.edits.load(Ordering::SeqCst), 1);
         probe.store.inspect(|world| {
             let shot = &world.units().get(key).unwrap().complex;
