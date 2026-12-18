@@ -152,9 +152,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn clear_goal_queue(&mut self, unit: u64, index: usize) {
         crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64);
     }
-    fn pay_insurance(&mut self, unit: u64, amount: f32) {
-        crate::units::cu_body::pay_insurance(self, unit, amount);
-    }
     fn set_owner(&mut self, unit: u64, owner: u64) {
         crate::units::u12a_small::set_owner(self, unit, owner);
     }
