@@ -25,15 +25,17 @@ impl RunGraphics {
     }
 
     pub(crate) fn driver(&self) -> Driver<'_> {
-        Driver(self)
+        Driver { run: self }
     }
 }
 
-pub(crate) struct Driver<'a>(&'a RunGraphics);
+pub(crate) struct Driver<'a> {
+    run: &'a RunGraphics,
+}
 
 impl Drop for Driver<'_> {
     fn drop(&mut self) {
-        let owner = self.0 .0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let owner = self.run.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         drop(owner);
     }
 }
@@ -44,12 +46,15 @@ mod tests {
 
     #[test]
     fn worker_retains_its_display_and_media_only_for_its_run() {
-        let owner = Arc::new(Graphics::new(ee_render::media::GameMedia::new()));
+        let run = RunGraphics::new(start());
+        let driver = run.driver();
+        let owner = run.retain();
         let models = Arc::downgrade(&owner.media().models);
         let textures = Arc::downgrade(&owner.media().textures);
         owner.settings().release_map();
-        let worker = owner.clone();
+        let worker = run.retain();
         drop(owner);
+        drop(driver);
         std::thread::spawn(move || {
             worker.access(|g| {
                 assert!(g.settings().take_map_released());
@@ -62,6 +67,22 @@ mod tests {
         .unwrap();
         assert!(models.upgrade().is_none());
         assert!(textures.upgrade().is_none());
+    }
+
+    #[test]
+    fn isolated_worlds_only_retain_their_own_display() {
+        let a = crate::sim_world::WorldCell::isolated();
+        let b = crate::sim_world::WorldCell::isolated();
+        let driver = a.graphics_run.driver();
+        let owner = a.graphics();
+        let weak = Arc::downgrade(&owner);
+        owner.settings().release_map();
+        assert!(!b.graphics().settings().take_map_released());
+        assert!(a.graphics().settings().take_map_released());
+        drop(owner);
+        drop(driver);
+        assert!(weak.upgrade().is_none());
+        assert!(Arc::ptr_eq(&b.graphics(), &b.graphics()));
     }
 
     #[test]

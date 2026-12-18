@@ -998,12 +998,12 @@ pub fn colors_load(graphics: &ee_render::renderer::system::Graphics) -> i32 {
 
 /// The pixels of `surface`, locked for the read (the loaders' palette and volcano reads).
 pub(crate) fn locked_pixels(
-    _graphics: &ee_render::renderer::system::Graphics,
+    graphics: &ee_render::renderer::system::Graphics,
     surface: ee_render::ge::cppobj::SurfaceShell,
 ) -> Option<Vec<u32>> {
-    super::gfxops_direct::surface_lock(_graphics, surface, true);
-    let pixels = super::surface_pixels(_graphics, surface);
-    super::gfxops_direct::surface_lock(_graphics, surface, false);
+    super::gfxops_direct::surface_lock(graphics, surface, true);
+    let pixels = super::surface_pixels(graphics, surface);
+    super::gfxops_direct::surface_lock(graphics, surface, false);
     pixels
 }
 

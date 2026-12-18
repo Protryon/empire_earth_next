@@ -1,4 +1,4 @@
-//! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): each frame begins
+//! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 

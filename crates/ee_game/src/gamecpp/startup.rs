@@ -510,7 +510,7 @@ pub fn ee_gamecpp_startup_data_paths() {
     replace_data_path(Some(data.into_shared()));
 }
 
-/// Give up the gameÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢s path reference once, even after a partial startup.
+/// Give up the game’s path reference once, even after a partial startup.
 pub(crate) fn release_data_path() {
     replace_data_path(None);
 }
