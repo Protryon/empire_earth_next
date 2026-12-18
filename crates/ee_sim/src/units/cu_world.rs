@@ -1708,7 +1708,7 @@ impl PendingLink {
         Self::begin(step, LinkChange { previous, next, link: Link::Owner })
     }
 
-    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
+    pub(super) fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;
         }

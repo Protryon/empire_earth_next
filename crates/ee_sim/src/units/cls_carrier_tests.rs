@@ -48,14 +48,14 @@ impl CarrierHost for Mock {
         let g = self.u(unit).goal;
         self.g(g).location
     }
-    fn start_holding(&mut self, cls: u64, unit: u64) -> Option<f32> {
+    fn hold(&mut self, cls: u64, unit: u64) {
         let t = self.location(unit);
         if self.home_base(unit) == 0 {
             if let Some(&a) = self.home.get(&0) {
                 self.home.insert(unit, a);
             } else {
                 self.say("killed".into());
-                return None;
+                return;
             }
         }
         self.drop_path(unit);
@@ -63,19 +63,8 @@ impl CarrierHost for Mock {
         let tile = self.unit_tile(home);
         let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, self.flight_command(cls, unit).cruise);
         path_toward(self, unit, at(t.x(), t.y(), t.z()), target, true);
-        Some(self.circle_random.generate())
-    }
-    fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide) {
-        let waypoint = self.u(unit).waypoints.first().copied();
-        self.edit_cx(unit, |cx| {
-            side.apply(cx);
-            cx.mIsCommandable = false;
-            if let Some(p) = waypoint {
-                if cx.mHeight != p.z + 1. {
-                    cx.mHeight = p.z + 1.;
-                }
-            }
-        });
+        let side = CircleSide::from_draw(self.circle_random.generate());
+        self.finish_holding(cls, unit, side);
     }
     fn circle(&mut self, unit: u64) {
         let side = self
@@ -88,6 +77,21 @@ impl CarrierHost for Mock {
             .flatten()
             .unwrap_or_else(|| CircleSide::from_draw(self.circle_random.generate()));
         self.edit_cx(unit, |cx| side.apply(cx));
+    }
+}
+
+impl Mock {
+    fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide) {
+        let waypoint = self.u(unit).waypoints.first().copied();
+        self.edit_cx(unit, |cx| {
+            side.apply(cx);
+            cx.mIsCommandable = false;
+            if let Some(p) = waypoint {
+                if cx.mHeight != p.z + 1. {
+                    cx.mHeight = p.z + 1.;
+                }
+            }
+        });
     }
 }
 
@@ -359,4 +363,31 @@ fn circle_checks_the_second_near_tile_even_when_left_is_reachable() {
     assert!(matches!(side, Some(CircleSide::Left)));
     assert_eq!(probes.len(), 2);
     assert_ne!(probes[0], probes[1]);
+}
+
+#[test]
+fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 4;
+    map.reserve_tiles(1);
+    map.reset_grid(16);
+    let (id, _) = map.take_next_tile(0.5).unwrap();
+    map.set_grid_slot(2, 3, Some(id));
+    world.install_map(map);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCruiseAltitude = 4.;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
+    let mut airport = Box::new(crate::world::Unit::new(true));
+    airport.rts.mTileX = 1;
+    airport.rts.mTileY = 2;
+    let (_, home) = world.units_mut().insert(airport, false);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.waypoints = Some(Box::default());
+    let (_, handle) = world.units_mut().insert(plane, true);
+    let mut step = UnitStep::for_tick(&mut world, handle);
+    step.append_waypoint([9., 8., 7.], true);
+    assert!(step.holding_route(class, Ge3DPoint::new(2.5, 3.5, 0.), home));
+    assert_eq!(step.route_height_point(RouteHeight::Flight), Some([2.5, 3.5, 4.5]));
 }
