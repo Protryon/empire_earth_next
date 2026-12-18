@@ -296,7 +296,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
+            crate::units::step::UnitStep::with_world(self.owner, self.host.unit, |step| {
                 let world = step.world;
                 let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
                 if sound != 0 {

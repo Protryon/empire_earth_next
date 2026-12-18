@@ -437,7 +437,7 @@ impl AgHost for AgGame<'_> {
         EditTarget::Direct(u).edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::SpecialAttack(v));
     }
     fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> ag::FormationPlace {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+        super::step::UnitStep::with_world(self.owner, unit, |step| {
             let place = ag::FormationPlace::read(step.world, unit, group, index);
             UnitEdit::Formation { slot: place.slot, rank }.apply_in(step.world, unit);
             place

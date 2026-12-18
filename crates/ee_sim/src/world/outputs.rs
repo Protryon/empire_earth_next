@@ -324,7 +324,6 @@ impl crate::World {
         self.outputs.push(Output::Cinematic(cue));
     }
 
-    #[cfg(not(test))]
     pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
         self.outputs.push(Output::Adaptation { colour, name, acquired });
     }

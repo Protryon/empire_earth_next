@@ -106,9 +106,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::with_unit_in(self.records.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
 
-    fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
-        ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
-    }
     fn airfield(&mut self, unit: u64) -> Airfield {
         rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read).unwrap_or_default()
     }
@@ -134,9 +131,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             airport,
         );
     }
-    fn take_off_carrier(&mut self, class: u64, unit: u64) {
-        ucn_noted::ee_units_ucn_take_off_from_carrier(self.records.owner, class, unit);
-    }
     fn nearest_airport(&mut self, unit: u64) -> u64 {
         rec::with_unit_and_class_in(self.records.owner, unit, |world, aircraft, class| {
             Airfield::read(world, aircraft, class)
@@ -144,9 +138,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
                 .map_or(0, |id| atc::nearest_airport(world, id, p(unit)) as u64)
         })
         .unwrap_or(0)
-    }
-    fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
-        ucn_noted::ee_units_ucn_approach_runway(self.records.owner, class, unit, dir.0, dir.1);
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
         crate::units::uu_body::game::Search::Near(tile, radius).run(self.records.owner, unit)
@@ -203,9 +194,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn return_to_airport(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_return_to_airport(self.records.owner, class, unit);
-    }
-    fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
-        ucn_noted::ee_units_ucn_take_off_from_runway(self.records.owner, class, unit, dir.0, dir.1);
     }
     fn refuel(&mut self, unit: u64, class: u64) {
         self.edit_unit(unit, UnitEdit::Refuel(class));

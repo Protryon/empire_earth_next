@@ -335,7 +335,6 @@ pub(super) fn try_short_path(
         return None;
     }
     let result = host.short_result(machine, unit);
-    host.reset_bounded();
     if retired() {
         return None;
     }
@@ -397,9 +396,7 @@ pub(super) fn find_path(
     if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] })) {
         return Default::default();
     }
-    let path = host.bounded_path(visited);
-    host.reset_bounded();
-    path
+    host.bounded_path(visited)
 }
 
 /// `FindBoundedPath`: a bounded search within `margin` tiles of `from`; when it reaches `to`, its path (start
@@ -422,7 +419,6 @@ pub(super) fn find_bounded_path(
     let (path, tile) = host.finish_bounded(machine);
     let reached = tile == to;
     let out: Vec<EePathPoint> = if reached { path.iter().rev().copied().collect() } else { Vec::new() };
-    host.reset_bounded();
     (reached, out)
 }
 

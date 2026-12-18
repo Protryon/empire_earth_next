@@ -1442,6 +1442,42 @@ impl ShortPath {
     }
 }
 
+/// Collect the result and start resetting the selected slot together.
+/// Pending outputs can select a different machine before Reset. Otherwise
+/// only a walker release has to leave the edit, with its machine detached.
+fn complete_bounded<T: TileWorld, R>(
+    host: &mut T,
+    read: impl FnOnce(&mut crate::World, u64, &mut PathSearch) -> R,
+) -> R {
+    let mut detached = None;
+    let (result, reselect) = PathSearch::phase(
+        host.session(),
+        |world| world.tile_searches.take(None),
+        |world, handle, mut search| {
+            let result = read(world, handle, &mut search);
+            if world.has_outputs() {
+                return (Some(search), (result, true));
+            }
+            if search.goal().unit != 0 {
+                detached = Some((handle, search, ArenaOrigin::of(world)));
+                return (None, (result, false));
+            }
+            search.st.reset_nodes();
+            search.m.found = false;
+            search.reset_unbound();
+            (Some(search), (result, false))
+        },
+    )
+    .expect("live bounded search handle");
+    if reselect {
+        host.reset_bounded();
+    } else if let Some((handle, mut search, origin)) = detached {
+        search.reset(host);
+        search.publish(host.session(), origin, Some(handle), |_, _| ());
+    }
+    result
+}
+
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
@@ -1552,8 +1588,8 @@ impl<T: TileWorld> Bounded for T {
         .restored
     }
     fn short_result(&mut self, machine: u64, unit: u64) -> (bool, Tile) {
-        configure(self.session(), None, |world, current| {
-            let search = if world.tile_searches.bounded == machine {
+        complete_bounded(self, |world, handle, current| {
+            let search = if handle == machine {
                 &*current
             } else {
                 world.tile_searches.machines.get(machine).expect("live short path search")
@@ -1569,7 +1605,7 @@ impl<T: TileWorld> Bounded for T {
         try_with_search(self, None, |s, host| s.reset(host)).expect("live bounded search handle")
     }
     fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>) {
-        configure(self.session(), None, |_, s| {
+        complete_bounded(self, |_, _, s| {
             let path = s.path();
             let visited = if include_visited { s.visited() } else { Vec::new() };
             (path, visited)
@@ -1578,23 +1614,16 @@ impl<T: TileWorld> Bounded for T {
     fn finish_bounded(&mut self, machine: u64) -> (Vec<EePathPoint>, Tile) {
         // The points belong to the original machine. A capture callback
         // may have selected another bounded slot for the tile and reset.
-        PathSearch::phase(
-            self.session(),
-            |world| world.tile_searches.take(Some(machine)),
-            |world, handle, mut search| {
-                let path = search.points();
-                let bounded = world.tile_searches.bounded;
-                let current = if handle == bounded {
-                    &mut search
-                } else {
-                    world.tile_searches.machines.get_mut(bounded).expect("live bounded search")
-                };
-                let tile = (current.m.tile_x, current.m.tile_y);
-                current.release_modifier();
-                (Some(search), (path, tile))
-            },
-        )
-        .expect("live path search handle")
+        complete_bounded(self, |world, handle, current| {
+            let path = if handle == machine {
+                current.points()
+            } else {
+                world.tile_searches.machines.get_mut(machine).expect("live path search").points()
+            };
+            let tile = (current.m.tile_x, current.m.tile_y);
+            current.release_modifier();
+            (path, tile)
+        })
     }
     fn run_detour(&mut self, machine: u64, bounds: EePathBounds, unit: u64, [from, to]: [Tile; 2]) -> bool {
         run_search(
@@ -1815,6 +1844,19 @@ mod tests {
     }
 
     #[test]
+    fn collecting_a_bounded_path_releases_the_walker_while_detached() {
+        let mut fake = Fake::default();
+        let h = fake.prepare_bounded(17);
+        fake.bind_bounded(4, 1, None, None);
+        fake.resize_on_release = Some((h, 32));
+        assert_eq!(fake.bounded_path(false), (Vec::new(), Vec::new()));
+        assert_eq!(fake.map_size, 32);
+        assert_eq!(*fake.refs.borrow(), [(true, 4), (false, 4)]);
+        assert_eq!(configure(fake.session(), Some(h), |_, s| s.goal.unit), 0);
+        fake.free_bounded();
+    }
+
+    #[test]
     fn bounded_window_reads_the_extent_after_releasing_a_different_walker() {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let machine = fake.prepare_bounded(17);
@@ -1886,7 +1928,8 @@ mod tests {
         assert_eq!(configure(fake.session(), Some(first), |_, s| s.map), 17);
         assert_eq!(configure(fake.session(), None, |_, s| s.map), 18);
         assert_eq!(fake.short_result(first, 0), (true, (7, 9)));
-        assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_some()));
+        assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_none()));
+        fake.bind_bounded(0, 0, Some(modifier_obj::TilePlan::walls()), None);
         assert_eq!(fake.finish_bounded(first), (Vec::new(), (7, 9)));
         assert!(configure(fake.session(), None, |_, s| s.goal.modifier.is_none()));
         fake.delete_tile(first);

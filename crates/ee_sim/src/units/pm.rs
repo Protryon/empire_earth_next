@@ -2487,7 +2487,7 @@ impl PhysicsStep {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = UnitStep::for_owner(owner, unit, |mut step| {
+            let next = UnitStep::with_world(owner, unit, |mut step| {
                 let (kind, input) = match self {
                     Self::First(kind) => (kind, None),
                     Self::Class(class) => {

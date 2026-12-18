@@ -74,7 +74,7 @@ impl Target {
     /// An absent graphic preserves the previous handle. A rejected request
     /// replaces it with zero. Tinting still happens without a graphic.
     fn warp_effect(&self, owner: &dyn GameWorld, graphic_effect: u64, departing: bool) -> Option<u32> {
-        UnitStep::for_owner(owner, StepUnit::Retained(self.id), |step| {
+        UnitStep::with_world(owner, StepUnit::Retained(self.id), |step| {
             let key = step.key?;
             if departing {
                 step.world.units_mut().get_mut(key)?.complex.mIsTinted = true;
@@ -106,7 +106,7 @@ pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &Cla
         OrderObservation::StartPoint(at).emit(owner);
     }
     let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
-    let handle = UnitStep::for_owner(owner, unit, |step| {
+    let handle = UnitStep::with_world(owner, unit, |step| {
         step.world.create_effect(EffectRequest { graphic_effect, place }).handle.0
     });
     Some(handle)

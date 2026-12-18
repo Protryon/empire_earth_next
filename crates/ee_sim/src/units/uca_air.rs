@@ -93,7 +93,31 @@ pub struct Airfield {
     traffic_type: i32,
 }
 
+pub(super) enum FlightRoute {
+    Assign(Option<AtcId>),
+    Carrier,
+    Runway((i32, i32)),
+}
+
 impl Airfield {
+    pub(super) fn route(&self, landing: bool) -> FlightRoute {
+        if !landing && self.home == 0 {
+            FlightRoute::Assign(self.control)
+        } else if matches!(self.traffic_type, 1 | 3) {
+            FlightRoute::Runway(runway_direction(self.facing))
+        } else {
+            FlightRoute::Carrier
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn route_in(world: &crate::World, unit: u64, landing: bool) -> FlightRoute {
+        super::rec::unit_and_class_in(world, unit)
+            .map(|(u, c)| Self::read(world, u, c))
+            .unwrap_or_default()
+            .route(landing)
+    }
+
     fn read(world: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let traffic_type = class.map_or(0, |c| c.fields.mAirTrafficType);
         let control = crate::world::UnitView::from_world_handle(world, u.as_handle())
@@ -223,17 +247,16 @@ pub trait UcaRust: UcHost {
 
     #[cfg(test)]
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
-    fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool);
     fn airfield(&mut self, unit: u64) -> Airfield;
     fn remove_plane(&mut self, field: Airfield, unit: u64);
     fn load_at_home(&mut self, unit: u64);
     fn set_home(&mut self, unit: u64, airport: u64);
+    #[cfg(test)]
     fn take_off_carrier(&mut self, class: u64, unit: u64);
     fn nearest_airport(&mut self, unit: u64) -> u64;
     fn home(&mut self, unit: u64) -> u64 {
         self.airfield(unit).home
     }
-    fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64;
     fn set_attack_target(&mut self, goal: u64, enemy: u64);
     fn clear_goals(&mut self, unit: u64);
@@ -244,6 +267,7 @@ pub trait UcaRust: UcHost {
     fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool;
     fn kill(&mut self, unit: u64);
     fn return_to_airport(&mut self, class: u64, unit: u64);
+    #[cfg(test)]
     fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
     fn refuel(&mut self, unit: u64, class: u64);
     fn takeoff_animation(&mut self, unit: u64);
@@ -307,7 +331,7 @@ pub fn fly_to_goal<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, from: 
 
 #[cfg(not(test))]
 pub(crate) fn approach_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), landing: bool) {
-    h.approach_carrier(class, unit, landing)
+    super::ucn_noted::Flight::CarrierApproach(landing).run(h, (class, unit));
 }
 pub(crate) fn board_carrier<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) {
     let field = h.airfield(unit);
@@ -319,7 +343,7 @@ pub(crate) fn board_carrier<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64
 }
 #[cfg(not(test))]
 pub(crate) fn take_off_from_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
-    h.take_off_carrier(class, unit)
+    super::ucn_noted::Flight::CarrierTakeoff.run(h, (class, unit));
 }
 pub(crate) fn find_nearest_airport<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> u64 {
     h.nearest_airport(unit)
@@ -329,32 +353,29 @@ pub(crate) fn set_home_base_found<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u6
 }
 #[cfg(not(test))]
 pub(crate) fn approach_landing<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), landing: bool) {
-    let field = h.airfield(unit);
-    if matches!(field.traffic_type, 1 | 3) {
-        let dir = runway_direction(field.facing);
-        h.approach_runway(class, unit, dir);
-    } else {
-        h.approach_carrier(class, unit, landing);
-    }
+    super::ucn_noted::Flight::Approach(landing).run(h, (class, unit));
 }
 pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
     secondary_target(h, class, unit);
 }
-pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
-    let field = h.airfield(unit);
-    let control = field.control;
-    if field.home == 0 {
-        if h.assign_airport(control, unit, AirportChoice::Takeoff) {
-            h.return_to_airport(class, unit);
-        } else {
-            h.kill(unit);
-        }
-    } else if matches!(field.traffic_type, 1 | 3) {
-        let dir = runway_direction(field.facing);
-        h.take_off_runway(class, unit, dir);
+pub(super) fn assign_takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), control: Option<AtcId>) {
+    if h.assign_airport(control, unit, AirportChoice::Takeoff) {
+        h.return_to_airport(class, unit);
     } else {
-        h.take_off_carrier(class, unit);
+        h.kill(unit);
     }
+}
+
+pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    #[cfg(not(test))]
+    super::ucn_noted::Flight::Takeoff.run(h, (class, unit));
+    #[cfg(test)]
+    match h.airfield(unit).route(false) {
+        FlightRoute::Assign(control) => assign_takeoff(h, (class, unit), control),
+        FlightRoute::Runway(dir) => h.take_off_runway(class, unit, dir),
+        FlightRoute::Carrier => h.take_off_carrier(class, unit),
+    }
+    // The goal, assignment or kill may have replaced the home base.
     if h.home(unit) == 0 {
         return;
     }

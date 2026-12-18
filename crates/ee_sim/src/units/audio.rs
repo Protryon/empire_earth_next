@@ -128,7 +128,7 @@ impl VoiceChange<'_> {
     pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
         let mut phase = Some(VoicePhase::Start(self));
         while let Some(current) = phase {
-            phase = UnitStep::for_owner(owner, unit, |step| current.advance(step));
+            phase = UnitStep::with_world(owner, unit, |step| current.advance(step));
         }
     }
 }

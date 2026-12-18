@@ -221,6 +221,34 @@ impl AdaptationGrant {
         (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
     }
 
+    /// An accepted upgrade runs effects before settlement. A refusal can
+    /// settle immediately unless earlier outputs can change the sender.
+    fn advance(
+        &self,
+        world: &mut crate::World,
+        kind: Acquisition,
+        resumed: Option<(Acquired, bool)>,
+    ) -> Option<(Acquired, Option<crate::tech::civ_session::PreparedUpgrade>)> {
+        let (acquired, purchased) = match resumed {
+            Some(result) => result,
+            None => {
+                let (ready, acquired) = self.prepare(world, kind);
+                if ready.is_some() || world.has_outputs() {
+                    return Some((acquired, ready));
+                }
+                (acquired, false)
+            }
+        };
+        self.restore(world, purchased);
+        let viewer =
+            crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+        let step = crate::units::step::UnitStep::for_tick(world, self.source);
+        if let Some((colour, name)) = self.sender(&step, viewer) {
+            step.world.announce_adaptation(colour, name, acquired);
+        }
+        None
+    }
+
     fn restore(&self, world: &mut crate::World, purchased: bool) {
         if let Some(recipient) = world.player_by_handle_mut(self.player) {
             if purchased {
@@ -1718,7 +1746,7 @@ pub mod game {
         // utility note alive through all callbacks and drop it outside the borrow.
         let mut pending = None;
         loop {
-            let (update, movement) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (update, movement) = UnitStep::with_world(owner, unit, |mut step| {
                 let (update, movement) = match pending.take() {
                     Some(update) => (update, TileMove::Snapped),
                     None => TileUpdate::prepare(&mut step, matrix),
@@ -1778,22 +1806,15 @@ pub mod game {
             })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
-            let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
-            // Even a missing level counts as purchased once charged. A
-            // refused grant still restores points and announces the attempt.
-            let purchased = ready.is_some();
-            if let Some(ready) = ready {
-                ready.apply_effects(self.owner);
-            }
-            UnitStep::for_owner(self.owner, grant.source, |step| {
-                grant.restore(step.world, purchased);
-                let viewer = crate::world::WorldView::from_world(step.world)
-                    .and_then(|v| v.current_player())
-                    .map_or(0, |p| p.handle());
-                if let Some((colour, name)) = grant.sender(&step, viewer) {
-                    step.world.announce_adaptation(colour, name, acquired);
+            let mut resumed = None;
+            while let Some((acquired, ready)) = self.edit_site(|world| grant.advance(world, kind, resumed.take())) {
+                // Even a missing level counts as purchased once charged.
+                let purchased = ready.is_some();
+                if let Some(ready) = ready {
+                    ready.apply_effects(self.owner);
                 }
-            });
+                resumed = Some((acquired, purchased));
+            }
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
@@ -1820,7 +1841,7 @@ pub mod game {
 
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
             use crate::units::cu_body;
-            let state = UnitStep::for_owner(self.owner, new, |step| step.conversion_state(unit, class));
+            let state = UnitStep::with_world(self.owner, new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::for_owner(self.owner);
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1921,7 +1942,7 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            UnitStep::for_owner(self.owner, unit, |mut step| {
+            UnitStep::with_world(self.owner, unit, |mut step| {
                 step.change(Change::Field(Field::ProductionTime(0)));
                 !step.world.unit_class(unit).wall
             })
@@ -2096,7 +2117,7 @@ pub mod game {
         }
 
         pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step))
+            crate::units::step::UnitStep::with_world(owner, unit, |step| self.prepare(step))
                 .map_or(0, |search| search.run(owner, unit))
         }
     }

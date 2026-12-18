@@ -400,7 +400,7 @@ fn copy_records<H: CuHost + ?Sized, R>(
     [unit, source]: [u64; 2],
     edit: impl FnOnce(&mut CopyPair<'_>) -> R,
 ) -> R {
-    super::step::UnitStep::for_owner(host.world_owner(), unit, |destination| {
+    super::step::UnitStep::with_world(host.world_owner(), unit, |destination| {
         edit(&mut CopyPair { destination, source })
     })
 }
@@ -1225,7 +1225,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
         s.h.update_life(unit, change);
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |mut step| {
+    super::step::UnitStep::with_world(s.h.world_owner(), unit, |mut step| {
         if let Some(((id, placement), current)) = replacement {
             super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
         }

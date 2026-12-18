@@ -54,7 +54,7 @@ fn place<H: CuHost + ?Sized>(
 ) -> PushResult {
     let mut shuffled = false;
     loop {
-        let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        let result = super::step::UnitStep::with_world(h.world_owner(), unit, |mut step| {
             if !shuffled {
                 super::uc_body::UnitEdit::Position(x, y, z).apply_in(step.world, unit);
             }

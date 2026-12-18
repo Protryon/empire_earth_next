@@ -86,7 +86,7 @@ impl ProjectileOrder {
         };
         let mut installing = true;
         loop {
-            let phase = UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
+            let phase = UnitStep::with_world(owner, StepUnit::Retained(key), |step| {
                 if installing {
                     let pending = self.begin(step.world)?;
                     if pending.needs_callback() || step.world.has_outputs() {
@@ -120,7 +120,7 @@ pub(super) fn perform(
 
     let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class) else { return };
     let unit = created.unit;
-    let Some((dropped, complex)) = UnitStep::for_owner(owner, unit, |step| {
+    let Some((dropped, complex)) = UnitStep::with_world(owner, unit, |step| {
         let dropped = Dropped(step.key?);
         let id = dropped.complex(step.world)?;
         let launcher = step.world.unit_classes().id_of_handle(created.class);

@@ -55,7 +55,7 @@ impl SurfaceImpact {
     pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
         let mut pending = Some(self);
         while let Some(impact) = pending {
-            pending = super::step::UnitStep::for_owner(owner, unit, |step| {
+            pending = super::step::UnitStep::with_world(owner, unit, |step| {
                 let at = match impact {
                     Self::Decal(at) => at,
                     Self::Aircraft(mut contact) => {
@@ -174,7 +174,7 @@ impl PmHost for Game<'_> {
         if obj == 0 {
             return;
         }
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
+        crate::units::step::UnitStep::with_world(self.owner, obj, |step| {
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 f(&mut unit.complex);
             }
@@ -263,7 +263,7 @@ impl PmHost for Game<'_> {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
     }
     fn carrier_pose(&mut self, obj: u64, animal: bool) -> GeTransformation {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.carrier_pose(animal))
+        super::step::UnitStep::with_world(self.owner, obj, |step| step.carrier_pose(animal))
     }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
         with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()
@@ -428,7 +428,7 @@ impl PmHost for Game<'_> {
         limit: crate::units::pm::PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(limit, tick))
+        crate::units::step::UnitStep::with_world(self.owner, unit, |step| step.push_motion(limit, tick))
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
@@ -497,7 +497,7 @@ impl PmHost for Game<'_> {
         SurfaceImpact::Aircraft(contact).apply(self.owner, obj);
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| {
+        super::step::UnitStep::with_world(self.owner, obj, |step| {
             let arrived = super::ucn_noted::has_arrived_in(step.world, obj, distance);
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 unit.complex.mHasArrived = arrived;

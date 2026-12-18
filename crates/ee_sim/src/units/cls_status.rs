@@ -475,7 +475,7 @@ impl DamageRoll {
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
     let mut roll: Option<DamageRoll> = None;
     loop {
-        let pending = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
+        let pending = UnitStep::with_world(owner, step::StepUnit::Retained(victim), |step| {
             if let Some(roll) = roll.take() {
                 roll.apply_in(step.world);
                 return None;

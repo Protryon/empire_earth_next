@@ -236,7 +236,7 @@ impl ActionQueries<'_> {
         self.inspect_target(|target| target.inspect_class(f))
     }
     pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
-        super::step::UnitStep::for_owner(self.owner, self.unit, apply)
+        super::step::UnitStep::with_world(self.owner, self.unit, apply)
     }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()

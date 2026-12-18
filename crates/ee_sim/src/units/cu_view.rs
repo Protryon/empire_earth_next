@@ -43,7 +43,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.finish_search(attacked));
+        crate::units::step::UnitStep::with_world(self.owner, unit, |step| step.finish_search(attacked));
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)

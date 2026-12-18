@@ -225,7 +225,7 @@ pub(crate) mod game {
             // Ground facing has no callback, so its path was already
             // released with the initial command sample.
             if !matches!(end, goals::PathEnd::FaceGround) {
-                UnitStep::for_owner(self.owner, self.unit, |step| end.apply(step, self.goal));
+                UnitStep::with_world(self.owner, self.unit, |step| end.apply(step, self.goal));
             }
         }
         fn retarget_gate(&mut self) {
@@ -277,7 +277,7 @@ pub(crate) mod game {
         let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
             // Capture the pre-impact order before the collision walk. Only
             // destruction or binding callbacks can interrupt replacement.
-            let (out, order, recording) = UnitStep::for_owner(owner, unit, |step| {
+            let (out, order, recording) = UnitStep::with_world(owner, unit, |step| {
                 let w = step.world;
                 call.sample(GoalRecord::in_world(w, goal), &mut record);
                 let recording = step.capture.then(|| w.shared.recording.clone());
@@ -325,7 +325,7 @@ pub(crate) mod game {
     pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall) {
         let GoalStepCall { kind, unit, goal } = call;
         let mut record = goals::EeCombatStepIn::default();
-        let (recording, action, turn, frames) = UnitStep::for_owner(owner, unit, |mut step| {
+        let (recording, action, turn, frames) = UnitStep::with_world(owner, unit, |mut step| {
             use goals::StepAction;
             let target = GoalRecord::in_world(step.world, goal).target(kind, unit);
             store::fill_step(step.world, &mut record, kind as i32, unit, target);

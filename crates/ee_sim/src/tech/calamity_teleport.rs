@@ -54,7 +54,7 @@ fn enable(owner: &dyn GameWorld, source: StepUnit) {
         0,
     );
     #[cfg(test)]
-    UnitStep::for_owner(owner, source, |step| step.enable(0));
+    UnitStep::with_world(owner, source, |step| step.enable(0));
 }
 
 fn visual(caster: u64, graphic_effect: u64) -> EffectRequest<'static> {
@@ -145,7 +145,7 @@ fn settle_arrival(
     use std::ops::ControlFlow::{Break, Continue};
     let mut landing = Some((destination, effect));
     loop {
-        let done = UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
+        let done = UnitStep::with_world(owner, StepUnit::Retained(key), |step| {
             if let Some((at, request)) = landing.take() {
                 step.reserve_destination(at).emit_effect(request);
                 return Continue(());

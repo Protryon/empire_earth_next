@@ -302,7 +302,7 @@ impl Cleanup {
     // Only the tools transition is conditional on the player's epoch.
     fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, destination: CleanupEnd) -> bool {
         loop {
-            let call = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step, destination));
+            let call = super::step::UnitStep::with_world(h.world_owner(), unit, |step| self.advance(step, destination));
             match call {
                 CleanupCall::Area(work) => {
                     work.deliver(h.world_owner());
@@ -532,7 +532,7 @@ pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
     away: bool,
     reason: i32,
 ) {
-    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| {
+    let change = super::step::UnitStep::with_world(h.world_owner(), source, |step| {
         if away {
             step.disable(reason)
         } else {
@@ -911,7 +911,7 @@ fn edit_claim<R, E>(
     }
     let mut stage = Stage::Begin(admit);
     loop {
-        let (unit, next) = UnitStep::for_owner(owner, source, |mut step| {
+        let (unit, next) = UnitStep::with_world(owner, source, |mut step| {
             let unit = step.handle;
             let Some(resource) = replacement else { return Ok((unit, Next::Done(finish(step)))) };
             let search = match stage {
@@ -1197,7 +1197,7 @@ impl PartLink {
 pub(super) fn relink_part(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: u64, deactivate: bool) {
     let mut link = PartLink::Detach;
     while let Some(last) =
-        super::step::UnitStep::for_owner(owner, unit, |step| link.advance(step, previous, deactivate))
+        super::step::UnitStep::with_world(owner, unit, |step| link.advance(step, previous, deactivate))
     {
         last.finish(owner);
     }

@@ -11,7 +11,7 @@ const TECH_WALL_SPACE: i32 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    UnitStep::for_owner(owner, unit, |step| {
+    UnitStep::with_world(owner, unit, |step| {
         let world = step.world;
         let sound = world.shared.sounds.handle(id as u32) as u64;
         if sound != 0 {

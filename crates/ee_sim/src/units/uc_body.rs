@@ -940,7 +940,7 @@ pub trait UcHost {
         panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
+        super::step::UnitStep::with_world(self.action_owner(), unit, |step| step.centre_move())
     }
     #[cfg(test)]
     fn initialize_health(&mut self, class: u64, unit: u64) {
@@ -1879,7 +1879,7 @@ pub(crate) mod game {
         pub(crate) fn update_turrets(&mut self, unit: u64) {
             let mut point = None;
             while let Some(goal) =
-                crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.aim_turrets(point))
+                crate::units::step::UnitStep::with_world(self.records.owner, unit, |step| step.aim_turrets(point))
             {
                 let mut target = [0.; 3];
                 self.read_goal_location(goal, &mut target);

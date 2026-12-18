@@ -489,7 +489,7 @@ pub(super) fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -
     };
     // Reachability may replace the attacker or its active group. Reserve the
     // point and sample the capture in the same post-query generation.
-    crate::units::step::UnitStep::for_owner(h.session(), unit, |step| {
+    crate::units::step::UnitStep::with_world(h.session(), unit, |step| {
         #[cfg(not(test))]
         let out = if reachable {
             rec::unit_in(step.world, unit)

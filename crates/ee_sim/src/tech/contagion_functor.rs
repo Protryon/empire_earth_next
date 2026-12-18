@@ -498,7 +498,7 @@ mod live {
         }
 
         fn visit(self, owner: &dyn GameWorld, unit: u64, cast: Cast, visit: Visit) {
-            if let Some(pending) = UnitStep::for_owner(owner, unit, |step| self.visit_in(step, cast, visit)) {
+            if let Some(pending) = UnitStep::with_world(owner, unit, |step| self.visit_in(step, cast, visit)) {
                 self.finish_tick(owner, cast, pending);
             }
         }
@@ -569,7 +569,7 @@ mod live {
             let Pending { victim, pause } = pending;
             let resume = |after| {
                 let original = crate::units::step::StepUnit::Retained(victim.key);
-                UnitStep::for_owner(owner, original, |step| victim.finish_in(step, after))
+                UnitStep::with_world(owner, original, |step| victim.finish_in(step, after))
             };
             // Plague must mark the complex part after a hit even if delivery
             // removed the original recipient before combat could run.

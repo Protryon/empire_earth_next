@@ -628,7 +628,7 @@ impl EeContagionHelper {
             let functor = w.io.functor(self.functor);
             #[cfg(not(test))]
             let cast = w.io.cast(self.calamity);
-            let (alive, tick) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let (alive, tick) = crate::units::step::UnitStep::with_world(owner, unit, |step| {
                 let row = step.key.and_then(|key| step.world.units().get(key));
                 let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
                 let complex = row.and_then(|unit| unit.unit.mComplexUnit);

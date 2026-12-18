@@ -1461,7 +1461,7 @@ pub(super) fn drain_build_targets(
     let mut action = action.into();
     let mut original = None;
     loop {
-        let (key, (result, pending)) = UnitStep::for_owner(owner, builder, |step| {
+        let (key, (result, pending)) = UnitStep::with_world(owner, builder, |step| {
             let unit = *original.get_or_insert(step.handle);
             (
                 step.key,
@@ -1591,7 +1591,7 @@ impl ContactChange {
         }
         let mut movement = None;
         loop {
-            let result = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let result = super::step::UnitStep::with_world(owner, unit, |mut step| {
                 // A same-tile or position-only move needs no collision callback.
                 // Keep the old tile across visibility and final-release callbacks.
                 if let Self::Move { to, update } = self {
@@ -1880,7 +1880,7 @@ impl PendingLink {
         let mut source = unit.into();
         let mut transfer = Transfer::Begin(begin);
         loop {
-            let pending = UnitStep::for_owner(owner, source, |step| match transfer {
+            let pending = UnitStep::with_world(owner, source, |step| match transfer {
                 Transfer::Begin(begin) => {
                     let handle = step.handle;
                     begin(step).map(|(link, last)| (handle, link, last))

@@ -351,7 +351,7 @@ mod game {
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
     pub fn can_get_to_unit(owner: &dyn GameWorld, unit: u64, x: i32, y: i32) -> bool {
-        UnitStep::for_owner(owner, unit, |step| can_get_to_in(step.world, unit, (x, y)))
+        UnitStep::with_world(owner, unit, |step| can_get_to_in(step.world, unit, (x, y)))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the
