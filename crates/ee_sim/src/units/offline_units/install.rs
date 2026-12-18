@@ -197,6 +197,14 @@ impl UnitArchive {
         for node in locks {
             world.tech_mut().fields_mut(node).mIsAllowed = false;
         }
+        // Pool and holder restoration can reset an entry to Live.
+        // Apply saved death state only after rebuilding those links.
+        for (&id, row) in &self.rows {
+            if row.dying {
+                let key = world.units().id_by_saved(id).ok_or("missing dying unit")?;
+                world.units_mut().mark_dying(key);
+            }
+        }
         self.publish_units(world);
         if !self.activity.is_empty() {
             self.activity.restore(world);

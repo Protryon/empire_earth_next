@@ -116,6 +116,7 @@ use ee_base::{
 use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::{BTreeMap, BTreeSet};
 
+const DYING: u32 = u32::from_le_bytes(*b"EUDY");
 const AIRPORTS: u32 = u32::from_le_bytes(*b"EEUV");
 // Pending tile search identities only. The turn owns both walker
 // references and the complete search frontier, even under installed weather.
@@ -194,6 +195,7 @@ struct Row {
     tile: [i32; 2],
     valid: bool,
     node_freed: bool,
+    dying: bool,
     hit_points: i32,
     resource: u32,
     amount: i32,
@@ -426,8 +428,7 @@ impl UnitArchive {
             let holders = (u32::from(!ghost) + retained.get(&id).copied().unwrap_or_default())
                 .checked_add(turn_holds.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
-            if entry.life != UnitLife::Live
-                || (entry.pooled && player.is_some())
+            if entry.pooled && player.is_some()
                 || entry.holders < holders
                 || u.reference_count != entry.holders
                 || r.mIsQueuedForDelete
@@ -524,6 +525,7 @@ impl UnitArchive {
                     tile: [r.mTileX, r.mTileY],
                     valid: r.mIsValid,
                     node_freed: r.mIsNodeFreed,
+                    dying: entry.life == UnitLife::Dying,
                     hit_points: u.unit.mHitPoints,
                     resource: u.unit.mResourceType,
                     amount: u.unit.mResourceAmount,
@@ -666,6 +668,9 @@ impl UnitArchive {
             }
             row.resources.validate(self, id)?;
             let b = &row.binding;
+            if row.dying && (!row.valid || row.idle.is_none() || !b.registered || row.is_ghost()) {
+                return Err("invalid dying unit");
+            }
             if b.stored && (!b.registered || !b.indexed) {
                 return Err("incomplete live unit registration");
             }
@@ -834,7 +839,8 @@ impl UnitArchive {
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
-                    row.is_ghost() != other.is_ghost()
+                    row.dying != other.dying
+                        || row.is_ghost() != other.is_ghost()
                         || !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
@@ -1023,6 +1029,7 @@ impl Row {
                 tile: [file.read_i32()?, file.read_i32()?],
                 valid: bits & 16 != 0,
                 node_freed: bits & 32 != 0,
+                dying: false,
                 hit_points: file.read_i32()?,
                 resource: file.read_u32()?,
                 amount: file.read_i32()?,
@@ -1044,6 +1051,11 @@ impl UnitArchive {
         });
         let status_count = statuses.clone().count() as u32; // bounded by the checked row count
         let model_count = self.rows.values().filter(|row| row.model.is_some()).count() as u32;
+        let dying = self.rows.iter().filter_map(|(id, row)| row.dying.then_some(id));
+        let dying_count = dying.clone().count() as u32;
+        if dying_count != 0 {
+            file.write_u32(DYING).map_err(|_| "cannot write dying header")?;
+        }
         if self.airports.present() {
             file.write_u32(AIRPORTS).map_err(|_| "cannot write airport header")?;
         }
@@ -1193,12 +1205,20 @@ impl UnitArchive {
         if self.airports.present() {
             self.airports.write(&mut file).map_err(|_| "cannot write airports")?;
         }
+        if dying_count != 0 {
+            file.write_u32(dying_count).map_err(|_| "cannot write dying count")?;
+            for id in dying {
+                file.write_u32(id.raw()).map_err(|_| "cannot write dying unit")?;
+            }
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_dying = first == DYING;
+        let first = if has_dying { file.read_u32().map_err(|_| "missing dying payload")? } else { first };
         let has_airports = first == AIRPORTS;
         let first = if has_airports { file.read_u32().map_err(|_| "missing airport payload")? } else { first };
         let has_walkers = first == WALKERS;
@@ -1374,6 +1394,21 @@ impl UnitArchive {
         } else {
             Airports::default()
         };
+        if has_dying {
+            let count = file.read_u32().map_err(|_| "missing dying count")? as usize;
+            if count == 0 || count > rows.len() {
+                return Err("invalid dying count");
+            }
+            let mut last = None;
+            for _ in 0..count {
+                let id = SavedUnitId::new(file.read_u32().map_err(|_| "missing dying unit")?);
+                if last.is_some_and(|prior| prior >= id) {
+                    return Err("unordered dying units");
+                }
+                rows.get_mut(&id).ok_or("unknown dying unit")?.dying = true;
+                last = Some(id);
+            }
+        }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }

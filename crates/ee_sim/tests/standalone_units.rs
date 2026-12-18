@@ -1192,3 +1192,29 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     source.units_mut().release_holder(base);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn retained_dying_units_remain_readable_after_install() {
+    let (mut source, [_, key]) = placed();
+    let id = SavedUnitId::new(source.units().get(key).unwrap().rts.mUnitID);
+    assert!(source.units_mut().mark_dying(key));
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EUDY"));
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut live, _) = placed();
+    assert!(archive.restore(&mut live).is_err());
+    let (mut fresh, mut owner, _, stats) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = stats.unwrap().raw_u64();
+    fresh.set_player(seat(), owner);
+    terrain(&mut fresh);
+    archive.install(&mut fresh).unwrap();
+    let restored = fresh.units().id_by_saved(id).unwrap();
+    assert_eq!(fresh.units().life(restored), Some(ee_sim::world::UnitLife::Dying));
+    assert_eq!(fresh.units().holders(restored), source.units().holders(key));
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    let mut invalid = bytes;
+    let end = invalid.len();
+    invalid[end - 4..].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(UnitArchive::decode(&invalid).err(), Some("unknown dying unit"));
+}
