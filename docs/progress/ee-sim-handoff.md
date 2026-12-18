@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 281, 2026-12-18. Simulation checkpoint `119b1654e8`. Fetch `origin/rust`
+Round 281, 2026-12-18. Integrated checkpoint `2dc216d963`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -2147,6 +2147,29 @@ footprints and production placement share their caller's borrow. Utility
 reads fell to 36. See the [trial results](ee-sim-ownership-pivot.md)
 for the comparison with the original baseline.
 
+### Integration with the concurrent lobby and rendering work
+
+The first ten lanes landed in `c63ffc41ba`. The group follow-up at
+`119b1654e8` was verified separately before merging `81aa335bc1`. The
+integrated tree at `2dc216d963` retains the round 281 counts. Check the
+ratchet against the latest remote base as well as the previous checkpoint.
+Using a single PlayerListSwap for a replacement keeps the player, outgoing
+unit and incoming unit together through the list edit.
+
+The Learning replay exposed a missing byte in standalone computer saves.
+After the unit script block, version 0.286 and later store the seat's
+difficulty override. A value of 255 inherits the match difficulty. Keep
+the separate 0.287 match lock flag in the game options. Verify both
+the cursor position and the restored difficulty when changing the layout.
+
+The C++ capture runs one random stream across the NMSW, NMCU and NMNE
+sweeps. Full game options and full player information now append lobby
+fields. Generating random bytes for them shifted the remaining cases.
+Supply their defaults without consuming more draws and verify them through
+import and export. Only the synthetic sweep projects back to the original
+C++ fields. Gameplay messages still use their full wire format. Keep the
+original goldens.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -2207,6 +2230,25 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Integrated round 281 evidence.** At `2dc216d963`, the Linux workspace
+gate passed 10,214 tests with eight ignored. The simulation run passed
+5,777 with one ignored. All three 4,096-tick standalone checks, Windows
+x64 cross-target Clippy, Linux release build, scanner tests and the
+ratchet against `81aa335bc1` passed. Native Windows was unavailable.
+All eight portable saves passed the initial and resumed checks. Learning
+matched 114 communications ticks on a fresh save and the corrected reader
+also replayed the original failing save. The continuous 3,086-tick trace
+matched the pre-merge run and loading at 2,100 seconds matched the remaining
+686 ticks. Seven seed-2 profiles matched 343 C++ digests and 211 round 159
+records without changing the goldens.
+
+The live suite reported a failure. The tour and LAN passed (both peers
+at physics tick 2,738). The two-AI fixture reported a stall at tick 8,435.
+Rerunning that exercise alone with the same executable, settings and seed
+passed at tick 11,843 with both classic Lua players alive. The cause of
+the first stall is unresolved. Preserve both results when assessing a
+main merge. The separate frozen iced reference suite was not run here.
 
 **Round 281 evidence.** At `119b1654e8`, the Linux workspace gate
 passed 10,183 tests with eight ignored, including standalone server,
