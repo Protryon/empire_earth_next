@@ -166,6 +166,23 @@ fn queued(entries: &[(u32, f32, Vec<u32>)]) -> (World, u64) {
 }
 
 #[test]
+fn retained_standalone_outputs_do_not_restart_the_same_timer() {
+    let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![]), (4, 0.5, vec![7])]);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    world.improvement_rejected(vec![7]);
+    let Some((_, PlayerAction::Timer(timer @ TimerAction::Advance(2)))) =
+        sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start))
+    else {
+        panic!("missing output boundary")
+    };
+    let next = timer.deliver(&crate::world::game_hooks::TestOwner(Default::default()), player);
+    let result = sweep.advance(&mut world, PlayerResume::Timers(player, next));
+    assert!(matches!(result, Some((_, PlayerAction::Timer(TimerAction::Apply { key: 4, improvement: 7 })))));
+    assert_eq!(world.player_by_handle(player).unwrap().fields.mQueued.map[&1].0, 2.);
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+}
+
+#[test]
 fn advancement_drains_unstartable_entries_before_the_next_expired_order() {
     let (mut world, player) = queued(&[(1, 3., vec![1]), (2, 0., vec![]), (3, 0., vec![1]), (4, 0.5, vec![7])]);
     let mut sweep = PlayerSweep::new(TICK, None);
