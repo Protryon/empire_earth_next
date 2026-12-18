@@ -183,17 +183,30 @@ impl StackCStr {
     }
 }
 
-fn type_name_copy(l: LuaCtx<'_>, s: StateRef, unit_type: i32) -> StackCStr {
-    if let Some(name) = s.with(|st| st.names.get(&unit_type).map(|v| StackCStr::from_cstr(v.as_c_str()))) {
-        return name;
+/// Copy cached text in the read that found the unit. Only a cache miss
+/// needs another world edit, after Lua accepts the charge and the table.
+struct TypeName {
+    id: i32,
+    cached: Option<StackCStr>,
+}
+
+impl TypeName {
+    fn read(state: &UnitsState, id: i32) -> Self {
+        Self { id, cached: state.names.get(&id).map(|v| StackCStr::from_cstr(v.as_c_str())) }
     }
-    let bytes = crate::ai::names_db::class_name(&crate::ai::lua_host::session(l), i64::from(unit_type));
-    let name = CString::new(&bytes[..bytes.len().min(1023)]).unwrap_or_default();
-    s.with_mut(|st| StackCStr::from_cstr(st.names.entry(unit_type).or_insert(name).as_c_str()))
+
+    fn resolve(self, l: LuaCtx<'_>, s: StateRef) -> StackCStr {
+        if let Some(name) = self.cached {
+            return name;
+        }
+        let bytes = crate::ai::names_db::class_name(&crate::ai::lua_host::session(l), i64::from(self.id));
+        let name = CString::new(&bytes[..bytes.len().min(1023)]).unwrap_or_default();
+        s.with_mut(|st| StackCStr::from_cstr(st.names.entry(self.id).or_insert(name).as_c_str()))
+    }
 }
 
 fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
-    let name = type_name_copy(l, s, unit_type);
+    let name = s.with(|st| TypeName::read(st, unit_type)).resolve(l, s);
     set_str(l, key, name.as_cstr());
 }
 
@@ -1178,7 +1191,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 struct UnitReport<'t> {
     record: KnownUnit<'t>,
     player: i32,
-    unit_type: i32,
+    type_name: TypeName,
     category: &'static CStr,
     resource: bool,
     complex: Option<ComplexReport<'t>>,
@@ -1220,7 +1233,7 @@ impl<'t> Seat<'t> {
         });
         Some(UnitReport {
             player: owner.map_or(0, |p| p.id() as i32),
-            unit_type: class.unit_type() as i32,
+            type_name: TypeName::read(state, class.unit_type() as i32),
             category: category_class(&class, u.resource_amount() > 0),
             resource,
             complex,
@@ -1234,7 +1247,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
     let u = &report.record.unit;
     l.create_table(0, 24);
     set_int(l, c"id", u.id() as i32);
-    set_type_str(l, s, c"type", report.unit_type);
+    set_str(l, c"type", report.type_name.resolve(l, s).as_cstr());
     set_str(l, c"category", report.category);
     set_int(l, c"player", report.player);
     let (x, y) = u.tile_xy();
@@ -1447,14 +1460,15 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.charge(COST_CALL + mem_len * COST_SCAN + n as i64 * COST_RECORD / 3);
     l.create_table(n as c_int, 0);
     for k in 0..n as usize {
-        let (id, r) = s.with(|st| {
+        let (id, r, name) = s.with(|st| {
             let id = st.sorted[k].id;
-            (id, st.memory.get(&id).copied().unwrap_or_default())
+            let record = st.memory.get(&id).copied().unwrap_or_default();
+            (id, record, TypeName::read(st, record.unit_type))
         });
         l.create_table(0, 8);
         set_int(l, c"id", id);
         set_int(l, c"player", r.player);
-        set_type_str(l, s, c"type", r.unit_type);
+        set_str(l, c"type", name.resolve(l, s).as_cstr());
         set_int(l, c"x", r.x);
         set_int(l, c"y", r.y);
         set_int(l, c"hp", r.hp);
@@ -3177,9 +3191,12 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_int(l, c"gatherers", gatherers);
     l.create_table(0, n_types as c_int);
     for k in 0..n_types {
-        let e = s.with(|st| st.sorted[k]);
-        let name = type_name_copy(l, s, e.id);
-        l.push_integer(e.key as i64);
+        let (key, name) = s.with(|st| {
+            let e = st.sorted[k];
+            (e.key, TypeName::read(st, e.id))
+        });
+        let name = name.resolve(l, s);
+        l.push_integer(key as i64);
         l.set_field(-2, name.as_cstr());
     }
     l.set_field(-2, c"types");
