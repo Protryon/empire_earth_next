@@ -391,9 +391,8 @@ impl EventRoster for crate::World {
         Some(TreeTarget { tree: ActiveTree.read(self, player)?, technology })
     }
     fn media_target(&self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
-        if self.native_restore {
-            return None;
-        }
+        // Model choices determine attack frames and animation durations during
+        // native continuation. Sound and button lookups have separate guards.
         MediaTarget { effect, id }.read(self, player)
     }
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
