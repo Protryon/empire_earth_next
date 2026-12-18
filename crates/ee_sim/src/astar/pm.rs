@@ -2195,6 +2195,7 @@ impl Endpoints {
 pub(crate) struct Installed {
     generation: Arc<()>,
     reserved: Weak<()>,
+    capture: Weak<()>,
     manager: Option<PathManager>,
     pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     recording: Arc<crate::app::capture::Recording>,
@@ -2203,6 +2204,17 @@ pub(crate) struct Installed {
 impl Installed {
     pub(super) fn generation(&self) -> Weak<()> {
         Arc::downgrade(&self.generation)
+    }
+
+    /// A yielded operation keeps its PMRQ scope even while callbacks
+    /// borrow the queues. Dropping it cannot affect a replacement manager.
+    pub(super) fn begin_capture(&mut self) -> Option<(Arc<()>, Arc<crate::app::capture::Recording>)> {
+        if !self.recording.active() || self.capture.strong_count() != 0 {
+            return None;
+        }
+        let active = Arc::new(());
+        self.capture = Arc::downgrade(&active);
+        Some((active, self.recording.clone()))
     }
 
     fn queues(&self) -> Option<&PathManager> {
@@ -2439,6 +2451,7 @@ fn install_paths(world: &mut crate::World, terrain: Option<Arc<super::cm::EeASta
             recording: world.shared.recording.clone(),
             manager: Some(PathManager { installation: Some(Arc::downgrade(&generation)), ..Default::default() }),
             reserved: Weak::new(),
+            capture: Weak::new(),
             generation,
         }
     });
@@ -3026,7 +3039,7 @@ impl<'a, 'owner> PathMutation<'a, 'owner> {
 impl<'a> PathUpdate<'a> {
     pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Option<Self> {
         let (_, running, (scope, work)) = prepare_path(owner, |world, m, host| {
-            let mut scope = super::pm_capture::open_update(world, m, host);
+            let mut scope = super::pm_capture::open_update(world, m, host.owner);
             let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
                 PathClock::read(world).time
             } else {
@@ -3606,7 +3619,7 @@ fn run_prepared<'a, T>(
         },
         |world, running, host, &(call, _, operation)| {
             running.advance(world, |world, m| {
-                scope = super::pm_capture::open_call(world, m, host, &call);
+                scope = super::pm_capture::open_call(world, m, host.owner, &call);
                 if let Some(op) = operation {
                     let (reply, missing) = op.apply(m);
                     if let Some(s) = &mut scope {
