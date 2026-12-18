@@ -628,3 +628,50 @@ fn unresolved_native_unit_links_still_block_a_portable_checkpoint() {
     source.units_mut().get_mut(old).unwrap().pending_load_refs_mut().last_attacker = 42;
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() {
+    use ee_sim::units::ffi::UnitLookup;
+    let (mut source, [_, victim]) = roster(false, true);
+    let attacker = SavedUnitId::from_parts(seat(), 8);
+    // Form a dead, unindexed actor and mark its wire status as a
+    // native ghost. Only installation can create its lookup-only ID.
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mUnitID = attacker.raw();
+    unit.rts.mPlayer = Some(seat());
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(ClassId::new(5));
+    unit.unit.mHitPoints = -5;
+    unit.complex.mExperience = 12;
+    let (dead, _) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(dead).unwrap().unit.mComplexUnit = Some(dead);
+    let mut orphan = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    *orphan.last_mut().unwrap() |= 32;
+    assert!(UnitArchive::decode(&orphan).is_err());
+    source.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(dead);
+    source.units_mut().add_holder(dead);
+    let mut bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUD");
+    *bytes.last_mut().unwrap() |= 32;
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut replay, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    replay.set_player(seat(), owner);
+    archive.install(&mut replay).unwrap();
+    archive.restore(&mut replay).unwrap();
+    let victim = SavedUnitId::from_parts(seat(), 2);
+    let key = replay.units().get_by_saved(victim).unwrap().complex.mLastAttacker.unwrap();
+    let ghost = replay.units().get(key).unwrap();
+    assert_eq!(ghost.rts.mUnitID, attacker.raw());
+    assert_eq!(ghost.reference_count, 1);
+    assert!(!ghost.rts.mIsValid && ghost.tile_node == Some(Default::default()));
+    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.as_handle() as usize);
+    assert!(replay.units().first_placed().is_none());
+    assert!(replay.units().get_by_saved(attacker).is_none());
+    assert_eq!(replay.player(seat()).unwrap().rts.mUnitCount, 2);
+    UnitArchive::capture_roster(&replay).unwrap();
+    assert_eq!(UnitArchive::capture(&replay).unwrap().encode().unwrap(), bytes);
+    replay.units_mut().add_holder(key);
+    assert!(UnitArchive::capture(&replay).is_err());
+}
