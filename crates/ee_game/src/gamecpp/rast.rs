@@ -110,7 +110,9 @@ impl Rast {
 
     /// The DX7 rasterizer and its GE base (two objects), borrowed for one call, with the GX it calls.
     fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut SystemGx<'_>) -> R) -> R {
-        crate::graphics_owner::with_gx(|gx| borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, gx))))
+        crate::graphics_owner::with_gx(|gx| {
+            borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, gx)))
+        })
     }
 
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be

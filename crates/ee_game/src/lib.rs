@@ -7,10 +7,10 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
+mod graphics_owner;
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
 pub mod rts;
-mod graphics_owner;
 // the Low-Level Engine's bodies over one-statement C++ shims (LLE round 8)
 pub mod lle;
 

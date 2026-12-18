@@ -450,7 +450,15 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let created = Some(Event::new(true));
     let done = Some(Event::new(true));
     let queue_done = Some(Event::new(true));
-    let state = Arc::new(GraphicsSignals { #[cfg(not(test))] owner: Some(Graphics::active()), render_now, created, done, queue_done, ..Default::default() });
+    let state = Arc::new(GraphicsSignals {
+        #[cfg(not(test))]
+        owner: Some(Graphics::active()),
+        render_now,
+        created,
+        done,
+        queue_done,
+        ..Default::default()
+    });
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
