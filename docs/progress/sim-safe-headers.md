@@ -24,6 +24,12 @@ The header type has no `player()`, `current_player()` or `map()` method. Bind it
 
 Scenario instructions update the cinematic flag, saved speed, speed and daylight through the owned record. The time of day and both light directions change under one write lock. Fixtures that install players or replace a scenario manager after publication explicitly call `replace_standalone_rts` or `replace_standalone_fields` with the new values. Mutating the original staging values alone cannot change an existing publication.
 
+## Replay and lobby changes
+
+Host publication identity includes both the session and the static reader table. Comparing the addresses of the reference fields in two separate publications incorrectly reported a source replacement even when they shared the same table. The comparison now uses the table references themselves. A fresh publication from the same host can pass the source check during AI replay.
+
+A civilization grant can read lobby settings again after an upgrade effect. Standalone callers publish a lobby change with `replace_standalone_lobby_options`. Updating the original fixture alone had left two tests reading the old custom-civilization rule. The tests now update the shared source between purchases and retain the original checks for refusal, budget changes and grant order. Connected sessions already sample the live lobby on each read.
+
 ## Validation
 
 The header unit tests cover source identity, expired sessions, independent copies, numeric handle round trips and synchronous scenario edits. The publication test moves the publication to another thread and obtains a new token there. The standalone suites cover replay admission, casting and scenario instructions.

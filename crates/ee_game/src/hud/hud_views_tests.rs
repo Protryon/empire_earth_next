@@ -13,10 +13,6 @@ struct FakeWorld {
     fields: ee_sim::records::EeWorldFields,
 }
 
-fn addr<T>(v: &T) -> usize {
-    v as *const T as usize
-}
-
 /// A two-unit selection of the local player (1): a land citizen (complex, on the map, cargo of one, a queue of two)
 /// and an enemy's airport (player 2) without a complex unit.
 #[test]
@@ -623,13 +619,13 @@ fn hud_reads_over_the_views() {
         );
         id
     });
-    let action = Box::new(ee_sim::units::script::Action::new(5));
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        let action = ee_sim::units::script::fixture_command(w, 5);
         let citizen = w.units_mut().get_mut(citizen_id).unwrap();
         citizen.rts.mNext = Some(dead_id);
         citizen.rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
         citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
-        citizen.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*action));
+        citizen.complex.mCommand = Some(action);
         citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;

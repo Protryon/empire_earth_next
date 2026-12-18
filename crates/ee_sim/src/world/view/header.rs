@@ -57,7 +57,7 @@ impl WorldRecords {
     pub(super) fn same_source(&self, other: &Self) -> bool {
         match (&self.source, &other.source) {
             (Source::Host { session: a, readers: x }, Source::Host { session: b, readers: y }) => {
-                a.ptr_eq(b) && std::ptr::eq(x, y)
+                a.ptr_eq(b) && std::ptr::eq(*x, *y)
             }
             (Source::Standalone(a), Source::Standalone(b)) => Arc::ptr_eq(a, b),
             _ => false,
@@ -75,6 +75,11 @@ impl WorldRecords {
 
     pub fn replace_standalone_fields(&self, fields: EeWorldFields) {
         self.standalone_header().write().fields = fields.into();
+    }
+
+    /// Publish changed lobby settings without replacing the source observed by an ongoing grant.
+    pub fn replace_standalone_lobby_options(&self, options: EeAppOptionsFields) {
+        self.standalone_header().write().lobby = options;
     }
 
     pub(super) fn project(&self, change: crate::world::game_hooks::ScenarioHeader) {

@@ -237,9 +237,8 @@ fn the_sight_moves_or_is_added_and_removed() {
 
 #[test]
 fn a_closed_gate_lets_only_friends_and_trojans_pass() {
-    use crate::ids::{ActionHandle, ClassId, PlayerId};
+    use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass};
-    let command = Box::new(crate::units::script::Action::new(ACTION_CLOSED as u32));
     let mut world = crate::World::new();
     let mut add = |index: u8| {
         let player = PlayerId::new(index).unwrap();
@@ -260,8 +259,8 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     let (gate, friend, gate_class) = add(1);
     let (_, enemy, other_class) = add(2);
     world.class_mut(gate_class).unwrap().fields.mCategory = CATEGORY_GATE as u32;
-    let owner = world.units_mut().get_mut(gate).unwrap();
-    owner.complex.mCommand = ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+    let command = crate::units::script::fixture_command(&mut world, ACTION_CLOSED as u32);
+    world.units_mut().get_mut(gate).unwrap().complex.mCommand = Some(command);
     let pass = |world: &crate::World, other| {
         is_passable_by(world, world.units().get(gate).unwrap(), world.class(gate_class), other)
     };

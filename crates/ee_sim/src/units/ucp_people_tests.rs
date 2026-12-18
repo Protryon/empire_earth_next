@@ -177,17 +177,15 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
 #[test]
 fn work_callbacks_restart_the_timer_before_color_and_research() {
     let sim_world = &mut crate::World::new();
-    use crate::ids::ActionHandle;
     use crate::world::graphic_effects::EffectRow;
     for (command, tick, expected) in
         [(ACTION_REPAIR_BUILDING, 400, 1), (ACTION_GATHER_RESOURCE, 100, 250), (ACTION_IDLE, 400, 0)]
     {
         let mut world = Box::new(crate::World::new());
-        let action = Box::new(crate::units::script::Action::new(command));
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.complex.mCommand = ActionHandle::from_raw(std::ptr::from_ref(action.as_ref()) as usize);
+        worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, command));
         worker.complex.mWorkTimer = 50;
         worker.complex.mGoalState = Some(goal);
         worker.complex.mCurrentResearch = 400;

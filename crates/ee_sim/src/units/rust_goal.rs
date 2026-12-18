@@ -2947,11 +2947,10 @@ mod work_site_tests {
         use goal_obj::GoalMutation;
         for (kind, expected) in [(2017, 1), (2012, 1), (0, 6)] {
             let mut world = crate::World::new();
-            let command = Box::new(crate::units::script::Action::new(kind));
             let mut caster = Box::new(crate::world::Unit::new(true));
             caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             caster.complex.mCurrentPhysicsAction = 6;
-            caster.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+            caster.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, kind));
             let (key, unit) = world.units_mut().insert(caster, true);
             let action = BeginCastStep { unit, goal: 0 }.prepare_in(&mut world);
             assert_eq!(action.is_some(), kind != 0);
@@ -3016,11 +3015,10 @@ mod work_site_tests {
         player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.as_handle() as usize);
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
-        let command = Box::new(crate::units::script::Action::new(ACTION_FIND_NEW_STORAGE));
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(owner);
-        worker.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+        worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
         let (_, unit) = world.units_mut().insert(worker, true);
         let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, unit);
         assert_eq!(StorageRequest::Worker { any: false }.resolve(&world, unit), StorageAction::Search(0, false));
@@ -3044,8 +3042,7 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mAnimation = 8;
-        let command = Box::new(crate::units::script::Action::new(12011));
-        unit.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+        unit.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, 12011));
         let goal = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0).to_raw();
         world.goals_mut().set_kind_state(
             goal,
