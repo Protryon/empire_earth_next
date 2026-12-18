@@ -19,13 +19,7 @@ impl Fake {
             || self.human_seats(),
         )
     }
-}
-
-impl PlayerHost for Fake {
-    fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        f(&mut self.rec)
-    }
-    fn group_resources(&mut self) -> Option<(Layout, Vec<u64>, i32)> {
+    fn group_resources(&mut self) -> Option<Resources> {
         let list = self
             .units
             .iter()
@@ -39,6 +33,12 @@ impl PlayerHost for Fake {
             region(&[town]) == region(&self.square_ring_tiles(tile, 1))
                 || self.citizen_connected(town, CitizenTarget::Unit(unit))
         })
+    }
+}
+
+impl PlayerHost for Fake {
+    fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
+        f(&mut self.rec)
     }
     fn center_create(&mut self, _unit: u64) -> u64 {
         0
@@ -154,9 +154,23 @@ fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
     h.add(CP_TYPE_FISH, [12, 5], false);
     h.add(CP_TYPE_FISH, [13, 5], false);
     h.units[3].resource_amount = 0;
-    let (_, units, fish) = h.group_resources().unwrap();
+    let Resources { units, fish, .. } = h.group_resources().unwrap();
     assert_eq!(units, [near]);
     assert_eq!(fish, 1);
+}
+
+#[test]
+fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
+    let mut h = Fake { town: [1, 1], ..Default::default() };
+    let mut layout = h.layout();
+    layout.map_flags = Some(CP_MAP_ISLANDS);
+    for (fish, expected) in [(10, true), (9, false)] {
+        regroup(&mut h, Resources { layout, units: vec![], fish });
+        assert_eq!(h.rec.mUsesFishing, expected);
+    }
+    layout.has_gaia = false;
+    regroup(&mut h, Resources { layout, units: vec![], fish: 10 });
+    assert!(!h.rec.mUsesFishing);
 }
 
 #[test]
@@ -166,7 +180,7 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     let gold = EeCpUnitInfo { resource_type: CP_RESOURCE_GOLD, ..forage };
     let resources = [(7, gold), (3, EeCpUnitInfo { resource_amount: 0, ..gold }), (2, forage)];
     let mut seen = Vec::new();
-    let (_, units, _) = resources_near_town(layout, resources, |_, unit, _| {
+    let Resources { units, .. } = resources_near_town(layout, resources, |_, unit, _| {
         seen.push(unit);
         unit == 2
     })
@@ -175,7 +189,7 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     assert_eq!(units, [2]);
     for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
         layout.map_flags = Some(flags);
-        let (_, units, _) = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
+        let Resources { units, .. } = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
         assert_eq!(units, [7, 2]);
     }
     layout.center = Some([CP_NO_TILE, 4]);

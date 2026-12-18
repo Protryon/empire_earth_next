@@ -529,38 +529,6 @@ impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
     }
-    fn group_resources(&mut self) -> Option<(Layout, Vec<u64>, i32)> {
-        let me = self.cp.me();
-        self.cp
-            .select(Owner::Player(me), |world, player| {
-                let layout = pw::layout_in(world, player);
-                let grid = pw::Terrain::from_world(world);
-                let resources = Owner::Slot(0)
-                    .select_in(world)
-                    .into_iter()
-                    .flat_map(|gaia| crate::world::PlayerView::from_player(gaia).units_in(world))
-                    .map(|u| (u.handle(), pw::unit_info_in(world, u)));
-                ev::resources_near_town(layout, resources, |town, unit, [x, y]| {
-                    // Keep the town lookup per eligible object, before the ring note
-                    // and its PathAreaAt captures. Only different regions need connectivity.
-                    let id = grid.path_region(&[town]);
-                    let tiles = if self.capture() {
-                        crate::units::uu_ffi::square_ring_tiles(&self.cp.session().shared.recording, x, y, 1)
-                    } else {
-                        crate::units::uu_tiles::square_ring_tiles(x, y, 1)
-                    };
-                    id == grid.path_region(&tiles)
-                        || pw::citizen_connected(
-                            world,
-                            search_terrain(world).expect("live continent manager"),
-                            me,
-                            town,
-                            super::place_host::CitizenTarget::Unit(unit),
-                        )
-                })
-            })
-            .expect("registered player")
-    }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
         let addr = lists::center_addr(&c);
@@ -794,10 +762,45 @@ pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
 
-pub(super) fn regroup_in(cp: &Cp<'_>) {
-    ev::regroup(&mut game_in(cp))
+pub(super) fn group_resources(
+    world: &crate::World,
+    player: &crate::world::Player,
+    recording: &crate::app::capture::Recording,
+    capture: bool,
+) -> Option<ev::Resources> {
+    let me = player.as_handle();
+    let layout = pw::layout_in(world, player);
+    let grid = pw::Terrain::from_world(world);
+    let resources = Owner::Slot(0)
+        .select_in(world)
+        .into_iter()
+        .flat_map(|gaia| crate::world::PlayerView::from_player(gaia).units_in(world))
+        .map(|u| (u.handle(), pw::unit_info_in(world, u)));
+    ev::resources_near_town(layout, resources, |town, unit, [x, y]| {
+        // Keep the town lookup per eligible object, before the ring note
+        // and its PathAreaAt captures. Only different regions need connectivity.
+        let id = grid.path_region(&[town]);
+        let tiles = if capture {
+            crate::units::uu_ffi::square_ring_tiles(recording, x, y, 1)
+        } else {
+            crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+        };
+        id == grid.path_region(&tiles)
+            || pw::citizen_connected(
+                world,
+                search_terrain(world).expect("live continent manager"),
+                me,
+                town,
+                super::place_host::CitizenTarget::Unit(unit),
+            )
+    })
 }
 
-pub(super) fn update_groups_in(cp: &Cp<'_>) {
-    ev::update_groups(&mut game_in(cp))
+pub(super) fn apply_groups(cp: &Cp<'_>, resources: ev::Resources, rebuild: bool) {
+    let mut game = game_in(cp);
+    if rebuild {
+        ev::regroup(&mut game, resources);
+    } else {
+        ev::update_groups(&mut game, resources);
+    }
 }

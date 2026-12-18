@@ -327,7 +327,6 @@ impl CivilizationMap {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
-    InitialRegroup,
     Civilization(&'static [u8]),
     Regroup,
     Engine { population: bool },

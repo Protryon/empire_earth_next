@@ -87,8 +87,6 @@ impl PopulationPolicy {
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
-    /// Scan nature in player-list order before any centre can be changed.
-    fn group_resources(&mut self) -> Option<(Layout, Vec<u64>, i32)>;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
     fn center_list(&mut self, center: u64, front: bool);
@@ -154,13 +152,20 @@ fn water_map(flags: u32) -> bool {
     flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
 }
 
+/// Only the selected handles and layout cross the centre callbacks.
+pub struct Resources {
+    pub layout: Layout,
+    pub units: Vec<u64>,
+    pub fish: i32,
+}
+
 /// `GetObjectsToGroup`: count fish and select productive deposits in list
 /// order. Water maps skip the path tests and their capture records entirely.
 pub(super) fn resources_near_town(
     layout: Layout,
     resources: impl IntoIterator<Item = (u64, EeCpUnitInfo)>,
     mut reachable: impl FnMut(Tile, u64, Tile) -> bool,
-) -> Option<(Layout, Vec<u64>, i32)> {
+) -> Option<Resources> {
     let town = layout.town();
     if town.contains(&CP_NO_TILE) {
         return None;
@@ -182,14 +187,14 @@ pub(super) fn resources_near_town(
             count += 1;
         }
     }
-    Some((layout, out, count))
+    Some(Resources { layout, units: out, fish: count })
 }
 
 /// `Regroup`: the resource centres rebuilt round the nature resources, sorted by distance from the town centre, the
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
-pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
-    let Some((layout, units, count)) = h.group_resources() else { return };
+pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, units, fish: count } = resources;
     if !layout.has_gaia {
         return;
     }
@@ -246,8 +251,8 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
 /// `UpdateGroups`: the ungrouped resources into the centres in whose radius they lie, new inactive centres for the
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
-pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
-    let Some((layout, mut units, _)) = h.group_resources() else { return };
+pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
+    let Resources { layout, mut units, .. } = resources;
     let town = layout.town();
     let mut kept = Vec::with_capacity(units.len());
     for u in units {
