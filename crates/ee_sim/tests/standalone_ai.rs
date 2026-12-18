@@ -4022,3 +4022,102 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
     });
     retire(&store, player);
 }
+
+#[test]
+fn match_centers_restore_each_resource_and_main_hold_after_units() {
+    use ee_sim::{
+        app::active::update_active_units,
+        cp::lists::{CpCenter, EE_CP_LISTS_NONE},
+        ids::{ClassId, SavedUnitId},
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player::{refs_of, with_ref},
+            tick_driver::offline::{
+                AiCheckpoint, ComputerSeat, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+            },
+        },
+        world::{Unit, UnitClass},
+    };
+    let owner = PlayerId::new(1).unwrap();
+    let computer = PlayerId::new(2).unwrap();
+    let saved = SavedUnitId::from_parts(owner, 9);
+    let class = ClassId::new(4);
+    let prepare = |roster: &Roster| {
+        let mut world = World::new();
+        roster.install(&mut world).unwrap();
+        world.set_standalone_rate(1, 1.);
+        world.publish_clock();
+        world.start_offline_projectiles();
+        let mut definition = UnitClass::new();
+        definition.fields.mIsComplex = 1;
+        definition.fields.mUnitType = 91;
+        definition.fields.mIsInactive = false;
+        world.unit_classes_mut().insert(class, definition);
+        world
+    };
+    let roster = Roster {
+        seats: vec![
+            Seat::human(owner),
+            Seat::computer(computer, ComputerSeat { active: true, started: true, ..Default::default() }),
+        ],
+        teams: vec![],
+    };
+    let mut world = prepare(&roster);
+    let tree = world.tech_mut().new_tree();
+    world.player_mut(owner).unwrap().objects.mTechnologies = Some(tree);
+    let epoch = world.tech_mut().prepare_epoch(tree, 0);
+    let citizen = world.tech_mut().prepare_node(epoch);
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().index_database_node(epoch, 0, citizen);
+    let player = world.player_handle(owner);
+    let mut site = Box::new(Unit::new(true));
+    site.rts.mPlayer = Some(owner);
+    site.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    site.rts.mUnitID = saved.raw();
+    site.rts.mIsValid = true;
+    site.rts.mTileX = 1;
+    site.rts.mTileY = 1;
+    site.unit.mUnitClass = Some(class);
+    site.unit.mHitPoints = 100;
+    let (key, handle) = world.units_mut().insert(site, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let source = Arc::new(WorldStore::new(world));
+    with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| p.add_unit(source.as_ref(), handle, true));
+    source.update(|w| w.units_mut().release_holder(key).unwrap());
+    update_active_units(source.as_ref());
+    let _opponent = opponent::Opponent::install(&source, None).unwrap();
+    let centers = vec![
+        Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
+        Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
+    ];
+    let references = source.update(|w| {
+        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.clone_from(&centers);
+        for _ in 0..3 {
+            w.units_mut().add_holder(key).unwrap();
+        }
+        drop(w.take_outputs());
+        assert!(UnitArchive::capture(w).is_err());
+        w.units().holders(key).unwrap()
+    });
+    let bytes = AiCheckpoint::save(&source).unwrap();
+    assert!(bytes.starts_with(b"EEAI\x04"));
+    let sections = MatchSections { units: MatchUnits::All, ai: true, terrain: false, round: None };
+    let snapshot = MatchArchive::save(&source, &Server::default(), sections).unwrap();
+    let archive = MatchArchive::decode(&snapshot).unwrap();
+    let mut dest = prepare(&archive.roster);
+    archive.units.unwrap().install(&mut dest).unwrap();
+    let other = dest.units().id_by_saved(saved).unwrap();
+    assert_ne!(dest.units().handle_of(other), Some(handle));
+    assert_eq!(dest.units().holders(other), Some(references - 3));
+    let restored = Arc::new(WorldStore::new(dest));
+    let ai = archive.ai.unwrap();
+    let _resumed = opponent::Opponent::install(&restored, Some(&ai)).unwrap();
+    ai.restore(&restored, None).unwrap();
+    restored.inspect(|w| {
+        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers, centers);
+        assert_eq!(w.units().holders(other), Some(references));
+    });
+    source.update(|w| w.computer_player_mut(computer).unwrap().fields.lists_mut().centers[1].units.push(193));
+    assert!(AiCheckpoint::save(&source).is_err());
+}
