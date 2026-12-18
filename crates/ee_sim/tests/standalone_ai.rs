@@ -815,59 +815,106 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     retire(&resumed, other);
 }
 
-#[test]
-fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
+fn unstarted_seat(scenario: bool) -> (Arc<WorldStore>, u64) {
     use ee_sim::{ai::next_game::schedule, cp::placement::EeCpPlacementObj, world::Map};
     let slot = PlayerId::new(1).unwrap();
-    for scenario in [false, true] {
-        let (store, player, _) = session(None);
-        store.update(|world| {
-            let mut data = ee_data::tables::SimulationData::default();
-            data.rules.game_options.difficulties.resize(2, Default::default());
-            data.rules.game_options.difficulties[0].ai_cheats = 0;
-            data.rules.game_options.difficulties[1].ai_cheats = 2 | 8; // reveal and starting resources
-            world.install_data(data.into());
-            let mut map = Box::new(Map::new(1.));
-            map.rts.mSize = 2;
-            map.fields.mMapCharacteristics = 2; // waterless
-            map.set_player_count(2);
-            map.reserve_tiles(4);
-            map.reset_grid(4);
-            for y in 0..2 {
-                for x in 0..2 {
-                    let (tile, _) = map.take_next_tile(0.).unwrap();
-                    map.set_grid_slot(x, y, Some(tile));
-                }
+    let (store, player, _) = session(None);
+    store.update(|world| {
+        let mut data = ee_data::tables::SimulationData::default();
+        data.rules.game_options.difficulties.resize(2, Default::default());
+        data.rules.game_options.difficulties[0].ai_cheats = 0;
+        data.rules.game_options.difficulties[1].ai_cheats = 2 | 8; // reveal and starting resources
+        world.install_data(data.into());
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 2;
+        map.fields.mMapCharacteristics = 2; // waterless
+        map.set_player_count(2);
+        map.reserve_tiles(4);
+        map.reset_grid(4);
+        for y in 0..2 {
+            for x in 0..2 {
+                let (tile, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(tile));
             }
-            world.install_map(map);
-            let tech = world.tech_mut();
-            let tree = tech.new_tree();
-            tech.prepare_epoch(tree, 0);
-            tech.finish_database(tree, 1);
-            tech.tree_mut(tree).unwrap().mCurrentEpoch = 0;
-            let p = world.player_mut(slot).unwrap();
-            p.objects.mTechnologies = Some(tree);
-            p.saved.mResourceCaps[5] = 12;
-            p.saved.mResourceCaps[6] = 34;
-            if scenario {
-                p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
-                p.names.mCivilizationFile.assign_bytes(b"original");
-            }
-            let cp = p.computer_mut().unwrap();
-            cp.fields.mIsStarted = false;
-            cp.fields.mExtraResources = 7;
-            cp.fields.mLists = Some(Box::default());
-            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
-            assert!(schedule::start_installed_players(world).is_err());
-            world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
-            world.standalone_options = Some(EeAppOptionsFields {
-                mLoadType: u32::from(scenario),
-                mIsScenarioGame: scenario,
-                ..Default::default()
-            });
-            assert!(schedule::restore_installed_players(world, Default::default()).is_err());
-            schedule::start_installed_players(world).unwrap();
+        }
+        world.install_map(map);
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        tech.prepare_epoch(tree, 0);
+        tech.finish_database(tree, 1);
+        tech.tree_mut(tree).unwrap().mCurrentEpoch = 0;
+        let p = world.player_mut(slot).unwrap();
+        p.objects.mTechnologies = Some(tree);
+        p.saved.mResourceCaps[5] = 12;
+        p.saved.mResourceCaps[6] = 34;
+        if scenario {
+            p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
+            p.names.mCivilizationFile.assign_bytes(b"original");
+        }
+        let cp = p.computer_mut().unwrap();
+        cp.fields.mIsStarted = false;
+        cp.fields.mExtraResources = 7;
+        cp.fields.mLists = Some(Box::default());
+        cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
+        assert!(schedule::start_installed_players(world).is_err());
+        world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
+        world.standalone_options = Some(EeAppOptionsFields {
+            mLoadType: u32::from(scenario),
+            mIsScenarioGame: scenario,
+            ..Default::default()
         });
+        assert!(schedule::restore_installed_players(world, Default::default()).is_err());
+    });
+    (store, player)
+}
+
+#[test]
+fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
+    use ee_sim::{ai::next_game::schedule, cp::player_ops::set_active_in};
+    let slot = PlayerId::new(1).unwrap();
+    for started in [false, true] {
+        let (store, player) = unstarted_seat(true);
+        store.update(|world| {
+            set_active_in(world, player, false);
+            let cp = world.player_mut(slot).unwrap().computer_mut().unwrap();
+            cp.fields.mIsStarted = started;
+            let placement = cp.objects.placement.take();
+            assert!(schedule::restore_installed_players(world, Default::default()).is_err());
+            world.player_mut(slot).unwrap().computer_mut().unwrap().objects.placement = placement;
+            schedule::restore_installed_players(world, Default::default()).unwrap();
+        });
+        // At 2 Hz, ticks 1 and 3 must both consume the inactive seat's turn.
+        for tick in 1..=3 {
+            assert!(play(&store, tick, &mut ReplyReplay::default()).is_empty());
+            store.inspect(|world| {
+                let p = world.player(slot).unwrap();
+                assert_eq!(p.computer().unwrap().fields.mIsStarted, started);
+                assert_eq!(&p.saved.mResourceCaps[5..=6], &[12, 34]);
+            });
+        }
+        assert_eq!(store.inspect(schedule::snapshot).next_time, 2500);
+        store.update(|world| set_active_in(world, player, true));
+        for tick in 4..=7 {
+            play(&store, tick, &mut ReplyReplay::default());
+            store.inspect(|world| {
+                let p = world.player(slot).unwrap();
+                assert_eq!(p.computer().unwrap().fields.mIsStarted, started || tick >= 5);
+                let expected = if started || tick < 5 { [12, 34] } else { [19, 41] };
+                assert_eq!(&p.saved.mResourceCaps[5..=6], &expected);
+                assert_eq!(p.names.mCivilizationFile.bytes_vec(), b"original");
+            });
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
+    use ee_sim::ai::next_game::schedule;
+    let slot = PlayerId::new(1).unwrap();
+    for scenario in [false, true] {
+        let (store, player) = unstarted_seat(scenario);
+        store.update(schedule::start_installed_players).unwrap();
         let mut chosen = None;
         for tick in 1..=3 {
             play(&store, tick, &mut ReplyReplay::default());

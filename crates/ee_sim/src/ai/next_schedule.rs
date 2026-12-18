@@ -15,7 +15,7 @@ use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 #[derive(Debug)]
 pub(crate) struct Schedule {
     players: Vec<u64>,
-    // Only a newly installed roster can contain unstarted managers.
+    // A saved inactive seat may still be waiting for its first active turn.
     // Remove a seat after its own turn commits, including across skipped seats.
     pending_start: Vec<u64>,
     pub(in crate::ai) installed: bool,
@@ -63,7 +63,7 @@ pub fn start_installed_players(world: &mut crate::World) -> Result<(), &'static 
     install(world, None)
 }
 
-/// Rebuild an already started match in slot order without a game header.
+/// Rebuild a saved match in slot order without a game header.
 pub fn restore_installed_players(world: &mut crate::World, saved: SavedSchedule) -> Result<(), &'static str> {
     install(world, Some(saved))
 }
@@ -73,11 +73,20 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
         return Err("AI replay already has a published roster");
     }
     let mut players = Vec::new();
+    let mut pending_start = Vec::new();
     for (slot, p) in world.players() {
-        if p.computer().is_some() && slot.index() != 0 {
-            check_installed(world, slot, p, saved.is_none())?;
-            players.push(p.as_handle());
+        let Some(cp) = p.computer() else { continue };
+        if slot.index() == 0 {
+            continue;
         }
+        // A scenario can leave a computer dormant until a later trigger.
+        // Keep its slot in the rotation without granting startup resources.
+        let starting = saved.is_none() || (!cp.fields.mActive && !cp.fields.mIsStarted);
+        check_installed(world, slot, p, starting)?;
+        if starting {
+            pending_start.push(p.as_handle());
+        }
+        players.push(p.as_handle());
     }
     let mut cursor = SavedSchedule::default();
     cursor.restore(saved.unwrap_or_default(), players.len())?;
@@ -90,7 +99,7 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
     }
     let schedule = &mut world.ai_schedule;
     schedule.interval = 1000 / players.len() as u32;
-    schedule.pending_start = if saved.is_none() { players.clone() } else { Vec::new() };
+    schedule.pending_start = pending_start;
     schedule.players = players;
     schedule.installed = true;
     schedule.cursor = cursor;
@@ -547,8 +556,10 @@ pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, 
         return Err("expected installed AI schedule");
     }
     let mut handles = schedule.players.iter();
-    for (id, player) in world.players().filter(|(_, p)| p.computer().is_some()) {
-        check_installed(world, id, player, false)?;
+    for (id, player) in world.players() {
+        let Some(cp) = player.computer() else { continue };
+        let starting = !cp.fields.mActive && schedule.pending_start.contains(&player.as_handle());
+        check_installed(world, id, player, starting)?;
         if handles.next().copied() != Some(player.as_handle()) {
             return Err("AI schedule roster changed");
         }
