@@ -554,3 +554,70 @@ fn morale_calamity_and_concealment_require_canonical_nonempty_extensions() {
         assert!(UnitArchive::decode(&malformed).is_err());
     }
 }
+
+#[test]
+fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() {
+    use ee_sim::{ids::TilePos, unit_ids::EEUnitCategory};
+    fn setup(reverse: bool, size: i32) -> (World, [UnitId; 2]) {
+        let (mut world, keys) = roster(reverse, false);
+        let class = world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryResource as u32;
+        class.fields.mTileSize = size;
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 4;
+        map.reserve_tiles(3);
+        map.reset_grid(16);
+        // The fourth corner lies outside this terrain.
+        for (x, y) in [(2, 1), (3, 1), (2, 2)] {
+            let (index, _) = map.take_next_tile(3.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+        map.init_unit_regions(2, 2);
+        world.install_map(map);
+        (world, keys)
+    }
+    let (mut source, keys) = setup(false, 2);
+    for key in keys {
+        let unit = source.units_mut().get_mut(key).unwrap();
+        unit.rts.mIsValid = true;
+        unit.rts.mTile = Some(TilePos::new(2, 1));
+        unit.rts.mTileX = 2;
+        unit.rts.mTileY = 1;
+        let h = unit.as_handle();
+        let count = if key == keys[0] { 1 } else { 3 };
+        for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
+            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            source.units_mut().add_holder(key);
+        }
+    }
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEUE");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut wrong, [_, second]) = setup(true, 1);
+    assert!(archive.restore(&mut wrong).is_err());
+    assert_eq!(wrong.units().holders(second), Some(1));
+    assert!(wrong.units().get(second).unwrap().rts.mTile.is_none());
+    let (mut target, [a, b]) = setup(true, 2);
+    archive.restore(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let first = target.units().get(a).unwrap();
+    let second = target.units().get(b).unwrap();
+    for unit in [first, second] {
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(2, 1)));
+        assert!(unit.rts.mTileNode.is_none() && unit.tile_node.is_none());
+    }
+    assert!(target.units().first_placed().is_none());
+    assert_eq!(target.units().holders(a), Some(2));
+    assert_eq!(target.units().holders(b), Some(4));
+    let map = target.map().unwrap();
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[second.as_handle(), first.as_handle()]);
+    assert_eq!(map.tile(3, 1).unwrap().units(), &[second.as_handle()]);
+    assert_eq!(map.tile(2, 2).unwrap().units(), &[second.as_handle()]);
+    assert!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().is_empty());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    source.units_mut().release_holder(keys[1]);
+    assert!(UnitArchive::capture(&source).is_err());
+    let h = source.units().handle_of(keys[1]).unwrap();
+    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(h);
+    assert!(UnitArchive::capture(&source).is_err());
+}
