@@ -1219,7 +1219,8 @@ enum DrainPause {
 impl DrainPass<'_> {
     fn advance(&mut self, world: &mut crate::World, source: super::step::StepUnit) -> (u64, DrainPause) {
         use std::ops::ControlFlow;
-        super::step::UnitStep::with_world(world, source, |mut step| loop {
+        let mut step = super::step::UnitStep::resolve(world, source);
+        loop {
             let unit = step.handle;
             match &mut self.before {
                 BeforeDrain::Death { killed, suppress } => {
@@ -1259,7 +1260,7 @@ impl DrainPass<'_> {
                     )
                 }
             }
-        })
+        }
     }
 }
 
@@ -2082,119 +2083,118 @@ impl CommandPass {
         use super::step::UnitStep;
         use super::uh_body::OrderAction;
         use std::ops::ControlFlow;
-        UnitStep::with_world(world, source, |mut step| {
-            // Take the health phase only once. If it posts a panel
-            // refresh, keep the creation request for a fresh step.
-            if let Some(panel) = self.health.take().and_then(|class| step.initialize_health(class)) {
-                return ControlFlow::Continue((step.handle, CommandPause::Health(panel)));
+        let mut step = UnitStep::resolve(world, source);
+        // Take the health phase only once. If it posts a panel
+        // refresh, keep the creation request for a fresh step.
+        if let Some(panel) = self.health.take().and_then(|class| step.initialize_health(class)) {
+            return ControlFlow::Continue((step.handle, CommandPause::Health(panel)));
+        }
+        let mut actor = step.handle;
+        let command = match self.request.take() {
+            Some(CommandChange::Health { points, .. }) => {
+                return match super::eu_body::set_points_in(step.world, actor, points) {
+                    Some(panel) => ControlFlow::Continue((actor, CommandPause::Health(panel))),
+                    None => ControlFlow::Break(None),
+                }
             }
-            let mut actor = step.handle;
-            let command = match self.request.take() {
-                Some(CommandChange::Health { points, .. }) => {
-                    return match super::eu_body::set_points_in(step.world, actor, points) {
-                        Some(panel) => ControlFlow::Continue((actor, CommandPause::Health(panel))),
-                        None => ControlFlow::Break(None),
-                    }
+            Some(CommandChange::Order { id, request }) => {
+                if actor == 0 {
+                    return ControlFlow::Break(None);
                 }
-                Some(CommandChange::Order { id, request }) => {
-                    if actor == 0 {
-                        return ControlFlow::Break(None);
-                    }
-                    let linked = matches!(request, OrderAction::Linked(_));
-                    self.recipient = Some(ActionRecipient::Order { id, linked });
-                    let action = request.resolve(|| {
-                        let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
-                        step.world
-                            .upgrade(crate::ids::StatsHandle::opt_u64(stats))
-                            .map_or(0., |stats| stats.fields.mMaxVelocity)
-                    }) as i32;
-                    if linked {
-                        actor = super::rec::complex_handle_in(step.world, actor);
-                    }
-                    self.install = Some(action);
-                    Some(CamouflageCommand::Requested(action as u32))
+                let linked = matches!(request, OrderAction::Linked(_));
+                self.recipient = Some(ActionRecipient::Order { id, linked });
+                let action = request.resolve(|| {
+                    let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
+                    step.world
+                        .upgrade(crate::ids::StatsHandle::opt_u64(stats))
+                        .map_or(0., |stats| stats.fields.mMaxVelocity)
+                }) as i32;
+                if linked {
+                    actor = super::rec::complex_handle_in(step.world, actor);
                 }
-                Some(CommandChange::Special { unit, attack }) => {
-                    use crate::unit_ids::EEUnitActionID;
-                    // Setting the goal can re-enter the sim. Only mark the attack
-                    // once the new queue has been installed, before starting it.
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action as u32))
+            }
+            Some(CommandChange::Special { unit, attack }) => {
+                use crate::unit_ids::EEUnitActionID;
+                // Setting the goal can re-enter the sim. Only mark the attack
+                // once the new queue has been installed, before starting it.
+                self.recipient = Some(ActionRecipient::Actor(unit));
+                let action = if attack {
+                    if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
+                        u.complex.mIsSpecialAttack = true;
+                    }
+                    EEUnitActionID::kActionAttackEnemyUnit
+                } else {
+                    EEUnitActionID::kActionSpecialLocation
+                } as i32;
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action as u32))
+            }
+            Some(CommandChange::Movement { unit, command }) => {
+                // Location goals notify only when the class still exists.
+                // Their host does that after the minimap callback.
+                if !matches!(command, MovementCommand::Location(_)) {
                     self.recipient = Some(ActionRecipient::Actor(unit));
-                    let action = if attack {
-                        if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
-                            u.complex.mIsSpecialAttack = true;
-                        }
-                        EEUnitActionID::kActionAttackEnemyUnit
-                    } else {
-                        EEUnitActionID::kActionSpecialLocation
-                    } as i32;
-                    self.install = Some(action);
-                    Some(CamouflageCommand::Requested(action as u32))
                 }
-                Some(CommandChange::Movement { unit, command }) => {
-                    // Location goals notify only when the class still exists.
-                    // Their host does that after the minimap callback.
-                    if !matches!(command, MovementCommand::Location(_)) {
-                        self.recipient = Some(ActionRecipient::Actor(unit));
-                    }
-                    let action = command.request(&mut step);
-                    self.install = Some(action);
-                    Some(CamouflageCommand::Requested(action as u32))
-                }
-                Some(CommandChange::Saved { id, action }) => {
-                    self.recipient = Some(ActionRecipient::Saved(id));
-                    self.install = Some(action);
-                    Some(CamouflageCommand::Requested(action as u32))
-                }
-                Some(CommandChange::Created { class, .. }) => {
-                    // Resolve the unit after the health notification. Loadout
-                    // applies even when a dying unit refuses the idle action.
-                    step.initialize_loadout(class);
-                    self.install = Some(super::uc_create::ACTION_IDLE as i32);
-                    Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
-                }
-                Some(CommandChange::Defend { part, .. }) => {
-                    // The selected defender starts the command, but after
-                    // camouflage the hit part may point at a different unit.
-                    self.recipient = Some(ActionRecipient::Part(part));
-                    let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
-                    self.install = Some(action as i32);
-                    Some(CamouflageCommand::Requested(action as u32))
-                }
-                Some(CommandChange::Start { action, .. }) => {
-                    self.install = Some(action);
-                    Some(CamouflageCommand::Requested(action as u32))
-                }
-                Some(CommandChange::Camouflage { command, .. }) => Some(command),
-                None => None,
-            };
-            let mut step = UnitStep::for_tick(step.world, actor);
-            if let Some(command) = command {
-                if let Some(action) = self.install {
-                    let current = CurrentCommand::ForAction.resolve(step.world, actor);
-                    if !accepts_action(current, action as u32) {
-                        // Dying actors refuse the command but an order still notifies them.
-                        return ControlFlow::Break(match self.recipient {
-                            Some(ActionRecipient::Part(part)) => {
-                                Some(super::uck_kinds::ActionChange::for_part(step.world, part))
-                            }
-                            Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
-                            None => None,
-                        });
-                    }
-                }
-                if let Some(dot) = step.adjust_camouflage(command) {
-                    return ControlFlow::Continue((actor, CommandPause::Camouflage(dot)));
-                }
-            } else {
-                // The minimap notification ran first. The original actor
-                // still gets the command even if the live ID changed.
-                step.clear_camouflage();
+                let action = command.request(&mut step);
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action as u32))
             }
+            Some(CommandChange::Saved { id, action }) => {
+                self.recipient = Some(ActionRecipient::Saved(id));
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action as u32))
+            }
+            Some(CommandChange::Created { class, .. }) => {
+                // Resolve the unit after the health notification. Loadout
+                // applies even when a dying unit refuses the idle action.
+                step.initialize_loadout(class);
+                self.install = Some(super::uc_create::ACTION_IDLE as i32);
+                Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
+            }
+            Some(CommandChange::Defend { part, .. }) => {
+                // The selected defender starts the command, but after
+                // camouflage the hit part may point at a different unit.
+                self.recipient = Some(ActionRecipient::Part(part));
+                let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
+                self.install = Some(action as i32);
+                Some(CamouflageCommand::Requested(action as u32))
+            }
+            Some(CommandChange::Start { action, .. }) => {
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action as u32))
+            }
+            Some(CommandChange::Camouflage { command, .. }) => Some(command),
+            None => None,
+        };
+        let mut step = UnitStep::for_tick(step.world, actor);
+        if let Some(command) = command {
             if let Some(action) = self.install {
-                step.install_command(action);
+                let current = CurrentCommand::ForAction.resolve(step.world, actor);
+                if !accepts_action(current, action as u32) {
+                    // Dying actors refuse the command but an order still notifies them.
+                    return ControlFlow::Break(match self.recipient {
+                        Some(ActionRecipient::Part(part)) => {
+                            Some(super::uck_kinds::ActionChange::for_part(step.world, part))
+                        }
+                        Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
+                        None => None,
+                    });
+                }
             }
-            ControlFlow::Break(self.recipient.and_then(|r| r.change(step.world)))
-        })
+            if let Some(dot) = step.adjust_camouflage(command) {
+                return ControlFlow::Continue((actor, CommandPause::Camouflage(dot)));
+            }
+        } else {
+            // The minimap notification ran first. The original actor
+            // still gets the command even if the live ID changed.
+            step.clear_camouflage();
+        }
+        if let Some(action) = self.install {
+            step.install_command(action);
+        }
+        ControlFlow::Break(self.recipient.and_then(|r| r.change(step.world)))
     }
 }
 

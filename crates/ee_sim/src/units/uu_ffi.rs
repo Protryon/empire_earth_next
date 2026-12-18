@@ -660,24 +660,23 @@ pub fn dock_ship_placement_in(
     (face_point, facing_only): (bool, bool),
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    super::step::UnitStep::with_world(world, unit, |step| {
-        let reader = &mut super::uu_cases::View(step.world);
-        let site = uu_place::DockSite::read(reader, unit_class, unit);
-        let session = Session::from_world(reader.0);
-        let n = Note::for_session(9, Some(session));
-        let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
-        n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
-        let mut t = GeTransformation { m: *m };
-        let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
-        *m = t.m;
-        if launch.yaw.is_some() || n.on() {
-            let yaw = launch.finish(step, n.on());
-            if let Some(yaw) = yaw {
-                n.b(launch.found).m(&t.m).f(yaw);
-            }
+    let step = super::step::UnitStep::resolve(world, unit);
+    let reader = &mut super::uu_cases::View(step.world);
+    let site = uu_place::DockSite::read(reader, unit_class, unit);
+    let session = Session::from_world(reader.0);
+    let n = Note::for_session(9, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
+    n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
+    let mut t = GeTransformation { m: *m };
+    let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
+    *m = t.m;
+    if launch.yaw.is_some() || n.on() {
+        let yaw = launch.finish(step, n.on());
+        if let Some(yaw) = yaw {
+            n.b(launch.found).m(&t.m).f(yaw);
         }
-        launch.found
-    })
+    }
+    launch.found
 }
 
 /// A spot search may choose a different linked piece. UUTL still records

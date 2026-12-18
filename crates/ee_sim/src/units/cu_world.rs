@@ -1504,7 +1504,9 @@ impl UnitTransition for BuildDrain {
     type Call = std::convert::Infallible;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
         use super::step::{StepUnit, UnitStep};
-        let (key, (result, pending)) = UnitStep::with_world(world, self.builder.take().unwrap(), |step| {
+        let (key, (result, pending)) = {
+            let step = UnitStep::resolve(world, self.builder.take().unwrap());
+
             let unit = *self.original.get_or_insert(step.handle);
             (
                 step.key,
@@ -1513,7 +1515,7 @@ impl UnitTransition for BuildDrain {
                     TargetDrain::Clear(phase) => (unit, step.drain_targets(phase)),
                 },
             )
-        });
+        };
         let Some(last) = pending else { return ControlFlow::Break(result) };
         match self.action {
             TargetDrain::Pop if result != 0 => return ControlFlow::Continue(Pause::ReleaseLast(last, result)),
@@ -1947,12 +1949,14 @@ where
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
         use super::step::UnitStep;
         match std::mem::replace(self, Self::Done) {
-            Self::Begin(source, begin) => UnitStep::with_world(world, source, |step| {
+            Self::Begin(source, begin) => {
+                let step = UnitStep::resolve(world, source);
+
                 let handle = step.handle;
                 let Some((link, last)) = begin(step) else { return ControlFlow::Break(()) };
                 *self = Self::Publish(handle, link);
                 ControlFlow::Continue(Pause::Release(last))
-            }),
+            }
             Self::Publish(handle, link) => {
                 link.finish(UnitStep::for_tick(world, handle));
                 ControlFlow::Break(())

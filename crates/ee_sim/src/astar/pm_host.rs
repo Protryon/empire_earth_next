@@ -596,12 +596,11 @@ impl UnitStart {
             PathWalker::Handle(h) => StepUnit::Handle(h),
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
-        UnitStep::with_world(world, source, |step| {
-            if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
-                return None;
-            }
-            Self::prepare(step, origin)
-        })
+        let step = UnitStep::resolve(world, source);
+        if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
+            return None;
+        }
+        Self::prepare(step, origin)
     }
 }
 struct PathRoute {

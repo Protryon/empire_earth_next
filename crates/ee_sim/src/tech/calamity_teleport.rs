@@ -219,7 +219,7 @@ pub(super) fn jump(
 }
 
 pub(super) fn stop(world: &mut crate::World, caster: u64) {
-    UnitStep::with_world(world, StepUnit::ComplexOf(caster), |step| step.enable(0));
+    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable(0);
 }
 
 #[cfg(test)]

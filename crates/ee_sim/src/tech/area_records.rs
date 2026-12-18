@@ -731,16 +731,14 @@ impl AreaRecords {
         unit: crate::units::step::StepUnit,
         head: AreaEffectHead,
     ) -> Result<(ee_base::math::types::Ge3DPoint, AreaEffectHandle), AreaEffectHandle> {
-        crate::units::step::UnitStep::with_world(world, unit, |step| {
-            let effect =
-                AreaEffectHandle::from_raw(step.world.area_effects.effects.insert(head)).expect("allocated area");
-            let at = step
-                .key
-                .and_then(|key| step.world.units().get(key))
-                .map(|u| crate::units::pm::position(&u.physical_model.location))
-                .ok_or(effect)?;
-            Self::attach_generated(step, effect).map(|e| (at, e)).ok_or(effect)
-        })
+        let step = crate::units::step::UnitStep::resolve(world, unit);
+        let effect = AreaEffectHandle::from_raw(step.world.area_effects.effects.insert(head)).expect("allocated area");
+        let at = step
+            .key
+            .and_then(|key| step.world.units().get(key))
+            .map(|u| crate::units::pm::position(&u.physical_model.location))
+            .ok_or(effect)?;
+        Self::attach_generated(step, effect).map(|e| (at, e)).ok_or(effect)
     }
 
     fn attach_generated(

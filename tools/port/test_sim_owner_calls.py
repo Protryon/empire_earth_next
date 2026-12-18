@@ -16,12 +16,12 @@ class OwnerCalls(unittest.TestCase):
     def test_step_modes_are_distinct(self):
         methods = scan["step_methods"]
         owner = "pub(crate) fn for_owner<R>("
-        borrowed = "pub(crate) fn with_world<R>("
+        borrowed = "pub(crate) fn resolve("
         self.assertEqual(methods(owner), ("for_owner",))
-        self.assertEqual(methods(borrowed), ("with_world",))
-        self.assertEqual(methods(owner + "\n" + borrowed), ("for_owner", "with_world"))
+        self.assertEqual(methods(borrowed), ("resolve",))
+        self.assertEqual(methods(owner + "\n" + borrowed), ("for_owner", "resolve"))
         with self.assertRaises(ValueError):
-            methods("fn with_world_mut(")
+            methods("fn resolve_mut(")
 
     def test_resolution(self):
         # The two inspect calls have different columns. The unrelated

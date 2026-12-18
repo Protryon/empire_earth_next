@@ -5,7 +5,7 @@ Builds an isolated copy with temporary deprecation markers on those methods.
 Counts source locations for the current target, including uses as function items.
 Excludes tests. By default only reports dyn GameWorld.inspect/update/prepare_update/draw_phase.
 --boundaries measures selected generic helpers and concrete stores separately.
-step.with_world reports already borrowed calls separately from step.for_owner.
+step.resolve reports already borrowed calls separately from step.for_owner.
 These counts overlap across layers and must not be added to the direct total.
 """
 import argparse
@@ -59,7 +59,7 @@ BOUNDARIES = (
 
 def step_methods(source):
     # Probe both during migrations. A borrowed step cannot open the owner.
-    methods = tuple(name for name in ("for_owner", "with_world")
+    methods = tuple(name for name in ("for_owner", "resolve")
                     if re.search(rf"\bfn {name}\b", source))
     if not methods:
         raise ValueError("missing UnitStep entry")

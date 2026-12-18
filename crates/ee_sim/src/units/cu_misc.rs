@@ -941,48 +941,47 @@ where
     type Call = ClaimCall;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
         use super::step::{StepUnit, UnitStep};
-        UnitStep::with_world(world, self.source.take().unwrap(), |mut step| {
-            let unit = step.handle;
-            self.source = Some(StepUnit::Handle(unit));
-            let Some(resource) = self.replacement else { return Break(Ok(Some((self.finish)(step)))) };
-            let search = match std::mem::replace(&mut self.stage, ClaimStage::Detach(None)) {
-                ClaimStage::Begin(admit) => {
-                    if let Err(err) = admit(&mut step) {
-                        return Break(Err(err));
-                    }
-                    #[cfg(test)]
-                    let unclaimed = step.release_resource().is_none();
-                    #[cfg(not(test))]
-                    let unclaimed = match super::uu_ffi::ResourceSearch::release(&mut step) {
-                        None => true,
-                        Some(Some(search)) => {
-                            return Continue(Pause::Call(ClaimCall::Search(search, step.world.defer_gameplay_draw())))
-                        }
-                        Some(None) => false,
-                    };
-                    if unclaimed {
-                        if resource != 0 {
-                            step.acquire_resource(resource);
-                        }
-                        return Break(Ok(Some((self.finish)(step))));
-                    }
-                    None
+        let mut step = UnitStep::resolve(world, self.source.take().unwrap());
+        let unit = step.handle;
+        self.source = Some(StepUnit::Handle(unit));
+        let Some(resource) = self.replacement else { return Break(Ok(Some((self.finish)(step)))) };
+        let search = match std::mem::replace(&mut self.stage, ClaimStage::Detach(None)) {
+            ClaimStage::Begin(admit) => {
+                if let Err(err) = admit(&mut step) {
+                    return Break(Err(err));
                 }
-                ClaimStage::Detach(search) => search,
-                ClaimStage::AfterRelease => {
-                    step.install_resource(resource);
+                #[cfg(test)]
+                let unclaimed = step.release_resource().is_none();
+                #[cfg(not(test))]
+                let unclaimed = match super::uu_ffi::ResourceSearch::release(&mut step) {
+                    None => true,
+                    Some(Some(search)) => {
+                        return Continue(Pause::Call(ClaimCall::Search(search, step.world.defer_gameplay_draw())))
+                    }
+                    Some(None) => false,
+                };
+                if unclaimed {
+                    if resource != 0 {
+                        step.acquire_resource(resource);
+                    }
                     return Break(Ok(Some((self.finish)(step))));
                 }
-            };
-            match step.detach_after_search(resource, search) {
-                Some(ResourcePause::Wake(waiting)) => Continue(Pause::Call(ClaimCall::Wake(unit, waiting))),
-                Some(ResourcePause::Release(last)) => {
-                    self.stage = ClaimStage::AfterRelease;
-                    Continue(Pause::Release(last))
-                }
-                None => Break(Ok(Some((self.finish)(step)))),
+                None
             }
-        })
+            ClaimStage::Detach(search) => search,
+            ClaimStage::AfterRelease => {
+                step.install_resource(resource);
+                return Break(Ok(Some((self.finish)(step))));
+            }
+        };
+        match step.detach_after_search(resource, search) {
+            Some(ResourcePause::Wake(waiting)) => Continue(Pause::Call(ClaimCall::Wake(unit, waiting))),
+            Some(ResourcePause::Release(last)) => {
+                self.stage = ClaimStage::AfterRelease;
+                Continue(Pause::Release(last))
+            }
+            None => Break(Ok(Some((self.finish)(step)))),
+        }
     }
     fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, call: Self::Call) -> Option<Self::Output> {
         match call {
