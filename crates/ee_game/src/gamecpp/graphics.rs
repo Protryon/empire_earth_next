@@ -107,10 +107,14 @@ pub fn ee_gamecpp_gfx_handle_message(
             super::render_object::letterbox(true, p1 as u32);
         }
         0x503 => {
-            owner.command(|sim_world| super::render_object::initialise_scene(&session.camera, sim_world));
+            super::render_object::initialise_scene(&session.camera);
         }
         0x504 => {
-            owner.command(|world| super::render_object::release_scene(owner, world));
+            // Startup posts a release even for the first scene. The sender can
+            // hold the world writer while waiting for the next pause acknowledgement.
+            if super::render_object::scene_initialised() {
+                owner.command(|world| super::render_object::release_scene(owner, world));
+            }
         }
         0x50b => crate::frame::request_redraw(),
         0x505 => owner.command(|sim_world| screenshot(owner, g, p1, session, sim_world)),

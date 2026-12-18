@@ -464,7 +464,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE => {
             let camera = sim_world.shared.camera.clone();
-            crate::gamecpp::render_object::initialise_scene(&camera, sim_world);
+            crate::gamecpp::render_object::initialise_scene(&camera);
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_RESUME => {

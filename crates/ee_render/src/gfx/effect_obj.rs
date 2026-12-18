@@ -2072,7 +2072,7 @@ impl EffectId {
 /// effect state (`record`, `parts`, or sub-record heap lists).
 #[derive(Clone, Debug)]
 struct QueuedEffect {
-    /// The effect, holding the queue's reference until `queues_clear(true)`.
+    /// The effect, holding the queue's reference until `queues_clear`.
     effect: EffectId,
     is_2d: bool,
     graphic_object: Option<Gobj>,
@@ -2205,13 +2205,21 @@ fn queue_snapshot(
     }
 }
 
-/// Every queued snapshot dropped and (when `release`) its effect reference released, the queues emptied.
-pub fn queues_clear(release: bool, sim_world: &mut ee_sim::World) {
-    clear_queues(release, None, sim_world);
+/// Start a scene with empty queues. The previous scene has already released
+/// its effects. No simulation edit is needed to discard the snapshots.
+pub fn reset_scene_queues() {
+    for queue in QUEUES.lock().iter_mut() {
+        queue.clear();
+    }
 }
 
-/// [`queues_clear`]; a retired effect's built models go back to the held graphics system (`system`), when one is.
-fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
+/// Drop queued snapshots and release the effects they retained.
+pub fn queues_clear(sim_world: &mut ee_sim::World) {
+    clear_queues(None, sim_world);
+}
+
+/// Return retired models to the held graphics system when available.
+fn clear_queues(mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let queued: Vec<EffectId> = {
         let mut q = QUEUES.lock();
         let all = q.iter().flat_map(RenderQueue::effects).collect();
@@ -2220,15 +2228,13 @@ fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut 
         }
         all
     };
-    if release {
-        for e in queued {
-            let retired = arena::with(e, |fx| {
-                fx.queued_draws -= 1;
-                fx.queued_draws == 0 && fx.head.references == 0
-            });
-            if retired {
-                destroy_removed(e, system.as_deref_mut(), sim_world);
-            }
+    for e in queued {
+        let retired = arena::with(e, |fx| {
+            fx.queued_draws -= 1;
+            fx.queued_draws == 0 && fx.head.references == 0
+        });
+        if retired {
+            destroy_removed(e, system.as_deref_mut(), sim_world);
         }
     }
 }
@@ -2239,7 +2245,7 @@ fn clear_queues(release: bool, mut system: Option<&mut System>, sim_world: &mut 
 /// holds (`system`): the effects' lists and the retired effects' releases; nothing locks it.
 pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]], sim_world: &mut ee_sim::World) {
     // the previous queues hold references until this pass clears them
-    clear_queues(true, Some(&mut *system), sim_world);
+    clear_queues(Some(&mut *system), sim_world);
     let table = (world().regions)(token);
     let Some(size) = with_regions(table, |t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();

@@ -462,7 +462,9 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
         assert_eq!(pin.as_ref().unwrap().texture(0), crate::renderer::textures::AnimatedTextureId::from_raw(0x7100));
     }
-    queue.clear();
+    QUEUES.lock()[4] = queue;
+    reset_scene_queues();
+    assert_eq!(QUEUES.lock()[4].effects().count(), 0);
     assert!(session.graphics.take_retired().is_empty());
     drop(command);
     assert_eq!(session.graphics.take_retired().len(), 1);
@@ -801,7 +803,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
                 let snapshot = Arc::clone(&QUEUES.lock()[4].groups[0].1[0]);
                 assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
                 assert_eq!(save(sim_world), hidden);
-                queues_clear(true, sim_world);
+                queues_clear(sim_world);
             }
             assert_eq!(step_at(token, e, tick, sim_world).0, 0);
             assert!(region(i - 1, 0).is_empty());
@@ -952,7 +954,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
     assert_eq!(order, vec![(0x300, vec![e, f]), (0x100, vec![f])]);
     // SAFETY: the queued effects' references
-    queues_clear(true, sim_world);
+    queues_clear(sim_world);
     assert_eq!((fx(e, |o| o.head.references), fx(f, |o| o.head.references)), (1, 1));
     assert!(QUEUES.lock().iter().all(RenderQueue::is_empty));
     for x in [e, f] {
@@ -999,7 +1001,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     assert_eq!(snap.parts[0].0.draw_frame, 2);
 
     // SAFETY: releases the queued reference and the owner's last reference
-    queues_clear(true, sim_world);
+    queues_clear(sim_world);
     e.release(sim_world);
 }
 
@@ -1032,7 +1034,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             queue_push(token, 1, 0x300, e, sim_world);
             queue_push(token, 2, 0x300, e, sim_world);
             if !delayed {
-                queues_clear(true, sim_world);
+                queues_clear(sim_world);
             }
         }
         e.release(sim_world);
@@ -1046,7 +1048,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (EffectUnitSlot::Empty, EffectUnitSlot::Empty));
             assert_eq!(QUEUES.lock()[2].groups[0].1[0].record.position.x, 12.0);
-            queues_clear(true, sim_world);
+            queues_clear(sim_world);
             assert_eq!(take(), ["sound- 55"]);
             assert!(!e.is_live());
         } else {

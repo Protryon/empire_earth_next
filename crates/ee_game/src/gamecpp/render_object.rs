@@ -314,7 +314,7 @@ fn model_in_view(
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
+pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -323,7 +323,7 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, s
     with_env(SceneEnvironment::reset_scene);
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
-    ee_render::gfx::effect_obj::queues_clear(false, sim_world);
+    ee_render::gfx::effect_obj::reset_scene_queues();
     super::globals::set!(gB529066, false);
     camera.set_following(false);
     super::globals::set!(gB529068, false);
@@ -336,14 +336,18 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets, s
     SCENE_INITIALISED.store(true, Relaxed);
 }
 
+pub(super) fn scene_initialised() -> bool {
+    SCENE_INITIALISED.load(Relaxed)
+}
+
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
 pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if !SCENE_INITIALISED.load(Relaxed) {
+    if !scene_initialised() {
         return;
     }
     super::world_read_lock(true);
-    ee_render::gfx::effect_obj::queues_clear(true, sim_world);
+    ee_render::gfx::effect_obj::queues_clear(sim_world);
     unload_render_objects();
     unload_render_units();
     clear_lists();
