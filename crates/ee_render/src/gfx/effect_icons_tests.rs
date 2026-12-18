@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS;
 use crate::gfx::raster::LogRaster;
 
@@ -65,9 +66,11 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         );
         assert!(r.marching.visible);
         assert_eq!(lists(&mut r).offsets.len(), 3);
-        // a half turn a second
-        assert!((r.marching.angle - 1.570_796_4).abs() < 1e-5);
-        assert_eq!(r.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
+        // A quarter turn a second, without changing the save's origin or phase.
+        assert!((lists(&mut r).angle - 1.570_796_4).abs() < 1e-5);
+        assert_eq!(r.marching.angle, 0.0);
+        assert_eq!(r.position, Ge3DPoint::default());
+        assert_eq!(r.display_position(r.position), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // not selected and no ghosts: hidden, the queue skips it
         h.selected = false;
         assert_eq!(
@@ -88,6 +91,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         );
         let l = lists(&mut r);
         assert_eq!(l.shown, l.offsets);
+        assert!((l.angle - std::f32::consts::PI).abs() < 1e-5);
         assert_eq!(r.marching.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // a pending area effect ends it, counted down
         h.pending = 2;
@@ -172,18 +176,20 @@ fn files_round_trip_and_a_failed_media_stops_the_load() {
     r.marching = EeGfxEffectMarching { angle: 1.5, speed: -0.5, count: 6, area_type: 11, ..Default::default() };
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    lists(&mut back).angle = 2.0;
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.marching, r.marching);
+    assert_eq!(lists(&mut back).angle, 1.5);
     // a short file leaves no type
     let mut f = Mem { items: vec![('f', 0)], at: 0 };
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
     assert_eq!(back.marching.area_type, 0);
     h.media = 4;
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 4);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 4);
 }

@@ -11,9 +11,11 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::SaveVersion;
 use ee_sim::ids::UnitId;
-use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
+use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -25,7 +27,7 @@ use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
-use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers};
+use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers, MarkerType};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effect_store::{self, EffectStore};
 
@@ -60,8 +62,7 @@ pub struct EeGfxManagerWorld {
     pub memory_file_rewind: fn(file: ee_base::fs::FileHandle),
     pub memory_file_free: fn(file: ee_base::fs::FileHandle),
     /// the save's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
-    pub save_major: u32,
-    pub save_minor: u32,
+    pub save_version: SaveVersion,
 }
 
 static WORLD: parking_lot::RwLock<Option<&'static EeGfxManagerWorld>> = parking_lot::RwLock::new(None);
@@ -122,7 +123,7 @@ impl Default for EeGfxEffectArgs<'_> {
 /// effects, the markers' lines), so the containers are cells, each borrowed only between effect calls.
 pub struct EeGfxEffectManager {
     units: &'static obj::EffectOwner,
-    session: Arc<SharedWorld>,
+    session: Arc<EffectResources>,
     store: RefCell<EffectStore>,
     goals: RefCell<EeGfxGoalMarkers>,
 }
@@ -145,13 +146,12 @@ struct Objects<'a> {
     token: EffectScope<'a>,
     m: &'a EeGfxEffectManager,
     file: Option<&'a EeGfxEffectFile>,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 }
 
 impl<'a> Objects<'a> {
     fn of(token: EffectScope<'a>, m: &'a EeGfxEffectManager) -> Self {
-        Objects { token, m, file: None, major: 0, minor: 0 }
+        Objects { token, m, file: None, version: SaveVersion::default() }
     }
 }
 
@@ -161,7 +161,7 @@ fn record<R>(e: effect_store::EffectKey, f: impl FnOnce(&mut effect_state::EeGfx
 }
 
 impl ManagerHost for Objects<'_> {
-    fn kind(&mut self, e: effect_store::EffectKey) -> i32 {
+    fn kind(&mut self, e: effect_store::EffectKey) -> EffectKind {
         record(e, |r| r.kind)
     }
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
@@ -172,7 +172,7 @@ impl ManagerHost for Objects<'_> {
         arena::with(ep(e), |fx| {
             let r = &fx.record;
             let clock = ProjectileClock::admit(
-                ee_sim::world::graphic_effects::GraphicKind(r.kind),
+                r.kind.graphic(),
                 ShotFlight { position: r.shot.position, speed: r.shot.speed },
                 &r.tracer,
                 &self.token.session.graphic_effects,
@@ -223,17 +223,17 @@ impl ManagerHost for Objects<'_> {
         // (unsigned long)mDetailLevel > gEffectDetail
         g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
-    fn new_loaded(&mut self, kind: u32) -> effect_store::EffectKey {
+    fn new_loaded(&mut self, kind: EffectKind) -> effect_store::EffectKey {
         EffectId::new_loaded(self.m.units, kind).map_or(0, EffectId::key)
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // the manager's own file (the one `file` wraps)
         let file = self.file.expect("the manager's file");
-        ep(e).load(self.token, file, self.major, self.minor)
+        ep(e).load(self.token, file, self.version)
     }
     fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         let file = self.file.expect("the manager's file");
-        ep(e).save(self.token, file, self.major, self.minor)
+        ep(e).save(self.token, file, self.version)
     }
     fn goals_update(&mut self) {
         self.m.goals.borrow_mut().update_in(self.token, self.m.units, &mworld().goals);
@@ -249,12 +249,12 @@ impl ManagerHost for Objects<'_> {
 impl EffectId {
     /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
     /// one).
-    pub fn new_loaded(units: &'static obj::EffectOwner, kind: u32) -> Option<EffectId> {
-        if !crate::gfx::effect_kinds::loadable(kind as i32) {
+    pub fn new_loaded(units: &'static obj::EffectOwner, kind: EffectKind) -> Option<EffectId> {
+        if !kind.loadable() {
             return None;
         }
         let e = EffectId::new(units);
-        e.begin(kind as i32);
+        e.begin(kind);
         Some(e)
     }
 }
@@ -329,12 +329,12 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 
 /// `EEGraphicalGoal`'s constructor: type 0 a marching line, 1 a waypoint icon, 2..6 the rally flags, at the origin,
 /// shown only to `player` and not saved; its handle (0: none).
-pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32 {
+pub(super) fn goal_create(token: EffectScope<'_>, marker: MarkerType, player: u32) -> u32 {
     let Some(m) = current() else { return 0 };
     let mut handle = 0u32;
-    if kind < 7 {
-        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]));
-        let entry = if kind == 0 { EffectEntry::Between } else { EffectEntry::Placed };
+    if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
+        let g = GraphicEffectId::from_handle(token.session.graphic_effects.get(effect));
+        let entry = if marker == MarkerType::LINE { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         if let (_, Some(made)) = m.create_in(token, &args, None) {
             handle = made;
@@ -379,7 +379,7 @@ pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
 
 impl EeGfxEffectManager {
     /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-    pub fn new(units: &'static obj::EffectOwner, session: Arc<SharedWorld>) -> EeGfxEffectManager {
+    pub fn new(units: &'static obj::EffectOwner, session: Arc<EffectResources>) -> EeGfxEffectManager {
         EeGfxEffectManager {
             units,
             session,
@@ -394,19 +394,14 @@ impl EeGfxEffectManager {
         self.store.borrow_mut().activate(&self.session.effect_handles);
     }
 
-    /// Save the area effects belonging to this manager's world.
-    pub fn areas(&self) -> Arc<ee_sim::tech::area_records::AreaRecords> {
-        Arc::clone(&self.session.areas)
-    }
-
     /// Copy the visual identity before any callback can alter the store.
     /// A caller retaining it across updates must first acquire a reference.
     pub fn visual(&self, handle: u32) -> Option<EffectId> {
         self.find(handle)
     }
 
-    /// The effects manager survives editor resets and owns the session
-    /// from which the replacement weather manager is created.
+    /// The effects manager retains the environment across editor resets
+    /// so the replacement weather manager uses the same catalog.
     pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
         Arc::clone(&self.session.environment)
     }
@@ -417,7 +412,7 @@ impl EeGfxEffectManager {
     }
 
     /// The session the manager's effects read.
-    pub(super) fn session(&self) -> Arc<SharedWorld> {
+    pub(super) fn session(&self) -> Arc<EffectResources> {
         Arc::clone(&self.session)
     }
 
@@ -534,16 +529,15 @@ impl EeGfxEffectManager {
     }
 
     /// `Load`: the handle counter, each effect by kind, the markers, the destruction queue; the first read error.
-    pub fn load(&self, world: &WorldRead, file: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn load(&self, world: &WorldRead, file: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let session = self.session();
         let token = EffectScope { world, session: &session };
         let mut f = File(file);
         effect_manager::load(
             &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), major, minor },
+            &mut Objects { token, m: self, file: Some(file), version },
             &mut f,
-            major,
-            minor,
+            version,
         )
     }
 
@@ -552,8 +546,7 @@ impl EeGfxEffectManager {
         &self,
         world: &WorldRead,
         file: &EeGfxEffectFile,
-        major: u32,
-        minor: u32,
+        version: SaveVersion,
         missing_storms: Vec<super::effect_storm::ArchivedStorm>,
     ) -> i32 {
         let session = self.session();
@@ -561,7 +554,7 @@ impl EeGfxEffectManager {
         let mut f = File(file);
         effect_manager::save(
             &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), major, minor },
+            &mut Objects { token, m: self, file: Some(file), version },
             &mut f,
             missing_storms,
         )
@@ -609,7 +602,7 @@ impl EeGfxEffectManager {
             return;
         }
         let words =
-            crate::gfx::ffi_mesh::capture_words(&self.store.borrow(), &|e| record(e, |r| (r.kind as u32, r.handle)));
+            crate::gfx::ffi_mesh::capture_words(&self.store.borrow(), &|e| record(e, |r| (r.kind.0 as u32, r.handle)));
         recording.commit(EFMU, &capture_payload(&words, &[]));
     }
 
@@ -631,12 +624,12 @@ impl EeGfxEffectManager {
             cursor = u64::from(handle) + 1;
             let (kind, player, local_only, saved) = record(e, |r| (r.kind, r.player, r.local_only, r.saved));
             f.write_u32(handle);
-            f.write_i32(kind);
+            f.write_i32(kind.0);
             f.write_i32(player);
             f.write_bool(local_only);
             f.write_bool(saved);
             if saved {
-                ep(e).save(token, &file, w.save_major, w.save_minor);
+                ep(e).save(token, &file, w.save_version);
             }
             count += 1;
         }

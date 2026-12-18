@@ -80,11 +80,11 @@ fn standalone_resignation_keeps_the_network_slot_and_respects_the_defeat_guard()
     let mut world = game();
     seat(&mut world, 1).rts.mSlot = 8;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
     assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
     assert_eq!(teams_ffi::count_in(&world), 2);
-    world.shared.defeat_guard.configure(false);
+    world.defeat_guard.configure(false);
     AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
     let p = seat(&mut world, 1);
     assert!(p.rts.mObserverMode && p.rts.mSeesAll);
@@ -132,11 +132,11 @@ fn alone_and_victory_disabled_follow_different_paths() {
 #[test]
 fn local_defeat_guard_preserves_the_seat_and_the_result() {
     let mut world = game();
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     seat(&mut world, 1).saved.mEndOfGameCount = 0;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (0, vec![]));
-    assert_eq!(world.shared.defeat_guard.hits(), 2);
+    assert_eq!(world.defeat_guard.hits(), 2);
     assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
     assert_eq!(teams_ffi::count_in(&world), 2);
 }
@@ -336,7 +336,7 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
 #[test]
 fn migrated_local_seat_releases_its_slot_even_when_defeat_is_suppressed() {
     let mut world = game();
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     seat(&mut world, 1).rts.mSlot = 9;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     Migration { seat: 1, slot: u8::MAX }.replay(&mut world, settings);
@@ -344,5 +344,5 @@ fn migrated_local_seat_releases_its_slot_even_when_defeat_is_suppressed() {
     assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 0));
     assert!(!p.rts.mObserverMode);
     assert_eq!(teams_ffi::count_in(&world), 2);
-    assert_eq!(world.shared.defeat_guard.hits(), 2);
+    assert_eq!(world.defeat_guard.hits(), 2);
 }

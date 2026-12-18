@@ -170,8 +170,8 @@ struct WorldChunk {
     tag: i32,
     scenario: P,
     fields: super::persist_world::EePWorldHelperFields,
-    // Runtime owners, after the complete legacy payload. Never serialized.
-    source: Option<super::persist_world::SaveWorld>,
+    // Runtime owner, after the complete legacy payload. Never serialized.
+    source: Option<&'static crate::sim_world::WorldCell>,
 }
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
@@ -185,13 +185,12 @@ pub fn new_camera(value: Ge3DPoint) -> P {
 }
 pub fn new_world(
     source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
-    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
 ) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
         tag: PS_TAG_WORLD as i32,
         scenario: 0,
         fields: Default::default(),
-        source: source.zip(areas).map(|((owner, _), areas)| super::persist_world::SaveWorld { owner, areas }),
+        source: source.map(|(owner, _)| owner),
     }));
     if let Some((owner, camera)) = source {
         super::persist_world::ee_gamecpp_pwh_from_world(
@@ -235,7 +234,7 @@ fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_wo
         PS_TAG_EFFECTS => {
             super::app_direct_ops::st_delete_effects(object);
         }
-        PS_TAG_ENVIRONMENT => super::delete_environment(object),
+        PS_TAG_ENVIRONMENT => super::delete_environment(world_owner.expect("weather load destination"), object),
         _ => {}
     }
 }
@@ -245,12 +244,12 @@ pub(super) fn new_effect_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut super::fx_world::EffectSlot {
-    super::fx_world::new_slot(EeGfxEffectManager::new(owner, session))
+    super::fx_world::new_slot(EeGfxEffectManager::new(owner, session.effect_resources().clone()))
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
-pub fn new_object_chunk(tag: i64, object: P) -> P {
-    object_chunk(tag, object, true, None)
+pub(super) fn new_object_chunk(owner: &'static crate::sim_world::WorldCell, tag: i64, object: P) -> P {
+    object_chunk(tag, object, true, Some(owner))
 }
 
 pub(super) fn borrowed_map(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
@@ -292,10 +291,12 @@ impl LoadItem {
             ),
             Self::Map => owned_map(super::map_more::map_new_empty(destination.owner) as P, destination.owner),
             Self::Effects => new_object_chunk(
+                destination.owner,
                 PS_TAG_EFFECTS,
                 new_effect_manager(destination.owner, destination.session.clone()) as P,
             ),
             Self::Environment => new_object_chunk(
+                destination.owner,
                 PS_TAG_ENVIRONMENT,
                 super::weather::new_manager(destination.session.environment.clone()),
             ),
@@ -310,7 +311,7 @@ pub(super) fn register_type(tag: i64) {
     let create: fn() -> LoadItem = match tag {
         PS_TAG_SEED => || LoadItem::Ready(new_seed(0)),
         PS_TAG_CAMERA => || LoadItem::Ready(new_camera(Ge3DPoint::default())),
-        PS_TAG_WORLD => || LoadItem::Ready(new_world(None, None)),
+        PS_TAG_WORLD => || LoadItem::Ready(new_world(None)),
         PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(None)),
         PS_TAG_CALAMITIES => || LoadItem::Ready(super::persist_parts::new_calamities()),
         PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),
@@ -430,6 +431,7 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
+    use ee_render::gfx::effect_state::SaveVersion;
     use ee_sim::scenario::entry::manager_save_for;
     if p.is_null() {
         return 0;
@@ -462,14 +464,27 @@ fn persistent_io(
                     .update(std::panic::Location::caller(), |world| manager_save_for(world, mid, file, (major, minor)))
             }
         }
-        PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
-        PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
-        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file)),
-        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file)),
+        PS_TAG_EFFECTS if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            ee_gamecpp_fw_save(
+                chunk.world_owner.expect("effects save source"),
+                effects_rust(chunk.object),
+                file,
+                SaveVersion::new(major, minor),
+            )
+        }
+        PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, SaveVersion::new(major, minor)),
+        PS_TAG_ENVIRONMENT if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            super::weather::save(chunk.world_owner.expect("weather save source"), chunk.object as P, Pf(file))
+        }
+        PS_TAG_ENVIRONMENT => {
+            super::weather::load(destination.expect("load destination").owner, chunk_object(p as P), Pf(file))
+        }
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {
-            let source = super::records::ref_of(p.cast::<WorldChunk>()).source.clone();
+            let source = super::records::ref_of(p.cast::<WorldChunk>()).source;
             ee_gamecpp_pwh_save(p, major, minor, file, source)
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),

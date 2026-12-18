@@ -166,7 +166,7 @@ fn initialize_created(w: &mut crate::World, unit: u64) -> Option<Aircraft> {
         set_initial_power(w, unit);
         return None;
     }
-    let size = crate::world::WorldView::from_world(w).and_then(|v| v.map()).map_or(0., |map| map.size() as f32);
+    let size = crate::units::rec::MapSource::Order.select(w).map_or(0., |map| map.size() as f32);
     let Some((handle, cid)) = views::complex_of_id_in(w, uid) else {
         return Some(Aircraft { size, transform: None, handle: 0 });
     };
@@ -249,7 +249,7 @@ impl<'a> CreationView<'a> {
             Some(index) => {
                 let object = world.scenario().element(search.object).and_then(|e| e.as_object()).expect("live object");
                 let id = object.mUnits.items[index as usize];
-                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                let handle = crate::units::uu_cases::scenario_unit_in(world, id);
                 crate::world::UnitView::from_world_handle(world, handle)
                     .and_then(|u| u.class_in(world))
                     .map_or(0, |k| k.handle())

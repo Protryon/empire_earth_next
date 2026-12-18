@@ -246,10 +246,10 @@ impl<'w> WorldHidden<'w> {
 
 impl HiddenHost for WorldHidden<'_> {
     fn in_cinematic(&self) -> bool {
-        self.view.is_some_and(|w| w.in_cinematic())
+        self.world.in_cinematic()
     }
     fn game_time(&self) -> i32 {
-        self.view.map_or(0, |w| w.game_time() as i32)
+        self.world.unit_clock().map_or(0, |p| p.mGameTime)
     }
     fn tile_units(&self, x: i64, y: i64) -> Option<Vec<u64>> {
         let tile = self.view?.map()?.tile(x, y)?;

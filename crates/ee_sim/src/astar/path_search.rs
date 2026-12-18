@@ -367,8 +367,8 @@ impl PathSearch {
     }
 
     /// `EEAIAStarPathfindingGoalBase::Reset`
-    fn base_reset(&mut self, world: &mut dyn TileWorld) {
-        self.release_walker(world, 0);
+    fn base_reset(&mut self) {
+        debug_assert_eq!(self.goal().unit, 0);
         self.blocked.clear();
         self.unit_tiles.clear();
         let mut g = self.goal_mut();
@@ -387,8 +387,12 @@ impl PathSearch {
     pub fn reset(&mut self, world: &mut dyn TileWorld) {
         self.st.reset_nodes();
         self.m.found = false;
-        // ClearSearch
-        self.base_reset(world);
+        self.release_walker(world, 0);
+        self.reset_unbound();
+    }
+
+    fn reset_unbound(&mut self) {
+        self.base_reset();
         self.release_modifier();
         self.blocked.clear();
         let bounded = self.bounded;
@@ -445,6 +449,35 @@ impl PathSearch {
             g.flags[ACCEPT_NEAREST] = true;
             g.b8 = g.bounds.right.wrapping_sub(g.bounds.left) > 20 && g.bounds.bottom.wrapping_sub(g.bounds.top) > 20;
         }
+    }
+
+    fn grow_limit(&mut self) {
+        let mut goal = self.goal_mut();
+        if (goal.rev_limit as u32) < STEP_BUDGET as u32 {
+            goal.rev_limit += 1;
+        }
+    }
+
+    pub(super) fn resume_queued(world: &mut crate::World, h: u64) -> Option<(bool, i64)> {
+        Self::advance_queue(
+            world,
+            h,
+            |search| {
+                // A fresh search still needs the walker's footprint and
+                // blocking contacts. Only a continuation can skip setup.
+                if !search.m.found {
+                    return None;
+                }
+                CaptureRun::quiet(&search.search_view.as_ref()?.notes)
+            },
+            |world, search, cap| {
+                search.expand(world, (false, cap));
+                if search.m.found {
+                    search.grow_limit();
+                }
+                (search.m.found, i64::from(search.m.steps))
+            },
+        )
     }
 
     /// Prepare unit facts, blocked tiles and the capture before borrowing
@@ -587,23 +620,19 @@ impl PathSearch {
         true
     }
 
-    /// A saved search back (`EELoadPathMachine`) for `unit`; false when its storage does not load.
-    fn load_storage(
-        &mut self,
-        world: &mut dyn TileWorld,
-        s: &EePathSavedMachine,
-        lists: &EePathSavedLists,
-        unit: u64,
-    ) -> bool {
-        let Some(loaded) = Storage::from_bytes(self.st.kind, &lists.storage) else {
-            return false;
-        };
-        self.restore_machine(s, loaded);
-        // as Run does at a search's start
-        let world_map = world.map_info().0;
-        self.attach(world, world_map);
-        self.release_walker(world, unit);
-        true
+    /// A compatible spare retains its current view. Fresh machines need
+    /// the installed map sampled when the saved walker was resolved.
+    fn attach_restored_map(&mut self, world: &crate::World, map: u64) {
+        if self.search_view.is_none() {
+            self.goal_map = map;
+            self.search_view = Some(EeAStarWorldView {
+                map,
+                quiet: false,
+                notes: Notes::new(world.shared.recording.clone()),
+                ..Default::default()
+            });
+        }
+        debug_assert_eq!(self.goal_map, map);
     }
 
     fn restore_machine(&mut self, s: &EePathSavedMachine, loaded: Storage) {
@@ -676,13 +705,7 @@ impl PathSearch {
         }
         let mut search = Self::new(false, 1, map.as_handle());
         search.restore_machine(m, storage);
-        search.goal_map = map.as_handle();
-        search.search_view = Some(EeAStarWorldView {
-            map: search.goal_map,
-            quiet: false,
-            notes: Notes::new(world.shared.recording.clone()),
-            ..Default::default()
-        });
+        search.attach_restored_map(world, map.as_handle());
         search.goal_mut().unit = unit;
         search.load_goal(m, &saved.lists);
         Some(search)
@@ -738,6 +761,55 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
+    pub(super) fn grow_limit(&mut self, h: u64) {
+        self.machines.get_mut(h).expect("live path search handle").grow_limit();
+    }
+
+    /// Clear the slot before releasing its goal. If that release invokes
+    /// a unit destructor, the old view and modifiers stay alive through it,
+    /// and a nested search can immediately install another bounded machine.
+    pub(super) fn retire_bounded(world: &mut crate::World) -> Option<(crate::units::FinalRelease, PathSearch)> {
+        let searches = &mut world.tile_searches;
+        let handle = std::mem::take(&mut searches.bounded);
+        let (_, mut machine) = searches.machines.take(handle)?;
+        debug_assert!(machine.bounded);
+        machine.st.reset_nodes();
+        machine.m.found = false;
+        let unit = machine.goal().unit;
+        let release = crate::units::FinalRelease::take(world, unit)?;
+        Some((release, machine))
+    }
+
+    /// Only manager-owned tile searches use this path. Their views need
+    /// no host notification. Keep a last reference intact for the normal
+    /// release callback, which must observe a detached machine.
+    pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
+        let Some(search) = world.tile_searches.machines.get(h) else { return true };
+        debug_assert!(!search.bounded);
+        let walker = search.goal().unit;
+        if !super::pm::release_machine_holder(world, walker) {
+            return false;
+        }
+        let machines = &mut world.tile_searches.machines;
+        if keep {
+            let search = machines.get_mut(h).unwrap();
+            search.st.reset_nodes();
+            search.m.found = false;
+            search.goal_mut().unit = 0;
+            search.reset_unbound();
+        } else {
+            machines.take(h);
+        }
+        true
+    }
+
+    /// Spare machines have already run Reset and hold no walker.
+    pub(super) fn retire_spare(&mut self, h: u64) {
+        if let Some((_, machine)) = self.machines.take(h) {
+            debug_assert!(!machine.bounded);
+            debug_assert_eq!(machine.goal().unit, 0);
+        }
+    }
     pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         let bounded = machine.bounded;
         let h = self.machines.insert(machine);
@@ -906,36 +978,71 @@ impl TileSpec {
     }
 }
 
+pub struct TileLoad<'a> {
+    pub unit: u64,
+    pub saved: &'a EePathSavedMachine,
+    pub lists: &'a EePathSavedLists,
+}
+
 pub trait TileMachines {
-    fn new_tile(&mut self, spec: TileSpec) -> u64;
+    /// Invalid storage returns the handle for retirement without ever
+    /// retaining a walker.
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, load: Option<TileLoad<'_>>) -> (u64, bool);
+    #[cfg(test)]
+    fn new_tile(&mut self, spec: TileSpec) -> u64 {
+        self.claim_tile(None, spec, None).0
+    }
     fn delete_tile(&mut self, h: u64);
-    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool;
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
+    #[cfg(test)]
     fn grow_tile_limit(&mut self, h: u64);
-    fn reset_tile(&mut self, h: u64);
     fn release_tile(&mut self, h: u64, keep: bool);
     fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
     fn save_tile(&mut self, node: &super::pm::Node, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists)
         -> bool;
-    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
-    fn new_tile(&mut self, spec: TileSpec) -> u64 {
-        PathSearch::new(false, 1, spec.map).publish(self.session(), None, |w, s| spec.apply(w, s)).0
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, load: Option<TileLoad<'_>>) -> (u64, bool) {
+        let mut stale_view = None;
+        let h = PathSearch::phase(
+            self.session(),
+            |world| {
+                if let Some((h, mut machine)) = spare.and_then(|h| world.tile_searches.take(Some(h))) {
+                    // release_tile cleared the walker and the modifiers before caching.
+                    debug_assert_eq!(machine.goal().unit, 0);
+                    if machine.goal_map == spec.map {
+                        return Some((h, machine));
+                    }
+                    stale_view = machine.search_view.take();
+                }
+                let mut machine = PathSearch::new(false, 1, spec.map);
+                Some((machine.reserve_handle(world), machine))
+            },
+            |world, h, mut machine| {
+                spec.apply(world, &mut machine);
+                let loaded = load.is_none_or(|input| {
+                    let Some(storage) = Storage::from_bytes(machine.st.kind, &input.lists.storage) else {
+                        return false;
+                    };
+                    machine.restore_machine(input.saved, storage);
+                    machine.attach_restored_map(world, spec.map);
+                    machine.bind_walker(self, world, input.unit);
+                    machine.load_goal(input.saved, input.lists);
+                    true
+                });
+                (Some(machine), (h, loaded))
+            },
+        )
+        .expect("fresh or pooled tile search");
+        if let Some(view) = stale_view {
+            self.release_view(view);
+        }
+        h
     }
     fn delete_tile(&mut self, h: u64) {
         if let Some((_, s)) = take_search(self.session(), Some(h)) {
             s.destroy(self);
         }
-    }
-    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool {
-        configure(self.session(), Some(h), |world, s| {
-            if s.goal_map != spec.map {
-                return false;
-            }
-            spec.apply(world, s);
-            true
-        })
     }
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64) {
         let run = run_search(
@@ -951,16 +1058,9 @@ impl<T: TileWorld> TileMachines for T {
         );
         (run.running, run.steps)
     }
+    #[cfg(test)]
     fn grow_tile_limit(&mut self, h: u64) {
-        configure(self.session(), Some(h), |_, s| {
-            let mut goal = s.goal_mut();
-            if (goal.rev_limit as u32) < STEP_BUDGET as u32 {
-                goal.rev_limit += 1;
-            }
-        });
-    }
-    fn reset_tile(&mut self, h: u64) {
-        try_with_search(self, Some(h), |s, host| s.reset(host));
+        configure(self.session(), Some(h), |_, s| s.grow_limit());
     }
     fn release_tile(&mut self, h: u64, keep: bool) {
         try_with_search(self, Some(h), |s, host| {
@@ -1008,17 +1108,6 @@ impl<T: TileWorld> TileMachines for T {
         configure(self.session(), Some(node.path_machine), |world, s| {
             super::pm_host::resolve(world, node.unit) != 0 && s.save(out, lists)
         })
-    }
-    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool {
-        let (_, mut search) = take_search(self.session(), Some(h)).expect("live path search handle");
-        let loaded = search.load_storage(self, saved, lists, unit);
-        search.publish(self.session(), Some(h), |world, s| {
-            if loaded {
-                s.bind_walker(self, world, unit);
-                s.load_goal(saved, lists);
-            }
-        });
-        loaded
     }
 }
 
@@ -1414,6 +1503,50 @@ mod tests {
         }
     }
     #[test]
+    fn last_bounded_walker_releases_its_slot_before_the_callback() {
+        let mut world = crate::World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut machine = PathSearch::new(true, TYPE_BOUNDED, 0);
+        machine.goal_mut().unit = unit;
+        let original = world.tile_searches.insert(machine);
+        let (_, detached) = Searches::retire_bounded(&mut world).expect("last holder needs a destructor");
+        assert_eq!(world.tile_searches.bounded, 0);
+        assert!(world.tile_searches.machines.get(original).is_none());
+        assert_eq!(detached.goal().unit, unit);
+        let replacement = world.tile_searches.insert(PathSearch::new(true, TYPE_BOUNDED, 1));
+        drop(detached);
+        assert_ne!(replacement, original);
+        assert_eq!(world.tile_searches.bounded, replacement);
+        assert!(world.tile_searches.machines.get(replacement).is_some());
+    }
+
+    #[test]
+    fn retirement_keeps_the_last_walker_bound_until_detached_release() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut machine = PathSearch::new(false, 1, 0);
+        machine.goal_mut().unit = unit;
+        machine.m.found = true;
+        let h = world.tile_searches.insert(machine);
+        for keep in [false, true] {
+            assert!(!Searches::retire(&mut world, h, keep));
+            assert_eq!(world.units().holders(id), Some(1));
+            let machine = world.tile_searches.machines.get(h).unwrap();
+            assert_eq!(machine.goal().unit, unit);
+            assert!(machine.m.found);
+        }
+        assert_eq!(world.units_mut().add_holder(id), Some(2));
+        assert!(Searches::retire(&mut world, h, true));
+        assert_eq!(world.units().holders(id), Some(1));
+        let spare = world.tile_searches.machines.get(h).unwrap();
+        assert_eq!(spare.goal().unit, 0);
+        assert!(!spare.m.found);
+        assert!(Searches::retire(&mut world, h, false));
+        assert!(world.tile_searches.machines.get(h).is_none());
+        assert_eq!(world.units().holders(id), Some(1));
+    }
+
+    #[test]
     fn bounded_plan_is_registered_only_in_the_machine_world_until_release() {
         let mut fake = Fake::default();
         let h = fake.prepare_bounded(17);
@@ -1480,6 +1613,30 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_tile_resume_matches_detached_growth_then_yields_to_capture() {
+        let mut fake = Fake { map_size: 32, ..Default::default() };
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let first = fake.new_tile(spec);
+        let second = fake.new_tile(spec);
+        for h in [first, second] {
+            assert!(fake.session().update(|world| PathSearch::resume_queued(world, h)).is_none());
+            assert!(
+                fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (28, 3)], limit: 1, max_revs: Some(-1) })
+            );
+        }
+        let expected = fake.run_tile(first, false);
+        assert!(expected.0);
+        fake.grow_tile_limit(first);
+        let actual = fake.session().update(|world| PathSearch::resume_queued(world, second));
+        assert_eq!(actual, Some(expected));
+        let info = |h| fake.session().inspect(|world| tile_info_in(world, h, true));
+        assert_eq!(info(first), info(second));
+        fake.session().inspect(|world| world.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
+        assert!(fake.session().update(|world| PathSearch::resume_queued(world, second)).is_none());
+        assert_eq!(info(first), info(second));
+    }
+
+    #[test]
     fn tile_capture_sees_the_running_machine_detached() {
         use crate::world::game_hooks::TestOwner;
         use std::sync::Weak;
@@ -1512,24 +1669,31 @@ mod tests {
     }
 
     #[test]
-    fn tile_reuse_checks_the_attached_map_before_changing_kind_and_grows_only_bounded_limits() {
+    fn tile_reuse_retires_other_maps_and_grows_only_bounded_limits() {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let spec = TileSpec { map: 0x5000, kind: 1 };
         let h = fake.new_tile(spec);
         fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
         fake.grow_tile_limit(h);
-        assert!(!fake.reuse_tile(h, TileSpec { map: 0x6000, kind: 9 }));
+        fake.release_tile(h, true);
+        assert_eq!(fake.claim_tile(Some(h), TileSpec { kind: 9, ..spec }, None), (h, true));
         configure(fake.session(), Some(h), |_, s| {
-            assert_eq!((s.machine_type, s.goal().rev_limit), (1, -1));
+            assert_eq!((s.machine_type, s.goal().rev_limit), (9, -1));
             s.goal_mut().rev_limit = STEP_BUDGET as i32 - 1;
         });
-        assert!(fake.reuse_tile(h, TileSpec { kind: 9, ..spec }));
         fake.grow_tile_limit(h);
         fake.grow_tile_limit(h);
         configure(fake.session(), Some(h), |_, s| {
             assert_eq!((s.machine_type, s.goal().rev_limit), (9, STEP_BUDGET as i32));
         });
-        fake.delete_tile(h);
+        fake.release_tile(h, true);
+        let fresh = fake.claim_tile(Some(h), TileSpec { map: 0x6000, kind: 7 }, None).0;
+        assert_ne!(h, fresh);
+        fake.session().inspect(|world| {
+            assert!(world.tile_searches.machines.get(h).is_none());
+            assert_eq!(world.tile_searches.machines.get(fresh).unwrap().machine_type, 7);
+        });
+        fake.delete_tile(fresh);
     }
 
     #[test]
@@ -1616,8 +1780,15 @@ mod tests {
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
-        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 });
-        assert!(fake.load_tile(h, 0x901, &rec, &lists));
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let bad = TileLoad { unit: 0x901, saved: &rec, lists: &EePathSavedLists::default() };
+        let (failed, loaded) = fake.claim_tile(None, spec, Some(bad));
+        assert!(!loaded);
+        assert_eq!(*fake.refs.borrow(), [(true, 0x900)]);
+        fake.delete_tile(failed);
+        let input = TileLoad { unit: 0x901, saved: &rec, lists: &lists };
+        let (h, loaded) = fake.claim_tile(None, spec, Some(input));
+        assert!(loaded);
         let (_, t) = take_search(fake.session(), Some(h)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();

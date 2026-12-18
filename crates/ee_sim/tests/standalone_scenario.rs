@@ -11,7 +11,7 @@ use ee_sim::{
     },
     units::player_kind::EeUnitsPlayerKindTag,
     world::{
-        game_hooks::{GameSession, WorldStore},
+        game_hooks::{GameSession, LoadQueue, WorldStore},
         view::{PublishedWorld, WorldRead, WorldRecords},
         Player,
     },
@@ -32,16 +32,16 @@ fn address<T>(record: &T) -> usize {
 
 // The caller retains the boxed header until the store and read token drop.
 fn publish(world: &mut World, header: &Header) -> PublishedWorld {
-    let publication = PublishedWorld {
-        records: WorldRecords {
+    let publication = PublishedWorld::new(
+        WorldRecords {
             object: address(header),
             rts: address(&header.rts),
             fields: address(&header.fields),
             game_options: address(&header.options),
             lobby_options: address(&header.lobby),
         },
-        clock: world.shared.clock.clone(),
-    };
+        &world.shared,
+    );
     GameSession::publish(world, publication.clone());
     publication
 }
@@ -119,7 +119,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let view = read.view().unwrap();
     let shared = owner.shared();
 
-    shared.environment.install_manager(1);
+    owner.update(|world| world.storms.install_manager(1));
     let mut startup = Startup::new(view, &owner, &shared);
     let mut release = startup.prepare_media();
     let first = owner.update(|world| {
@@ -130,7 +130,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         step
     });
     startup.apply(first);
-    assert_eq!(shared.environment.enabled_manager(), Some(1));
+    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), Some(1));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
     owner.update(|world| {
@@ -145,7 +145,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
         startup.apply(step);
     }
-    assert_eq!(shared.environment.enabled_manager(), None);
+    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
@@ -193,8 +193,8 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
         let publication = publish(&mut world, &header);
-        publication.clock.update(|clock| clock.mGameTime = 200);
-        publication.clock.publish();
+        world.shared.clock.update(|clock| clock.mGameTime = 200);
+        world.shared.clock.publish();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
             player.rts.mPlayerID = slot;
@@ -328,32 +328,32 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
     header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
-    let publication = PublishedWorld {
-        records: WorldRecords {
+    let publication = PublishedWorld::new(
+        WorldRecords {
             object: address(header.as_ref()),
             rts: address(&header.rts),
             fields: address(&header.fields),
             game_options: address(&header.options),
             lobby_options: address(&header.lobby),
         },
-        clock: live.shared.clock.clone(),
-    };
+        &live.shared,
+    );
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);
     let offline = WorldStore::default();
     let other = offline.update(|world| install(world, 3));
     let terrain = |owner: &WorldStore, map| owner.inspect(|w| terrain_runs(w, map).1);
     for store in [&live, &offline] {
-        store.shared().fixups.restore_terrain(vec![7]);
+        store.update(|world| world.fixups.restore_terrain(vec![7]));
     }
-    offline.shared().fixups.discard();
-    assert!(live.shared().fixups.records_for(&live).next().is_none());
-    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    offline.update(|world| world.fixups.discard());
+    assert!(LoadQueue::records_for(&live).next().is_none());
+    assert!(LoadQueue::records_for(&offline).next().is_none());
     assert_eq!(terrain(&live, published), [(1, 7)]);
     assert_eq!(terrain(&live, staging), [(1, 2)]);
     assert_eq!(terrain(&offline, other), [(1, 3)]);
-    offline.shared().fixups.restore_terrain(vec![9]);
-    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    offline.update(|world| world.fixups.restore_terrain(vec![9]));
+    assert!(LoadQueue::records_for(&offline).next().is_none());
     assert_eq!(terrain(&offline, other), [(1, 9)]);
     assert_eq!(terrain(&live, published), [(1, 7)]);
 }

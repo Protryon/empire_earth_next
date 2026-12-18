@@ -640,7 +640,7 @@ impl super::player::PlayerQuery for UnitList {
             Roster::Player(_) | Roster::OwnerOf(_) => {
                 w.player_by_handle(self.source.resolve(w)).map(crate::world::PlayerView::from_player)
             }
-            Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
+            Roster::Slot(slot) => super::rec::order_player(w, slot),
         };
         let Some(player) = player else { return Vec::new() };
         player
@@ -669,9 +669,7 @@ impl Roster {
             Self::OwnerOf(unit) => {
                 world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id))
             }
-            Self::Slot(index) => crate::world::WorldView::from_world(world)
-                .and_then(|header| header.player(index))
-                .map_or(0, |p| p.handle()),
+            Self::Slot(index) => super::rec::order_player(world, index).map_or(0, |p| p.handle()),
         }
     }
 
@@ -783,7 +781,7 @@ impl Removal {
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
-                super::uu_body::GeneratedEffects.read(world, player);
+                super::uu_body::mark_generated(world, player);
             }
             Self::Wall
         } else {
@@ -1024,7 +1022,7 @@ struct NextProducer {
     pub producer: u32,
 }
 impl super::player::PlayerQuery for NextProducer {
-    type Output = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
+    type Output = Option<u64>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let mut next = next_unit_in(world, player, self.previous)?;
         while let Some(unit) = world.units().get_by_handle(next) {
@@ -1034,7 +1032,7 @@ impl super::player::PlayerQuery for NextProducer {
                 .and_then(|id| world.class(id))
                 .is_some_and(|class| class.fields.mUnitType == self.producer)
             {
-                return Some((next, world.shared.random.clone()));
+                return Some(next);
             }
             next = world.units().handle_of_opt(unit.rts.mNext);
         }
@@ -1160,8 +1158,13 @@ fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
 fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
     use super::player::PlayerQuery;
     let state = super::player::CurrentPlay.read(step.world, player);
-    if state.loading || !state.game_screen {
+    if state.loading {
         return None;
+    }
+    if !state.game_screen {
+        // No town, herd or UI work on a headerless map. The installed
+        // graph still needs the placement callback for blocking units.
+        return crate::astar::cm_unit::installed_sectors(step.world).then_some((0, false));
     }
     let u = step.roster_info();
     let foundation = step
@@ -1587,7 +1590,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         #[cfg(test)]
-        let state = {
+        let (state, installed) = {
             let tech = self.unit(c).technology;
             let node = self.h.node(tech);
             if self.is_wonder_node(node) {
@@ -1608,10 +1611,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.unit(c).wall {
                 self.h.changes().remove_site(owner, c);
             }
-            self.h.play_state()
+            (self.h.play_state(), false)
         };
         #[cfg(not(test))]
-        let state = {
+        let (state, installed) = {
             use super::player::PlayerQuery;
             use super::player_rest::game::{BuildingClearance, Displacement};
             use std::ops::ControlFlow::{Break, Continue};
@@ -1648,7 +1651,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         // A movement callback may have replaced the building.
                         let unit = step.roster_info();
                         if unit.unit_type == TYPE_HOUSE {
-                            super::uu_body::GeneratedEffects.read(step.world, player);
+                            super::uu_body::mark_generated(step.world, player);
                         }
                         if unit.wall {
                             if let Some(last) = super::player_lists::remove_site(step.world, player, c) {
@@ -1657,7 +1660,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             }
                         }
                     }
-                    Break(super::player::CurrentPlay.read(step.world, player))
+                    let state = super::player::CurrentPlay.read(step.world, player);
+                    Break((state, !state.game_screen && crate::astar::cm_unit::installed_sectors(step.world)))
                 });
                 match next {
                     Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
@@ -1670,14 +1674,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     }
                     Continue(Callback::Move(movement)) => movement.run(owner),
                     Continue(Callback::Release(last)) => last.finish(owner),
-                    Break(state) => break state,
+                    Break(result) => break result,
                 }
             }
         };
-        if state.loading || !state.game_screen {
+        if state.loading || !(state.game_screen || installed) {
             return;
         }
-        self.h.changes().join_town(owner, c);
+        if state.game_screen {
+            self.h.changes().join_town(owner, c);
+        }
         #[cfg(not(test))]
         crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
         #[cfg(test)]
@@ -1798,14 +1804,18 @@ enum FreeUnitPower {
 }
 
 enum FreeUnitAction {
-    Draw(NextProducer, std::sync::Arc<ee_base::random::RandomStream>),
     Produce(NextProducer, super::player_upgrades::Production),
     Announce(std::sync::Arc<super::audio::Sounds>),
 }
 
 impl FreeUnitPower {
-    fn advance(mut self, world: &mut crate::World, player: u64) -> Option<FreeUnitAction> {
+    fn advance(
+        mut self,
+        world: &mut crate::World,
+        player: u64,
+    ) -> Option<std::ops::ControlFlow<FreeUnitAction, NextProducer>> {
         use super::player::{CurrentPlayer, PlayerQuery, PlayerSounds};
+        use std::ops::ControlFlow::{Break, Continue};
         loop {
             self = match self {
                 Self::Tick => {
@@ -1820,9 +1830,9 @@ impl FreeUnitPower {
                     Self::Search(NextProducer { previous: 0, producer: TYPE_CAPITOL })
                 }
                 Self::Search(mut cursor) => {
-                    if let Some((unit, stream)) = cursor.read(world, player) {
+                    if let Some(unit) = cursor.read(world, player) {
                         cursor.previous = unit;
-                        return Some(FreeUnitAction::Draw(cursor, stream));
+                        return Some(Continue(cursor));
                     }
                     if cursor.producer == TYPE_TOWN_CENTER {
                         return None;
@@ -1833,14 +1843,14 @@ impl FreeUnitPower {
                     let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
                     let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: 0 };
                     if let Some(order) = source.resolve(world).production(made as usize) {
-                        return Some(FreeUnitAction::Produce(cursor, order));
+                        return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }
                     Self::Search(cursor)
                 }
                 Self::Created => {
                     world.player_by_handle_mut(player).expect("free unit owner").saved.mFreeUnitCounter = 0;
                     if CurrentPlayer.read(world, player) == Some(player) {
-                        return Some(FreeUnitAction::Announce(PlayerSounds.read(world, player)));
+                        return Some(Break(FreeUnitAction::Announce(PlayerSounds.read(world, player))));
                     }
                     Self::Extend
                 }
@@ -1860,12 +1870,15 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
         return;
     }
     let mut phase = FreeUnitPower::Tick;
-    while let Some(action) =
-        super::player::PlayerEdit::run(owner, player, |edit| phase.advance(edit.world, edit.player))
-    {
+    use std::ops::ControlFlow::{Break, Continue};
+    while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
+        phase
+            .advance(edit.world, edit.player)
+            .map(|result| result.map_continue(|cursor| (cursor, edit.world.shared.random.clone())))
+    }) {
         phase = match action {
-            FreeUnitAction::Draw(cursor, stream) => FreeUnitPower::Drawn(cursor, stream.generate()),
-            FreeUnitAction::Produce(cursor, order) => {
+            Continue((cursor, random)) => FreeUnitPower::Drawn(cursor, random.generate()),
+            Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     order.producer_class,
@@ -1878,7 +1891,7 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
                     FreeUnitPower::Search(cursor)
                 }
             }
-            FreeUnitAction::Announce(sounds) => {
+            Break(FreeUnitAction::Announce(sounds)) => {
                 let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
                 sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
                 FreeUnitPower::Extend

@@ -165,9 +165,6 @@ fn update_for(k: u64) -> Update {
 pub(super) struct ClassUpdate {
     #[cfg(not(test))]
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
-    // Keep the correct registry across host callbacks. The active flag
-    // itself is sampled later at the building's camouflage step.
-    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
     update: Update,
@@ -187,10 +184,11 @@ impl ClassUpdate {
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
+        #[cfg(test)]
+        let _ = world;
         Self {
             #[cfg(not(test))]
             capture: world.shared.recording.active().then(|| world.shared.recording.clone()),
-            calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
             update: match update_for(class_kinds_of(class.fields.mCategory)) {
@@ -431,7 +429,6 @@ pub mod game {
                     kind,
                     target: update.target,
                     class,
-                    calamities: update.calamities,
                     capture: update.capture,
                 });
             }

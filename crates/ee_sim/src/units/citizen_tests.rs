@@ -64,8 +64,8 @@ impl CitizenRecords for Mock {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
-    fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
-        (64, 64, Default::default())
+    fn map_size(&mut self) -> (u32, u32) {
+        (64, 64)
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         if x < 0 || y < 0 {
@@ -226,8 +226,9 @@ fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
             farms: false,
         },
     );
+    let mut random = ee_base::random::LcgRandom::default();
     while search.next_ring(m) {
-        search.shuffle();
+        crate::units::uu_direct::ai_random_shuffle(search.tiles_for_shuffle(), |lo, hi| random.generate_int(lo, hi));
         while let Some(candidate) = search.candidate(m) {
             let (x, y) = candidate.destination();
             m.paths.push([x, y]);

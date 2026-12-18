@@ -576,7 +576,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 PathWork::Reply(PathRequest { path: search(&source), unit_ids: vec![id as i32], ..Default::default() });
             assert!(GameGroups::for_owner(&source).prepare_path(g as G, reply, None).is_none());
             if with_weather && id == B {
-                source.shared().environment.install_manager(7);
+                source.update(|world| world.storms.install_manager(7));
                 let mut rain = StormState {
                     fields: new_fields(STORM_RAIN),
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
@@ -584,7 +584,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 };
                 let footprint = rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random);
                 rain.begin(&source, footprint.tiles);
-                source.shared().environment.add_state(7, footprint.handle as usize, rain);
+                source.update(|world| world.storms.add_state(7, footprint.handle as usize, rain));
                 server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
             }
         }
@@ -620,5 +620,94 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             assert_eq!(paths[0], paths[2]);
             assert!(paths[0].1.len() > 90);
         }
+    }
+}
+
+#[test]
+fn exploration_group_and_member_keep_independent_searches_and_script_ownership() {
+    use ee_sim::{
+        ids::ActionHandle,
+        unit_ids::EEUnitCategory,
+        units::{
+            goal_calls, goal_obj,
+            goals::{grow_unit_goal_queues, unit_set_goal_in, QueueEntry},
+            group::EE_MOVEMENT_LAND,
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, GroupList},
+            pm,
+            rust_goal::{EeUnitsGoalIo, GoalAction},
+            script,
+        },
+        world::{group::GroupKind, unit_class_fields::PhysicsModelHandle},
+    };
+    fn configured() -> World {
+        let mut world = empty();
+        let mut script = Box::<script::Script>::default();
+        let action = script::action_id(b"FindUnexploredArea");
+        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+        script::link(&mut script);
+        let installed = script.install(&mut world, b"explorer");
+        let class = world.unit_classes_mut().get_mut(CLASS).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        class.fields.mDomains = EE_MOVEMENT_LAND;
+        class.links.mAIScript = installed;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        world
+    }
+    let source = registered_pair(configured(), CLASS);
+    update_active_units(&source);
+    let (owner, actor) = source.update(|w| {
+        let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap().as_handle();
+        grow_unit_goal_queues(w.units_mut().get_by_handle_mut(actor).unwrap(), 1);
+        (w.player_handle(slot()), actor)
+    });
+    // Reproduce the group plan and cloned order issued by scenario task 7.
+    let mut host = GameGroups::for_owner(&source);
+    let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
+    host.player_groups_push(owner, GroupList::Pending, group as u64);
+    group_obj::add_member(&mut host, group, actor, false);
+    let plan = goal_calls::explore_in(&source, true);
+    group_obj::set_goal(&mut host, group, plan, false);
+    let member = goal_obj::clone_goal_in(&source, plan);
+    unit_set_goal_in(&source, actor, QueueEntry { goal: member, index: 0 }, false);
+    let action = script::action_id(b"FindUnexploredArea");
+    source.update(|w| {
+        w.groups_mut().get_raw_mut(group as u64).unwrap().fields.mAction = action;
+        let command = script::class_action(w, w.class(CLASS).unwrap(), action);
+        let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
+        cx.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+        cx.mIsDetachedFromAI = true;
+        cx.mIsDeletable = true;
+    });
+    for (goal, x, y) in [(plan, 3, 8), (member, 9, 11)] {
+        let mut io = EeUnitsGoalIo::default();
+        io.i[0] = x;
+        io.i[1] = y;
+        goal_obj::invoke_io_in(&source, goal, GoalAction::ExploreSetTile, (0, 0), &mut io);
+    }
+
+    let bytes = save(&source);
+    let snapshot = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = configured();
+    snapshot.install(&mut dest).unwrap();
+    snapshot.restore(&mut dest).unwrap();
+    let restored = WorldStore::new(dest);
+    assert_eq!(save(&restored), bytes);
+    check(&restored, [vec![A, B], vec![], vec![]], [4, 3]);
+    let (group_goal, unit_goal) = restored.inspect(|w| {
+        let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap();
+        let cx = &actor.complex;
+        assert!(cx.mIsDetachedFromAI && cx.mIsDeletable);
+        assert_eq!(cx.mCommand, ActionHandle::from_u64(script::class_action(w, w.class(CLASS).unwrap(), action)));
+        let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
+        let group = w.groups().get_raw(key).unwrap();
+        assert_eq!(group.fields.mAction, action);
+        (group.goal, actor.owned_goal_queue(0).unwrap().goal(0).unwrap())
+    });
+    assert_ne!(group_goal, unit_goal);
+    for (goal, expected) in [(group_goal, [3, 8]), (unit_goal, [9, 11])] {
+        let mut io = EeUnitsGoalIo::default();
+        goal_obj::invoke_io_in(&restored, goal, GoalAction::ExploreTile, (0, 0), &mut io);
+        assert_eq!([io.i[0], io.i[1]], expected);
     }
 }

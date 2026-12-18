@@ -41,7 +41,6 @@ impl World {
 }
 impl AreaRoster for World {
     type Patrol = u64;
-    type Draw = ();
     fn publish(&mut self, area: u64) {
         self.log.push(format!("publish {area}"));
     }
@@ -132,36 +131,35 @@ impl AreaRoster for World {
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
         self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
     }
-    fn herd_choice(&mut self, unit: u64) -> Membership<()> {
+    fn herd_choice(&mut self, unit: u64) -> AreaChoice {
+        use std::ops::ControlFlow::Break;
         if !self.animal(unit) {
-            return Membership::Rejected;
+            return Break(Membership::Rejected);
         }
-        herd_choice(
-            &self.herds,
-            unit,
-            self.holder,
-            |h| self.takes.contains(&(h, unit)),
-            |h, u| self.herd_has(h, u),
-            || (),
-        )
-        .unwrap_or_else(|| {
-            self.log.push(format!("new Herd {unit}"));
-            Membership::NewHerd { animal: 1, id: 1 }
-        })
+        herd_choice(&self.herds, unit, self.holder, |h| self.takes.contains(&(h, unit)), |h, u| self.herd_has(h, u))
+            .unwrap_or_else(|| {
+                self.log.push(format!("new Herd {unit}"));
+                Break(Membership::NewHerd { animal: 1, id: 1 })
+            })
     }
 }
 
 impl Areas for World {
     type Patrol = u64;
-    type Draw = ();
     type Records<'w> = World;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         self.scans += 1;
         scan(self)
     }
-    fn draw(&mut self, (): (), hi: i32) -> i32 {
-        self.log.push(format!("random 0 {hi}"));
-        self.random
+    fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self.roster(|r| r.plan_member(kind, unit, pending)) {
+            Break(choice) => choice,
+            Continue(tie) => tie.choose(|hi| {
+                self.log.push(format!("random 0 {hi}"));
+                self.random
+            }),
+        }
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         self.log.push(format!("add {kind:?} {area} {unit}"));
@@ -253,6 +251,25 @@ fn of_several_towns_the_largest_merges_the_others() {
     };
     w.add_unit_to_town(1);
     assert_eq!(w.log, ["merge 100 101", "unregister 101", "erase Town 1", "delete 101", "add Town 100 1"]);
+}
+
+#[test]
+fn herd_tie_draw_uses_the_pre_callback_order() {
+    let mut world = World {
+        herds: vec![200, 201, 202],
+        animals: vec![1],
+        takes: vec![(200, 1), (201, 1), (202, 1)],
+        ..Default::default()
+    };
+    let std::ops::ControlFlow::Continue(tie) = world.plan_member(Herd, 1, None) else { panic!("missing tie") };
+    assert!(world.log.is_empty());
+    let target = tie.choose(|hi| {
+        assert_eq!(hi, 2);
+        world.herds.clear();
+        1
+    });
+    assert!(matches!(target, Membership::Join(201)));
+    assert!(world.herds.is_empty());
 }
 
 #[test]

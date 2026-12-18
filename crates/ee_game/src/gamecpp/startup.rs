@@ -274,7 +274,7 @@ fn pause_graphics() {
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
     super::msg_direct::physics_post(0x402);
-    while crate::gamecpp::records::g_physics_rts().timer_running() {
+    while crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -648,7 +648,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
-    super::render_to::post_queue_barrier_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
@@ -738,11 +738,12 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::comm_delete(false);
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
-    let rts = crate::gamecpp::records::physics_rts(physics as P);
     shut_down_physics(
         || {
-            let thread = rts.mThread.as_deref().expect("live physics thread");
-            let done = rts.mThreadDone.as_deref().expect("physics completion event");
+            let (thread, done) =
+                crate::gamecpp::records::with_physics(physics as P, |o| (o.rts.mThread.get(), o.rts.mThreadDone.get()));
+            let thread = thread.expect("live physics thread");
+            let done = done.expect("physics completion event");
             thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
             done.wait();
         },
@@ -757,7 +758,9 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::preload_shutdown(preload);
     super::app_direct_ops::preload_delete(preload);
     #[cfg(not(test))]
-    crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        crate::rts::graphics::shutdown_direct(graphics);
+    }
     super::gfx_delete();
     super::music_io::shutdown();
     super::app_direct_ops::user_interface_delete();
@@ -813,7 +816,9 @@ pub fn ee_gamecpp_startup_change_screen(
             let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
             let surf = super::rast::rast_on(sid).secondary_surface();
             let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf);
+            if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+                crate::rts::graphics::set_surface_direct(graphics, surf);
+            }
         }
     }
     let mut host = super::camera_io::CameraIoHost::new(owner, camera);

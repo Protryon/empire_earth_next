@@ -222,6 +222,39 @@ impl super::player::PlayerQuery for Caster {
     }
 }
 
+/// A builder is selected from the group as it stood before the order.
+/// The order can remove that worker before its farm is assigned.
+pub struct BuildJob<'a> {
+    pub(super) index: usize,
+    building: u32,
+    queued: bool,
+    farms: &'a [u32],
+    ordinal: usize,
+}
+
+impl BuildJob<'_> {
+    pub(super) fn random_farm(&self) -> bool {
+        !self.farms.is_empty() && self.ordinal >= self.farms.len()
+    }
+
+    pub(super) fn issue<H: Host>(self, host: &mut H, worker: u32, choose: impl FnOnce(&mut H, usize) -> usize) {
+        let Self { queued, building, farms, ordinal, .. } = self;
+        if queued {
+            host.unit_add_build_target(worker, building);
+            let kind = host.unit(worker).map_or(-1, |u| u.goal_kind);
+            if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
+                host.unit_start_action(worker, EE_ACTION_IDLE);
+            }
+        } else {
+            host.unit_order_build(worker, building);
+        }
+        if !farms.is_empty() {
+            let farm = farms.get(ordinal).copied().unwrap_or_else(|| farms[choose(host, farms.len())]);
+            host.unit_add_farm_target(worker, farm);
+        }
+    }
+}
+
 /// `EEMBuildUnit::Execute`: with a selection, one active group of the whole selection (slot 0, unsorted) goes to the
 /// player's pending groups and keeps its citizens. With some left, the technology's unit class (a capitol only while
 /// the player has none) is produced when the player can (`CanProduce(.., 0x20, 1, true, 3, NULL)`) and the class can
@@ -270,26 +303,9 @@ pub fn build_unit(
     let mut moved = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     loop {
-        let draw = host.group_ids(group, &mut ids);
-        let Some(&worker) = ids.get(i) else { break };
+        let order = BuildJob { index: i, building, queued, farms: &farms, ordinal: j };
+        let Some(worker) = host.read_group(group, &mut ids, super::host::GroupRead::Build(order)) else { break };
         let count = ids.len();
-        if queued {
-            host.unit_add_build_target(worker, building);
-            let kind = host.unit(worker).map_or(-1, |u| u.goal_kind);
-            if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
-                host.unit_start_action(worker, EE_ACTION_IDLE);
-            }
-        } else {
-            host.unit_order_build(worker, building);
-        }
-        if granary {
-            if j < farms.len() {
-                host.unit_add_farm_target(worker, farms[j]);
-            } else if !farms.is_empty() {
-                let k = host.random(draw, 0, farms.len() as i32 - 1);
-                host.unit_add_farm_target(worker, farms[k as usize]);
-            }
-        }
         host.group_ids(group, &mut ids);
         if ids.len() != count {
             moved.push(worker);
@@ -622,6 +638,20 @@ mod tests {
                 Call::Acknowledge(r(P), r(G), 2),
             ]
         );
+    }
+
+    #[test]
+    fn membership_only_needs_a_draw_for_present_workers_past_the_farm_list_or_attack_picks() {
+        use crate::units::host::GroupRead;
+        let ids = [10, 20];
+        let job =
+            |index, ordinal| GroupRead::Build(BuildJob { index, building: 40, queued: false, farms: &[30], ordinal });
+        assert!(!GroupRead::Ids.needs_draw(&ids));
+        assert!(!GroupRead::Pick.needs_draw(&[]));
+        assert!(GroupRead::Pick.needs_draw(&ids[..1]));
+        assert!(!job(0, 0).needs_draw(&ids));
+        assert!(job(1, 1).needs_draw(&ids));
+        assert!(!job(2, 2).needs_draw(&ids));
     }
 
     #[test]

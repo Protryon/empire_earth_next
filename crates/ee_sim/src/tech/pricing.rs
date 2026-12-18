@@ -187,6 +187,12 @@ impl PreparedCost {
         cost
     }
 
+    /// Snapshot a paid order's refund basis without generating extra TCST rows.
+    #[cfg(not(test))]
+    pub(crate) fn reservation_costs(&self) -> [i32; 5] {
+        std::array::from_fn(|i| self.calculate(i as i32 + 2, 1., |_, _, _| {}))
+    }
+
     pub fn resource(&self, resource: i32, scale: f32) -> i32 {
         self.calculate(resource, scale, |kind, scale, cost| {
             if let Some(owner) = &self.recording {

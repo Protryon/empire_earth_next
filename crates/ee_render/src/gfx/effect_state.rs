@@ -3,6 +3,7 @@
 //! live in ee_sim::world::effect_store for smoke, particles, emitters,
 //! damage controllers, energy walls, tracers and timed effects.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::effect_store::damage::{Action as DamageAction, Child};
@@ -21,7 +22,6 @@ pub use ee_sim::world::effect_store::smoke::{
     Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
 };
 pub use ee_sim::world::effects::EffectRandom;
-use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_icon::EeGfxEffectIcon;
 use crate::gfx::effect_shot::EeGfxEffectShot;
@@ -130,7 +130,7 @@ pub struct EeGfxEffectShield {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectRecord {
     /// `mKind`
-    pub kind: i32,
+    pub kind: EffectKind,
     /// `mHandle` (saved)
     pub handle: u32,
     /// `mPlayer` (the local-only test; not saved)
@@ -156,6 +156,8 @@ pub struct EeGfxEffectRecord {
     pub plume: EeGfxEffectPlume,
     /// the pooled particles'
     pub particle: EeGfxEffectParticle,
+    /// Created on first display. Queue frequency cannot affect saves or expiration.
+    pub(super) particle_view: Option<Box<ParticleView>>,
     /// the battlefield decals'
     pub ambient: EeGfxEffectAmbient,
     /// the damage controller's
@@ -213,8 +215,15 @@ pub fn identity() -> GeTransformation {
 }
 
 impl EeGfxEffectRecord {
+    /// Visual variation is local to a queued effect at one game time.
+    /// Repainting, skipping or reordering frames cannot advance either saved stream.
+    pub(super) fn frame_random(&self, game_time: u32) -> ee_base::random::URandom {
+        let seed = game_time.wrapping_mul(0x9e37_79b9) ^ self.handle.wrapping_mul(0x85eb_ca6b);
+        ee_base::random::URandom::new(seed)
+    }
+
     /// A new effect's record: `Init`'s values (no handle, on no tile, everyone's, saved), the identity, no position.
-    pub fn new(kind: i32) -> EeGfxEffectRecord {
+    pub fn new(kind: EffectKind) -> EeGfxEffectRecord {
         EeGfxEffectRecord {
             kind,
             handle: 0,
@@ -230,6 +239,7 @@ impl EeGfxEffectRecord {
             smoke: EeGfxEffectSmoke::default(),
             plume: EeGfxEffectPlume::default(),
             particle: EeGfxEffectParticle::default(),
+            particle_view: None,
             ambient: EeGfxEffectAmbient::default(),
             damaged: EeGfxEffectDamaged::default(),
             emitter: EeGfxEffectEmitter::default(),
@@ -258,6 +268,8 @@ impl EeGfxEffectRecord {
 
     /// `EEEffect::Init`'s part (the C++ clears the unit and graphic effect pointers).
     pub fn init(&mut self) {
+        self.particle_view = None;
+        self.marching.lists = None;
         self.handle = 0;
         self.tile_x = -1;
         self.tile_y = -1;
@@ -292,6 +304,26 @@ impl EeGfxEffectRecord {
 // ---- the save file
 
 pub use ee_base::fs::effect_file::EffectFile;
+
+/// A saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`): the effects' loads read what the
+/// version that wrote them wrote. Ordered as the original's tests read it (`major > 0 || minor >= n` is
+/// `version >= SaveVersion::minor(n)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SaveVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl SaveVersion {
+    pub const fn new(major: u32, minor: u32) -> SaveVersion {
+        SaveVersion { major, minor }
+    }
+
+    /// Version 0.`minor`.
+    pub const fn minor(minor: u32) -> SaveVersion {
+        SaveVersion { major: 0, minor }
+    }
+}
 
 /// `GE3DPoint::Load(FSFile&)`: 4 on a closed file.
 pub(crate) fn load_point<F: EffectFile>(f: &mut F, p: &mut Ge3DPoint) -> i32 {
@@ -615,11 +647,11 @@ pub fn save_plume<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 // ---- the smoke generators (EEE3DSmokeGenerator; kinds 0x2b, 0x2c damage smoke, 0x1e destruction smoke)
 
 /// The plain smoke generator (on a unit or at a point).
-pub const EE_GFX_EFFECT_KIND_SMOKE_GENERATOR: i32 = 0x2b;
+pub const EE_GFX_EFFECT_KIND_SMOKE_GENERATOR: EffectKind = EffectKind(0x2b);
 /// The damage smoke: puffs from a damaged unit's tag points, more often the lower its hit points.
-pub const EE_GFX_EFFECT_KIND_DAMAGE_SMOKE: i32 = smoke::DAMAGE.0;
+pub const EE_GFX_EFFECT_KIND_DAMAGE_SMOKE: EffectKind = EffectKind(smoke::DAMAGE.0);
 /// The destruction smoke: lines thrown out around a destroyed unit at its set-up.
-pub const EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE: i32 = smoke::DESTRUCTION.0;
+pub const EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE: EffectKind = EffectKind(smoke::DESTRUCTION.0);
 
 /// `kActionDead`.
 pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = smoke::DEAD;
@@ -644,7 +676,7 @@ pub fn smoke_step<H: SmokeHost>(
 ) -> i32 {
     let transform = r.transformation;
     let origin = Ge3DPoint { x: transform.x(), y: transform.y(), z: transform.z() };
-    let step = r.smoke.step(GraphicKind(r.kind), origin, t, rng);
+    let step = r.smoke.step(r.kind.graphic(), origin, t, rng);
     let mut result = if step.expired { 7 } else { 0 };
     match step.emission {
         Emission::None => {}
@@ -668,7 +700,7 @@ pub fn smoke_step<H: SmokeHost>(
 pub fn smoke_set_up<H: SmokeHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, s: &EeGfxSmokeSetUp, host: &mut H) -> i32 {
     let t = r.transformation;
     let center = Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
-    for (start, direction) in s.lines(GraphicKind(r.kind), r.smoke.radius, center, rng) {
+    for (start, direction) in s.lines(r.kind.graphic(), r.smoke.radius, center, rng) {
         host.line(start, direction);
     }
     0
@@ -677,9 +709,10 @@ pub fn smoke_set_up<H: SmokeHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, s: 
 // ---- the smoke puffs (EEE2DSmokePlume; kinds 0xb, 0xc velocity particle)
 
 /// The smoke puff.
-pub const EE_GFX_EFFECT_KIND_SMOKE_PLUME: i32 = 0xb;
+pub const EE_GFX_EFFECT_KIND_SMOKE_PLUME: EffectKind = EffectKind(0xb);
 /// The velocity particle: a puff thrown along a line's direction, slowing down over the effect's int param 1.
-pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: i32 = ee_sim::world::effect_store::plume::VELOCITY_PARTICLE.0;
+pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: EffectKind =
+    EffectKind(ee_sim::world::effect_store::plume::VELOCITY_PARTICLE.0);
 
 /// `EEE2DSmokePlume(point, ...)`: at the point, a random rotation, then a random brightness in param 1 +- param 2
 /// clamped to 0..1 (the original's `max`/`min` macros); the velocity particle's velocity.
@@ -697,7 +730,7 @@ pub fn plume_new(
 /// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
 /// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(mStart)`).
 pub fn plume_step(r: &mut EeGfxEffectRecord, t: &EeGfxPlumeTick, moved: &mut bool) -> i32 {
-    let motion = r.plume.step(GraphicKind(r.kind), t);
+    let motion = r.plume.step(r.kind.graphic(), t);
     *moved = motion == Motion::Moved;
     if motion == Motion::Finished {
         7
@@ -709,14 +742,14 @@ pub fn plume_step(r: &mut EeGfxEffectRecord, t: &EeGfxPlumeTick, moved: &mut boo
 // ---- the marching icons' layouts (EEE2DMarchingIcons; kinds 0x10 circle, 0xf square)
 
 /// The icons on a circle (the original's `EEE2DCircularMarchingIcons`).
-pub const EE_GFX_EFFECT_KIND_CIRCULAR_ICONS: i32 = 0x10;
+pub const EE_GFX_EFFECT_KIND_CIRCULAR_ICONS: EffectKind = EffectKind(0x10);
 /// The icons on a square (the original's `EEE2DSquareMarchingIcons`).
-pub const EE_GFX_EFFECT_KIND_SQUARE_ICONS: i32 = 0xf;
+pub const EE_GFX_EFFECT_KIND_SQUARE_ICONS: EffectKind = EffectKind(0xf);
 
 /// `ComputeOffsets`' candidates in order (the C++ keeps those `IsIconShown` takes): `count` icons spaced evenly from
 /// `angle`, on the circle of `radius` (the effect's bounding radius) or the square of half side `half_side` (the
 /// graphic effect's param 1).
-pub fn marching_offsets(kind: i32, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
+pub fn marching_offsets(kind: EffectKind, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
     let mut out = vec![Ge3DPoint::default(); count.max(0) as usize];
     let n = marching_offsets_into(kind, count, angle, radius, half_side, &mut out);
     out.truncate(n);
@@ -725,7 +758,7 @@ pub fn marching_offsets(kind: i32, count: i32, angle: f32, radius: f32, half_sid
 
 /// `marching_offsets` into `out` (no allocation: the tick makes none the original did not); the count written.
 pub fn marching_offsets_into(
-    kind: i32,
+    kind: EffectKind,
     count: i32,
     angle: f32,
     radius: f32,
@@ -791,15 +824,60 @@ pub fn square_radius(half_side: f32) -> f32 {
 // ---- the pooled particles (EEE2DParticle, kind 0x2e; EEE3DParticle, kind 0x39)
 
 /// The 2D particle (a billboard).
-pub const EE_GFX_EFFECT_KIND_PARTICLE_2D: i32 = 0x2e;
+pub const EE_GFX_EFFECT_KIND_PARTICLE_2D: EffectKind = EffectKind(0x2e);
 /// The 3D particle (a model).
-pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: i32 = particle::MODEL.0;
+pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: EffectKind = EffectKind(particle::MODEL.0);
+
+/// Render placement can depend on queue frequency (particles) or viewer selection
+/// (marching icons). Neither may change the effect's saved coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct DisplayPlacement {
+    pub position: Ge3DPoint,
+    pub region: (i32, i32),
+}
+
+/// The queue integrates motion from the previous visible position. Only
+/// the display region follows it. The saved origin and velocity stay as
+/// they would in a session with no rendered frames.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ParticleView {
+    pub motion: EeGfxEffectParticle,
+    pub placement: DisplayPlacement,
+}
+
+impl EeGfxEffectRecord {
+    pub(super) fn display_particle(&self) -> EeGfxEffectParticle {
+        self.particle_view.as_ref().map_or(self.particle, |v| v.motion)
+    }
+
+    fn display_placement(&self) -> Option<&DisplayPlacement> {
+        self.particle_view.as_ref().map(|v| &v.placement).or_else(|| self.marching.lists.as_ref().map(|v| &v.placement))
+    }
+
+    pub(super) fn display_position(&self, origin: Ge3DPoint) -> Ge3DPoint {
+        self.display_placement().map_or(origin, |v| v.position)
+    }
+
+    pub(super) fn display_region(&self) -> (i32, i32) {
+        self.display_placement().map_or((self.tile_x, self.tile_y), |v| v.region)
+    }
+
+    pub(super) fn set_display_region(&mut self, region: (i32, i32)) {
+        if let Some(view) = &mut self.particle_view {
+            view.placement.region = region;
+        } else if let Some(view) = &mut self.marching.lists {
+            view.placement.region = region;
+        } else {
+            (self.tile_x, self.tile_y) = region;
+        }
+    }
+}
 
 /// `EEE2DParticle::SetUp`'s and `EEE3DParticle::SetUp`'s state (the C++ sets the radius and loads the graphic):
 /// age 0, the turn (2D: one draw for the rotation when int param 1 is 0; 3D: yaw, pitch and roll), then the
 /// brightness in param 2 +- param 3 clamped to 0..1 (the 3D particle spells the range differently: kept).
 pub fn particle_set_up(rng: &EffectRandom, r: &mut EeGfxEffectRecord, s: &EeGfxParticleSetUp) {
-    r.particle.set_up(GraphicKind(r.kind), rng, s);
+    r.particle.set_up(r.kind.graphic(), rng, s);
 }
 
 /// The terrain a bouncing particle asks (`GETerrainMesh`).
@@ -814,8 +892,14 @@ pub trait ParticleGround {
 /// the last one (drag, gravity, wind and lift, a bounce off the ground with flag 2); 7 once past the duration (the
 /// 2D particle also off the map).
 pub fn particle_update<G: ParticleGround>(r: &mut EeGfxEffectRecord, t: &EeGfxParticleTick, ground: &mut G) -> i32 {
-    let p = &mut r.particle;
-    let contact = match p.update(GraphicKind(r.kind), t) {
+    let view = r.particle_view.get_or_insert_with(|| {
+        Box::new(ParticleView {
+            motion: r.particle,
+            placement: DisplayPlacement { position: t.position, region: (r.tile_x, r.tile_y) },
+        })
+    });
+    let p = &mut view.motion;
+    let contact = match p.update(r.kind.graphic(), t) {
         Update::Complete => return 0,
         Update::Finished => return 7,
         Update::Terrain(contact) => contact,
@@ -836,22 +920,24 @@ pub fn particle_update<G: ParticleGround>(r: &mut EeGfxEffectRecord, t: &EeGfxPa
     0
 }
 
-/// `EEE2DParticle::Step` / `EEE3DParticle::Step`: 7 once past the duration (`now - last + age` against it: the 2D
-/// particle by `<=`, the 3D by `!(>)`); else `move_to` when the renderer's move left a position to apply (the C++
-/// then sets the effect there; the flag is cleared here).
-pub fn particle_step(r: &mut EeGfxEffectRecord, now: f32, move_to: &mut bool) -> i32 {
-    let motion = r.particle.step(GraphicKind(r.kind), now);
-    *move_to = motion == Motion::Moved;
-    if motion == Motion::Finished {
-        7
-    } else {
-        0
+/// Expiration uses only the saved time and duration. The same step can
+/// advance the display region once after a successful visual move.
+pub(super) fn particle_step(r: &mut EeGfxEffectRecord, now: f32) -> Result<Option<Ge3DPoint>, i32> {
+    if r.particle.step(r.kind.graphic(), now) == Motion::Finished {
+        return Err(7);
     }
+    let Some(view) = &mut r.particle_view else { return Ok(None) };
+    if !std::mem::take(&mut view.motion.moved) {
+        return Ok(None);
+    }
+    view.placement.position = view.motion.draw_position;
+    Ok(Some(view.placement.position))
 }
 
 /// `Clear`'s state (the C++ drops the graphic object).
 pub fn particle_clear(r: &mut EeGfxEffectRecord) {
     r.particle = EeGfxEffectParticle::default();
+    r.particle_view = None;
 }
 
 /// The particles' Load after the base's (result ignored) and the C++'s media load: the velocity, age, the turn (2D
@@ -860,10 +946,10 @@ pub fn particle_clear(r: &mut EeGfxEffectRecord) {
 pub fn load_particle<F: EffectFile>(
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     loaded: &mut bool,
 ) -> i32 {
+    r.particle_view = None;
     let three_d = r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D;
     let p = &mut r.particle;
     *loaded = false;
@@ -893,7 +979,7 @@ pub fn load_particle<F: EffectFile>(
     if res != OK {
         return res;
     }
-    if major == 0 && minor <= 0xd9 {
+    if version <= SaveVersion::minor(0xd9) {
         p.last_time = 0.0;
     } else {
         res = f.read_f32(&mut p.last_time);
@@ -1096,7 +1182,7 @@ pub fn save_ambient<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 
 /// `kEffectDamaged`: the damage controller (on `EEE2DRust`: its virtuals answer here, its tick and files are the C++'s
 /// calls of `ee_gfx_effect_damaged_step`, `ee_gfx_effect_load_damaged` and `ee_gfx_effect_save_damaged`).
-pub const EE_GFX_EFFECT_KIND_DAMAGED: i32 = 0x3e;
+pub const EE_GFX_EFFECT_KIND_DAMAGED: EffectKind = EffectKind(0x3e);
 
 /// The world the damage controller's tick calls into, in the original's order.
 pub trait DamagedHost {
@@ -1137,8 +1223,7 @@ pub fn load_damaged<F: EffectFile>(
     finished: &mut bool,
     lists: &mut EeGfxEffectLists,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     let mut has_second = false;
     let mut res = f.read_bool(&mut has_second);
@@ -1167,7 +1252,7 @@ pub fn load_damaged<F: EffectFile>(
             lists.secondary.push(handle);
         }
     }
-    if res == OK && (major > 0 || minor >= 0xf9) {
+    if res == OK && version >= SaveVersion::minor(0xf9) {
         res = f.read_bool(finished);
     }
     res
@@ -1305,13 +1390,13 @@ pub fn save_emitter<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 // ---- the effects that only age (EEE3DWaterSplash 0x1b, EEE2DShockwave 0x12, EEE3DScreenFlash 0x46, EEE2DWaterRipple 0x22)
 
 /// The water splash.
-pub const EE_GFX_EFFECT_KIND_WATER_SPLASH: i32 = 0x1b;
+pub const EE_GFX_EFFECT_KIND_WATER_SPLASH: EffectKind = EffectKind(0x1b);
 /// The shock wave.
-pub const EE_GFX_EFFECT_KIND_SHOCKWAVE: i32 = 0x12;
+pub const EE_GFX_EFFECT_KIND_SHOCKWAVE: EffectKind = EffectKind(0x12);
 /// The screen flash.
-pub const EE_GFX_EFFECT_KIND_SCREEN_FLASH: i32 = lifetime::SCREEN_FLASH.0;
+pub const EE_GFX_EFFECT_KIND_SCREEN_FLASH: EffectKind = EffectKind(lifetime::SCREEN_FLASH.0);
 /// The water ripple.
-pub const EE_GFX_EFFECT_KIND_WATER_RIPPLE: i32 = lifetime::WATER_RIPPLE.0;
+pub const EE_GFX_EFFECT_KIND_WATER_RIPPLE: EffectKind = EffectKind(lifetime::WATER_RIPPLE.0);
 
 /// An aged effect's tick asks the C++ whether the tile under the ripple is blocked (the ripple lives on while it is).
 pub const EE_GFX_EFFECT_ASK_BLOCKED: i32 = 1;
@@ -1321,7 +1406,7 @@ pub const EE_GFX_EFFECT_ASK_BLOCKED: i32 = 1;
 /// (the C++ ends it, 7, unless the tile is blocked).
 pub fn aged_step(r: &mut EeGfxEffectRecord, tick_seconds: f32, duration: u32, tile: &mut [i32; 2]) -> i32 {
     let a = &mut r.aged;
-    match lifetime::age_step(GraphicKind(r.kind), &mut a.age, &mut a.transformation, tick_seconds, duration) {
+    match lifetime::age_step(r.kind.graphic(), &mut a.age, &mut a.transformation, tick_seconds, duration) {
         AgeStep::Active => 0,
         AgeStep::Finished => 7,
         AgeStep::CheckBlocked(coords) => {
@@ -1332,11 +1417,11 @@ pub fn aged_step(r: &mut EeGfxEffectRecord, tick_seconds: f32, duration: u32, ti
 }
 
 /// The blast wave.
-pub const EE_GFX_EFFECT_KIND_BLAST_WAVE: i32 = lifetime::BLAST_WAVE.0;
+pub const EE_GFX_EFFECT_KIND_BLAST_WAVE: EffectKind = EffectKind(lifetime::BLAST_WAVE.0);
 /// The teleport.
-pub const EE_GFX_EFFECT_KIND_TELEPORT: i32 = 0x3f;
+pub const EE_GFX_EFFECT_KIND_TELEPORT: EffectKind = EffectKind(0x3f);
 /// The time warp.
-pub const EE_GFX_EFFECT_KIND_TIME_WARP: i32 = 0x44;
+pub const EE_GFX_EFFECT_KIND_TIME_WARP: EffectKind = EffectKind(0x44);
 
 /// The effect moved: the C++ moves it to its (new) transformation's region.
 pub const EE_GFX_EFFECT_MOVED: i32 = 1;
@@ -1346,7 +1431,7 @@ pub const EE_GFX_EFFECT_MOVED: i32 = 1;
 /// - the teleport and the time warp age by the tick in ms and, within the duration, move down (flag 1) or up by the
 ///   speed times the tick in seconds (`EE_GFX_EFFECT_MOVED`); 7 past the duration.
 pub fn timed_step(r: &mut EeGfxEffectRecord, t: &EeGfxTimedTick) -> i32 {
-    match t.step(GraphicKind(r.kind), &mut r.aged.age, r.aged.aging, &mut r.transformation.m[2][3]) {
+    match t.step(r.kind.graphic(), &mut r.aged.age, r.aged.aging, &mut r.transformation.m[2][3]) {
         Motion::Moved => EE_GFX_EFFECT_MOVED,
         Motion::Finished => 7,
         Motion::Stationary => 0,
@@ -1469,7 +1554,7 @@ mod tests {
     }
 
     fn sample() -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(0x2b);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x2b));
         r.handle = 77;
         r.tile_x = 3;
         r.tile_y = -1;
@@ -1484,8 +1569,8 @@ mod tests {
 
     #[test]
     fn new_records_hold_init_s_values() {
-        let r = EeGfxEffectRecord::new(9);
-        assert_eq!((r.kind, r.handle, r.player, r.tile_x, r.tile_y), (9, 0, 0, -1, -1));
+        let r = EeGfxEffectRecord::new(EffectKind(9));
+        assert_eq!((r.kind, r.handle, r.player, r.tile_x, r.tile_y), (EffectKind(9), 0, 0, -1, -1));
         assert!(!r.keeps_unit && !r.local_only && r.saved);
         assert_eq!(r.transformation, identity());
         let mut s = sample();
@@ -1494,7 +1579,7 @@ mod tests {
         s.saved = false;
         s.init();
         assert_eq!((s.handle, s.player, s.tile_x, s.keeps_unit, s.local_only, s.saved), (0, 0, -1, false, false, true));
-        assert_eq!(s.kind, 0x2b);
+        assert_eq!(s.kind, EffectKind(0x2b));
         s.init_transformation();
         s.clear_2d();
         assert_eq!((s.transformation, s.bounding_radius, s.position), (identity(), 0.0, Ge3DPoint::default()));
@@ -1514,7 +1599,7 @@ mod tests {
         assert_eq!(f.items[3].1, u32::MAX);
         assert_eq!(f.items[4].1, 77);
         // the reads take back what was written (the file's types checked)
-        let mut back = EeGfxEffectRecord::new(0x2b);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x2b));
         let mut g = Mem {
             items: f.items.iter().map(|&(t, v)| (if t == 'i' && v == 41 { 'u' } else { t }, v)).collect(),
             ..Default::default()
@@ -1542,14 +1627,14 @@ mod tests {
         f.items[0].0 = 'u';
         // the unit's read fails: its id is still taken, the rest is not read
         let mut g = Mem { items: f.items.clone(), fail_at: Some(3), ..Default::default() };
-        let mut back = EeGfxEffectRecord::new(1);
+        let mut back = EeGfxEffectRecord::new(EffectKind(1));
         let mut out = EeGfxEffectLoaded::default();
         assert_eq!(load_base(&mut back, &mut g, &mut out), 3);
         assert!(out.has_graphic_effect && out.has_unit);
         assert_eq!((back.tile_x, back.handle), (3, 0));
         let mut g = Mem { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
         let mut out = EeGfxEffectLoaded::default();
-        assert_eq!(load_base(&mut EeGfxEffectRecord::new(1), &mut g, &mut out), 3);
+        assert_eq!(load_base(&mut EeGfxEffectRecord::new(EffectKind(1)), &mut g, &mut out), 3);
         assert!(!out.has_graphic_effect && !out.has_unit);
         // a failed write stops the save
         let mut h = Mem { fail_at: Some(2), ..Default::default() };
@@ -1583,7 +1668,7 @@ mod tests {
         assert_eq!(save_2d(&r, &mut f, &mut parts), 0);
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffi".to_owned() + "fffuufb" + "fffuufb");
-        let mut back = EeGfxEffectRecord::new(1);
+        let mut back = EeGfxEffectRecord::new(EffectKind(1));
         let mut got = Parts::default();
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_2d(&mut back, &mut g, &mut got), 0);
@@ -1716,43 +1801,42 @@ mod tests {
         assert_eq!(particle_update(&mut r, &tick, &mut Flat(0.0, true, false)), 0);
         let vz = -10.0f32 * 0.1 + -1.0;
         let bounce = vz * (-1.0 - 0.5) / 1.0;
-        assert_eq!(r.particle.velocity.z, 1.0 * bounce + vz);
-        assert_eq!(r.particle.draw_position.z, 0.0);
-        assert_eq!(r.particle.draw_position.x, 0.5 * 1.0 * 0.1 + 0.0 * 0.1 + 5.0);
-        assert_eq!(
-            (r.particle.age, r.particle.last_time, r.particle.draw_age, r.particle.moved),
-            (100.0, 100.0, 0.1, true)
-        );
+        let shown = r.display_particle();
+        assert_eq!(shown.velocity.z, 1.0 * bounce + vz);
+        assert_eq!(shown.draw_position.z, 0.0);
+        assert_eq!(shown.draw_position.x, 0.5 * 1.0 * 0.1 + 0.0 * 0.1 + 5.0);
+        assert_eq!((shown.age, shown.last_time, shown.draw_age, shown.moved), (100.0, 100.0, 0.1, true));
         // no time passed: nothing
         assert_eq!(particle_update(&mut r, &tick, &mut Flat(0.0, true, false)), 0);
-        assert_eq!(r.particle.age, 100.0);
+        assert_eq!(r.display_particle().age, 100.0);
         // off the map: the 2D particle ends, the 3D one freezes
         let t2 = EeGfxParticleTick { now: 200.0, ..tick };
         let mut a = r.clone();
         assert_eq!(particle_update(&mut a, &t2, &mut Flat(0.0, false, false)), 7);
         let mut b = r.clone();
         b.kind = EE_GFX_EFFECT_KIND_PARTICLE_3D;
-        b.particle.moved = false;
+        b.particle_view.as_mut().unwrap().motion.moved = false;
         assert_eq!(particle_update(&mut b, &t2, &mut Flat(0.0, false, false)), 0);
-        assert!(!b.particle.moved);
+        assert!(!b.display_particle().moved);
         // the game over stops the 2D particle only
         let mut g2 = r.clone();
         assert_eq!(
             particle_update(&mut g2, &EeGfxParticleTick { game_over: true, ..t2 }, &mut Flat(0.0, true, false)),
             0
         );
-        assert_eq!(g2.particle.age, 100.0);
+        assert_eq!(g2.display_particle().age, 100.0);
         // past the duration
         let mut c = r.clone();
         assert_eq!(particle_update(&mut c, &EeGfxParticleTick { now: 2000.0, ..tick }, &mut Flat(0.0, true, false)), 7);
         // the tick applies a moved position once and ends past the duration
-        let mut moved = false;
         r.particle.duration = 1000.0;
-        assert_eq!(particle_step(&mut r, 100.0, &mut moved), 0);
-        assert!(moved && !r.particle.moved);
-        assert_eq!(particle_step(&mut r, 100.0, &mut moved), 0);
-        assert!(!moved);
-        assert_eq!(particle_step(&mut r, 1001.0, &mut moved), 7);
+        let saved = r.particle;
+        let moved = r.display_particle().draw_position;
+        assert_eq!(particle_step(&mut r, 100.0), Ok(Some(moved)));
+        assert!(!r.display_particle().moved);
+        assert_eq!(particle_step(&mut r, 100.0), Ok(None));
+        assert_eq!(particle_step(&mut r, 1001.0), Err(7));
+        assert_eq!(r.particle, saved);
         // save and load: the 3D particle's three angles, the clock from 0.218
         let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         s.particle = EeGfxEffectParticle {
@@ -1771,12 +1855,12 @@ mod tests {
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
         let mut loaded = false;
-        assert_eq!(load_particle(&mut back, &mut g, 0, 0x10c, &mut loaded), 0);
+        assert_eq!(load_particle(&mut back, &mut g, SaveVersion::minor(0x10c), &mut loaded), 0);
         assert!(loaded);
         assert_eq!(back.particle, s.particle);
         let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_particle(&mut old, &mut g, 0, 0xd9, &mut loaded), 0);
+        assert_eq!(load_particle(&mut old, &mut g, SaveVersion::minor(0xd9), &mut loaded), 0);
         assert_eq!((old.particle.last_time, g.at), (0.0, 8));
         let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
         two.particle = s.particle;
@@ -1794,7 +1878,7 @@ mod tests {
         let mut check = URandom { seed: 777 };
         let n = EeGfxAmbientNew { start_size: 1.0, size: 3.0, int_param1: 2, flag1: true };
         let at = Ge3DPoint { x: 10.0, y: 10.0, z: 0.5 };
-        let mut r = EeGfxEffectRecord::new(0x32);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x32));
         ambient_new(&rng, &mut r, at, &n, &mut Flat(0.5, true, false));
         let size = 1.0 + check.generate() * (3.0 - 1.0);
         let rot = check.generate() * 6.2831855;
@@ -1803,7 +1887,7 @@ mod tests {
         assert_eq!(a.corners[2], Ge3DPoint { x: 10.0 + size * 0.5, y: 10.0 + size * 0.5, z: 0.5 });
         assert_eq!(a.transformation.m[0][3], 10.0);
         // off the map: hidden, expired, no turn drawn
-        let mut h = EeGfxEffectRecord::new(0x32);
+        let mut h = EeGfxEffectRecord::new(EffectKind(0x32));
         ambient_new(&rng, &mut h, at, &n, &mut Flat(0.5, false, false));
         check.generate();
         assert_eq!((h.ambient.hidden, h.ambient.age, h.ambient.transformation), (1.0, 1.0, identity()));
@@ -1815,7 +1899,7 @@ mod tests {
         let mut f = Mem::default();
         assert_eq!(save_ambient(&r, &mut f), 0);
         assert_eq!(f.items.len(), 16 + 1 + 3 + 1 + 1 + 1 + 1 + 12);
-        let mut back = EeGfxEffectRecord::new(0x32);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x32));
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_ambient(&mut back, &mut g), 0);
         let mut want = r.ambient;
@@ -1881,13 +1965,13 @@ mod tests {
         let mut back = EeGfxEffectLists::default();
         let mut fin = false;
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, 0, 0x10c), 0);
+        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, SaveVersion::minor(0x10c)), 0);
         assert_eq!((back, fin), (full.clone(), true));
         // before 0.249 the flag was not saved
         let mut old = EeGfxEffectLists::default();
         let mut fin2 = false;
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, 0, 0xf8), 0);
+        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, SaveVersion::minor(0xf8)), 0);
         assert!(!fin2);
     }
 
@@ -1903,7 +1987,7 @@ mod tests {
     #[test]
     fn the_emitter_moves_bursts_and_saves() {
         let rng = EffectRandom::default();
-        let mut r = EeGfxEffectRecord::new(0x3a);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x3a));
         r.transformation.m[0][3] = 3.0;
         r.emitter.velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
         assert_eq!(emitter_begin(&mut r, 0.125), 125.0);
@@ -1960,7 +2044,7 @@ mod tests {
         // save and load
         let mut f = Mem::default();
         assert_eq!(save_emitter(&r, &mut f), 0);
-        let mut back = EeGfxEffectRecord::new(0x3a);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x3a));
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
         assert_eq!(load_emitter(&mut back, &mut g), 0);
         assert_eq!(back.emitter, r.emitter);

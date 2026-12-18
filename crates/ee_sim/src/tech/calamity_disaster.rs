@@ -60,7 +60,7 @@ fn meteor_storm(step: &mut DisasterStep<'_>) -> i32 {
     if step.capture {
         OrderObservation::LaunchMeteor.emit(owner);
     }
-    calamity_meteor::launch(owner, step.class, &step.links, &step.random);
+    calamity_meteor::launch(owner, step.class, &step.links, step.random);
     let draw = step.random.generate();
     if step.capture {
         OrderObservation::RandomGenerate(draw).emit(owner);

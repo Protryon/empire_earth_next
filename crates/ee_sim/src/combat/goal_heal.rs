@@ -241,10 +241,8 @@ impl GoalMutation for HealTick {
         let mut state = super::goal_objects::GoalRecord::in_world(w, goal).heal();
         let mut input = crate::combat::shots::EeCombatHealWorkIn::default();
         crate::combat::store::fill_heal_work(w, &mut input, unit, state.target);
-        if let Some(view) = crate::world::WorldView::from_world(w) {
-            input.cinematic = i32::from(view.in_cinematic());
-            input.tick_ms = view.tick_ms() as i32;
-        }
+        input.cinematic = i32::from(w.in_cinematic());
+        input.tick_ms = w.unit_clock().map_or(0, |p| p.mTickTimeMs);
         input.elapsed = state.elapsed;
         let out = crate::combat::shots::heal_work(&input);
         if out.work != 0 {

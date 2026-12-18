@@ -1387,7 +1387,7 @@ fn now() -> V<'static> {
 
 /// `gPhysics->mGameTime`.
 fn game_time_value() -> V<'static> {
-    V::integer(records::g_physics_saved().mGameTime as i64)
+    V::integer(records::physics_status().map_or(0, |status| i64::from(status.game_ms)))
 }
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).

@@ -132,8 +132,9 @@ pub fn post_fade_in(value: u32) {
 pub fn post(message: u32, first: usize) {
     #[cfg(not(test))]
     {
-        let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
-        let _ = super::graphics::post_direct(graphics, message, (first, 0));
+        if let Some(graphics) = super::graphics::GraphicsId::current() {
+            let _ = super::graphics::post_direct(graphics, message, (first, 0));
+        }
     }
     #[cfg(test)]
     let _ = (message, first);

@@ -48,7 +48,11 @@ pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
 pub fn ee_gamecpp_msg_select_units(rectangle: ee_base::math::types::GeRectangle, unit_type: i32, kind: u8) -> P {
     let current = super::records::world_current_player(super::records::g_world());
     // the local player's units of the type (only the low 32 (24) bits of an id count)
-    let ids = super::picker::pick_ids(&rectangle, false, (current != 0).then_some(current as u64), unit_type);
+    let ids = super::picker::pick_ids(
+        &rectangle,
+        super::picker::PickScope::Owned((current != 0).then_some(current as u64)),
+        unit_type,
+    );
     let owner = super::records::player_id(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize);
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(&ids, owner, &mut buffer);

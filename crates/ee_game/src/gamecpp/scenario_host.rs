@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_physics_saved, g_player, rts};
+use crate::gamecpp::records::{g_player, rts};
 use crate::gamecpp::{wstr, P};
 
 pub(crate) fn camera_move_to(
@@ -110,8 +110,7 @@ pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_si
 }
 
 pub(crate) fn graphics_post(msg: u32, value: usize) {
-    let gfx = g::get!(gGraphics) as usize;
-    if gfx != 0 {
+    if let Some(gfx) = crate::rts::graphics::GraphicsId::current() {
         let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
@@ -265,10 +264,17 @@ pub(crate) fn update_manager(
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
     let prefix = sound_prefix(view);
-    let mut round =
-        entry::begin_round(manager, difficulty, view, owner, shared, view.game_speed(), g_physics_saved().mTickSeconds)
-            .with_physics(scenario_physics())
-            .with_sound_prefix(&prefix);
+    let mut round = entry::begin_round(
+        manager,
+        difficulty,
+        view,
+        owner,
+        shared,
+        view.game_speed(),
+        shared.clock.saved().mTickSeconds,
+    )
+    .with_physics(scenario_physics())
+    .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),
@@ -299,11 +305,10 @@ pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
     if physics == 0 {
         return Default::default();
     }
-    let object = super::records::physics_obj(physics);
-    ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: object.rts.mTicksPerSecond,
-        processed: object.members.mInputMessagesProcessed as u32,
-    }
+    super::records::with_physics(physics, |o| ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: o.rts.mTicksPerSecond.get(),
+        processed: o.members.mInputMessagesProcessed.get() as u32,
+    })
 }
 
 pub(crate) fn prepare_and_apply_pending(

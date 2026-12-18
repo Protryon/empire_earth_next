@@ -15,6 +15,8 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
@@ -22,7 +24,7 @@ use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
     particle_update, save_emitter, save_particle, EeGfxEffectRecord, EeGfxEmitterBurst, EeGfxEmitterMove,
@@ -37,12 +39,12 @@ const OK: i32 = 0;
 const ENDED: i32 = 7;
 
 /// The particle emitter (`EEE3DParticleEmitter`).
-pub const EE_GFX_EFFECT_KIND_EMITTER: i32 = 0x3a;
+pub const EE_GFX_EFFECT_KIND_EMITTER: EffectKind = EffectKind(0x3a);
 /// The marching line (`EEE3DMarchingLine`).
-pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: i32 = 0x2d;
+pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: EffectKind = EffectKind(0x2d);
 
 /// Whether `kind` is one of this module's.
-pub fn is_particle(kind: i32) -> bool {
+pub fn is_particle(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_PARTICLE_3D
         || kind == EE_GFX_EFFECT_KIND_EMITTER
         || kind == EE_GFX_EFFECT_KIND_MARCHING_LINE
@@ -140,7 +142,7 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue(r);
             if res == OK {
-                let p = position(r);
+                let p = r.display_position(position(r));
                 let tick = h.particle_tick(&p);
                 let table = ground(h);
                 res = particle_update(r, &tick, &mut Ground(&table));
@@ -155,13 +157,12 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::Step => {
             let p = position(r);
             let now = h.particle_tick(&p).now;
-            let mut moved = false;
-            let res = particle_step(r, now, &mut moved);
-            if moved {
-                let q = r.particle.draw_position;
-                place(r, h, q);
+            match particle_step(r, now) {
+                Err(result) => return result,
+                Ok(Some(at)) => h.move_to(r, at),
+                Ok(None) => {}
             }
-            res
+            OK
         }
         _ => OK,
     }
@@ -180,7 +181,7 @@ fn particle_draw<H: Effect3DHost>(
     x: &mut DrawList,
 ) -> i32 {
     // SAFETY: the function's contract
-    let p = r.particle;
+    let p = r.display_particle();
     let model = h.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
@@ -446,8 +447,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     match r.kind {
@@ -458,7 +458,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
             }
             h.load_media();
             let mut loaded = false;
-            let res = load_particle(r, f, major, minor, &mut loaded);
+            let res = load_particle(r, f, version, &mut loaded);
             if loaded {
                 let t = r.transformation;
                 r.particle.draw_position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
@@ -499,11 +499,11 @@ fn load_march<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut
     if res != OK {
         return res;
     }
-    for which in 0..2 {
+    for end in LineEnd::BOTH {
         let mut has = false;
         res = f.read_bool(&mut has);
         if res != OK || !has {
-            if which == 0 && res == OK {
+            if end == LineEnd::From && res == OK {
                 continue;
             }
             return res;
@@ -513,7 +513,7 @@ fn load_march<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut
         if res != OK {
             return res;
         }
-        h.march_set_unit(which, id);
+        h.march_set_unit(end, id);
     }
     res
 }
@@ -528,8 +528,8 @@ fn save_march<H: Effect3DHost, F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, 
     if res != OK {
         return res;
     }
-    for which in 0..2 {
-        let id = h.march_unit_id(which);
+    for end in LineEnd::BOTH {
+        let id = h.march_unit_id(end);
         res = f.write_bool(id >= 0);
         if res != OK {
             return res;

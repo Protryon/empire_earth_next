@@ -2,9 +2,10 @@
 //! runner supply the same explicit owner. Only the outer driver needs it.
 //! Gameplay phases take fresh World borrows around reentrant operations.
 
+use super::physics_save::EeUnitsPhysicsSaved;
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
-use crate::astar::pm::{PathMutation, PathPhase, PathUpdate};
+use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, SharedWorld};
@@ -141,7 +142,7 @@ impl<'a> TickDriver<'a> {
     }
 
     pub fn civilization_pending(&self) -> bool {
-        self.timing.civilization_pending()
+        self.session.clock.saved().mCivTimerRuns
     }
 
     pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
@@ -150,7 +151,7 @@ impl<'a> TickDriver<'a> {
     }
 
     fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
-        let timer = self.timing.civilization(server, can_buy, can_buy && pending);
+        let timer = self.session.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending));
         (ResourceCheck(self), timer)
     }
 }
@@ -159,7 +160,7 @@ impl<'a> ResourceCheck<'a> {
     pub fn after_civilization(self) -> WeatherStep<'a> {
         let delay =
             self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
-        let resources_due = self.0.timing.resource_timer_due(delay.mLongValue);
+        let resources_due = self.0.session.clock.update(|saved| saved.resource_timer_due(delay.mLongValue));
         WeatherStep { tick: self.0, resources_due }
     }
 }
@@ -175,7 +176,7 @@ impl<'a> WeatherStep<'a> {
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
         let manager = manager.filter(|input| match input {
             WeatherManager::Installed { manager, .. } => {
-                self.tick.session.environment.enabled_manager() == Some(*manager)
+                self.tick.owner.inspect(|world| world.storms.enabled_manager() == Some(*manager))
             }
             WeatherManager::ClockOnly { .. } => true,
         });
@@ -183,7 +184,11 @@ impl<'a> WeatherStep<'a> {
             WeatherManager::Installed { schedule, .. } => schedule.next_step,
             WeatherManager::ClockOnly { deadline } => *deadline,
         });
-        let weather = self.tick.timing.advance_weather(time_of_day, yaw, deadline);
+        // Commit daylight before the wind draw. Even a disabled manager
+        // consumes one draw, whose observer may update the clock again.
+        let session = &self.tick.session;
+        let sample = session.clock.update(|saved| saved.prepare_weather(time_of_day, deadline));
+        let weather = sample.finish(yaw, session.random.generate());
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })
@@ -200,7 +205,7 @@ impl<'a> StormStep<'a> {
     pub fn advance_storms(self) -> (PathStep<'a>, Option<StormUpdate>) {
         let Self { tick, due } = self;
         let update = due.map(|DueStorms { manager, mut schedule, time }| {
-            let changes = tick.session.environment.advance_storms(
+            let changes = crate::world::environment::Storms::advance_storms(
                 tick.owner,
                 manager,
                 time,
@@ -224,22 +229,17 @@ impl<'a> PathStep<'a> {
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
-            while let Some(phase) = paths.run() {
-                match phase {
-                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Edit(mut edit) => {
-                        // Every capture can use the published queues. Resume
-                        // the same repair only after its writer returns.
-                        while let Some(output) = owner.update(|world| edit.advance(world)) {
-                            let Some(repair) = output.commit() else { break };
-                            edit = PathMutation::Repair(repair);
-                        }
-                    }
+            while let Some(mut edit) = paths.run() {
+                // Every capture can use the published queues. Resume
+                // the same repair only after its writer returns.
+                while let Some(output) = owner.update(|world| edit.advance(world)) {
+                    let Some(repair) = output.commit() else { break };
+                    edit = PathMutation::Repair(repair);
                 }
             }
         }
         // The path guard must be released before an area effect can change a unit.
-        let area_due = tick.timing.area_check_due();
+        let area_due = tick.session.clock.update(EeUnitsPhysicsSaved::area_check_due);
         #[cfg(not(test))]
         if area_due {
             crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
@@ -250,7 +250,8 @@ impl<'a> PathStep<'a> {
 
 impl<'a> AreaCheck<'a> {
     pub fn after_area(self) -> PlayerUpdate<'a> {
-        PlayerUpdate { shift_due: self.tick.timing.shift_check_due(), tick: self.tick }
+        let shift_due = self.tick.session.clock.update(EeUnitsPhysicsSaved::shift_check_due);
+        PlayerUpdate { shift_due, tick: self.tick }
     }
 }
 
@@ -259,7 +260,7 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
-        let mut updates = self.tick.timing.player_tick().update_units(roster);
+        let mut updates = self.tick.session.clock.saved().player_tick().update_units(roster);
         while let Some(phase) = updates.run(owner) {
             owner.update(|world| phase.prepare(world));
         }
@@ -276,7 +277,7 @@ impl<'a> AfterUnits<'a> {
     }
 
     pub fn after_effects(self) -> CalamityPhase<'a> {
-        let elapsed = self.0.timing.elapsed();
+        let elapsed = self.0.session.clock.saved().mTickTime;
         let casts = CalamityTick::begin(&self.0.session.environment.calamities, elapsed);
         CalamityPhase { tick: self.0, casts }
     }
@@ -287,7 +288,7 @@ impl<'a> CalamityPhase<'a> {
     /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self) -> TickLog<'a> {
         self.casts.advance(self.tick.owner);
-        TickLog { time: self.tick.timing.game_time(), tick: self.tick }
+        TickLog { time: self.tick.session.clock.saved().mGameTime as u32, tick: self.tick }
     }
 }
 
@@ -298,15 +299,17 @@ impl TickLog<'_> {
 }
 
 impl TickCompletion<'_> {
-    pub fn finish(self, end_ms: u32) {
-        self.finish_round(end_ms, None);
+    /// Flush outstanding work and return whether this session has a
+    /// one-shot game-start notification for the UI.
+    pub fn finish(self, end_ms: u32) -> bool {
+        self.finish_round(end_ms, None)
     }
 
-    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) {
+    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
         match manager {
             Some(manager) => active::flush_scenario(self.0.owner, manager),
             None => active::flush_world(self.0.owner),
         }
-        self.0.timing.finish(end_ms);
+        self.0.session.clock.finish_tick(end_ms)
     }
 }

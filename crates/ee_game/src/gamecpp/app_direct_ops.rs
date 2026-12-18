@@ -547,7 +547,7 @@ mod imp {
         crate::rts::graphics::construct_direct(
             owner,
             shared.clone(),
-            obj as usize,
+            crate::rts::graphics::GraphicsId::from_raw(obj as usize).expect("a boxed graphics record"),
             crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
             sid,
             g::get!(gMouse) as usize,

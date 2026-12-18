@@ -52,7 +52,7 @@ impl<F: FileIo> CalamityIo for FileFieldIo<F> {
 
 impl AreaRecords {
     fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
-        let Some(handle) = self.fields(effect.raw()).mUnit else { return Default::default() };
+        let Some(handle) = world.area_effects.fields(effect.raw()).mUnit else { return Default::default() };
         let Some(owner) = world.units().get_by_handle(handle.raw() as u64) else {
             return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
         };
@@ -75,7 +75,7 @@ impl AreaRecords {
                 }
                 state.add_unit(unit.rts.mUnitID);
                 for effect in own {
-                    let fields = self.fields(effect.raw());
+                    let fields = world.area_effects.fields(effect.raw());
                     state.add_own(EeAreaEffectSavedOwn::capture(&fields));
                 }
                 for &effect in affecting {
@@ -256,17 +256,6 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (i32, EeAreaEffectRunning) {
 // ---- the running state as the game builds and reads it (`EEAEManager.cpp`) -------------------------------------
 
 impl EeAreaEffectRunning {
-    /// Reject a short read before registering any first-tick work.
-    pub fn load_queued(file: &mut impl CalamityIo, queue: &crate::world::game_hooks::LoadQueue) -> i32 {
-        match Self::load_from(file) {
-            Ok(state) => {
-                queue.restore_areas(state);
-                0
-            }
-            Err(code) => code,
-        }
-    }
-
     /// A unit appended (its effects follow).
     pub fn add_unit(&mut self, id: u32) {
         self.units.push(SavedUnit { id, ..SavedUnit::default() });

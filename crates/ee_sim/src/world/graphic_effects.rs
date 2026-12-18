@@ -265,21 +265,44 @@ impl GraphicEffects {
     }
 }
 
+/// Media selection for one effect during construction or save restoration.
+/// A setup cannot keep the physics stream alive or choose a different catalog.
+pub struct EffectMediaSetup<'a> {
+    catalog: &'a GraphicEffects,
+    effect: usize,
+    random: std::sync::Weak<ee_base::random::RandomStream>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
 impl super::game_hooks::SharedWorld {
-    /// Choose media at the point a part, load or queue needs it. Explicit
-    /// objects and absent effects consume nothing. A live fallback consumes
-    /// exactly one physics draw, even when the kind has no media. Never
-    /// retain catalog locks over a draw, which can reenter through tracing.
-    pub fn effect_media(&self, effect: usize) -> usize {
-        let effects = &self.graphic_effects;
-        let Some((object, kind)) = effects.read(effect, |row| (row.object, row.fields.mKind)) else {
+    pub(super) fn effect_media_setup<'a>(
+        &self,
+        resources: &'a super::game_hooks::EffectResources,
+        effect: usize,
+    ) -> Option<EffectMediaSetup<'a>> {
+        std::ptr::eq(self.effect_resources().as_ref(), resources).then(|| EffectMediaSetup {
+            catalog: &resources.graphic_effects,
+            effect,
+            random: std::sync::Arc::downgrade(&self.random),
+            _thread: std::marker::PhantomData,
+        })
+    }
+}
+
+impl EffectMediaSetup<'_> {
+    /// Resolve each part just before loading its media. A callback can change
+    /// the next part's choices. Release catalog locks before the physics draw,
+    /// which can also reenter via tracing. Even an empty fallback takes one draw.
+    pub fn select(&self) -> usize {
+        let Some(random) = self.random.upgrade() else { return 0 };
+        let Some((object, kind)) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind)) else {
             return 0;
         };
         if object != 0 {
             return object;
         }
-        let list = effects.kind_list(GraphicKind(kind));
-        let pick = self.random.generate_int(0, (list.len() as i32).wrapping_sub(1));
+        let list = self.catalog.kind_list(GraphicKind(kind));
+        let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
         list.get(pick as usize).copied().unwrap_or(0)
     }
 }
@@ -307,17 +330,18 @@ fn capture_restores_the_latest_detail_for_its_own_catalog() {
 #[test]
 fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
     let session = super::game_hooks::SharedWorld::default();
+    let select = |effect| session.effect_media_setup(session.effect_resources(), effect).unwrap().select();
     let table = &session.graphic_effects;
     let mut expected = ee_base::random::LcgRandom::default();
     let direct = table.fixture(Default::default(), 31);
     let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    assert_eq!(session.effect_media(0), 0);
-    assert_eq!(session.effect_media(direct), 31);
+    assert_eq!(select(0), 0);
+    assert_eq!(select(direct), 31);
     assert_eq!(session.random.seed(), expected.seed);
-    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(select(fallback), 0);
     assert_eq!(session.random.seed(), expected.next_in_series());
     table.file_media(&[(32, Some(5)), (33, Some(4))]);
-    assert_eq!(session.effect_media(fallback), 33);
+    assert_eq!(select(fallback), 33);
     assert_eq!(session.random.seed(), expected.next_in_series());
     assert_eq!(session.effect_random.random_seed(), 1);
 }
@@ -330,7 +354,8 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     let catalog = session.graphic_effects.clone();
     let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
     catalog.file_media(&[(41, Some(5)), (42, Some(5))]);
-    assert_eq!(other.effect_media(fallback), 0);
+    let setup = session.effect_media_setup(session.effect_resources(), fallback).unwrap();
+    assert_eq!(other.effect_media_setup(other.effect_resources(), fallback).unwrap().select(), 0);
     assert_eq!(other.random.seed(), expected.seed);
     session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
         stream.set_trace(None);
@@ -338,7 +363,38 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
         catalog.file_media(&[(43, Some(5))]);
     })));
     let pick = expected.generate_int(0, 1);
-    assert_eq!(session.effect_media(fallback), [41, 42][pick as usize]);
-    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(setup.select(), [41, 42][pick as usize]);
+    assert_eq!(setup.select(), 0);
     assert_eq!(session.random.seed(), expected.seed);
+}
+
+#[test]
+fn retained_media_cannot_keep_the_gameplay_stream_or_use_another_sessions_draws() {
+    use super::game_hooks::WorldStore;
+    use super::WorldRead;
+    let store = std::sync::Arc::new(WorldStore::default());
+    let vm = std::sync::Arc::downgrade(&store);
+    let token = WorldRead::unpublished_for(&vm);
+    let session = store.shared();
+    let resources = session.effect_resources().clone();
+    let random = std::sync::Arc::downgrade(&session.random);
+    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    resources.graphic_effects.file_media(&[(31, Some(4))]);
+    let foreign = WorldStore::default();
+    assert!(WorldRead::unpublished_for(&foreign).effect_media_setup(&resources, effect).is_none());
+    assert!(WorldRead::unpublished().effect_media_setup(&resources, effect).is_none());
+    let mut expected = ee_base::random::LcgRandom::default();
+    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(foreign.shared().random.seed(), expected.seed);
+    let setup = token.effect_media_setup(&resources, effect).unwrap();
+    assert_eq!(setup.select(), 31);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    resources.graphic_effects.file_media(&[(32, Some(4))]);
+    assert_eq!(setup.select(), 32);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    drop(store);
+    drop(session);
+    assert!(random.upgrade().is_none());
+    assert_eq!(setup.select(), 0);
+    assert!(token.effect_media_setup(&resources, effect).is_none());
 }

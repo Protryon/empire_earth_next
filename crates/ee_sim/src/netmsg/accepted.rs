@@ -105,11 +105,7 @@ impl AcceptedCommand {
                 let sender = sender(world, self.slot)?.as_handle();
                 crate::units::player_stats::report(world, sender, first, second);
             }
-            Order::ProposeEdict(edict) => {
-                crate::app::voting::propose(&mut world.voting, edict, 15);
-                // The original handler resets the clock even when the vote is busy.
-                world.shared.clock.update(|saved| saved.mF84 = 0.0);
-            }
+            Order::ProposeEdict(edict) => world.propose_edict(edict),
             Order::Local(order) => {
                 let source = if matches!(order, LocalOrder::Collision(_)) { None } else { sender(world, self.slot) };
                 let sender = Sender::snapshot(source);

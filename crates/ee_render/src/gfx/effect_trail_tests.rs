@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeTransformation;
@@ -168,10 +169,10 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls.len(), 3);
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 14);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.sprite, r.sprite);
 }
 
@@ -192,10 +193,10 @@ fn projectile_runs_its_line_in_the_duration() {
     assert_eq!((r.sprite.frame, r.sprite.time), (0, 0.0));
     assert_eq!(r.position.x, 3.0 * r.sprite.age + 1.0);
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 16);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(
         (back.sprite.start, back.sprite.velocity, back.sprite.age),
         (r.sprite.start, r.sprite.velocity, r.sprite.age)

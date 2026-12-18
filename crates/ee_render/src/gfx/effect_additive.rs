@@ -8,6 +8,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -18,7 +19,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DAdditivePass`.
-pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: i32 = 0x27;
+pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
 
 /// The unit's physical model's frame and its complex unit's animation (`mAnimation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

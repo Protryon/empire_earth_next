@@ -67,7 +67,7 @@ impl Healing {
     fn points(&mut self, world: &World, handle: u64, elapsed: f32) -> Option<i32> {
         use super::area_effect;
         let target = crate::units::rec::unit_in(world, handle)?;
-        let records = &world.shared.areas;
+        let records = &world.area_effects;
         for &effect in target.complex.mAffectingAreaEffects.items.get(self.index..)? {
             self.index += 1;
             let Some(level) = records.healing_level(effect) else { continue };
@@ -115,29 +115,29 @@ mod live {
     use ee_base::math::types::Ge2DPoint;
     use std::sync::Arc;
 
-    fn update_generated(world: &World) {
-        let records = &world.shared.areas;
+    fn update_generated(world: &mut World) {
         let mut pass = Pass::start(world);
         while let Some(handle) = pass.next(world) {
             let Some(unit) = rec::unit_in(world, handle) else { continue };
             let m = &unit.physical_model.location.m;
             let position = Ge2DPoint { x: m[0][3], y: m[1][3] };
-            for &effect in &unit.complex.mAreaEffects.items {
-                records.effects.update(effect.raw(), |e| e.fields.mLocation = position);
-                records.recount_in(world, effect);
+            for index in 0..unit.complex.mAreaEffects.items.len() {
+                let effect = rec::unit_in(world, handle).unwrap().complex.mAreaEffects.items[index];
+                world.area_effects.effects.update(effect.raw(), |e| e.fields.mLocation = position);
+                crate::tech::area_records::AreaEffects::recount_in(world, effect);
             }
         }
     }
 
     fn rebuild(world: &mut World) {
-        let records = &world.shared.areas;
         let mut pass = Pass::start(world);
         let mut active = EeAreaEffectList::default();
         while let Some(handle) = pass.next(world) {
-            let Some(unit) = rec::unit_in(world, handle) else { continue };
+            let (areas, units) = world.effects_and_units();
+            let Some(unit) = units.get_by_handle(handle) else { continue };
             if unit.complex.mIsBuilt {
                 for &effect in &unit.complex.mAreaEffects.items {
-                    records.effects.retain(effect.raw());
+                    areas.effects.retain(effect.raw());
                     active.items.push(effect);
                 }
             }
@@ -156,6 +156,7 @@ mod live {
     enum Callback {
         Show(UnitDot),
         PublishGraphic,
+        Select { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Release(AreaLinks),
         Notify(Arc<crate::world::game_hooks::SharedWorld>),
@@ -173,9 +174,7 @@ mod live {
                                 *resume = Some((unit, next));
                                 return Some(Callback::Show(dot));
                             }
-                            let links =
-                                AreaLinks::capture(world, unit, UnitEffectList::Affecting).expect("live effect owner");
-                            if !links.items.is_empty() {
+                            if let Some(links) = AreaLinks::clear_unit(world, unit, UnitEffectList::Affecting) {
                                 return Some(Callback::Replace { unit, links, kept: EeAreaEffectList::default() });
                             }
                         }
@@ -197,10 +196,15 @@ mod live {
                     }
                     Self::Select(pass) => {
                         while let Some(unit) = pass.next(world) {
-                            let links =
-                                AreaLinks::capture(world, unit, UnitEffectList::Affecting).expect("live effect owner");
-                            if !links.items.is_empty() {
-                                let kept = links.strongest(world);
+                            if world.has_outputs() {
+                                // The old pass delivered earlier notifications before
+                                // taking winner references. Keep that order on reentry.
+                                let (kept, items) = world.area_effects.strongest_in(world, unit);
+                                if !items.is_empty() {
+                                    let links = AreaLinks { records: world.shared.areas.clone(), items };
+                                    return Some(Callback::Select { unit, links, kept });
+                                }
+                            } else if let Some((links, kept)) = AreaLinks::select(world, unit) {
                                 return Some(Callback::Replace { unit, links, kept });
                             }
                         }
@@ -237,8 +241,12 @@ mod live {
             match callback {
                 Callback::Show(dot) => dot.apply(Movement::Show),
                 Callback::PublishGraphic => {}
+                Callback::Select { unit, links, kept } => {
+                    links.replace(owner, kept.items());
+                    replacement = Some((unit, kept));
+                }
                 Callback::Replace { unit, links, kept } => {
-                    links.replace_affecting(owner, &kept);
+                    links.release(owner);
                     replacement = Some((unit, kept));
                 }
                 Callback::Release(links) => links.release(owner),
@@ -283,13 +291,12 @@ mod tests {
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
-        let records = &world.shared.areas;
-        let make = |level| {
-            let template = records.template_from_parts(
+        let mut make = |level| {
+            let template = world.shared.areas.template_from_parts(
                 EeAreaEffectTemplateFields { mLevel: level, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
                 Default::default(),
             );
-            AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+            AreaEffectHandle::from_raw(world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: Default::default(),
                 fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },

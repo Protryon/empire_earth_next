@@ -98,7 +98,7 @@ mod objects {
 
     /// `manager->SetScreen(screen)` (the screen's `SetTextureManager` kept a pointer nothing read).
     pub(super) fn join_texture_manager(screen: ScreenShell, manager: ManagerShell) {
-        manager.get().expect("a texture manager").set_screen(screen.handle());
+        manager.get().expect("a texture manager").set_screen(Some(screen));
     }
 
     /// `surface->GetAttachedSurface(0)`.
@@ -209,7 +209,6 @@ impl EeDx7Rasterizer {
         let g = base.screen_mut(screen);
         objects::join_texture_manager(g.screen, manager);
         g.primary_surface = Some(primary);
-        g.texture = core::ptr::null_mut();
         g.render_target = None;
         g.secondary_surface = Some(secondary);
         g.window = Some(window);

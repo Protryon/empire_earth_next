@@ -18,6 +18,7 @@
 
 use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::SaveVersion;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -25,9 +26,11 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::UnitId;
+use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
@@ -39,28 +42,30 @@ use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
-    pub const ICON: i32 = 2;
-    pub const MARCHING_ICONS_SQUARE: i32 = 0xf;
-    pub const MARCHING_ICONS_CIRCULAR: i32 = 0x10;
-    pub const LIGHT_GLOW: i32 = 0xd;
-    pub const SHOCKWAVE: i32 = 0x12;
-    pub const EARTHQUAKE: i32 = 0x1a;
-    pub const WATER_RIPPLE: i32 = 0x22;
-    pub const FARM: i32 = 0x29;
-    pub const RAIN: i32 = 0x2a;
-    pub const MARCHING_LINE: i32 = 0x2d;
-    pub const PARTICLE_2D: i32 = 0x2e;
-    pub const PULSE_WAVE: i32 = 0x2f;
-    pub const VORTEX: i32 = 0x31;
-    pub const DECAL: i32 = 0x32;
-    pub const ENERGY_WALL: i32 = 0x34;
-    pub const PARTICLE_3D: i32 = 0x39;
-    pub const GOAL: i32 = 0x3c;
-    pub const SNOW: i32 = 0x3d;
-    pub const DAMAGED: i32 = 0x3e;
-    pub const TRACER_BEAM: i32 = 0x40;
-    pub const CONFIRMATION: i32 = 0x41;
-    pub const EXPLOSION: i32 = 4;
+    use crate::gfx::effect_kinds::EffectKind;
+
+    pub const ICON: EffectKind = EffectKind(2);
+    pub const MARCHING_ICONS_SQUARE: EffectKind = EffectKind(0xf);
+    pub const MARCHING_ICONS_CIRCULAR: EffectKind = EffectKind(0x10);
+    pub const LIGHT_GLOW: EffectKind = EffectKind(0xd);
+    pub const SHOCKWAVE: EffectKind = EffectKind(0x12);
+    pub const EARTHQUAKE: EffectKind = EffectKind(0x1a);
+    pub const WATER_RIPPLE: EffectKind = EffectKind(0x22);
+    pub const FARM: EffectKind = EffectKind(0x29);
+    pub const RAIN: EffectKind = EffectKind(0x2a);
+    pub const MARCHING_LINE: EffectKind = EffectKind(0x2d);
+    pub const PARTICLE_2D: EffectKind = EffectKind(0x2e);
+    pub const PULSE_WAVE: EffectKind = EffectKind(0x2f);
+    pub const VORTEX: EffectKind = EffectKind(0x31);
+    pub const DECAL: EffectKind = EffectKind(0x32);
+    pub const ENERGY_WALL: EffectKind = EffectKind(0x34);
+    pub const PARTICLE_3D: EffectKind = EffectKind(0x39);
+    pub const GOAL: EffectKind = EffectKind(0x3c);
+    pub const SNOW: EffectKind = EffectKind(0x3d);
+    pub const DAMAGED: EffectKind = EffectKind(0x3e);
+    pub const TRACER_BEAM: EffectKind = EffectKind(0x40);
+    pub const CONFIRMATION: EffectKind = EffectKind(0x41);
+    pub const EXPLOSION: EffectKind = EffectKind(4);
 }
 
 /// `Step`'s and `RepairPointers`' "remove me".
@@ -233,6 +238,17 @@ pub struct EeGfxEffectAsk {
 }
 
 impl EeGfxEffectAsk {
+    /// Only initialization and restoration may select fallback media. A
+    /// queue, draw, step or save must reuse the media already on the effect.
+    fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
+        use EeGfxEffect3DOp::{Load, Rebuild, Repair, SetUp};
+        if !matches!(self.op, SetUp | Load | Repair | Rebuild) {
+            return None;
+        }
+        let graphic = self.head().graphic_effect;
+        token.world.effect_media_setup(token.session, graphic_handle(graphic))
+    }
+
     /// The effect's head, for the length of one answer's read or write.
     pub fn head(&self) -> std::cell::RefMut<'_, EeGfxEffectHead> {
         self.head.borrow_mut()
@@ -283,8 +299,8 @@ pub struct EeGfxEffectWorld {
         fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
-    /// the tick's facts
-    pub tick: fn() -> EeGfxEffectTick,
+    /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
+    pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
@@ -405,7 +421,7 @@ impl EffectId {
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
-            record: EeGfxEffectRecord::new(0),
+            record: EeGfxEffectRecord::new(EffectKind::default()),
             parts: Vec::new(),
             media: None,
             farm: None,
@@ -418,14 +434,14 @@ impl EffectId {
     /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
     /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one; the 2D
     /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
-    pub fn begin(self, kind: i32) {
+    pub fn begin(self, kind: EffectKind) {
         arena::with(self, |fx| begin_in(fx, kind))
     }
 }
 
-fn begin_in(fx: &mut Effect, kind: i32) {
+fn begin_in(fx: &mut Effect, kind: EffectKind) {
     fx.record.kind = kind;
-    let is_2d = crate::gfx::effect_kinds::is_2d(kind);
+    let is_2d = kind.is_2d();
     fx.head.is_2d = is_2d;
     if !is_2d {
         return;
@@ -462,7 +478,7 @@ impl EffectId {
         token: EffectScope<'_>,
         unit: u64,
         graphic_effect: Option<GraphicEffectId>,
-        kind: i32,
+        kind: EffectKind,
         keeps_unit: bool,
     ) {
         let w = world();
@@ -633,7 +649,9 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
 }
 
 fn leave_region(e: EffectId, fx: &mut Effect) {
-    let (x, y) = (fx.record.tile_x, fx.record.tile_y);
+    let (x, y) = fx.record.display_region();
+    fx.record.particle_view = None;
+    fx.record.marching.lists = None;
     if x != -1 && y != -1 {
         regions_remove(x as i64, y as i64, e);
     }
@@ -677,12 +695,6 @@ impl EffectId {
             fx.record.tile_y = -1;
         });
     }
-}
-
-/// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
-/// graphic effect).
-fn graphic_object_of(token: EffectScope<'_>, graphic_effect: Option<GraphicEffectId>) -> u64 {
-    token.session.effect_media(graphic_handle(graphic_effect)) as u64
 }
 
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
@@ -731,7 +743,7 @@ impl EeGfxEffectRecord {
     /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
     pub fn base_queue(&mut self, token: EffectScope<'_>, ask: &EeGfxEffectAsk, in_view: bool) -> i32 {
         let w = world();
-        if self.local_only && self.player != (w.tick)().viewer {
+        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token)).viewer {
             return 10;
         }
         if !in_view {
@@ -743,6 +755,7 @@ impl EeGfxEffectRecord {
         } else {
             Ge3DPoint { x: self.transformation.x(), y: self.transformation.y(), z: self.transformation.z() }
         };
+        let at = self.display_position(at);
         let (x, y) = (um::floor(at.x) as i64, um::floor(at.y) as i64);
         let seen = (w.tile_seen)(x, y);
         if seen < 0 {
@@ -846,12 +859,12 @@ fn regions_add(x: i64, y: i64, e: EffectId) {
 pub(crate) fn move_to_region(e: EffectId, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
     let Some(size) = with_regions(|t| t.size) else { return };
     let (rx, ry) = EeGfxEffectRecord::region_of(x, y, size);
-    if rx == r.tile_x && ry == r.tile_y {
+    let (old_x, old_y) = r.display_region();
+    if (rx, ry) == (old_x, old_y) {
         return;
     }
-    regions_remove(r.tile_x as i64, r.tile_y as i64, e);
-    r.tile_x = rx;
-    r.tile_y = ry;
+    regions_remove(old_x as i64, old_y as i64, e);
+    r.set_display_region((rx, ry));
     regions_add(rx as i64, ry as i64, e);
 }
 
@@ -1047,14 +1060,14 @@ impl EffectId {
 /// The 2D parts as `effect_state.rs`' Load and Save use them: a loaded part takes the effect's graphic object and is
 /// kept when its media loads.
 struct LoadParts<'a> {
-    token: EffectScope<'a>,
-    graphic_effect: Option<GraphicEffectId>,
+    media: Option<EffectMediaSetup<'a>>,
     parts: &'a mut Vec<Part>,
 }
 
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
-        let object = graphic_object_of(self.token, self.graphic_effect);
+        let Some(media) = &self.media else { return 10 };
+        let object = media.select() as u64;
         let res = (world().media_load)(object);
         if res == 0 {
             self.parts.push(Part {
@@ -1083,7 +1096,7 @@ impl EffectId {
     /// keeps-unit flag; its result ignored by every class), then the 3D kinds' transformation and radius or the 2D kinds'
     /// position, radius and parts, then the kind's own; the command confirmation is never saved, the explosion has no
     /// state of its own, the damage controller its children's handles; the first error.
-    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let k = arena::with(self, |fx| fx.record.kind);
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None);
@@ -1117,19 +1130,20 @@ impl EffectId {
                 }
                 base
             });
-            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect: fx.head.graphic_effect, parts: &mut fx.parts };
+            let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
+            let mut parts = LoadParts { media, parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
-            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, major, minor));
+            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
         }
         if k == kind::EXPLOSION {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, version)
     }
 }
 
@@ -1137,7 +1151,7 @@ impl EffectId {
     /// `Save`: the base's state (the graphic effect's id, the region, the unit's id or -1, the handle, the keeps-unit
     /// flag; its result ignored), then the 3D kinds' or the 2D kinds' (the particle where it was drawn), then the kind's
     /// own (the marching icons stop at the 2D part's error); the command confirmation is never saved.
-    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let (k, position, drawn) =
             arena::with(self, |fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
@@ -1154,10 +1168,10 @@ impl EffectId {
         arena::with(self, |fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
         if !is_2d {
             let base = arena::with(self, |fx| effect_state::save_3d(&fx.record, &mut File(f)));
-            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect, parts: &mut fx.parts };
+            let mut parts = LoadParts { media: None, parts: &mut fx.parts };
             effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1170,7 +1184,7 @@ impl EffectId {
         {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, version)
     }
 }
 
@@ -1285,6 +1299,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 position.z = z + lift;
             }
         }
+        let Some(media) = ask.media_setup(token) else { return EeGfx2DPlace { position, height } };
         match list.filter(|l| !l.is_empty()) {
             Some(list) => {
                 let (mut t, scale, frame) = match physical {
@@ -1300,7 +1315,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = graphic_object_of(token, graphic_effect);
+                    let object = media.select() as u64;
                     (w.media_load)(object);
                     let point = effect_reads::tag_point(list, i, frame, &t, None);
                     let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
@@ -1319,7 +1334,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = graphic_object_of(token, graphic_effect);
+                let object = media.select() as u64;
                 (w.media_load)(object);
                 let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
                 ask.parts.borrow_mut().push(Part {
@@ -1363,7 +1378,7 @@ fn facts_at(
     token: EffectScope<'_>,
     g: Option<GraphicEffectId>,
     unit: EffectUnit<'_>,
-    kind: i32,
+    kind: EffectKind,
     op: EeGfxEffect3DOp,
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {
@@ -1442,16 +1457,17 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
     let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
-/// likewise under `GetGraphicObject()`'s texture for the preferences' screen
-pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let g = ask.head().graphic_effect;
-    let object = Gobj::of(graphic_object_of(token, g) as usize);
+/// Icon setup already selected and loaded the object. Drawing another
+/// frame must neither reroll its material nor advance the physics stream.
+pub(super) fn a_queue_screen(ask: &EeGfxEffectAsk, index: u32) {
+    let object = Gobj::of(ask.head().graphic_object as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let object = graphic_object_of(token, ask.head().graphic_effect);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1464,11 +1480,9 @@ pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 }
 /// the icon's set-up: the new object loaded, then the one it replaces unloaded (shared media stays loaded)
 pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let (previous, g) = {
-        let h = ask.head();
-        (h.graphic_object, h.graphic_effect)
-    };
-    let object = graphic_object_of(token, g);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let previous = ask.head().graphic_object;
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     let res = (world().media_load)(object);
     if previous != 0 {
@@ -1487,12 +1501,11 @@ pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk) -> i32 {
 pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
     ask.head().target = EffectUnitSlot::Saved(id);
 }
-pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, which: u32, id: u32) {
+pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_rising::LineEnd, id: u32) {
     let mut h = ask.head();
-    if which == 0 {
-        h.from_unit = EffectUnitSlot::Saved(id);
-    } else {
-        h.to_unit = EffectUnitSlot::Saved(id);
+    match end {
+        effect_rising::LineEnd::From => h.from_unit = EffectUnitSlot::Saved(id),
+        effect_rising::LineEnd::To => h.to_unit = EffectUnitSlot::Saved(id),
     }
 }
 pub(super) fn a_create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGfx2DPlace {
@@ -1665,7 +1678,7 @@ pub(super) fn particle_tick(
     ask: &EeGfxEffectAsk,
     position: Ge3DPoint,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(world().tick);
+    let tick = ask.tick.unwrap_or_else(|| (world().tick)(token));
     let g = ask.head().graphic_effect;
     let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
@@ -1682,8 +1695,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-pub(super) fn a_wind(ask: &EeGfxEffectAsk) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(world().tick).wind
+pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> Ge3DPoint {
+    ask.tick.unwrap_or_else(|| (world().tick)(token)).wind
 }
 
 // the terrain the particles bounce off (the map's mesh)
@@ -1792,7 +1805,7 @@ fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
 pub fn call_op(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg) -> i32 {
-    call_at(token, e, op, arg, (world().tick)()).0
+    call_at(token, e, op, arg, (world().tick)(token)).0
 }
 
 pub(super) fn step_at(token: EffectScope<'_>, e: EffectId, tick: EeGfxEffectTick) -> (i32, Option<Ge3DPoint>) {
@@ -1894,8 +1907,7 @@ fn file_op(
     op: EeGfxEffect3DOp,
     f: &EeGfxEffectFile,
     base: i32,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     arena::with(e, |fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
@@ -1906,10 +1918,10 @@ fn file_op(
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let h = host2d(&ask, unit, is_confirm);
-            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), version, &mut &h)
         } else {
             let h = host3d(&ask, unit);
-            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), version, &mut &h)
         };
         restore(fx, ask);
         res
@@ -1988,7 +2000,12 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
     let damaged = r.damaged.lists.take();
     let storm = r.storm.lists.take();
     let mesh = r.volcano.mesh.take();
-    let copy = r.clone();
+    let particle = r.particle_view.take();
+    let mut copy = r.clone();
+    if let Some(view) = &particle {
+        copy.particle = view.motion;
+    }
+    r.particle_view = particle;
     r.damaged.lists = damaged;
     r.storm.lists = storm;
     r.volcano.mesh = mesh;
@@ -2078,15 +2095,17 @@ pub fn queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
-    let current = (world().tick)().viewer;
+    // All visibility decisions, timing facts and queued draw copies in
+    // this pass observe the same viewer and clock, including after reentry.
+    let frame = (world().tick)(token);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
-                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != current).unwrap_or(true) {
+                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
                     continue;
                 }
-                call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None);
+                call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame);
             }
         }
     }

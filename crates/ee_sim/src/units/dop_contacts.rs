@@ -9,61 +9,50 @@
 //! neighbours'.
 
 use super::step::UnitStep;
-#[cfg(not(test))]
-use crate::world::game_hooks;
+use crate::world::game_hooks::WorldFixup;
 
 impl UnitStep<'_> {
-    /// The first list schedules the two-pass restore even when it is empty.
-    /// Older saves without a contact section still need the original unit ID.
-    fn stage_contacts(self, contacts: Option<Vec<u32>>) -> (u32, bool) {
-        let Some(contacts) = contacts else { return (self.id, false) };
-        let saved = &mut self.world.dop_contacts_loaded;
-        let first = saved.is_empty();
-        saved.push((self.handle, self.id, contacts));
-        (self.id, first)
-    }
-}
-
-/// A complete unit record and its originating world's deferred work queue.
-pub(super) struct LoadedUnit {
-    fixups: std::sync::Arc<crate::world::game_hooks::LoadQueue>,
-    unit: u64,
-    id: u32,
-    first: bool,
-    state: Box<super::dop_load::EeUnitsLiveState>,
-}
-
-impl LoadedUnit {
-    pub(super) fn stage(world: &mut crate::World, unit: u64, mut state: super::dop_load::EeUnitsLiveState) -> Self {
-        let fixups = world.shared.fixups.clone();
-        let (id, first) = UnitStep::for_tick(world, unit).stage_contacts(state.contacts.take());
-        Self { fixups, unit, id, first, state: Box::new(state) }
-    }
-
-    /// Outside the world borrow, queue the two-pass restore before the first unit's state.
-    #[cfg(not(test))]
-    pub(super) fn queue(self) {
-        let Self { fixups, unit, id, first, state } = self;
-        if first {
-            fixups.queue(game_hooks::WorldFixup::ReleaseContacts);
+    /// Register the completed unit with the same world that supplied its ID.
+    /// A missing contact section still restores live fields. The first
+    /// present list, even an empty one, orders the two-pass repair before
+    /// that unit's state and all subsequent contact-bearing units.
+    pub(super) fn stage_live_state(self, mut state: super::dop_load::EeUnitsLiveState) {
+        if let Some(contacts) = state.contacts.take() {
+            if self.world.dop_contacts_loaded.is_empty() {
+                self.world.fixups.queue(WorldFixup::ReleaseContacts);
+            }
+            self.world.dop_contacts_loaded.push((self.handle, self.id, contacts));
         }
-        fixups.queue(game_hooks::WorldFixup::Unit { unit, saved_id: id, state });
+        self.world.fixups.queue(WorldFixup::Unit { unit: self.handle, saved_id: self.id, state: Box::new(state) });
     }
 }
 
 #[test]
 fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids() {
+    use crate::world::game_hooks::LoadQueue;
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 74;
-    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(None), (74, false));
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 73;
+    UnitStep::for_tick(&mut world, unit).stage_live_state(Default::default());
     assert!(world.dop_contacts_loaded.is_empty());
-    let mut state = super::dop_load::EeUnitsLiveState::default();
-    state.contacts = Some(vec![]);
-    let loaded = LoadedUnit::stage(&mut world, unit, state);
-    assert!(std::sync::Arc::ptr_eq(&loaded.fixups, &world.shared.fixups));
-    assert_eq!((loaded.unit, loaded.id, loaded.first, loaded.state.contacts.as_ref()), (unit, 74, true, None));
-    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 75;
-    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(Some(vec![4, 3])), (75, false));
+    for (id, contacts) in [(74, vec![]), (75, vec![4, 3])] {
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = id;
+        let mut state = super::dop_load::EeUnitsLiveState::default();
+        state.contacts = Some(contacts);
+        UnitStep::for_tick(&mut world, unit).stage_live_state(state);
+    }
     assert_eq!(world.dop_contacts_loaded, [(unit, 74, vec![]), (unit, 75, vec![4, 3])]);
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 76;
+    let mut seen = Vec::new();
+    LoadQueue::run_with(&mut world, |_, task| match task {
+        WorldFixup::ReleaseContacts => seen.push(None),
+        WorldFixup::Unit { unit: handle, saved_id, state } => {
+            assert_eq!(handle, unit);
+            assert!(state.contacts.is_none());
+            seen.push(Some(saved_id));
+        }
+        _ => panic!("unexpected unit repair"),
+    });
+    assert_eq!(seen, [Some(73), None, Some(74), Some(75)]);
+    assert!(world.fixups.is_empty());
 }

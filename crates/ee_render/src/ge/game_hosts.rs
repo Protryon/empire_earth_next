@@ -35,7 +35,7 @@ fn new_window(
     _style: u32,
 ) -> Box<crate::ge::smallobj::GameWindow> {
     use crate::ge::smallobj::{GameWindow, Platform};
-    GameWindow::boxed(&Platform, core::ptr::without_provenance_mut(window.to_raw()), width, height, true)
+    GameWindow::boxed(&Platform, window, width, height, true)
 }
 
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust

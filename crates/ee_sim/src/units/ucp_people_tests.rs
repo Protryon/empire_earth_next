@@ -327,7 +327,7 @@ impl ConversionHost for Priest {
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
     }
-    fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionStep> {
+    fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionAttempt> {
         if warn {
             self.events.push(Warn(target));
         }
@@ -335,13 +335,17 @@ impl ConversionHost for Priest {
             return None;
         }
         self.events.push(Timer);
-        let random = ee_base::random::RandomStream::default();
-        random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("conversion is not due"))));
-        Some(ConversionStep {
-            input: EeCombatConversionIn { work_timer: 60, tick_seconds: self.base.clock.seconds, ..Default::default() },
-            random: std::sync::Arc::new(random),
-            trace: Default::default(),
-        })
+        Some(
+            ConversionStep {
+                input: EeCombatConversionIn {
+                    work_timer: 60,
+                    tick_seconds: self.base.clock.seconds,
+                    ..Default::default()
+                },
+                trace: Default::default(),
+            }
+            .resolve(|| panic!("conversion is not due")),
+        )
     }
     fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
         target?;
@@ -470,10 +474,32 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);
     assert_eq!(step.input.tick_seconds, 0.25);
-    assert!(std::sync::Arc::ptr_eq(&step.random, &world.shared.random));
     assert_eq!(step.input.adaptation, 0);
     let _removed = world.units_mut().remove(id).unwrap();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
+}
+
+#[test]
+fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
+    let attempt = |sample| {
+        ConversionStep {
+            input: EeCombatConversionIn {
+                work_timer: 750,
+                tick_seconds: 0.25,
+                factor: 1.,
+                rate: 0.5,
+                ..Default::default()
+            },
+            trace: Default::default(),
+        }
+        .resolve(|| sample)
+    };
+    let hit = attempt(0.5);
+    assert!(hit.success);
+    assert_eq!(hit.timer, 0);
+    let miss = attempt(0.51);
+    assert!(!miss.success);
+    assert_eq!(miss.timer, 0);
 }
 
 #[test]

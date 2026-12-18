@@ -62,32 +62,53 @@ pub trait TownSearch {
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
 }
 
-/// Test runs may keep the idle local player in the game. The driver reads
-/// the count after the match, even if the player records have been retired.
+/// Test runs may keep the idle local player in the game. Only a world
+/// edit can change the policy or count an attempted defeat.
 #[derive(Debug, Default)]
 pub struct DefeatGuard {
-    enabled: std::sync::atomic::AtomicBool,
-    hits: std::sync::atomic::AtomicI32,
+    enabled: bool,
+    hits: i32,
+    report: std::sync::Weak<std::sync::atomic::AtomicI32>,
+}
+
+/// An EE-SIM timeout report must not wait on the simulation thread.
+/// The mirror is output only and never consulted for gameplay.
+#[derive(Debug, Default)]
+pub struct DefeatReport(std::sync::Arc<std::sync::atomic::AtomicI32>);
+
+impl DefeatReport {
+    pub fn hits(&self) -> i32 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl DefeatGuard {
-    pub fn configure(&self, enabled: bool) {
-        self.enabled.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    pub fn configure(&mut self, enabled: bool) {
+        self.enabled = enabled;
     }
 
-    pub fn reset_hits(&self) {
-        self.hits.store(0, std::sync::atomic::Ordering::Relaxed);
+    pub fn begin_report(&mut self, report: &DefeatReport) {
+        self.hits = 0;
+        self.report = std::sync::Arc::downgrade(&report.0);
+        self.publish();
+    }
+
+    fn publish(&self) {
+        if let Some(counter) = self.report.upgrade() {
+            counter.store(self.hits, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     pub fn hits(&self) -> i32 {
-        self.hits.load(std::sync::atomic::Ordering::Relaxed)
+        self.hits
     }
 
-    pub fn prevent_local_defeat(&self) -> bool {
-        if !self.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+    pub fn prevent_local_defeat(&mut self) -> bool {
+        if !self.enabled {
             return false;
         }
-        self.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.hits = self.hits.wrapping_add(1);
+        self.publish();
         true
     }
 }
@@ -467,12 +488,12 @@ impl GameResult {
 
     pub(super) fn prepare_for(world: &mut crate::World, player: u64, state: i32, local: bool) -> Option<Self> {
         let pl = world.player_by_handle(player).expect("game result player");
-        if state == 2 && local && world.shared.defeat_guard.prevent_local_defeat() {
-            return None;
-        }
         let state = state as u32;
         let announce = !local && matches!(state, 1 | 2) && pl.saved.mGameResult != state;
         if !announce {
+            if state == 2 && local && world.defeat_guard.prevent_local_defeat() {
+                return None;
+            }
             world.player_by_handle_mut(player).expect("game result player").saved.mGameResult = state;
             return None;
         }
@@ -601,7 +622,7 @@ fn restore_epochs(
 /// Only these operations can reenter the simulation during editor reload.
 trait ReloadHost {
     fn copy_database(&mut self, tree: crate::ids::TechTreeId);
-    fn refresh_upgrades(&mut self, player: u64);
+    fn deliver_upgrade(&mut self, action: super::selection::UpgradeAction);
     fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool);
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
@@ -610,6 +631,7 @@ trait ReloadHost {
 enum ReloadStep {
     Capture,
     Bind,
+    Refresh,
     Load,
 }
 
@@ -627,6 +649,8 @@ pub struct TechTreeReload {
     skip_research: bool,
     file: MemoryFile,
     step: ReloadStep,
+    refresh: super::selection::UpgradeRefresh,
+    upgrade: Option<super::selection::UpgradeAction>,
     epoch_range: (i32, i32),
     media: Vec<i32>,
 }
@@ -646,6 +670,8 @@ impl TechTreeReload {
             media: Vec::new(),
             file: MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1)),
             step: ReloadStep::Capture,
+            refresh: Default::default(),
+            upgrade: None,
         }
     }
 
@@ -681,7 +707,7 @@ impl TechTreeReload {
                     return ReloadWork::Copy(tree);
                 }
             }
-            ReloadStep::Bind => {}
+            ReloadStep::Bind | ReloadStep::Refresh => {}
             ReloadStep::Load => {
                 let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
@@ -699,7 +725,12 @@ impl TechTreeReload {
                 return ReloadWork::Apply(restored);
             }
         }
-        super::player_body::finish_editor_reset(world, self.player);
+        // Bind and start the first upgrade in this edit. Subsequent media,
+        // panel and effect callbacks resume the cursor without rebinding.
+        if !matches!(self.step, ReloadStep::Refresh) {
+            super::player_body::finish_editor_reset(world, self.player);
+        }
+        self.upgrade = self.refresh.advance(world, self.player);
         ReloadWork::Refresh
     }
 
@@ -715,9 +746,12 @@ impl TechTreeReload {
                 ReloadStep::Bind
             }
             ReloadWork::Refresh => {
-                host.refresh_upgrades(self.player);
-                self.step = ReloadStep::Load;
-                return ReloadProgress::RefreshPurchased;
+                let Some(action) = self.upgrade.take() else {
+                    self.step = ReloadStep::Load;
+                    return ReloadProgress::RefreshPurchased;
+                };
+                host.deliver_upgrade(action);
+                ReloadStep::Refresh
             }
             ReloadWork::Apply(tree) => {
                 if let Some(tree) = tree {
@@ -1049,8 +1083,8 @@ pub mod game {
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
             );
         }
-        fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(self.0, p);
+        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
+            action.deliver(self.0);
         }
     }
 

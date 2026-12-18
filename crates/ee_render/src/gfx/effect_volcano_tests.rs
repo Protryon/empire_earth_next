@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
@@ -65,7 +66,7 @@ impl Effect3DHost for Host {
         self.calls.push(format!("build {}", points.len()));
         assert_eq!(points.len(), heights.len());
         for (i, p) in points.iter_mut().enumerate() {
-            *p = Ge3DPoint { x: i as f32, y: 1.0, z: 2.0 };
+            *p = Ge3DPoint { x: i as f32, y: 21.0, z: 2.0 };
         }
         heights.fill(10.0);
         0
@@ -157,18 +158,14 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     assert_eq!(x.vertices[5], Ge3DPoint { x: 0.0, y: 0.0, z: 6.0 });
     assert_eq!(&x.calls[n..], ["bounds", "normals"]);
     assert_eq!(h.calls.last().map(String::as_str), Some("queue 2"));
-    // past time 2: jittered around the terrain point, the timer restarted, the centre at the last vertex's height
+    // past time 2: jittered around the terrain point without changing the saved center or timer
     r.volcano.time = 301;
     let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
     run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
-    assert_eq!((r.volcano.time, r.volcano.area.center.z), (0, 2.0));
-    let mut expected = ee_base::random::URandom::new(1);
-    for _ in 0..2 * n {
-        expected.generate();
-    }
-    assert_eq!(h.rng.jitter().seed, expected.seed);
+    assert_eq!((r.volcano.time, r.volcano.area.center.z), (301, 0.0));
+    assert_eq!(h.rng.jitter().seed, 1);
     assert_eq!(h.rng.random_seed(), 1);
-    assert_eq!(Host::default().rng.jitter().seed, 1);
+    assert!(x.vertices.iter().enumerate().any(|(i, p)| p.x != i as f32));
     assert!(x.vertices.iter().enumerate().all(|(i, p)| (p.x - i as f32).abs() <= 0.25 && p.z == 6.0));
     // grown: done after this queue, then left alone
     r.volcano.growth = 1.0;
@@ -245,6 +242,35 @@ impl EffectFile for Mem {
 }
 
 #[test]
+fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
+    let mut h = Host::default();
+    let mut visible = made();
+    let n = sizes(6.0).vertices as usize;
+    let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
+    run(EeGfxEffect3DOp::SetUp, &mut visible, &mut h, &mut x);
+    let mut hidden = visible.clone();
+    for _ in 0..4 {
+        run(EeGfxEffect3DOp::Step, &mut visible, &mut h, &mut x);
+        run(EeGfxEffect3DOp::Step, &mut hidden, &mut h, &mut x);
+        run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
+        let vertices = x.vertices.clone();
+        run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
+        assert_eq!(x.vertices, vertices);
+        let mut save = |effect: &mut EeGfxEffectRecord| {
+            let mut data = Mem::default();
+            assert_eq!(
+                effect3d_file(EeGfxEffect3DOp::Save, 0, effect, &mut data, SaveVersion::minor(0x10c), &mut h),
+                0
+            );
+            data.items
+        };
+        assert_eq!(save(&mut visible), save(&mut hidden));
+    }
+    assert_eq!(h.rng.jitter().seed, 1);
+    assert_eq!(h.rng.random_seed(), 1);
+}
+
+#[test]
 fn load_and_save_ignore_the_base() {
     let mut r = made();
     r.volcano.growth = 0.5;
@@ -254,11 +280,11 @@ fn load_and_save_ignore_the_base() {
     r.volcano.done = true;
     let mut f = Mem::default();
     let mut h = Host::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(f.items.len(), 4 + 3 + 4);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
     back.volcano.done = true;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(h.calls, ["media"]);
     let mut want = r.volcano.clone();
     want.done = false;
@@ -266,5 +292,5 @@ fn load_and_save_ignore_the_base() {
     assert_eq!(back.volcano, want);
     // a short file: the first error
     let mut short = Mem { items: f.items[..5].to_vec(), at: 0 };
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut short, 0, 0x10c, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut short, SaveVersion::minor(0x10c), &mut h), 3);
 }

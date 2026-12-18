@@ -213,16 +213,17 @@ impl Network<'_> {
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
-            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(input),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, input),
             Some(AcceptedEdit::Cheat(input)) => {
                 if let Some(plan) = self.owner.inspect(Location::caller(), |world| input.resolve(world, false)) {
                     super::cheats::apply(self.owner, plan, &self.shared.recording);
                 }
             }
+            Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner),
             Some(AcceptedEdit::Resign(input)) => {
                 if let Some(result) = self.owner.update(Location::caller(), |world| input.begin(world)) {
                     if let Some((id, player)) = result.departed {
-                        super::world::publish_departure(id, player);
+                        super::world::publish_departure(owner, id, player);
                     }
                     let (player, loss) = result.result();
                     super::world::finish_result(self.owner, loss);

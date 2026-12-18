@@ -65,8 +65,9 @@ impl ReloadHost for World {
         self.copied_tree = Some(tree);
         self.refs.push(('t', 0));
     }
-    fn refresh_upgrades(&mut self, _: u64) {
-        self.refs.push(('u', 0));
+    fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
+        let crate::units::selection::UpgradeAction::Media(handle, _) = action else { panic!("expected class media") };
+        self.refs.push(('u', handle.raw_u64()));
     }
 }
 
@@ -340,17 +341,27 @@ fn editor_resources_are_set_before_the_player_is_installed() {
 
 #[test]
 fn prevention_and_batch_resets_are_session_local() {
-    let a = crate::world::game_hooks::SharedWorld::default();
-    let b = crate::world::game_hooks::SharedWorld::default();
+    let mut a = crate::World::new();
+    let mut b = crate::World::new();
+    let report = crate::units::player_rest::DefeatReport::default();
+    a.defeat_guard.begin_report(&report);
     a.defeat_guard.configure(true);
     assert!(a.defeat_guard.prevent_local_defeat());
     assert!(!b.defeat_guard.prevent_local_defeat());
     assert_eq!(b.defeat_guard.hits(), 0);
     b.defeat_guard.configure(true);
     assert!(b.defeat_guard.prevent_local_defeat());
-    a.defeat_guard.reset_hits();
+    a.clear();
+    assert_eq!(report.hits(), 1);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert_eq!(report.hits(), 2);
+    a.defeat_guard.begin_report(&report);
+    assert_eq!(report.hits(), 0);
+    drop(report);
     assert_eq!(a.defeat_guard.hits(), 0);
     assert_eq!(b.defeat_guard.hits(), 1);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert_eq!(a.defeat_guard.hits(), 1);
     a.defeat_guard.configure(false);
     assert!(!a.defeat_guard.prevent_local_defeat());
     assert!(b.defeat_guard.prevent_local_defeat());
@@ -374,9 +385,9 @@ fn a_game_result_is_announced_once_for_another_player() {
     header.rts.mNumPlayers = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     assert!(GameResult::prepare(&mut world, player, 2).is_none());
-    assert_eq!(world.shared.defeat_guard.hits(), 1);
+    assert_eq!(world.defeat_guard.hits(), 1);
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 0);
     assert!(GameResult::prepare(&mut world, player, 1).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
@@ -481,7 +492,14 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             store.index_database_node(epoch, key as i32, node);
             store.fields_mut(node).mIsUnitMediaLoaded = true;
         }
+        let class = crate::ids::ClassId::new(1);
+        let mut base = crate::world::UnitClass::new();
+        base.fields.mHitPoints = 73;
+        world.unit_classes_mut().insert(class, base);
+        let upgrade = crate::units::uc_rest::create_upgrade(&mut world, class);
+        world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 42;
         let mut pl = Box::new(crate::world::Player::new());
+        pl.objects.upgrades = vec![0, upgrade];
         pl.objects.mTechnologies = Some(tree);
         pl.fields.mPopulationLimitBonus = 7;
         let player = pl.as_handle();
@@ -495,7 +513,16 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         loop {
             let work = owner.update(|world| reload.advance(world));
             match reload.apply_with(&mut host, work) {
-                ReloadProgress::Continue => {}
+                ReloadProgress::Continue => {
+                    if matches!(reload.step, ReloadStep::Refresh) {
+                        owner.update(|w| {
+                            assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 42);
+                            let p = w.player_by_handle_mut(player).unwrap();
+                            assert_eq!(p.fields.mPopulationLimitBonus, 0);
+                            p.fields.mPopulationLimitBonus = 11;
+                        });
+                    }
+                }
                 ReloadProgress::Finished => break,
                 ReloadProgress::RefreshPurchased => {
                     assert!(!refreshed);
@@ -507,8 +534,9 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                     }
                     owner.update(|w| {
                         assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
+                        assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 73);
                         let p = w.player_by_handle_mut(player).unwrap();
-                        assert_eq!(p.fields.mPopulationLimitBonus, 0);
+                        assert_eq!(p.fields.mPopulationLimitBonus, 11);
                         p.objects.mTechnologies = Some(replacement);
                     });
                 }
@@ -516,7 +544,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         }
         assert!(refreshed);
         assert_eq!(host.copied_tree, Some(tree));
-        assert_eq!(host.refs, [('t', 0), ('u', 0)]);
+        assert_eq!(host.refs, [('t', 0), ('u', upgrade)]);
         assert_eq!(host.calls.contains(&(TechApplySaved, 0, 1, 0)), status == 0);
         let unloads: Vec<i64> = host.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
         assert_eq!(unloads, [31, 32]);

@@ -3065,8 +3065,41 @@ graphics thread, so they get `&mut Graphics` from `render`. They are not blocker
   handle-based helpers (`complex_of_in`, `with_unit_in`, `unit_graphic`, the doppelganger hook) still carry
   handles.
 
+### R4 idiomatic gfx lane, round 5 (typed parameters): gfx's untyped and code-dispatch signatures (`r4-gfx`, 2026-12-17)
 ### Plan: the model cache as owned state, not a process global (lane r4-dx7, 2026-12-17)
 
+- The slices below avoid raster_direct, ro_raster and the replay path (the coming `&mut System` slice).
+- Goal markers:
+  - A marker's type is a `MarkerType`: `LINE` and `ALL`, ordered for the maps.
+  - A goal is addressed by `GoalSlot { unit, queue, goal }` in the hooks, the trait and the mock.
+  - A step's kind is a `GoalKind` enum: Location, AttackUnit, LoadGarrison or Other, from `GoalKind::of`.
+- The volcano's vertex colours take a `Corner` enum, and its `vertex_offset` is the map's corner rule.
+- The mini-map's transforms take one `MapExtent { height, width, size }`.
+- The marching line's two ends are a `LineEnd` enum, in load, save and the hosts.
+- Picking:
+  - `pick_scale` and `is_large` take a tree flag; `PRIORITY_TREE` is 2.
+  - The unit-type filters of `pick_units`, `pick_units_of_type` and `pick_units_in_rectangle` are `Option<u32>`
+    (None: any type).
+- `Mesh::triangle` and the weather's `triangle` take their vertex indices as one array, as ee_sim's farm mesh
+  trait already did.
+- The fill replay's `mem::zeroed` head is `EeGfxFillUnit::default()`.
+- gfx outside the tests:
+  - untyped_fns: 35 to 22;
+  - int_dispatch: 61 to 43;
+  - `unsafe`: 2 to 1, the audited `Gobj::record`.
+- What remains: mostly the effects' `kind: i32` class codes, which `effect_obj` and the effect records share, and
+  the file functions' `major`/`minor` version pairs, called from `effect_obj`'s file ops. Both are for a later
+  round, after the `&mut System` slices.
+- Round 5, second tip:
+  - Effect kinds: `EffectKind`, a newtype in `effect_kinds.rs`.
+    - The record's `kind`, the kind constants, the manager host's `kind`/`new_loaded` and the constructors use it.
+    - `is_2d` and `loadable` are methods; `graphic()` gives ee_sim's `GraphicKind`.
+    - effect_2d's literal arms are `is_parts` / `is_trail`.
+    - It is not an enum: a modded graphic effect row may carry a kind outside the stock ones.
+  - The effects' and manager's Load/Save take one ordered `SaveVersion { major, minor }`.
+    - The original's tests are comparisons: `major > 0 || minor >= n` is `version >= SaveVersion::minor(n)`.
+    - ee_game's `fx_world` and `persistent` build it at the boundary.
+  - ee_render, round 5 in all: untyped_fns 89 to 69, int_dispatch 62 to 24.
 Today `model_cache::cache()` is a process `static ModelCache` (a thread-local leaked one under `cargo test`). It holds:
 - the model table (`ModelLibrary`, shared with the sim through `ModelReader`);
 - the draw nodes (meshes, renderer entries);

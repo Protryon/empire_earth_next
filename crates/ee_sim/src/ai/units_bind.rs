@@ -253,10 +253,6 @@ impl<'t> BindingWorld<'t> {
     pub(super) fn seat(self) -> Option<Seat<'t>> {
         Some(Seat { owner: self.owner, t: self.token, me: self.player_view()?, me_ptr: self.player })
     }
-
-    pub(super) fn game(self) -> Option<Game<'t>> {
-        Some(Game { world: self.world?, seat: self.seat()? })
-    }
 }
 
 /// A live computer player and its validated read context. Borrow the arena
@@ -277,21 +273,19 @@ impl<'t> Seat<'t> {
         UnitView::of(self.t, handle)
     }
 
+    /// Published games can expose a staged seat whose controller link
+    /// differs from its kind. Installed matches own the controller kind.
+    pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
+        if self.t.view().is_some() {
+            !player.player().objects.mHumanPlayer.is_null()
+        } else {
+            player.player().is_human()
+        }
+    }
+
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         allied(&self.me, other)
-    }
-}
-
-pub(super) struct Game<'t> {
-    seat: Seat<'t>,
-    pub(super) world: WorldView<'t>,
-}
-
-impl<'t> std::ops::Deref for Game<'t> {
-    type Target = Seat<'t>;
-    fn deref(&self) -> &Self::Target {
-        &self.seat
     }
 }
 
@@ -303,14 +297,6 @@ impl<'t> Seat<'t> {
         }
     }
 
-    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of(self.t, id)
-    }
-
-    fn on_map(u: &UnitView<'_>) -> bool {
-        u.tile_xy().0 != NO_TILE && u.tile().is_some()
-    }
-
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
         tile_seen(&self.me, tile)
     }
@@ -319,22 +305,18 @@ impl<'t> Seat<'t> {
         tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
     }
 
-    /// `EECPUnitsSeen`: its own and its allies' always; others while their tile is seen
-    fn seen(&self, u: &UnitView<'_>, gaia: u64) -> bool {
-        if let Some(p) = u.player() {
-            if p.handle() == self.me.handle() || (p.handle() != gaia && self.is_ally(&p)) {
-                return true;
-            }
+    /// Recheck the attacker after goal callbacks. Friendly units are
+    /// always known, enemies only while their current tile is seen.
+    fn visible_attacker_in(&self, world: &crate::World, id: crate::ids::UnitId, gaia: u64) -> Option<i32> {
+        let u = UnitView::from_world_id(world, id)?;
+        if u.hit_points() <= 0 {
+            return None;
         }
-        if !Self::on_map(u) {
-            return false;
-        }
-        u.tile().is_some_and(|t| self.tile_seen(&t))
-    }
-
-    /// `EECPUnitsExplored`
-    fn explored(&self, u: &UnitView<'_>) -> bool {
-        Self::on_map(u) && u.tile().is_some_and(|t| self.tile_explored(&t))
+        let shared = u
+            .player_in(world)
+            .is_some_and(|p| p.handle() == self.me.handle() || (p.handle() != gaia && self.is_ally(&p)));
+        (shared || (u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some_and(|tile| self.tile_seen(&tile))))
+            .then(|| u.id() as i32)
     }
 
     /// `EECPUnitsIsResource`
@@ -348,17 +330,6 @@ impl<'t> Seat<'t> {
 struct KnownUnit<'t> {
     unit: UnitView<'t>,
     gaia: u64,
-}
-
-impl<'t> Game<'t> {
-    /// `EECPUnitsAlive`
-    fn alive(&self, id: i32) -> Option<UnitView<'t>> {
-        if id <= 0 {
-            return None;
-        }
-        let u = UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))?;
-        (u.valid() && u.hit_points() > 0 && u.class().is_some()).then_some(u)
-    }
 }
 
 impl<'t> Seat<'t> {
@@ -402,10 +373,6 @@ impl<'t> Seat<'t> {
     }
 
     /// `EECPUnitsKnown`: a unit the player may know of
-    fn known(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
-        s.read(|world, state| self.known_in(world, state, id).map(|record| record.unit))
-    }
-
     fn known_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<KnownUnit<'t>> {
         let gaia = self.gaia_in(world).map_or(0, |p| p.handle());
         let forwarded = state.forward_id(id);
@@ -470,13 +437,6 @@ fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
         return c"animal";
     }
     c"soldier"
-}
-
-fn unit_category(u: &UnitView<'_>) -> &'static CStr {
-    match u.class() {
-        Some(c) => category_class(&c, u.resource_amount() > 0),
-        None => c"soldier",
-    }
 }
 
 fn attack_of(st: &StatsView<'_>) -> f32 {
@@ -913,22 +873,6 @@ fn passes(
     Some(0)
 }
 
-// Bindings with a known charge or an ID list publish their state at
-// the budget check. Preserve the uncharged Open on a missing game.
-macro_rules! game {
-    ($l:expr, $input:ident, $g:ident) => {
-        let Some($g) = $input.game() else {
-            StateRef::of($l, $input.player);
-            $l.push_nil();
-            return 1;
-        };
-    };
-    ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        game!($l, $input, $g);
-        let $s = StateRef::of($l, $input.player);
-    };
-}
-
 // Preserve the original uncharged Open when a binding has no player.
 macro_rules! actor {
     ($l:expr, $input:ident, $me:ident) => {
@@ -954,7 +898,12 @@ fn lua_time(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.players()`
 fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    actor!(l, input, me);
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        l.push_nil();
+        return 1;
+    };
+    let me = g.me;
     let s = StateRef::charged(l, input.player, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
@@ -997,7 +946,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", alive);
-        set_bool(l, c"human", !other.player().objects.mHumanPlayer.is_null());
+        set_bool(l, c"human", g.human_controller(&other));
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
         let name = other.player().names.mName.bytes();
         l.push_bytes(if name.contains(&0) { b"" } else { name });
@@ -1193,28 +1142,80 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
+/// Resolve the links that determine the Lua record in the same read as
+/// visibility. Goal queries can reenter, so leave those until after this
+/// borrow. Only token-backed views and plain values cross the Lua calls.
+struct UnitReport<'t> {
+    record: KnownUnit<'t>,
+    player: i32,
+    unit_type: i32,
+    category: &'static CStr,
+    resource: bool,
+    complex: Option<ComplexReport<'t>>,
+}
+
+struct ComplexReport<'t> {
+    unit: UnitView<'t>,
+    building: bool,
+    pending: bool,
+    action: &'static CStr,
+    relation: Relation,
+}
+
+enum Relation {
+    Own,
+    Ally,
+    Other,
+}
+
+impl<'t> Seat<'t> {
+    fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitReport<'t>> {
+        let record = self.known_in(world, state, id)?;
+        let u = &record.unit;
+        let owner = u.player_in(world);
+        let class = u.class_in(world)?;
+        let resource = self.is_resource(u, owner, record.gaia);
+        let complex = u.complex_unit_in(world).map(|c| {
+            let relation = match owner {
+                Some(p) if p.handle() == self.me.handle() => Relation::Own,
+                None if self.pending_in(world, u.id() as i32).is_some() => Relation::Own,
+                Some(p) if p.handle() != record.gaia && self.is_ally(&p) => Relation::Ally,
+                _ => Relation::Other,
+            };
+            let class = c.class_in(world);
+            let building = class.is_some_and(|k| is_building(&k));
+            let pending = building && !c.is_built() && (u.tile_xy().0 == NO_TILE || u.tile_in(world).is_none());
+            let action = action(&c, contained(world, &c), class, || c.goal_in(world));
+            ComplexReport { unit: c, building, pending, action, relation }
+        });
+        Some(UnitReport {
+            player: owner.map_or(0, |p| p.id() as i32),
+            unit_type: class.unit_type() as i32,
+            category: category_class(&class, u.resource_amount() > 0),
+            resource,
+            complex,
+            record,
+        })
+    }
+}
+
 /// `EECPUnitsPushRecord`: one unit's record (the fields by what the player may know: AI_LUA_UNITS §2.3)
-fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) {
-    let u = &record.unit;
-    let owner = u.player().map_or(0, |p| p.handle());
-    let own = owner == g.me.handle() || (owner == 0 && s.read(|world, _| g.pending_in(world, u.id() as i32).is_some()));
-    let ally = !own && owner != 0 && owner != record.gaia && u.player().is_some_and(|p| g.is_ally(&p));
-    let c = u.complex_unit();
-    let class = u.class();
+fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>) {
+    let u = &report.record.unit;
     l.create_table(0, 24);
     set_int(l, c"id", u.id() as i32);
-    set_type_str(l, s, c"type", class.map_or(0, |k| k.unit_type() as i32));
-    set_str(l, c"category", unit_category(u));
-    set_int(l, c"player", u.player().map_or(0, |p| p.id() as i32));
+    set_type_str(l, s, c"type", report.unit_type);
+    set_str(l, c"category", report.category);
+    set_int(l, c"player", report.player);
     let (x, y) = u.tile_xy();
     set_int(l, c"x", x as i32);
     set_int(l, c"y", y as i32);
-    if let Some(c) = &c {
-        let at = c.location();
+    if let Some(c) = &report.complex {
+        let at = c.unit.location();
         set_int(l, c"px", centi(at[0]));
         set_int(l, c"py", centi(at[1]));
     }
-    if g.is_resource(u, u.player(), record.gaia) {
+    if report.resource {
         let r = (u.resource_type() - RESOURCE_FOOD) as usize;
         set_str(l, c"kind", RESOURCE_KINDS[r]);
         set_int(l, c"amount", u.resource_amount() as i32);
@@ -1234,14 +1235,13 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) 
         set_int(l, c"speed", centi(st.upgrade().fields.mMaxVelocity));
     }
     set_bool(l, c"armed", armed(u));
-    let Some(c) = c else { return };
+    let Some(ComplexReport { unit: c, building, pending, action: mut act, relation }) = report.complex else { return };
     set_bool(l, c"built", c.is_built());
-    let building = c.class().is_some_and(|k| is_building(&k));
-    if !Seat::on_map(u) && building && !c.is_built() {
+    if pending {
         set_bool(l, c"pending", true); // a foundation the builders have not reached (ai.build's id)
     }
-    let mut act = action(&c, c.container_handle() != 0, c.class(), || c.goal());
-    if !own && !ally {
+    let own = matches!(relation, Relation::Own);
+    if matches!(relation, Relation::Other) {
         // what a human sees of another player's unit: moving, attacking or standing
         if act != c"move" && act != c"attack" && act != c"idle" {
             act = c"busy";
@@ -1251,7 +1251,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) 
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(s, own.then(|| u.id() as i32), &c, &mut f);
+    let attacker = host_ops::facts(s, g, report.record.gaia, own.then(|| u.id() as i32), &c, &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -1303,10 +1303,8 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) 
     set_int(l, c"stance", f.stance);
     if own {
         set_str(l, c"held", if f.held { c"lua" } else { c"engine" });
-        if let Some(a) = c.last_attacker_id().and_then(|id| g.unit_by_id(id)) {
-            if a.hit_points() > 0 && g.seen(&a, record.gaia) {
-                set_int(l, c"attacker", a.id() as i32);
-            }
+        if let Some(attacker) = attacker {
+            set_int(l, c"attacker", attacker);
         }
     }
 }
@@ -1324,7 +1322,7 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let id = int_at(l, 1);
-    match s.read(|world, state| g.known_in(world, state, id)) {
+    match s.read(|world, state| g.report_in(world, state, id)) {
         None => l.push_nil(),
         Some(u) => push_record(l, &g, s, u),
     }
@@ -1349,7 +1347,7 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_table(result);
     }
     for k in 0..n {
-        let Some(u) = s.read(|world, st| g.known_in(world, st, st.ids[k])) else { continue };
+        let Some(u) = s.read(|world, st| g.report_in(world, st, st.ids[k])) else { continue };
         push_record(l, &g, s, u);
         let record = l.get_top();
         for f in 1..=fields {
@@ -1439,30 +1437,40 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g);
+    actor!(l, input, me);
     let s = StateRef::charged(l, input.player, COST_TILE);
-    let map = g.world.map();
-    if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
+    if !is_int(l, 1) || !is_int(l, 2) {
         l.push_nil();
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let tile = if x >= 0 && y >= 0 { map.and_then(|m| m.tile(x as i64, y as i64)) } else { None };
-    let Some(tile) = tile else {
+    // The tile and its path regions must describe the same grid. Release
+    // it before allocating the Lua table, even on an unexplored tile.
+    let snapshot = s.read(|world, _| {
+        let map = match input.world {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_world(world)?,
+        };
+        let tile = map.tile(i64::from(x), i64::from(y))?;
+        let explored = tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let details = explored.then(|| {
+            let regions =
+                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
+            (regions, tile.terrain_type() as i32)
+        });
+        Some((tile_seen(&me, &tile), details))
+    });
+    let Some((visible, details)) = snapshot else {
         l.push_nil();
         return 1;
     };
-    let explored = g.tile_explored(&tile);
     l.create_table(0, 6);
-    set_bool(l, c"explored", explored);
-    set_bool(l, c"visible", g.tile_seen(&tile));
-    if explored {
-        let [land, sea] = s.read(|w, _| {
-            Areas::in_world(w).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))))
-        });
+    set_bool(l, c"explored", details.is_some());
+    set_bool(l, c"visible", visible);
+    if let Some(([land, sea], terrain)) = details {
         set_int(l, c"continent", land);
         set_int(l, c"sea", sea);
-        set_int(l, c"terrain", tile.terrain_type() as i32);
+        set_int(l, c"terrain", terrain);
     }
     1
 }
@@ -1796,11 +1804,12 @@ fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
 fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
-    let mut tested: i64 = 0;
-    s.read(|world, _| {
-        for u in g.me.units_in(world) {
+    actor!(l, input, me);
+    let s = StateRef::of(l, input.player);
+    let (tested, len) = s.scan(|world, st| {
+        let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
+        let mut tested: i64 = 0;
+        for u in me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
             let k = c.class_in(world).map_or(u64::MAX, |class| class.category());
@@ -1818,16 +1827,12 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 *counts.entry(id).or_insert(0) += 1;
             }
         }
-    });
-    // (the map is a local: a charge over the budget leaks its nodes once, as no Lua error is expected here)
-    let len = counts.len();
-    let pairs: Vec<(i32, i32)> = counts.into_iter().collect();
-    s.with_mut(|st| {
         st.sorted.clear();
-        st.sorted.extend(pairs.iter().map(|&(id, n)| EeAiUnitsSortEntry { key: n as i64, id }));
+        st.sorted.extend(counts.into_iter().map(|(id, n)| EeAiUnitsSortEntry { key: i64::from(n), id }));
+        st.used = true;
+        (tested, st.sorted.len())
     });
-    drop(pairs);
-    charge(l, s, COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
+    l.charge(scan_cost(tested, len));
     l.create_table(0, len as c_int);
     for k in 0..len {
         let e = s.with(|st| st.sorted[k]);
@@ -1884,10 +1889,12 @@ fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
 #[derive(Clone, Copy)]
 enum Test {
     Any,
+    Pack(bool),
+    Explore,
     Mobile,
     CanAttack,
+    AttackGround,
     Citizen,
-    Builder,
     Building,
     Gate,
 }
@@ -1895,9 +1902,9 @@ enum Test {
 fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'_>>, t: Test) -> bool {
     let mobile = || !class.is_some_and(|k| is_building(&k)) && stats_velocity(c).is_some_and(|v| v > 0.0);
     match t {
-        Test::Any => true,
-        Test::Mobile => mobile(),
-        Test::CanAttack => {
+        Test::Any | Test::Pack(_) => true,
+        Test::Mobile | Test::Explore => mobile(),
+        Test::CanAttack | Test::AttackGround => {
             // A missile base can also attack while holding its ICBM.
             mobile()
                 || armed(c)
@@ -1908,9 +1915,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                         .is_some_and(|k| k.family() == FAMILY_ICBM)
                 })
         }
-        Test::Citizen | Test::Builder => {
-            class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN))
-        }
+        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
             use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
@@ -1935,7 +1940,9 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Builder | Test::Mobile)
+            // Direct attacks validate visibility before the target registry.
+            // Keep the existing diagnostic order for bucket-only actors.
+            if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -1957,6 +1964,13 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
         }
         if !st.within_limits(st.ids2.len() as i32, g.game_time() as i32) {
             return Err(LIMIT);
+        }
+        if g.t.view().is_none() {
+            match test {
+                Test::Explore if world.path_manager.is_none() => return Err(CANNOT_DO),
+                Test::Pack(on) if !installed_pack(world, g.me.handle(), &st.ids2, on) => return Err(CANNOT_DO),
+                _ => {}
+            }
         }
         Ok(())
     })
@@ -2001,23 +2015,23 @@ fn begin<'a>(l: LuaCtx<'a>, g: &Seat<'_>, inside: bool, test: Test, verb: &str) 
     Ok(s)
 }
 
-fn tile_ok(g: &Game<'_>, x: i32, y: i32) -> bool {
-    x >= 0 && y >= 0 && g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some())
-}
-
-fn xy_arg(l: LuaCtx<'_>, g: &Game<'_>, i: i32) -> Option<(i32, i32)> {
-    if !is_int(l, i) || !is_int(l, i + 1) || !tile_ok(g, int_at(l, i), int_at(l, i + 1)) {
+fn point_arg(l: LuaCtx<'_>) -> Option<(i32, i32)> {
+    if !is_int(l, 2) || !is_int(l, 3) {
         return None;
     }
-    Some((int_at(l, i), int_at(l, i + 1)))
+    let (x, y) = (int_at(l, 2), int_at(l, 3));
+    (x >= 0 && y >= 0).then_some((x, y))
+}
+
+// Terrain orders sample the mesh. The installed rectangular grid can
+// include cells outside the playable diamond.
+fn valid_order_point(world: &crate::World, g: &Seat<'_>, (x, y): (i32, i32)) -> bool {
+    order_tiles(world, g, &[(x, y)]).is_some()
+        && (g.t.view().is_some() || world.map().is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32)))
 }
 
 fn ids_len(s: StateRef) -> i32 {
     s.with(|st| st.ids2.len() as i32)
-}
-
-fn first_id(s: StateRef) -> i64 {
-    s.with(|st| st.ids2[0] as i64)
 }
 
 /// The forwarded id at `i` (0: not an integer)
@@ -2028,19 +2042,6 @@ fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
     } else {
         0
     }
-}
-
-macro_rules! command {
-    ($l:ident, $input:ident, $g:ident, $s:ident, $inside:expr, $test:expr, $verb:expr) => {
-        let Some($g) = $input.game() else {
-            StateRef::of($l, $input.player);
-            return result($l, BAD_ARGUMENT, 0, 0);
-        };
-        let $s = match begin($l, &$g, $inside, $test, $verb) {
-            Ok(state) => state,
-            Err(n) => return n,
-        };
-    };
 }
 
 /// The usual end: the trace line, then ok with the units' count
@@ -2081,18 +2082,18 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    if !is_int(l, 2) || !is_int(l, 3) {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let (x, y) = (int_at(l, 2), int_at(l, 3));
-    if x < 0 || y < 0 || s.read(|world, _| order_tiles(world, &g, &[(x, y)])).is_none() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    // A valid tile alone cannot service a route. Reject before changing
-    // the selection or taking ownership of any installed actor.
-    if g.t.view().is_none() && s.read(|world, _| world.path_manager.is_none()) {
-        trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
-        return result(l, CANNOT_DO, 0, 0);
+    let Some((x, y)) = point_arg(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    // A valid grid tile alone cannot service a route.
+    match s.read(|world, _| {
+        order_tiles(world, &g, &[(x, y)])?;
+        Some(g.t.view().is_some() || world.path_manager.is_some())
+    }) {
+        None => return result(l, BAD_ARGUMENT, 0, 0),
+        Some(false) => {
+            trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
+            return result(l, CANNOT_DO, 0, 0);
+        }
+        Some(true) => {}
     }
     let queue = opt_bool(l, 4, c"queue", false);
     let forced = opt_bool(l, 4, c"forced", false);
@@ -2163,8 +2164,13 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack_ground(ids, x, y)`
 fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::CanAttack, "attack_ground");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::AttackGround, "attack_ground") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let Some((x, y)) = point_arg(l).filter(|&point| s.read(|world, _| valid_order_point(world, &g, point))) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     run(
         &g,
         s,
@@ -2180,15 +2186,28 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Citizen, "gather");
-    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
-    let target = if id > 0 { UnitView::of(g.t, crate::world::unit::UnitKey::PlayerBucket(id as u32)) } else { None };
-    let Some(target) = target.filter(|t| t.valid() && t.resource_amount() > 0) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "gather") {
+        Ok(pair) => pair,
+        Err(n) => return n,
     };
-    if !g.explored(&target) {
-        trace_cmd(&g, s, "gather", UNEXPLORED, 0, id, 0);
-        return result(l, UNEXPLORED, 0, 0);
+    let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
+    let reason = s.read(|world, _| {
+        let Some(target) = g.lookup_in(world, id).filter(|u| u.valid() && u.resource_amount() > 0) else {
+            return BAD_ARGUMENT;
+        };
+        if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
+            return UNEXPLORED;
+        }
+        if input.world.is_none() && !crate::units::uu::installed_harvest_target(world, id as u32, target) {
+            return BAD_ARGUMENT;
+        }
+        OK
+    });
+    if reason != OK {
+        if reason == UNEXPLORED {
+            trace_cmd(&g, s, "gather", reason, 0, id, 0);
+        }
+        return result(l, reason, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
     run(
@@ -2238,7 +2257,7 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2297,11 +2316,21 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.repair(ids, target)` and `ai.heal(ids, target)`: an own or allied unit
 fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
     let verb = if heal { "heal" } else { "repair" };
-    command!(l, input, g, s, false, if heal { Test::Any } else { Test::Citizen }, verb);
-    let id = forwarded_arg(l, s, 2);
-    if !g.alive(id).and_then(|t| t.player()).is_some_and(|p| g.is_ally(&p)) {
+    let (g, s) = match begin_selection(l, input, if heal { Test::Any } else { Test::Citizen }, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some(id) = s.read(|world, state| {
+        let id = state.forward_id(raw?);
+        let target = g.alive_in(world, id)?;
+        if !g.is_ally(&target.player_in(world)?) {
+            return None;
+        }
+        (input.world.is_some() || world.unit_store.object_of(id as u32) == Some(target.handle())).then_some(id)
+    }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
-    }
+    };
     let m = if heal {
         message(EEMessageID::kMessageHealUnit, Execution::Selection, &[V::I(id as i64)])
     } else {
@@ -2325,19 +2354,36 @@ fn lua_heal(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.garrison(ids, building)` / `ai.load(ids, transport)`
 fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     let verb = if garrison { "garrison" } else { "load" };
-    command!(l, input, g, s, false, Test::Any, verb);
-    let id = forwarded_arg(l, s, 2);
-    let into = g.own(s, id).filter(|c| match c.class() {
-        Some(k) if garrison => k.unit_class().fields.mGarrisonCapacity > 0,
-        Some(k) => is_transport(&k),
-        None => false,
-    });
-    let Some(into) = into else { return result(l, BAD_ARGUMENT, 0, 0) };
-    s.with_mut(|st| st.ids2.retain(|&k| k != id));
-    let before = into.cargo_len() as i32;
+    let (g, s) = match begin_selection(l, input, Test::Any, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some((id, into, before)) = s.scan(|world, state| {
+        let id = state.forward_id(raw?);
+        let carrier = g.own_in(world, state, id)?;
+        let class = carrier.class_in(world)?;
+        if !(if garrison { class.unit_class().fields.mGarrisonCapacity > 0 } else { is_transport(&class) }) {
+            return None;
+        }
+        // Boarding resolves a live container by saved ID after the selection
+        // is installed. Reject stale links before detaching passengers.
+        if input.world.is_none()
+            && (world.unit_store.object_of(id as u32) != Some(carrier.handle())
+                || !carrier.has_tile_node()
+                || carrier.tile_in(world).is_none()
+                || (!garrison && crate::units::rec::order_terrain(world).is_none()))
+        {
+            return None;
+        }
+        state.ids2.retain(|&k| k != id);
+        Some((id, carrier.unit_id()?, carrier.cargo_len() as i32))
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     let kind = if garrison { EEMessageID::kMessageLoadGarrison } else { EEMessageID::kMessageLoadTransport };
     run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    take(s, &into);
+    s.update_held(1, true, |_, _, _| Some(into));
     done(l, &g, s, verb, id, before)
 }
 
@@ -2353,31 +2399,53 @@ fn lua_load(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.unload(containers, x, y)`
 fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "unload");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::Any, "unload") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let Some((x, y)) = point_arg(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let first = s.read(|world, st| {
+        if !valid_order_point(world, &g, (x, y)) {
+            return Err(BAD_ARGUMENT);
+        }
+        if input.world.is_none() && crate::units::rec::order_terrain(world).is_none() {
+            return Err(CANNOT_DO);
+        }
+        Ok(i64::from(st.ids2[0]))
+    });
+    let first = match first {
+        Ok(id) => id,
+        Err(reason) => return result(l, reason, 0, 0),
+    };
     run(
         &g,
         s,
         &message(
             EEMessageID::kMessageUnloadTransport,
             Execution::Selection,
-            &[V::I(first_id(s)), V::I(x as i64), V::I(y as i64)],
+            &[V::I(first), V::I(x as i64), V::I(y as i64)],
         ),
         true,
     );
     done(l, &g, s, "unload", x, y)
 }
 
-fn queued_at(g: &Game<'_>, s: StateRef) -> i32 {
-    let mut n: i32 = 0;
-    let len = s.with(|st| st.ids2.len());
-    for k in 0..len {
-        let id = s.with(|st| st.ids2[k]);
-        if let Some(c) = g.own(s, id) {
-            n += c.build_queue_len() as i32 + (c.current_research() != NO_RESEARCH) as i32;
+// Read each side of the message loop as one snapshot. Executing the
+// order can change both the active selection and production queues.
+fn queued_at(g: &Seat<'_>, s: StateRef) -> (i64, i32) {
+    s.read(|world, state| {
+        let mut first = 0;
+        let mut count = 0;
+        for (index, &id) in state.ids2.iter().enumerate() {
+            if let Some(c) = g.own_in(world, state, id) {
+                if index == 0 {
+                    first = c.id() as i64;
+                }
+                count += c.build_queue_len() as i32 + i32::from(c.current_research() != NO_RESEARCH);
+            }
         }
-    }
-    n
+        (first, count)
+    })
 }
 
 fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
@@ -2388,7 +2456,10 @@ fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
 /// `ai.train(buildings, type, n)` / `ai.research(buildings, tech)`: the queue of the least busy of the buildings
 fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
     let verb = if train { "train" } else { "research" };
-    command!(l, input, g, s, false, Test::Building, verb);
+    let (g, s) = match begin_selection(l, input, Test::Building, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let mut tech: i32 = -1;
     if train {
         let ty = class_arg(l, s, 2);
@@ -2403,9 +2474,7 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     // one building of the same type at a time: the message queues at the selected buildings of the clicked one's type
-    let first_raw = s.with(|st| st.ids2[0]);
-    let first = g.own(s, first_raw).map_or(0, |c| c.id() as i64);
-    let before = queued_at(&g, s);
+    let (first, before) = queued_at(&g, s);
     for _ in 0..n {
         run(
             &g,
@@ -2418,7 +2487,7 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
             false,
         );
     }
-    let queued = queued_at(&g, s) - before;
+    let queued = queued_at(&g, s).1 - before;
     let reason = if queued > 0 { OK } else { CANNOT_AFFORD };
     trace_cmd(&g, s, verb, reason, queued, tech, n);
     result(l, reason, queued.max(0), 0)
@@ -2436,7 +2505,10 @@ fn lua_research(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "stance");
+    let (g, s) = match begin_selection(l, input, Test::Any, "stance") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if !is_int(l, 2) || l.to_integer(2) < 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2453,10 +2525,17 @@ fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) -> i32 {
     let (inside, test, msg, take_them) = match verb {
         "stop" => (false, Test::Any, EEMessageID::kMessageStopActiveGroup, true),
-        "explore" => (false, Test::Mobile, EEMessageID::kMessageExplore, true),
+        "explore" => (false, Test::Explore, EEMessageID::kMessageExplore, true),
         _ => (true, Test::Any, EEMessageID::kMessageKillUnit, false),
     };
-    command!(l, input, g, s, inside, test, verb);
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let s = match begin(l, &g, inside, test, verb) {
+        Ok(state) => state,
+        Err(n) => return n,
+    };
     let m = if msg == EEMessageID::kMessageKillUnit {
         message(msg, Execution::Selection, &[V::I(1)])
     } else {
@@ -2481,38 +2560,80 @@ fn lua_delete(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     plain(l, input, "delete")
 }
 
-/// A target argument at `i`: (x, y) at i, i + 1, or a unit the player may know of -> (target, x, y); Err: the
-/// refusal (bad_argument, not_seen)
-fn place_or_unit(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, i: i32, check_tile: bool) -> Result<(i32, i32, i32), i32> {
-    if is_int(l, i) && is_int(l, i + 1) {
-        let (x, y) = (int_at(l, i), int_at(l, i + 1));
-        if check_tile && !tile_ok(g, x, y) {
-            return Err(BAD_ARGUMENT);
+enum TargetCommand {
+    Rally,
+    Cast(i32),
+}
+
+struct OrderTarget {
+    first: i64,
+    count: i32,
+    target: i32,
+    x: i32,
+    y: i32,
+}
+
+/// Read plain Lua arguments first, then resolve the spell, selected actor
+/// and destination together. Technology refusal precedes visibility refusal.
+fn place_or_unit(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, order: TargetCommand) -> Result<OrderTarget, i32> {
+    let index = match order {
+        TargetCommand::Rally => 2,
+        TargetCommand::Cast(_) => 3,
+    };
+    if !is_int(l, index) {
+        return Err(BAD_ARGUMENT);
+    }
+    let raw = int_at(l, index);
+    let second = is_int(l, index + 1).then(|| int_at(l, index + 1));
+    s.read(|world, state| {
+        let installed = g.t.view().is_none();
+        if let TargetCommand::Cast(tech) = order {
+            if tech < 0 {
+                return Err(BAD_ARGUMENT);
+            }
+            let node = tech_ops::player_node_in(world, &g.me, tech).ok_or(BAD_ARGUMENT)?;
+            if installed {
+                let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
+                let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
+                if world.shared.environment.calamities.class(class).is_none_or(|c| c.handle == 0) {
+                    return Err(BAD_ARGUMENT);
+                }
+            }
         }
-        return Ok((-1, x, y));
-    }
-    if is_int(l, i) {
-        let raw = int_at(l, i);
-        let Some(u) = g.known(s, raw) else { return Err(NOT_SEEN) };
-        let (x, y) = u.tile_xy();
-        return Ok((u.id() as i32, x as i32, y as i32));
-    }
-    Err(BAD_ARGUMENT)
+        let (target, x, y) = if let Some(y) = second {
+            if (installed || matches!(order, TargetCommand::Rally))
+                && (raw < 0 || y < 0 || order_tiles(world, g, &[(raw, y)]).is_none())
+            {
+                return Err(BAD_ARGUMENT);
+            }
+            (-1, raw, y)
+        } else {
+            let u = g.known_in(world, state, raw).ok_or(NOT_SEEN)?.unit;
+            if installed && world.unit_store.object_of(u.id()) != Some(u.handle()) {
+                return Err(BAD_ARGUMENT);
+            }
+            let (x, y) = u.tile_xy();
+            (u.id() as i32, x as i32, y as i32)
+        };
+        Ok(OrderTarget { first: i64::from(state.ids2[0]), count: state.ids2.len() as i32, target, x, y })
+    })
 }
 
 /// `ai.rally(buildings, x, y)` or `ai.rally(buildings, target)`
 fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Building, "rally");
-    let (target, x, y) = match place_or_unit(l, &g, s, 2, true) {
+    let (g, s) = match begin_selection(l, input, Test::Building, "rally") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let OrderTarget { first, count: n, target, x, y } = match place_or_unit(l, &g, s, TargetCommand::Rally) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
     };
-    // the message sets the rally of the selected buildings of the named one's type
-    let n = ids_len(s);
+    // The named building selects the type within the group.
     let m = message(
         EEMessageID::kMessageSetRallyGoal,
         Execution::Selection,
-        &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first_id(s)), V::I(0)],
+        &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first), V::I(0)],
     );
     run(&g, s, &m, false);
     trace_cmd(&g, s, "rally", OK, n, x, y);
@@ -2521,21 +2642,29 @@ fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.cancel(buildings, type or tech)`: one of it out of their queues
 fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Building, "cancel");
-    let mut tech: i32 = -1;
-    if l.type_of(2) == LUA_TSTRING {
-        let ty = class_arg(l, s, 2);
-        tech = s.read(|w, _| class_at(w, ty).map(|c| c.technology() as i32)).unwrap_or_else(|| tech_by_name(l, 2));
+    let (g, s) = match begin_selection(l, input, Test::Building, "cancel") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let class = (l.type_of(2) == LUA_TSTRING).then(|| class_arg(l, s, 2));
+    let (first, selected) = s.read(|world, state| {
+        let tech = class.and_then(|ty| class_at(world, ty)).map(|c| c.technology() as i32);
+        (i64::from(state.ids2[0]), tech)
+    });
+    let tech = if class.is_some() {
+        selected.unwrap_or_else(|| tech_by_name(l, 2))
     } else if is_int(l, 2) {
-        tech = int_at(l, 2);
-    }
+        int_at(l, 2)
+    } else {
+        -1
+    };
     if tech < 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let m = message(
         EEMessageID::kMessageRemoveTechnology,
         Execution::Selection,
-        &[V::I(first_id(s)), V::I(tech as i64), V::I(0), V::I(0)],
+        &[V::I(first), V::I(tech as i64), V::I(0), V::I(0)],
     );
     run(&g, s, &m, false);
     done(l, &g, s, "cancel", tech, 0)
@@ -2555,21 +2684,76 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "formation", k, 0)
 }
 
+/// The packed and deployed forms of a mobile land unit both use the
+/// single-tile constructor. Require real per-player stats for the health copy.
+fn installed_land_class(world: &crate::World, owner: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
+    use crate::unit_ids::EEUnitCategory as Category;
+    let c = &class.fields;
+    class.id().index() == c.mUnitType as usize
+        && c.mIsComplex == 1
+        && c.mTileSize == 1
+        && c.mDomains == crate::units::group::EE_MOVEMENT_LAND
+        && [
+            Category::kUnitCategoryLand,
+            Category::kUnitCategoryLandCitizen,
+            Category::kUnitCategoryLandMilitaryHero,
+            Category::kUnitCategoryLandPriest,
+        ]
+        .iter()
+        .any(|category| *category as u32 == c.mCategory)
+        && crate::scenario::create::installed_class(world, owner, class)
+}
+
+fn installed_pack(world: &crate::World, player: u64, ids: &[i32], pack: bool) -> bool {
+    let Some(owner) = world.player_by_handle(player) else { return false };
+    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.mPlayerID as usize) else { return false };
+    let Some(map) = world.map() else { return false };
+    let mut count = 0;
+    for &id in ids {
+        let Some(handle) = world.unit_store.object_of(id as u32) else { return false };
+        let Some(unit) = world.units().get_by_handle(handle) else { return false };
+        if unit.complex.mIsPacked == pack {
+            continue;
+        }
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return false };
+        let Some(next) = class.links.mPackedClass.and_then(|id| world.class(id)) else { continue };
+        let Some(tile) = unit.rts.mTile else { return false };
+        let x = i32::from(tile.x);
+        let y = i32::from(tile.y);
+        if unit.rts.mPlayer != Some(seat)
+            || world.units().handle_of_opt(unit.unit.mComplexUnit) != handle
+            || unit.complex.mPreviousPart.is_some()
+            || unit.complex.mNextPart.is_some()
+            || unit.complex.mIsFoundation
+            || !unit.complex.mCargo.is_empty()
+            || !unit.complex.mHeldUnits.is_empty()
+            || unit.rts.mTileX != x
+            || unit.rts.mTileY != y
+            || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
+            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
+            || !installed_land_class(world, owner, class)
+            || !installed_land_class(world, owner, next)
+            || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count > 0 && crate::scenario::create::installed_roster(world, seat, owner, count)
+}
+
 /// `ai.pack(ids, on)` and `ai.lock(ids, on)`
 fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
     let verb = if lock { "lock" } else { "pack" };
-    // Lock is a local selection edit. Packing can replace the unit and
-    // still needs the game's placement map.
-    let seat = if lock { input.command_seat(l) } else { input.game().map(|g| g.seat) };
-    let Some(g) = seat else {
+    let Some(g) = input.command_seat(l) else {
         StateRef::of(l, input.player);
         return result(l, BAD_ARGUMENT, 0, 0);
     };
-    let s = match begin(l, &g, false, if lock { Test::Gate } else { Test::Any }, verb) {
+    let on = l.to_boolean(2);
+    let s = match begin(l, &g, false, if lock { Test::Gate } else { Test::Pack(on) }, verb) {
         Ok(state) => state,
         Err(n) => return n,
     };
-    let on = l.to_boolean(2);
     let msg = if lock { EEMessageID::kMessageLockUnlock } else { EEMessageID::kMessagePackUnpack };
     run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);
     done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
@@ -2588,19 +2772,27 @@ fn lua_lock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.dropoff(ids, building)` and `ai.farm(ids, granary or farm, {queue})`
 fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
     let verb = if farm { "farm" } else { "dropoff" };
-    command!(l, input, g, s, false, Test::Citizen, verb);
-    let id = forwarded_arg(l, s, 2);
-    let to = g.own(s, id);
-    let m = if farm {
-        if to.is_none() {
-            return result(l, BAD_ARGUMENT, 0, 0);
+    let (g, s) = match begin_selection(l, input, Test::Citizen, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some(id) = s.read(|world, state| {
+        let id = raw.map_or(0, |id| state.forward_id(id));
+        let target = g.own_in(world, state, id)?;
+        // Farmers can help finish an unbuilt target. Dropoff requires
+        // finished storage. Both issue orders against the same registry.
+        if !farm && !target.is_built() {
+            return None;
         }
+        (input.world.is_some() || crate::units::uu::installed_harvest_target(world, id as u32, target)).then_some(id)
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let m = if farm {
         let queue = opt_bool(l, 3, c"queue", false);
         message(EEMessageID::kMessageSmartFarmers, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     } else {
-        if !to.is_some_and(|c| c.is_built()) {
-            return result(l, BAD_ARGUMENT, 0, 0);
-        }
         message(EEMessageID::kMessageDropoffResource, Execution::Selection, &[V::I(id as i64)])
     };
     run(&g, s, &m, true);
@@ -2621,26 +2813,27 @@ fn lua_farm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let id = if is_int(l, 1) {
-        let raw = int_at(l, 1);
-        s.with(|st| st.forward_id(raw))
-    } else {
-        0
-    };
-    let granary = g.own(s, id).filter(|c| {
-        let k = c.class().map_or(0, |k| k.unit_type());
-        c.is_built() && c.has_tile_node() && (k == TYPE_GRANARY || k == TYPE_GRANARY_IMPROVED)
-    });
-    if granary.is_none() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let t_now = g.world.game_time() as i32;
-    let allowed = s.with_mut(|st| {
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let raw = is_int(l, 1).then(|| int_at(l, 1));
+    let Some((id, allowed)) = s.scan(|world, st| {
+        let id = st.forward_id(raw?);
+        let c = g.own_in(world, st, id)?;
+        let k = c.class_in(world)?.unit_type();
+        if !c.is_built() || !c.has_tile_node() || !matches!(k, TYPE_GRANARY | TYPE_GRANARY_IMPROVED) {
+            return None;
+        }
+        if input.world.is_none()
+            && (world.unit_store.object_of(id as u32) != Some(c.handle())
+                || !crate::units::uc_create::FarmPlot::installed(world, c.handle(), g.me.handle()))
+        {
+            return None;
+        }
         st.ids2.clear();
         st.ids2.push(id);
-        st.within_limits(1, t_now)
-    });
+        Some((id, st.within_limits(1, g.game_time() as i32)))
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }
@@ -2651,7 +2844,10 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.cast(ids, tech, target)` / `ai.cast(ids, tech, x, y)`: a power or calamity by the first caster that can
 fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "cast");
+    let (g, s) = match begin_selection(l, input, Test::Any, "cast") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let tech = if l.type_of(2) == LUA_TSTRING {
         tech_by_name(l, 2)
     } else if is_int(l, 2) {
@@ -2659,17 +2855,14 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     } else {
         -1
     };
-    if tech < 0 || s.read(|world, _| tech_ops::player_node_in(world, &g.me, tech)).is_none() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let (target, x, y) = match place_or_unit(l, &g, s, 3, false) {
+    let OrderTarget { first, target, x, y, .. } = match place_or_unit(l, &g, s, TargetCommand::Cast(tech)) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
     };
     let m = message(
         EEMessageID::kMessageCastCalamity,
         Execution::Selection,
-        &[V::I(first_id(s)), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
+        &[V::I(first), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
     );
     run(&g, s, &m, true);
     done(l, &g, s, "cast", tech, target)
@@ -2677,7 +2870,10 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.patrol(ids, {{x, y}, ...})`: the mobile units patrol through 2..8 points
 fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "patrol");
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "patrol") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if l.type_of(2) != LUA_TTABLE {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2685,9 +2881,10 @@ fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !(2..=8).contains(&n) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let mut points = [(0.0f32, 0.0f32); 8];
-    for k in 1..=n {
-        l.raw_geti(2, k as i64);
+    let mut buffer = [(0, 0); 8];
+    let points = &mut buffer[..n as usize];
+    for (k, point) in points.iter_mut().enumerate() {
+        l.raw_geti(2, k as i64 + 1);
         if l.type_of(-1) != LUA_TTABLE {
             l.pop(1);
             return result(l, BAD_ARGUMENT, 0, 0);
@@ -2695,17 +2892,44 @@ fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.raw_geti(-1, 1);
         l.raw_geti(-2, 2);
         let ok = is_int(l, -2) && is_int(l, -1);
-        let (x, y) = if ok { (int_at(l, -2), int_at(l, -1)) } else { (-1, -1) };
+        if ok {
+            *point = (int_at(l, -2), int_at(l, -1));
+        }
         l.pop(3);
-        if !ok || !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {
+        if !ok {
             return result(l, BAD_ARGUMENT, 0, 0);
         }
-        points[(k - 1) as usize] = (x as f32, y as f32);
     }
-    for p in &points[..n as usize] {
-        run(&g, s, &message(EEMessageID::kMessageAddPatrolPoint, Execution::Selection, &[V::P(p.0, p.1)]), true);
+    let reason = s.read(|world, state| {
+        if order_tiles(world, &g, points).is_none() {
+            return BAD_ARGUMENT;
+        }
+        if input.world.is_some() {
+            return OK;
+        }
+        let Some(map) = world.map() else { return BAD_ARGUMENT };
+        if points.iter().any(|&(x, y)| !map.terrain.is_valid_tile(x as u32, y as u32)) {
+            return BAD_ARGUMENT;
+        }
+        let Some(seat) = crate::ids::PlayerId::from_index(g.me.id() as usize) else { return CANNOT_DO };
+        let capacity = crate::units::group::patrol_slots(world, &state.ids2) * n as u32;
+        if !crate::scenario::create::installed_path_points(world, seat, capacity) {
+            return CANNOT_DO;
+        }
+        OK
+    });
+    if reason != OK {
+        return result(l, reason, 0, 0);
     }
-    let first = (points[0].0 as i32) * 10000 + points[0].1 as i32;
+    for &(x, y) in points.iter() {
+        run(
+            &g,
+            s,
+            &message(EEMessageID::kMessageAddPatrolPoint, Execution::Selection, &[V::P(x as f32, y as f32)]),
+            true,
+        );
+    }
+    let first = points[0].0 * 10000 + points[0].1;
     done(l, &g, s, "patrol", n, first)
 }
 
@@ -2714,7 +2938,7 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Citizen, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2782,12 +3006,12 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
     let food = l.type_of(3) == LUA_TSTRING && l.str_eq(3, c"food");
     let mut best = None;
     s.read(|world, _| {
-        for u in g.me.units_in(world) {
+        for u in me.units_in(world) {
             let Some(class) = u.class_in(world) else { continue };
             let k = class.unit_type();
             if k != TYPE_TOWN_CENTER && k != TYPE_CAPITOL && k != TYPE_SETTLEMENT && !(food && k == TYPE_GRANARY) {
@@ -3050,8 +3274,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
-    let Some(map) = g.world.map() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
+    let Some(map) = input.order_map_handle(l, s) else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -3062,9 +3286,8 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let published = map.handle();
-    let visibility = (g.me.id() as usize, g.me.sees_all());
-    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(published, visibility, [x, y], [sea, land], max))
+    let visibility = (me.id() as usize, me.sees_all());
+    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;
     };
@@ -3219,9 +3442,6 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
     });
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
-    if trace {
-        crate::ai::binding_trace::ee_ai_binding_trace_set_out(&session, crate::ai::next_game::debug_out);
-    }
     drop(session);
     // Specialize by binding index without holding a borrow across a Lua budget error.
     macro_rules! dispatch_table {

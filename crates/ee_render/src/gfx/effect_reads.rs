@@ -12,6 +12,7 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -33,7 +34,8 @@ use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
-use crate::model_cache::cache;
+use crate::media::GameMedia;
+use crate::model_cache::{cache, ModelCache};
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::EeGameGraphicObject;
 use ee_sim::geom::model_handle::ModelHandle;
@@ -79,9 +81,19 @@ fn l() -> &'static EeGfxObjectLayout {
 
 // ---- the models
 
-/// The model's record (its facts as loaded: R4.5b step 4; none's or a stale one's, a model's as constructed).
+/// The model's record in `models` (its facts as loaded: R4.5b step 4; none's or a stale one's, a model's as
+/// constructed).
+pub fn model_info_in(
+    models: &ModelCache,
+    model: Option<ModelHandle>,
+) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
+    model.and_then(|m| models.info(m)).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
+}
+
+/// [`model_info_in`] the game's model cache, for the callers not yet handed the session's media (TODO: thread it to
+/// them: ee_game's camera, picker and gfxops, gfx's effect_obj and units_lists).
 pub fn model_info(model: Option<ModelHandle>) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
-    model.and_then(|m| cache().info(m)).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
+    model_info_in(cache(), model)
 }
 
 /// `GetBoundingBox(frame)`.
@@ -301,6 +313,19 @@ fn identity() -> GeTransformation {
     GeTransformation::IDENTITY
 }
 
+/// Tag `i` of `list` at `frame` in `t` (and the part's `part`), the models' points read from `models`.
+pub(crate) fn tag_point_in(
+    models: &ModelCache,
+    list: &EeGfxTagList,
+    i: usize,
+    frame: u32,
+    t: &GeTransformation,
+    part: Option<&GeTransformation>,
+) -> Ge3DPoint {
+    tags::point_at(&CacheModels(models), list.point(i), frame as usize, t, part)
+}
+
+/// [`tag_point_in`] the game's model cache (TODO: effect_obj and effect_ctor to pass their scope's media).
 pub(crate) fn tag_point(
     list: &EeGfxTagList,
     i: usize,
@@ -308,7 +333,7 @@ pub(crate) fn tag_point(
     t: &GeTransformation,
     part: Option<&GeTransformation>,
 ) -> Ge3DPoint {
-    tags::point_at(&CacheModels(cache()), list.point(i), frame as usize, t, part)
+    tag_point_in(cache(), list, i, frame, t, part)
 }
 
 fn count(list: Option<&EeGfxTagList>) -> usize {
@@ -334,12 +359,17 @@ pub struct EeGfxEffectRefs<'a> {
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
     pub world: &'a ee_sim::world::WorldRead<'a>,
-    pub session: &'a ee_sim::world::game_hooks::SharedWorld,
+    pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
 
 impl<'a> EffectScope<'a> {
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
         GraphicEffect(id, &self.session.graphic_effects)
+    }
+    /// The session's media (the models the effects read). Until the scope carries it (a `media` field its
+    /// constructors fill), the installed one.
+    pub fn media(self) -> &'static GameMedia {
+        crate::media::current()
     }
 }
 
@@ -399,6 +429,32 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
+    /// The models the effect reads: its scope's media's.
+    fn media_models(&self) -> &'static ModelCache {
+        &self.unit.token.media().models
+    }
+    fn models(&self) -> CacheModels<'static> {
+        CacheModels(self.media_models())
+    }
+    fn tag_at(
+        &self,
+        list: &EeGfxTagList,
+        i: usize,
+        frame: u32,
+        t: &GeTransformation,
+        part: Option<&GeTransformation>,
+    ) -> Ge3DPoint {
+        tag_point_in(self.media_models(), list, i, frame, t, part)
+    }
+    fn box_of(&self, model: Option<ModelHandle>, frame: usize) -> GeBoundingBox {
+        model_info_in(self.media_models(), model).bounding_box(frame).unwrap_or_default()
+    }
+    fn radius_of(&self, model: Option<ModelHandle>, frame: usize) -> f32 {
+        model_info_in(self.media_models(), model).radius(frame).unwrap_or_default()
+    }
+    fn center_of(&self, model: Option<ModelHandle>) -> Ge3DPoint {
+        model_info_in(self.media_models(), model).center
+    }
     fn head<R>(&self, f: impl FnOnce(&crate::gfx::effect_obj::EeGfxEffectHead) -> R) -> R {
         f(&self.refs.head.borrow())
     }
@@ -451,8 +507,15 @@ impl Ask<'_> {
         }
     }
     /// A marching line's end unit's id for a save (-1: none)
-    pub fn march_unit_id(&self, which: u32) -> i32 {
-        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }.handle()) {
+    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd) -> i32 {
+        use crate::gfx::effect_rising::LineEnd;
+        match self.head(|h| {
+            match end {
+                LineEnd::From => h.from_unit,
+                LineEnd::To => h.to_unit,
+            }
+            .handle()
+        }) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }
@@ -511,7 +574,7 @@ impl Ask<'_> {
         });
         if let Some((c, anim, location, scale, ratio)) = elevation {
             let model = self.graphic_of(c).model(anim);
-            let top = location.apply_point(model_box(model, 0).top_right_back);
+            let top = location.apply_point(self.box_of(model, 0).top_right_back);
             let mut height = scale * top.z;
             if let Some(ratio) = ratio {
                 height *= ratio;
@@ -563,7 +626,7 @@ impl Ask<'_> {
     /// `mGraphicEffect->mGraphicObject->mModels[0]->GetBoundingBox(0).GetHeight()`
     pub fn model_height(&self) -> f32 {
         let object = self.graphic_effect().object().expect("the graphic effect's object");
-        model_box(object.model(0), 0).height
+        self.box_of(object.model(0), 0).height
     }
     /// `mGraphicObject->mModel`
     pub fn model(&self) -> EeGfxModel {
@@ -601,7 +664,7 @@ impl Ask<'_> {
     }
     /// `mUnitModel->mModels[0]->GetBoundingRadius(0)`
     pub fn unit_model_radius(&self) -> f32 {
-        model_radius(self.unit_model().model(0), 0)
+        self.radius_of(self.unit_model().model(0), 0)
     }
     /// `mUnitModel->mModels[i]`
     pub fn unit_model_at(&self, i: u32) -> EeGfxModel {
@@ -635,7 +698,7 @@ impl Ask<'_> {
         let mut location = p.location;
         if let Some(list) = graphic.tag_points(a, 0x12).filter(|l| !l.is_empty()) {
             tags::scale(&mut location, p.scale);
-            let point = tag_point(list, 0, p.frame, &location, None);
+            let point = self.tag_at(list, 0, p.frame, &location, None);
             set_position(&mut location, point);
         }
         r.transformation = location;
@@ -648,7 +711,7 @@ impl Ask<'_> {
         let mut location = p.location;
         let list = graphic.weapon_tags(a).expect("the beam's weapon tag points");
         tags::scale(&mut location, p.scale);
-        tag_point(list, 0, p.frame, &location, None)
+        self.tag_at(list, 0, p.frame, &location, None)
     }
     /// The hurricane's spawn points: its graphic's tag points of kind 6 at animation 0 (0: none)
     pub fn spawn_count(&self) -> u32 {
@@ -662,7 +725,7 @@ impl Ask<'_> {
         let size = ge.fields().mSize;
         let mut location = self.view_complex(|c| physical(&c).location);
         tags::scale(&mut location, size);
-        tag_point(list, i as usize, frame, &location, None)
+        self.tag_at(list, i as usize, frame, &location, None)
     }
 
     /// The damage vent's lists: kinds 5 (the vents) and 0x38 (the aims) of the unit's graphic at its complex unit's
@@ -685,8 +748,8 @@ impl Ask<'_> {
         let (from, to) = self.vent_lists();
         let (from, to) = (from.expect("the vents"), to.expect("the aims"));
         (
-            tags::offset(&CacheModels(cache()), from.point(tag as usize), 0, None),
-            tags::offset(&CacheModels(cache()), to.point(tag as usize), 0, None),
+            tags::offset(&self.models(), from.point(tag as usize), 0, None),
+            tags::offset(&self.models(), to.point(tag as usize), 0, None),
         )
     }
     /// Vent `tag` and its aim at frame 0 in the unit's location scaled by its stats, and the vent's offset from the
@@ -702,10 +765,10 @@ impl Ask<'_> {
         let mut t = location;
         tags::scale(&mut t, scale);
         let i = tag as usize;
-        let p_from = tag_point(from, i, 0, &t, None);
-        let p_to = tag_point(to, i, 0, &t, None);
-        let offset = tags::offset(&CacheModels(cache()), from.point(i), 0, None);
-        let center = model_center(model);
+        let p_from = self.tag_at(from, i, 0, &t, None);
+        let p_to = self.tag_at(to, i, 0, &t, None);
+        let offset = tags::offset(&self.models(), from.point(i), 0, None);
+        let center = self.center_of(model);
         let translation =
             t.apply_vector(GeVector { x: offset.x - center.x, y: offset.y - center.y, z: offset.z - center.z });
         EeGfxVentPoints { from: p_from, to: p_to, translation }
@@ -746,7 +809,7 @@ impl Ask<'_> {
         if int1 == 1 {
             if let Some(other) = self.graphic_of(unit_h.handle).tag_points(a, 6).filter(|l| !l.is_empty()) {
                 tags::scale(&mut from, scale);
-                start = tag_point(other, 0, frame, &from, None);
+                start = self.tag_at(other, 0, frame, &from, None);
             }
         } else if int1 == 0 && count(tag_list) != 0 {
             let list = tag_list.expect("the weapon tag points");
@@ -757,9 +820,9 @@ impl Ask<'_> {
                     let yaw = unit_h.read(|_, c| turret_angle(&c, i));
                     part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
                 }
-                start = tag_point(list, weapon, frame, &from, Some(&part));
+                start = self.tag_at(list, weapon, frame, &from, Some(&part));
             } else {
-                start = tag_point(list, weapon, frame, &from, None);
+                start = self.tag_at(list, weapon, frame, &from, None);
             }
             tags::scale(&mut to, target_scale);
         } else {
@@ -772,9 +835,9 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
+    pub fn smoke_unit(&self, kind: EffectKind) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
-        if kind == 0x2c {
+        if kind == crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
             let (hp, max, anim, location, command) = self.unit.read(|w, u| {
                 let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
                 (
@@ -809,7 +872,7 @@ impl Ask<'_> {
         let list = graphic.tag_points(a, 0).expect("the smoke's tag points");
         let mut location = p.location;
         tags::scale(&mut location, p.scale);
-        tag_point(list, i as usize, p.frame, &location, None)
+        self.tag_at(list, i as usize, p.frame, &location, None)
     }
 
     /// The emitter's unit for its step (0xf6417): its death and hit points; followed (the graphic effect's flag 1),
@@ -851,9 +914,9 @@ impl Ask<'_> {
                             let yaw = c.read(|_, c| turret_angle(&c, i));
                             part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
                         }
-                        location = tag_point(list, tag, p.frame, &t, Some(&part));
+                        location = self.tag_at(list, tag, p.frame, &t, Some(&part));
                     } else {
-                        location = tag_point(list, tag, p.frame, &t, None);
+                        location = self.tag_at(list, tag, p.frame, &t, None);
                     }
                 }
                 _ => location = position(&t),
@@ -880,7 +943,7 @@ impl Ask<'_> {
                     i = n as i64 - 1;
                 }
                 tags::scale(&mut t, p.scale);
-                tag_point(list, i as usize, p.frame, &t, None)
+                self.tag_at(list, i as usize, p.frame, &t, None)
             }
             None => position(&t),
         }
@@ -910,7 +973,7 @@ impl Ask<'_> {
         let mut t = p.location;
         let list = graphic.tag_points(a, kind as i32).expect("the impact's tag points");
         tags::scale(&mut t, p.scale);
-        EeGfx2DPoint { has: true, point: tag_point(list, index as usize, p.frame, &t, None) }
+        EeGfx2DPoint { has: true, point: self.tag_at(list, index as usize, p.frame, &t, None) }
     }
     /// `mUnit->GetModel()->mDefaultPoint`
     pub fn default_point(&self) -> Ge3DPoint {
@@ -972,7 +1035,7 @@ impl Ask<'_> {
     pub fn glow_tag_name(&self, i: u32, terrain_z: &dyn Fn(f32, f32) -> f32) -> Vec<u8> {
         let (list, _, _) = self.glow_tags(terrain_z);
         let point = list.expect("the light tags").point(i as usize);
-        tags::TagModels::tag_name(&CacheModels(cache()), point.model, point.index as usize)
+        tags::TagModels::tag_name(&self.models(), point.model, point.index as usize)
     }
     /// `PlaceGlows`' unit (0xe266f): hidden for another player's cloaked unit or an unfinished land building; its
     /// light tags, its frame and its scaled location for `glow_point`
@@ -1005,12 +1068,14 @@ impl Ask<'_> {
         }
         place.has_tags = list.is_some();
         place.position = position;
-        (place, GlowPlace { list, frame, location })
+        (place, GlowPlace { models: self.media_models(), list, frame, location })
     }
 }
 
 /// `PlaceGlows`' kept list, frame and scaled location.
 pub struct GlowPlace {
+    /// The models the tags' points are read from.
+    pub models: &'static ModelCache,
     pub list: Option<&'static EeGfxTagList>,
     pub frame: u32,
     pub location: GeTransformation,
@@ -1019,7 +1084,7 @@ pub struct GlowPlace {
 impl GlowPlace {
     /// Light tag `i` at the kept frame in the kept location
     pub fn point(&self, i: u32) -> Ge3DPoint {
-        tag_point(self.list.expect("the light tags"), i as usize, self.frame, &self.location, None)
+        tag_point_in(self.models, self.list.expect("the light tags"), i as usize, self.frame, &self.location, None)
     }
 }
 

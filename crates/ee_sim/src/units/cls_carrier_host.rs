@@ -3,8 +3,6 @@
 #![cfg(not(test))]
 
 use ee_base::math::types::Ge3DPoint;
-use ee_base::random::RandomStream;
-use std::sync::Arc;
 
 use crate::units::cls_carrier::{self as cr, CarrierHost};
 use crate::units::cls_host::{self, ClsGame};
@@ -69,7 +67,7 @@ impl CarrierHost for ClsGame<'_> {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
         cls_host::movement_goal(self.owner, unit).map(|(_, point)| point).unwrap_or_default()
     }
-    fn start_holding(&mut self, class: u64, unit: u64) -> Option<Arc<RandomStream>> {
+    fn start_holding(&mut self, class: u64, unit: u64) -> Option<f32> {
         use super::{
             cls_move::RouteEdit,
             cu_records::{Link, Query},
@@ -102,7 +100,7 @@ impl CarrierHost for ClsGame<'_> {
             let mut host = super::cu_body::game::Game::for_owner(self.owner);
             super::cu_body::kill(&mut host, unit, true, false, false);
         }
-        UnitStep::for_owner(self.owner, unit, |mut step| {
+        let random = UnitStep::for_owner(self.owner, unit, |mut step| {
             let home = home_in(step.world, super::rec::unit_in(step.world, unit));
             if home == 0 {
                 return None;
@@ -114,22 +112,32 @@ impl CarrierHost for ClsGame<'_> {
             let random = step.world.shared.random.clone();
             RouteEdit::Flight { from: Some(from), to, snap: true }.install(&mut step);
             Some(random)
-        })
+        })?;
+        Some(random.generate())
     }
     fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
         RouteHeight::Holding(side).apply(self.owner, class, unit);
     }
-    fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
-            let space =
-                super::rec::MapSource::Published.select(target.world).is_some_and(|map| map.terrain.is_space_map());
-            let turn_rates =
-                space.then(|| target.stats().map_or((0.0, 0.0), |s| (s.mMaxVelocity, s.mMaxAngularVelocity)));
-            cr::CircleInput { turn_rates, random: target.world.shared.random.clone() }
-        })
-    }
-    fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
-        crate::astar::cm_unit::can_get_to_unit(self.owner, unit, x, y)
+    fn circling_side(&mut self, unit: u64) -> cr::CircleSide {
+        use super::uu::PlacementReader;
+        let choice = super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let world = step.world;
+            let space = super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map());
+            if space {
+                let rates = super::unit_queries::UnitQueries { unit, class: 0 }
+                    .resolve(world)
+                    .stats()
+                    .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
+                let location = super::uu_cases::View(world).transform(unit);
+                if let Some(side) = cr::CircleSide::reachable(location, rates, |tile| {
+                    crate::astar::cm_unit::can_get_to_in(world, unit, tile)
+                }) {
+                    return Ok(side);
+                }
+            }
+            Err(world.shared.random.clone())
+        });
+        choice.unwrap_or_else(|random| cr::CircleSide::from_draw(random.generate()))
     }
 }
 

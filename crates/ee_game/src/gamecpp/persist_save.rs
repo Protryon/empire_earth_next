@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
+use ee_sim::world::restore::Restorable;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
@@ -85,18 +86,18 @@ pub fn build_chunks() -> Vec<P> {
         super::persistent::borrowed_scenario(crate::gamecpp::records::world_fields().mScenarioManager as P, ui.owner);
     list.push(scenario);
     let manager = crate::gamecpp::records::world_fields().mEffectManager as P;
-    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
+    let effects = super::persistent::new_object_chunk(ui.owner, PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
     let environment = super::persistent::new_object_chunk(
+        ui.owner,
         PS_TAG_ENVIRONMENT,
         crate::gamecpp::records::world_fields().mEnvironmentManager as P,
     );
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
-    let areas = (manager != 0).then(|| super::fx_world::manager_in(manager).map(|effects| effects.areas())).flatten();
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera)), areas));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera))));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::save_calamities(ui.owner));
     list
@@ -462,7 +463,9 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        crate::rts::graphics::wait_render_now(super::globals::get!(gGraphics) as usize);
+        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+            crate::rts::graphics::wait_render_now(graphics);
+        }
     }
     0
 }
@@ -808,6 +811,22 @@ fn read_persistent(file: FileHandle, out: &mut P, destination: super::persistent
     r
 }
 
+/// A replacement may destroy the previous manager and reenter the loader.
+/// Retire the old repair first and register the replacement only after it
+/// owns the slot. Nested image loads then keep their original positions.
+fn replace_restorable(
+    owner: &crate::sim_world::WorldCell,
+    previous: Option<Restorable>,
+    replacement: Restorable,
+    install: impl FnOnce(),
+) {
+    if let Some(old) = previous {
+        owner.update(std::panic::Location::caller(), |world| world.restorables.unregister(old));
+    }
+    install();
+    owner.update(std::panic::Location::caller(), |world| world.restorables.push(replacement));
+}
+
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
 fn restore_persistents(
@@ -817,15 +836,9 @@ fn restore_persistents(
     file: FileHandle,
     source: LoadSource,
 ) -> i64 {
-    use ee_sim::world::restore::Restorable;
-    // Keep the destination queue stable while each chunk loads and posts UI progress.
-    #[cfg(not(test))]
-    let session = owner.shared.clone();
-    #[cfg(test)]
-    let session = {
-        let _ = owner;
-        ee_sim::world::game_hooks::test_shared()
-    };
+    // Keep the same destination for each chunk, including during partial
+    // setup before the game has published any RTS records.
+    let session = owner.shared();
     let destination = super::persistent::LoadDestination { owner, session: &session, source };
     let mut r = PF_OK;
     let n = tags.len();
@@ -860,12 +873,17 @@ fn restore_persistents(
             PS_TAG_EFFECTS => {
                 let manager = super::persistent::chunk_object(c);
                 let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
-                if old != 0 {
-                    session.restorables.unregister(Restorable::Effects(old));
-                    super::app_direct_ops::st_delete_effects(old);
-                }
-                crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager as *mut _);
-                session.restorables.push(Restorable::Effects(manager));
+                replace_restorable(
+                    owner,
+                    (old != 0).then_some(Restorable::Effects(old)),
+                    Restorable::Effects(manager),
+                    || {
+                        if old != 0 {
+                            super::app_direct_ops::st_delete_effects(old);
+                        }
+                        crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager as *mut _);
+                    },
+                );
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
@@ -896,21 +914,31 @@ fn restore_persistents(
             }
             PS_TAG_CALAMITIES => {
                 let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
-                if old != 0 {
-                    session.restorables.unregister(Restorable::Calamities(old));
-                }
-                super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
-                session.restorables.push(Restorable::Calamities(c));
+                replace_restorable(
+                    owner,
+                    (old != 0).then_some(Restorable::Calamities(old)),
+                    Restorable::Calamities(c),
+                    || {
+                        super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
+                    },
+                );
                 item = 0;
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
                 let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
-                if old != 0 {
-                    session.restorables.unregister(Restorable::Environment(old));
-                }
-                super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
-                session.restorables.push(Restorable::Environment(manager));
+                replace_restorable(
+                    owner,
+                    (old != 0).then_some(Restorable::Environment(old)),
+                    Restorable::Environment(manager),
+                    || {
+                        super::state::ee_gamecpp_state_set_environment(
+                            owner,
+                            st as *mut c_void,
+                            manager as *mut c_void,
+                        );
+                    },
+                );
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_MULTIPLAYER => {}
@@ -921,7 +949,7 @@ fn restore_persistents(
     }
     if r == PF_OK {
         let state = crate::gamecpp::records::state_record(st);
-        super::weather::restore_geometry(state.mEnvironmentManager as P, state.mEffectManager as P);
+        super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P);
     }
     r
 }
@@ -1078,6 +1106,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn staged_replacement_releases_the_destination_for_nested_registrations() {
+        use std::panic::Location;
+        let receiving = crate::sim_world::WorldCell::isolated();
+        let running = crate::sim_world::WorldCell::isolated();
+        let old = Restorable::Environment(10);
+        let next = Restorable::Environment(11);
+        let nested = Restorable::Doppelganger(ee_sim::ids::DoppelgangerId::from_raw(1 << 32).unwrap());
+        for cell in [&receiving, &running] {
+            cell.update(Location::caller(), |world| world.restorables.push(old));
+        }
+        replace_restorable(&receiving, Some(old), next, || {
+            receiving.update(Location::caller(), |world| {
+                assert!(world.restorables.is_empty());
+                world.restorables.push(nested);
+            });
+        });
+        receiving.inspect(Location::caller(), |world| {
+            assert_eq!(world.restorables.at(0), Some(nested));
+            assert_eq!(world.restorables.at(1), Some(next));
+        });
+        receiving.update(Location::caller(), ee_sim::World::abandon_load);
+        receiving.inspect(Location::caller(), |world| assert!(world.restorables.is_empty()));
+        running.inspect(Location::caller(), |world| assert_eq!(world.restorables.at(0), Some(old)));
+    }
+
+    #[test]
     fn failed_write_releases_only_owned_objects_including_unwritten_chunks() {
         use super::super::{persistent, weather};
         use std::sync::Arc;
@@ -1086,9 +1140,13 @@ mod tests {
         let env = &session.environment;
         let live = weather::new_manager(env.clone());
         let before = Arc::strong_count(env);
-        let borrowed = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, live);
+        let borrowed = persistent::new_object_chunk(crate::sim_world::cell(), PS_TAG_ENVIRONMENT, live);
         persistent::chunk_unown(borrowed);
-        let owned = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, weather::new_manager(env.clone()));
+        let owned = persistent::new_object_chunk(
+            crate::sim_world::cell(),
+            PS_TAG_ENVIRONMENT,
+            weather::new_manager(env.clone()),
+        );
         {
             let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned]);
             let file = persistent::MemFile::new(32, 1);
@@ -1097,7 +1155,7 @@ mod tests {
         }
         assert_eq!(Arc::strong_count(env), before);
         assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
-        weather::delete_manager(live);
+        weather::delete_manager(crate::sim_world::cell(), live);
     }
 
     #[test]

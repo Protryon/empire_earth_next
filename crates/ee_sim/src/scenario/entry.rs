@@ -148,19 +148,9 @@ pub mod game {
     }
     /// Retain only the caller's published view over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
-    pub fn current_round<'w>(
-        owner: &'w dyn crate::world::game_hooks::GameWorld,
-        shared: &'w crate::world::game_hooks::SharedWorld,
-        view: crate::world::WorldView<'w>,
-        physics: ScenarioPhysics,
-    ) -> EeScenarioRoundHost<'w> {
-        let scene = v::ScenarioContext {
-            owner: Some(owner),
-            shared: Some(shared),
-            physics: Some(physics),
-            ..v::ScenarioContext::from(view)
-        };
-        scene.round()
+    pub fn end_current_cinematic(owner: &dyn crate::world::game_hooks::GameWorld, view: crate::world::WorldView<'_>) {
+        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
+        cinematic::end_cinematic(&mut scene.round());
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -251,24 +241,6 @@ pub mod game {
     // names them, on the thread that owns the object; no Rust reference lives across a call back into the C++.
 
     // --------------------------------------------------------------------------------------- the condition
-    /// `EESMCondition::Evaluate` (with the SMCE record).
-    pub(crate) fn evaluate_condition(scene: v::ScenarioContext<'_>, index: u32, difficulty: i32) -> Option<bool> {
-        let (id, seed, evaluation) = scene.records(|records| {
-            let lists = records.current_lists();
-            let (id, test) = lists.condition_test(index as usize)?;
-            let seed = scene.capturing().then(|| scene.seed());
-            let day = if test.kind == crate::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour
-            {
-                scene.time_of_day()
-            } else {
-                0.
-            };
-            let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
-            Some((id, seed, evaluation))
-        })?;
-        Some(resolve_condition(scene, difficulty, id, seed, evaluation))
-    }
-
     pub(in crate::scenario) fn resolve_condition(
         scene: v::ScenarioContext<'_>,
         difficulty: i32,
@@ -306,7 +278,7 @@ pub mod game {
     /// `EESMObject::PickUnitType`.
     pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
         let pick = scene.records(|records| records.class_pick(&records.current_lists(), index));
-        pick.choose(scene.random)
+        scene.choose_class(pick)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
@@ -452,7 +424,6 @@ pub mod game {
                     &mut cap::Files,
                     self.host.manager,
                     scene.view,
-                    scene.random,
                     crate::save_versions::CURRENT,
                 )
             } else {
@@ -515,11 +486,8 @@ pub mod game {
                     Work::Dialog => return Boundary::Present(RoundAction::Dialog),
                     Work::Camera if offline => {}
                     Work::Camera => return Boundary::Present(RoundAction::Camera),
-                    Work::Trigger(trigger) => {
-                        let mut ctx =
-                            EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
-                        self.schedule.evaluate(trigger, &mut host(&mut ctx, scene), scene);
-                    }
+                    Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
+                    Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
                     Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}

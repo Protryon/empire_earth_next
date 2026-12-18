@@ -4,16 +4,14 @@ use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint
 use crate::units::rec;
 use crate::World;
 
-/// The next tree and the remaining draws. Keep the original stream and
-/// clock, but resolve the forest again after every unit creation.
+/// Only retain placement progress across unit creation. Resume in the same
+/// world to resolve the forest, draw the next tile and read the final time.
 pub(crate) struct Regrowth {
     pub tile: [i32; 2],
     forest: u64,
     origin: TilePoint,
     radius: i32,
     remaining: i32,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
-    clock: std::sync::Arc<crate::units::physics_save::SessionClock>,
 }
 
 impl Regrowth {
@@ -29,14 +27,12 @@ impl Regrowth {
             unit,
         );
         let area = world.areas().forest(forest)?;
-        let clock = world.shared.clock.clone();
-        let now = clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
-        if area.rec.next_renewal > now as u32 || area.base.tiles.set.size() <= 1 {
+        if area.rec.next_renewal > world.simulation_time_ms() || area.base.tiles.set.size() <= 1 {
             return None;
         }
 
         let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.mTileX, y: u.rts.mTileY });
-        let random = world.shared.random.clone();
+        let random = &world.shared.random;
         let citizen = rec::unit_and_class_in(world, by)
             .and_then(|(_, c)| c)
             .is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16));
@@ -44,7 +40,7 @@ impl Regrowth {
         // The second containment check records the hull query even though
         // the forest lookup just tested the same tile.
         let remaining = if cm_host::contains_in(world, forest, origin) { count } else { 0 };
-        Self { tile: [0; 2], forest, origin, radius, remaining, random, clock }.next(world)
+        Self { tile: [0; 2], forest, origin, radius, remaining }.next(world)
     }
 
     /// Commit the created complex unit before drawing another tile.
@@ -59,9 +55,9 @@ impl Regrowth {
 
     fn next(mut self, world: &mut World) -> Option<Self> {
         if self.remaining == 0 {
-            let now = self.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
-            let next = now.wrapping_add(self.random.generate_int(125_000, 275_000));
-            cm_io::set_forest_next_renewal_in(world, self.forest, next as u32);
+            let now = world.simulation_time_ms();
+            let delay = world.shared.random.generate_int(125_000, 275_000);
+            cm_io::set_forest_next_renewal_in(world, self.forest, now.wrapping_add_signed(delay));
             return None;
         }
         self.remaining -= 1;
@@ -69,8 +65,8 @@ impl Regrowth {
         let r = self.radius;
         self.tile = [x, y];
         for _ in 0..11 {
-            let ty = self.random.generate_int((y - r).max(0), y + r);
-            let tx = self.random.generate_int((x - r).max(0), x + r);
+            let ty = world.shared.random.generate_int((y - r).max(0), y + r);
+            let tx = world.shared.random.generate_int((x - r).max(0), x + r);
             if cm_host::contains_in(world, self.forest, TilePoint { x: tx, y: ty }) {
                 self.tile = [tx, ty];
                 break;
@@ -144,6 +140,27 @@ mod tests {
         world.shared.clock.publish();
         assert!(tree.created(&mut world, created).is_none());
         let renewal = i32::MAX.wrapping_add(expected.generate_int(125_000, 275_000));
+        assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);
+        assert_eq!(world.shared.random.seed(), expected.seed);
+    }
+
+    #[test]
+    fn staged_time_is_hidden_and_standalone_renewal_resamples_after_spawn() {
+        let (mut world, forest, unit) = fixture();
+        world.shared.clock.update(|p| p.mGameTime = 50);
+        cm_io::set_forest_next_renewal_in(&mut world, forest, 50);
+        assert!(Regrowth::begin(&mut world, unit, 0).is_none());
+        assert_eq!(world.shared.random.seed(), 1);
+        world.shared.clock.set_standalone_rate(20, 1.);
+        let first = Regrowth::begin(&mut world, unit, 0).unwrap();
+        let second = first.created(&mut world, 0).unwrap();
+        let third = second.created(&mut world, 0).unwrap();
+        // Creation can consume a draw and advance the simulation before returning.
+        world.shared.random.generate();
+        world.shared.clock.update(|p| p.mGameTime = 17_123);
+        let mut expected = URandom::new(world.shared.random.seed());
+        let renewal = 17_123 + expected.generate_int(125_000, 275_000);
+        assert!(third.created(&mut world, 0).is_none());
         assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);
         assert_eq!(world.shared.random.seed(), expected.seed);
     }

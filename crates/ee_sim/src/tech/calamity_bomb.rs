@@ -1,6 +1,7 @@
 //! Logic bomb gameplay. The target is a part, and its current complex unit
 //! receives the disable flag, halt or gate action.
 
+use super::calamity_orders::RetiringEffect;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::wonders;
 use crate::units::rec::{self, UnitKey};
@@ -115,7 +116,12 @@ impl Callback {
     }
 }
 
-pub(super) fn restore(owner: &dyn GameWorld, target: u64) {
+pub(super) fn restore(
+    owner: &dyn GameWorld,
+    target: u64,
+    mut end: RetiringEffect,
+    recording: &crate::app::capture::Recording,
+) {
     enum Stage {
         Enable,
         Dispatch,
@@ -127,18 +133,16 @@ pub(super) fn restore(owner: &dyn GameWorld, target: u64) {
         Action(u64, u64),
         Wonder(wonders::Pause),
     }
-    let mut stage = Stage::Enable;
-    loop {
-        let pause = UnitStep::for_owner(owner, target, |step| {
-            let world = step.world;
-            if matches!(stage, Stage::Enable) {
+    impl Stage {
+        fn advance(self, world: &mut crate::World, target: u64) -> Option<Pause> {
+            if matches!(self, Stage::Enable) {
                 let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
                 world.units().get(key)?;
                 if let Some(change) = UnitStep::retained(world, key).set_disabled(false, 0) {
                     return Some(Pause::Enabled(change));
                 }
             }
-            let pending = match stage {
+            let pending = match self {
                 Stage::Enable | Stage::Dispatch => {
                     let part = rec::unit_in(world, target)?;
                     let class = rec::unit_class_handle_in(world, target);
@@ -149,9 +153,25 @@ pub(super) fn restore(owner: &dyn GameWorld, target: u64) {
                 Stage::Resume(pending) => pending,
             };
             pending.advance(world).map(Pause::Wonder)
+        }
+    }
+    let mut stage = Stage::Enable;
+    loop {
+        let pause = UnitStep::for_owner(owner, target, |step| {
+            let world = step.world;
+            let pause = stage.advance(world, target);
+            // If restoring the wonder queued a notification, it must run
+            // before capture or destruction. Only queue the visual here.
+            if pause.is_none() && !world.has_outputs() && !recording.active() {
+                end.advance(world);
+            }
+            pause
         });
         stage = match pause {
-            None => return,
+            None => {
+                end.finish(owner, recording.active());
+                return;
+            }
             Some(Pause::Enabled(change)) => {
                 #[cfg(not(test))]
                 cu_misc::finish_disabled(&mut Game::for_owner(owner), change, false, 0);
@@ -173,6 +193,7 @@ pub(super) fn restore(owner: &dyn GameWorld, target: u64) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::calamity_orders::EffectEnd;
     use super::*;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
@@ -212,7 +233,7 @@ mod tests {
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
         owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
         assert!(owner.inspect(|w| dead(w, target)));
-        restore(owner, target);
+        restore(owner, target, EffectEnd::Visual(0).retire(None), &Default::default());
         assert!(!owner.inspect(|world| protected(world, target)));
         disable(owner, target);
         assert!(!owner.inspect(|world| protected(world, target)));
@@ -275,7 +296,7 @@ mod tests {
             }
         }
         let owner = Relink { world: std::sync::Mutex::new(world), part, replacement };
-        restore(&owner, target);
+        restore(&owner, target, EffectEnd::Visual(0).retire(None), &Default::default());
         {
             let world = owner.world.lock().unwrap();
             assert_eq!(world.units().holders(original), Some(1));
@@ -293,6 +314,81 @@ mod tests {
         assert!(player.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
         assert!(!player.fields.mAreaConversion);
         assert!(player.fields.mWonderState.counts.is_empty());
+    }
+
+    #[test]
+    fn final_restore_combines_a_quiet_release_but_waits_for_pending_outputs_and_capture() {
+        use crate::{
+            app::capture::tests::recorded_on,
+            tech::calamity_record::OrderObservation,
+            world::{
+                effects::EffectHandle,
+                game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+                outputs::Output,
+            },
+        };
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        };
+        struct Session {
+            store: WorldStore,
+            accesses: AtomicUsize,
+            events: Mutex<Vec<Vec<Output>>>,
+        }
+        impl GameWorld for Session {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                self.accesses.fetch_add(1, Ordering::SeqCst);
+                Access::Connected { store: &self.store, sink: self }
+            }
+        }
+        impl OutputSink for Session {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                self.store.inspect(|world| {
+                    assert!(!world.has_outputs());
+                    if let Some((_, _, _, links)) = world.active_casts.order(0) {
+                        assert_eq!(links.mEffectHandle.mValue, 74);
+                    }
+                });
+                self.events.lock().unwrap().push(batch.into_records());
+            }
+        }
+        let mut world = crate::World::new();
+        // The part no longer has a complex link. Cleanup must still release
+        // the effect, without producing an enable or wonder callback.
+        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let recording = world.shared.recording.clone();
+        let owner = Session { store: WorldStore::new(world), accesses: Default::default(), events: Default::default() };
+        restore(&owner, target, EffectEnd::Visual(71).retire(None), &recording);
+        assert_eq!(owner.accesses.load(Ordering::SeqCst), 1);
+        owner.store.update(|world| world.destroy_effect(EffectHandle(72)));
+        restore(&owner, target, EffectEnd::Visual(73).retire(None), &recording);
+        let cast = owner.store.update(|world| {
+            use crate::{
+                tech::{calamity_class::ClassSnapshot, calamity_update::kind},
+                world::heads::CalamityHead,
+            };
+            let class = ClassSnapshot { kind: kind::LOGIC_BOMB, handle: 4, ..Default::default() };
+            let mut head = Box::new(CalamityHead::empty());
+            head.links.mClass = 4;
+            head.links.mEffectHandle.mValue = 74;
+            let (handle, slot) = world.active_casts.activate_order(head, &class);
+            (slot as usize, handle)
+        });
+        recorded_on("bomb retirement", recording, |capture| {
+            restore(&owner, target, EffectEnd::Visual(74).retire(Some(cast)), capture)
+        });
+        assert_eq!(owner.store.inspect(|w| w.active_casts.order(0).unwrap().3.mEffectHandle.mValue), 0);
+        assert_eq!(
+            owner.events.into_inner().unwrap(),
+            [
+                vec![Output::DestroyEffect(EffectHandle(71))],
+                vec![Output::DestroyEffect(EffectHandle(72))],
+                vec![Output::DestroyEffect(EffectHandle(73))],
+                vec![Output::ObserveOrder(OrderObservation::DestroyEffect(74))],
+                vec![Output::DestroyEffect(EffectHandle(74))],
+            ]
+        );
     }
 
     #[test]

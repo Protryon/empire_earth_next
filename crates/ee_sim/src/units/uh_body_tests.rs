@@ -22,7 +22,6 @@ enum Trace {
     HasTileNode,
     IsEpoch,
     LoadValid,
-    MapHeight,
     MaxVelocity,
     NewLoad,
     NodeBundeswehr,
@@ -93,9 +92,6 @@ impl UhHost for Mock {
             cast_by_all: true,
             ..Default::default()
         })
-    }
-    fn mesh_height(&mut self, _point: [f32; 2]) -> f32 {
-        self.floats[&Trace::MapHeight]
     }
     fn create_on_ground(&mut self, unit_type: i32, player: i32, [x, y]: [f32; 2]) -> u64 {
         self.log.push((Trace::GroundPoint, 0, 0, 0, 0));
@@ -331,7 +327,6 @@ fn calamities_and_ghosts() {
     assert!(h.rust.is_empty());
     assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, true));
     assert_eq!(h.rust, ["node_calamity"]);
-    assert_eq!(map_height(&mut Mock::default().float(Trace::MapHeight, 3.5), 1.0, 2.0), 3.5);
 }
 
 #[test]

@@ -127,7 +127,7 @@ fn a_wall_is_placed_on_its_unit_and_finds_its_segments_when_made() {
     assert_eq!(run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls[..5], ["position", "posts", "location", "position", "move"]);
     assert_eq!(h.calls[5..], ["piece 9 10", "piece 9 9", "piece 10 9", "piece 11 9"]);
-    let w = r.wall;
+    let w = &r.wall;
     assert_eq!((w.state.placed, w.state.gate, w.state.segments, w.state.timer), (true, false, 0b10, 0));
     assert_eq!(w.state.points[0], Ge3DPoint { x: 10.5, y: 10.5, z: 1.5 });
     assert_eq!(w.state.points[1], Ge3DPoint { x: 9.5, y: 10.5, z: 2.5 });
@@ -142,7 +142,7 @@ fn a_gates_posts_are_its_end_parts() {
     let mut h = Host { gate: true, ..Host::default() };
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
-    let w = r.wall;
+    let w = &r.wall;
     assert!(w.state.gate);
     assert_eq!((w.state.points[0].z, w.state.points[9]), (1.5, Ge3DPoint { x: 20.5, y: 10.5, z: 2.5 }));
     assert_eq!(w.state.segments, 0b10_0010);
@@ -165,7 +165,7 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(h.calls, ["base", "open", "hidden", "color", "queue 4"]);
-    let w = r.wall;
+    let w = &r.wall;
     assert_eq!((w.alpha, w.gate_alpha), (0.6, 0.75 * (0.6 - 0.2) + 0.2));
     assert_eq!(w.color, EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     // frame 13: (5, 3) x 0.14
@@ -182,8 +182,17 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     h.calls.clear();
     run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("piece")));
-    let mut expected = ee_base::random::URandom::new(1);
-    assert_eq!(h.rng.random_seed(), expected.next_in_series());
+    assert_eq!(h.rng.random_seed(), 1);
+    let frame = (r.wall.offset_u, r.wall.offset_v);
+    r.wall.state.segments = 0;
+    let saved = r.wall.state;
+    run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
+    assert_eq!((r.wall.offset_u, r.wall.offset_v), frame);
+    assert_eq!(r.wall.state, saved);
+    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
+    run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    assert!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.is_empty());
+    assert_eq!(h.rng.random_seed(), 1);
 }
 
 #[test]
@@ -279,14 +288,17 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     let mut m = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, 0, 268, &mut h), 4);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, SaveVersion::minor(268), &mut h), 4);
     assert!(m.0.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, SaveVersion::minor(268), &mut h), 0);
     assert_eq!(m.0.len(), 34);
     h.calls.clear();
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     // the base's result is ignored
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), 0, 268, &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), SaveVersion::minor(268), &mut h),
+        0
+    );
     assert_eq!(h.calls, ["media"]);
     assert_eq!(
         (back.wall.state.points, back.wall.state.segments, back.wall.state.placed),
@@ -298,7 +310,10 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     old.extend([0u32; 54]);
     old.extend([0b11, 250]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), 0, 249, &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), SaveVersion::minor(249), &mut h),
+        0
+    );
     assert_eq!(
         (back.wall.state.gate, back.wall.state.placed, back.wall.state.segments, back.wall.state.timer),
         (true, false, 0b11, 250)

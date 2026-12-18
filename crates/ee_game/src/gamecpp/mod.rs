@@ -721,7 +721,9 @@ pub(crate) fn gfx_delete() {
     {
         let ptr = globals::swap!(gGraphics, core::ptr::null_mut());
         if !ptr.is_null() {
-            crate::rts::graphics::destruct_direct(ptr as usize);
+            if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
+                crate::rts::graphics::destruct_direct(graphics);
+            }
             drop(take_boxed::<crate::rts::graphics::EeRtsGraphicsFields>(ptr as P));
         }
     }

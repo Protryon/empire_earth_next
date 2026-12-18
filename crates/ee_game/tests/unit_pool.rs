@@ -35,13 +35,13 @@ fn shutdown_releases_retained_pool_entries() {
     let retained = create_complex(cell);
     let template = areas.template_from_parts(Default::default(), Default::default());
 
-    let effect = areas.effects.insert(AreaEffectHead {
-        template: Some(template.clone().into()),
-        count: EeAreaEffectCount { mReferenceCount: 2 },
-        fields: EeAreaEffectFields { mUnit: AreaOwnerHandle::from_raw(owner as usize), ..Default::default() },
-    });
-    let effect = AreaEffectHandle::from_raw(effect).unwrap();
     sim_world::with_world_mut(|world| {
+        let effect = world.area_effects.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
+            count: EeAreaEffectCount { mReferenceCount: 2 },
+            fields: EeAreaEffectFields { mUnit: AreaOwnerHandle::from_raw(owner as usize), ..Default::default() },
+        });
+        let effect = AreaEffectHandle::from_raw(effect).unwrap();
         let units = world.units_mut();
         let cx = &mut units.get_by_handle_mut(retained).unwrap().complex;
         cx.mAffectingAreaEffects.items.push(effect);

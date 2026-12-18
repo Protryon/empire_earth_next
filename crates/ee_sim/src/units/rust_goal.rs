@@ -542,8 +542,7 @@ pub(super) fn work_outer_in<'a>(
 pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
     let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
     let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
-    let can_work = (outer.hit_points() as i32) < max_hit_points
-        && !crate::world::WorldView::from_world(world).is_some_and(|view| view.in_cinematic());
+    let can_work = (outer.hit_points() as i32) < max_hit_points && !world.in_cinematic();
     WorkSite { outer: outer.handle(), max_hit_points, can_work }
 }
 
@@ -1020,48 +1019,47 @@ impl ExploreHost for OpHost<'_> {
             GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
         }
     }
-    fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
-        read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
+    fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
+        let Some((rings, recording, random)) = read_unit_for(self.owner, unit, |w, u| {
+            Some((search.rings_in(w, u)?, w.shared.recording.clone(), w.shared.random.clone()))
+        }) else {
+            return super::explore::RingOutcome::Fallback;
+        };
+        rings.scan(self, unit, search, |_, (x, y), ring| {
+            // Capture the ring before shuffling. Later rings retain the initial
+            // session even if a path check or draw observer reenters.
+            let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
+                .into_iter()
+                .map(|t| (t[0], t[1]))
+                .collect();
+            crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
+            tiles
+        })
     }
-    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
+    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
-            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| {
+        let (plan, random) =
+            read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.random.clone()));
+        match plan {
+            Fallback::OnMap(choice) => {
                 use crate::cp::Selection;
-                match choice.choose() {
+                match choice?.choose(|| random.generate()) {
                     std::ops::ControlFlow::Break(result) => result,
                     std::ops::ControlFlow::Continue(area) => {
-                        let sample = area.read_for(self.owner, |_, sample| sample)?;
-                        let point = sample.draw();
+                        let (sample, random) =
+                            area.read_for(self.owner, |w, sample| (sample, w.shared.random.clone()))?;
+                        let point = sample.draw(|| random.generate());
                         Some((point.mX, point.mY))
                     }
                 }
-            })),
-            Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
+            }
+            Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
         }
-    }
-    fn ring_tiles(
-        &mut self,
-        (x, y): (i32, i32),
-        ring: i32,
-        random: &ee_base::random::RandomStream,
-        recording: &crate::app::capture::Recording,
-    ) -> Vec<(i32, i32)> {
-        // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
-        let mut tiles: Vec<(i32, i32)> = crate::units::uu_direct::square_ring_tiles(recording, x, y, ring)
-            .into_iter()
-            .map(|t| (t[0], t[1]))
-            .collect();
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
-        tiles
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
             let world = target.world;
-            let Some(tile) = crate::world::WorldView::from_world(world)
-                .and_then(|v| v.map())
-                .and_then(|m| m.tile(i64::from(x), i64::from(y)))
-            else {
+            let Some(tile) = super::rec::order_map(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
                 return true;
             };
             let border = world.map().is_some_and(|map| {
@@ -1075,7 +1073,7 @@ impl ExploreHost for OpHost<'_> {
             let u = target.view();
             let class = u.as_ref().and_then(|u| u.class_in(world));
             let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
-                && (!crate::astar::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
+                && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
                     || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
                         crate::units::cls_answers::can_move_on_terrain(
                             &c.unit_class().fields,
@@ -1104,9 +1102,6 @@ impl ExploreHost for OpHost<'_> {
             let _ = unit;
             super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
         }
-    }
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
-        random.generate_int(low, high)
     }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
         let (mut search, player) =
@@ -1265,6 +1260,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         {
             ResourceSearch { unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
                 .around(self.owner, fish, range)
+                .0
         }
         #[cfg(test)]
         {
@@ -1272,16 +1268,35 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             0
         }
     }
-    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
+    fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
+        use super::world::NavalAction;
+        use std::ops::ControlFlow::{Break, Continue};
+        let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let kind = crate::world::UnitView::from_world_handle(step.world, resource)
+                .expect("a unit handle")
+                .class_in(step.world)
+                .map_or(0, |class| class.unit_type() as i32);
             let computer = unit != 0
-                && target
-                    .view()
+                && crate::world::UnitView::from_world_handle(step.world, unit)
                     .expect("a unit handle")
-                    .player_in(target.world)
+                    .player_in(step.world)
                     .is_some_and(|p| p.has_computer_player());
-            (computer, target.world.shared.random.clone())
-        })
+            if let Some(action) = NavalAction::immediate(kind, computer) {
+                return Break(action);
+            }
+            let random = step.world.shared.random.clone();
+            if let Some(worker) = step.goal_unit() {
+                worker.complex.mCurrentPhysicsAction = 4;
+            }
+            Continue(random)
+        });
+        match action {
+            Break(done) => done,
+            Continue(random) => {
+                self.face_target(unit, resource);
+                NavalAction::Wait(random.generate())
+            }
+        }
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit_for(self.owner, unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -1310,7 +1325,7 @@ pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<u64> {
     Some(view.complex_unit_handle_in(world))
 }
 
-fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -> Carrier {
+pub(super) fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -> Carrier {
     let class = u.class_in(world);
     let (x, y) = u.tile_xy();
     Carrier {
@@ -1830,18 +1845,6 @@ impl BuildHost for OpHost<'_> {
             super::world::site_free(records, target, player, target_type)
         })
     }
-    fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
-        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
-            u.owned_goal_queue(0).is_some_and(|queue| {
-                queue.goals.iter().any(|&other| other != goal && !goals::auto_waypoint_in(world.goals(), other))
-            })
-        })
-        .unwrap_or(false)
-    }
-    fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
-        use super::goal_obj::GoalMutation;
-        super::build::NextWork(goal).commit_for(self.owner)
-    }
     fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64) {
         goals::WorkerOrder::Gather { worker, resource, storage }.assign(self.owner);
     }
@@ -2076,19 +2079,19 @@ impl GatherHost for OpHost<'_> {
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (on_tile, farm) = read_unit_for(self.owner, unit, |world, u| {
-            let (x, y) = u.tile_xy();
+        let (farm_occupied, naval) = read_unit_for(self.owner, unit, |world, u| {
             let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-            let farm = resource.class_in(world).map_or(0, |c| c.unit_type()) == UNIT_TYPE_FARM;
-            let on_tile = crate::units::rec::MapSource::Published
-                .select(world)
-                .and_then(|map| map.tile(x, y))
-                .is_some_and(|tile| tile.units().contains(&resource.handle()));
-            (on_tile, farm)
+            let farm = resource.class_in(world).is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+            let occupied = farm.then(|| {
+                let (x, y) = u.tile_xy();
+                super::rec::MapSource::Order
+                    .select(world)
+                    .and_then(|map| map.tile(x, y))
+                    .is_some_and(|tile| tile.has_unit(resource.handle()))
+            });
+            (occupied, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
         });
-        let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(self.owner, unit, resource) };
-        let naval = read_unit_for(self.owner, unit, |world, u| u.class_in(world).map_or(0, |c| c.category()))
-            == CATEGORY_NAVAL_CITIZEN;
+        let result = farm_occupied.unwrap_or_else(|| crate::units::uu_direct::within_reach(self.owner, unit, resource));
         if result && !naval {
             BuildHost::face_target(self, unit, resource);
         }
@@ -2405,7 +2408,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         notes.publish();
         target
     }
-    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> u64 {
+    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> (u64, Option<u64>) {
         #[cfg(not(test))]
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
@@ -2415,14 +2418,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         #[cfg(test)]
         {
             let _ = (search, taken);
-            0
+            (0, taken.first().copied())
         }
     }
     fn assign_mine(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> bool {
         goals::WorkerOrder::Mine { search, resource }.assign(self.owner)
-    }
-    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
-        crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, complex, other)
@@ -2472,11 +2472,11 @@ mod work_site_tests {
         let mut host = OpHost::with_owner(&table, &session);
         for (handle, queue, expected) in cases {
             assert_eq!(host.goal_queue_len(handle), queue.len() as i64);
-            assert_eq!(host.other_goal_queued(handle, current), expected);
-            assert_eq!(
-                crate::units::rec::with_unit_in(&session, handle, |u| u.owned_goal_queue(0).unwrap().goals.clone()),
-                Some(queue)
-            );
+            crate::units::rec::with_world_unit_in(&session, handle, |world, _, u| {
+                assert_eq!(crate::units::build::other_goal_queued(world, handle, current), expected);
+                assert_eq!(u.owned_goal_queue(0).unwrap().goals, queue);
+            })
+            .expect("queued worker");
         }
     }
 
@@ -2597,10 +2597,57 @@ mod work_site_tests {
         });
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.tile_screen(handle, (3, 4), false));
-        assert!(matches!(
-            host.fallback(handle, &mut Default::default()),
-            super::super::explore::Fallback::OffMap { .. }
-        ));
+        let mut expected =
+            ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.shared.random.seed()), ..Default::default() };
+        expected.generate_int(0, -1);
+        expected.generate_int(0, -1);
+        assert_eq!(host.fallback(handle, &mut Default::default()), Some((-2, 0)));
+        assert_eq!(host.owner.inspect(|w| w.shared.random.seed()), expected.seed);
+    }
+
+    #[test]
+    fn installed_exploration_and_farm_goals_use_order_tiles_only_after_admission() {
+        use crate::{
+            ids::ClassId,
+            world::{Map, Unit, UnitClass},
+        };
+        let mut world = crate::World::new();
+        let mut farm = Box::new(Unit::new(true));
+        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let class = ClassId::new(42);
+        let mut row = UnitClass::new();
+        row.fields.mUnitType = 42;
+        world.unit_classes_mut().insert(class, row);
+        farm.unit.mUnitClass = Some(class);
+        let (_, farm) = world.units_mut().insert(farm, false);
+        let mut worker = Box::new(Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.mTileX = 3;
+        worker.rts.mTileY = 4;
+        let (_, worker) = world.units_mut().insert(worker, false);
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(2);
+        map.reset_grid(64);
+        for y in [3, 4] {
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(3, y, Some(tile));
+        }
+        map.tile_mut(3, 4).unwrap().add_unit_raw(farm);
+        world.install_map(map);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        // During loading the map alone cannot supply gameplay records.
+        assert!(host.tile_screen(worker, (3, 4), false));
+        assert!(!host.at_resource(worker, farm));
+        host.owner.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        assert!(!host.tile_screen(worker, (3, 4), false));
+        assert!(host.tile_screen(worker, (3, 4), true));
+        assert!(host.tile_screen(worker, (3, 3), false));
+        assert!(host.at_resource(worker, farm));
+        host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.mTileY = 3);
+        assert!(!host.at_resource(worker, farm));
     }
 
     #[test]
@@ -2708,6 +2755,32 @@ mod work_site_tests {
             session.0.lock().unwrap().shared.random.seed(),
             ee_base::random::URandom::new(8000).next_in_series()
         );
+    }
+
+    #[test]
+    fn naval_wait_commits_physics_before_the_animation_draw() {
+        use super::super::world::{GatheringHost, NavalAction};
+        let mut world = crate::World::new();
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, worker) = world.units_mut().insert(worker, false);
+        let mut resource = Box::new(crate::world::Unit::new(false));
+        resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        let (_, resource) = world.units_mut().insert(resource, false);
+        let random = world.shared.random.clone();
+        random.set_seed(8000);
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
+        let observed = session.clone();
+        random.set_trace(Some(std::sync::Arc::new(move |_, _| {
+            assert_eq!(observed.0.try_lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
+        })));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, session.as_ref());
+        let NavalAction::Wait(draw) = host.naval_start(worker, resource) else { panic!("worker must wait") };
+        random.set_trace(None);
+        let mut expected = ee_base::random::URandom::new(8000);
+        assert_eq!(draw, expected.generate());
+        assert_eq!(random.seed(), expected.seed);
     }
 
     #[test]

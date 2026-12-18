@@ -51,7 +51,6 @@ impl super::step::UnitStep<'_> {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
@@ -84,7 +83,6 @@ impl AnimationSnapshot {
         });
         Self {
             graphics: w.shared.graphics.clone(),
-            random: w.shared.random.clone(),
             model,
             fallback_model,
             foundation,
@@ -104,20 +102,16 @@ impl AnimationSnapshot {
         }
     }
 
-    fn for_tick(mut sample: impl FnMut() -> Self) -> (EeUnitsAnimateIn, std::sync::Arc<ee_base::random::RandomStream>) {
+    fn for_tick(mut sample: impl FnMut() -> Self) -> EeUnitsAnimateIn {
         let mut before = sample();
-        let stream = if let Some(model) = before.model {
+        if let Some(model) = before.model {
             // Freeze the clock before the first lookup. A missing graphic
             // retries against the live model, state and pause flag.
             if let Some(graphic) = before.graphics.fields(model) {
-                return (before.input(&graphic), before.random);
+                return before.input(&graphic);
             }
-            let stream = before.random;
             before = sample();
-            stream
-        } else {
-            before.random
-        };
+        }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
         if let Some(graphic) = before.graphics.fields(before.fallback_model) {
@@ -125,7 +119,7 @@ impl AnimationSnapshot {
         }
         // Foundation and retry paths read the clock after graphics.
         sample().complete_late(&mut input);
-        (input, stream)
+        input
     }
 
     fn complete_late(self, input: &mut EeUnitsAnimateIn) {
@@ -258,13 +252,20 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     #[cfg(not(test))]
-    let (i, stream) =
-        AnimationSnapshot::for_tick(|| h.map_records(|world| AnimationSnapshot::sample(world, class, unit)));
-    #[cfg(test)]
     let (i, stream) = {
-        let (input, stream) = h.animation_input(class, unit);
-        (input.unwrap_or_else(|| animation_fields(h, class, unit)), stream)
+        // Keep only the original session for the idle draw. Retries refresh
+        // graphics and timing without reacquiring another stream.
+        let mut stream = None;
+        let i = AnimationSnapshot::for_tick(|| {
+            h.map_records(|w| {
+                stream.get_or_insert_with(|| w.shared.random.clone());
+                AnimationSnapshot::sample(w, class, unit)
+            })
+        });
+        (i, stream.expect("at least one animation sample"))
     };
+    #[cfg(test)]
+    let i = animation_fields(h, class, unit);
     let o = animate_clock(&i);
     if o.set_paused {
         h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
@@ -282,7 +283,10 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
     }
     if o.idle_pick {
+        #[cfg(not(test))]
         let random = stream.generate();
+        #[cfg(test)]
+        let random = h.idle_draw();
         if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
             h.play_animation(unit, 7);
         } else {

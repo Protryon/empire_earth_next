@@ -2,6 +2,7 @@
 //! The legacy effect archive stores their positions alongside the drops,
 //! flakes, thunder timer and presentation parameters.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
@@ -11,9 +12,9 @@ use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, Effect
 const OK: i32 = 0;
 
 /// The rain (`EEE3DRain`).
-pub const EE_GFX_EFFECT_KIND_RAIN: i32 = 0x2a;
+pub const EE_GFX_EFFECT_KIND_RAIN: EffectKind = EffectKind(0x2a);
 /// The snow (`EEE3DSnow`).
-pub const EE_GFX_EFFECT_KIND_SNOW: i32 = 0x3d;
+pub const EE_GFX_EFFECT_KIND_SNOW: EffectKind = EffectKind(0x3d);
 
 /// The rain's ms to full strength, its spawn density and its thunder delay.
 const RAIN_FADE_TIME: f32 = 6500.0;
@@ -468,7 +469,7 @@ impl ArchivedStorm {
         record.storm.center_y = y;
         record.storm.intensity = self.intensity;
         record.storm.sustained = true;
-        let mut result = file.write_u32(kind as u32);
+        let mut result = file.write_u32(kind.0 as u32);
         if result == OK {
             result = save_base(&record, file, self.graphic_id, u32::MAX);
         }
@@ -568,7 +569,7 @@ mod tests {
         }
     }
 
-    fn storm(kind: i32, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
+    fn storm(kind: EffectKind, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
         let r = EeGfxEffectRecord::new(kind);
         let mut l = EeGfxStormLists::default();
         storm_new(&mut l, tiles);

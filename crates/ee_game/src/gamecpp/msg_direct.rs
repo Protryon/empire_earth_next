@@ -167,16 +167,17 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
 pub(crate) fn physics_post(message: u32) {
-    if let Some(thread) = records::g_physics_rts().mThread.as_deref() {
+    if let Some(thread) = records::with_g_physics(|o| o.rts.mThread.get()) {
         thread.post(message, 0, 0, true);
     }
 }
 
 /// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
 pub(crate) fn physics_set_slow_playback(slow: bool) {
-    let p = records::g_physics_rts();
-    p.mSlowPlayback = slow;
-    let speed = p.mSpeed;
+    let speed = records::with_g_physics(|o| {
+        o.rts.mSlowPlayback.set(slow);
+        o.rts.mSpeed.get()
+    });
     #[cfg(not(test))]
     {
         let physics = get!(gPhysics) as *mut c_void;
@@ -189,7 +190,9 @@ pub(crate) fn physics_set_slow_playback(slow: bool) {
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).
 pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    let _ = crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        let _ = crate::rts::graphics::post_direct(graphics, 0x40a, (flag as usize, 0));
+    }
 }
 
 /// Update the scenario with the received chat text.

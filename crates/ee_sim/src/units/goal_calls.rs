@@ -1,5 +1,5 @@
 //! Operations on generational goal keys. Zero represents an absent goal.
-use crate::units::goal_obj::{construct_goal_for_owner, GoalMutation, GoalSeed};
+use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::rust_goal::GoalAction;
@@ -42,13 +42,11 @@ pub fn unload_in(
     transport: impl super::unit_queries::UnitAddress,
     tile: [i32; 2],
 ) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, arg),
-        GoalAction::NewUnload,
-        (transport, 0),
-        &mut io3([tile[0].into(), tile[1].into(), 0]),
-    )
+    let (goal, placement) = UnloadOrder { transport, arg, tile }.commit_for(owner);
+    if let Some(search) = placement {
+        search.finish_placement(owner, goal);
+    }
+    goal
 }
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
     GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")

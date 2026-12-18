@@ -107,7 +107,7 @@ pub struct RandomStream {
 }
 
 mod trace;
-pub use trace::{DrawTrace, PublishedTime};
+pub use trace::{DrawTrace, PublishedTime, UnitTrace};
 
 #[cfg(any(test, feature = "test-rng"))]
 type Observer = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
@@ -133,6 +133,12 @@ impl RandomStream {
 
     pub fn set_seed(&self, seed: u32) {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).generator.seed = seed;
+    }
+
+    /// Acquire once per sweep. A disabled trace costs no per-unit synchronization.
+    pub fn trace_units(&self) -> Option<UnitTrace> {
+        let trace = self.state.lock().unwrap_or_else(|e| e.into_inner()).trace.clone()?;
+        Some(UnitTrace::enter(trace))
     }
 
     pub fn set_draw_trace(&self, trace: Option<DrawTrace>) {

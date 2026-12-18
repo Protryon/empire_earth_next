@@ -5,11 +5,12 @@
 //! keeps `BuildModel` (the image's surface, the model's creation and material, `volcano.rs`'s mesh stored, the
 //! placement, the radius and the texture). The queue's morph reads and writes the model's vertices through the
 //! raster table (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
-//! draws from the session's dedicated volcano generator (initial seed 1).
+//! uses a local sample keyed by the effect and tick.
 //!
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::random::float_to_long;
 
@@ -21,7 +22,7 @@ use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_
 use crate::gfx::volcano::{sizes, EeGfxVolcanoArea};
 
 /// `kEffect3DVolcano`
-pub const EE_GFX_EFFECT_KIND_VOLCANO: i32 = 0x20;
+pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
 
 const OK: i32 = 0;
 
@@ -30,6 +31,8 @@ const OK: i32 = 0;
 pub struct EeGfxVolcanoMesh {
     pub points: Vec<Ge3DPoint>,
     pub heights: Vec<f32>,
+    /// Last rise time displayed with jitter. This belongs to the model, not the save.
+    last_jitter: i32,
 }
 
 /// The volcano's state.
@@ -41,7 +44,7 @@ pub struct EeGfxEffectVolcano {
     pub growth: f32,
     /// `mTimeLeft` (saved)
     pub time_left: i32,
-    /// `mTime`: ms since the last jitter (saved)
+    /// `mTime`: elapsed rise ms (saved, advanced only by Step)
     pub time: i32,
     /// `mGrown` (saved)
     pub grown: bool,
@@ -119,22 +122,22 @@ pub fn volcano<H: Effect3DHost>(
             if result == OK {
                 if !r.volcano.done {
                     let model = h.volcano_model();
-                    let rng = h.effect_random();
+                    let mut random = r.frame_random(g.game_time_bits);
                     let v = &mut r.volcano;
-                    let m = v.mesh.take().unwrap_or_default();
+                    let mut m = v.mesh.take().unwrap_or_default();
                     let growth = v.growth;
-                    if v.time > g.time2 {
-                        v.time = 0;
+                    if v.time.wrapping_sub(m.last_jitter) > g.time2 {
+                        m.last_jitter = v.time;
+                        let mut center = v.area.center;
                         let mut point = Ge3DPoint { x: v.area.center.x, y: v.area.top - 0.2, z: v.area.center.z };
                         let amplitude = g.start_size;
                         let scale = 1.0 / v.area.center.distance_to_squared(point);
-                        let mut random = rng.jitter();
                         let mut i = 0;
                         while i < x.vertex_count(model) {
                             point = x.vertex_point(model, i);
                             let p = m.points[i as usize];
-                            v.area.center.z = p.z;
-                            let mut factor = 1.0 - v.area.center.distance_to_squared(p) * scale;
+                            center.z = p.z;
+                            let mut factor = 1.0 - center.distance_to_squared(p) * scale;
                             // the original's tests (a NaN factor stays NaN; `clamp` would too, but keep its form)
                             #[allow(clippy::manual_clamp)]
                             if factor >= 1.0 {

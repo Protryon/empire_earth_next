@@ -107,13 +107,12 @@ impl UcRestRust for Mock {
         self.eruption = Some((unit, point));
     }
 
-    fn volcano_site(&mut self, unit: u64) -> VolcanoSite {
+    fn volcano_site(&mut self, unit: u64) -> Option<VolcanoSite> {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
-        let site =
-            self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]]).map(|radii| (radii, self.world_position(unit)));
-        VolcanoSite { site, random: Default::default() }
+        let radii = self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])?;
+        Some(VolcanoSite { radii, center: self.world_position(unit) })
     }
-    fn volcano_draw(&mut self, _: &ee_base::random::RandomStream) -> f32 {
+    fn volcano_draw(&mut self) -> f32 {
         let index = self.args(VOLCANO_DRAW).len();
         self.log.push((VOLCANO_DRAW, 0, 0, 0));
         self.floats.get(&VOLCANO_DRAW).map_or(0.0, |f| f[index])
@@ -562,7 +561,10 @@ fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(!h.volcano_missing);
     assert_eq!(h.args(VOLCANO_RADII).len(), 1);
-    assert_eq!(h.args(VOLCANO_DRAW).len(), 4);
+    assert_eq!(
+        h.ops(),
+        [VOLCANO_RADII, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE]
+    );
     assert_eq!(h.args(VOLCANO_TILE), [(0, -1, 4), (0, 6, 4)]);
     let (u, [x, y, z]) = h.eruption.unwrap();
     assert_eq!(u, 2);

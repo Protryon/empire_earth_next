@@ -1,17 +1,20 @@
 //! Standalone clock sections resume the same draws and timed work without
 //! a published physics worker or a second rate configuration.
 use ee_sim::units::physics_tick::PhysicsTick;
-use ee_sim::world::{game_hooks::SharedWorld, restore::Restorable};
+use ee_sim::{
+    world::{game_hooks::SharedWorld, restore::Restorable},
+    World,
+};
 
 #[test]
 fn resumes_debt_and_timer_phase_with_independent_random_streams() {
-    let live = SharedWorld::default();
-    let other = SharedWorld::default();
-    live.clock.set_standalone_rate(3, 1.125);
-    live.random.set_seed(0);
-    live.effect_random.set_random_seed(987);
-    live.effect_random.jitter().seed = 456;
-    live.clock.update(|s| {
+    let live = World::new();
+    let mut other = World::new();
+    live.shared.clock.set_standalone_rate(3, 1.125);
+    live.shared.random.set_seed(0);
+    live.shared.effect_random.set_random_seed(987);
+    live.shared.effect_random.jitter().seed = 456;
+    live.shared.clock.update(|s| {
         s.mCurrentTick = 52;
         s.mNumTicksDone = 50;
         s.mTicksToProcess = 2;
@@ -32,42 +35,48 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
         s.mResourceTimerPending = true;
     });
     let image = live.checkpoint_clock().unwrap();
-    other.clock.set_presentation_ms(100);
+    other.shared.clock.set_presentation_ms(100);
     other.restore_clock(&image).unwrap();
-    assert!(other.clock.snapshot().is_none());
-    assert_eq!(other.clock.presentation_ms(), 100);
-    assert_eq!(other.random.seed(), 0);
-    assert_eq!(other.clock.saved(), live.clock.saved());
+    assert!(other.shared.clock.snapshot().is_none());
+    assert_eq!(other.shared.clock.presentation_ms(), 100);
+    assert_eq!(other.shared.random.seed(), 0);
+    assert_eq!(other.shared.clock.saved(), live.shared.clock.saved());
     assert_eq!(other.checkpoint_clock().unwrap(), image);
-    for shift_due in [true, false] {
+    // EECL v1 stores the pending start as the second of nine trailing flags.
+    assert_eq!(image[image.len() - 8], 1);
+    for (shift_due, game_started) in [(true, true), (false, false)] {
         let tick = |session: &SharedWorld| {
-            let tick = PhysicsTick::begin(session, 3).unwrap();
-            assert_eq!(tick.shift_check_due(), shift_due);
-            assert_eq!(tick.area_check_due(), !shift_due);
-            tick.finish(9);
+            assert!(PhysicsTick::begin(session, 3).is_some());
+            session.clock.update(|saved| {
+                assert_eq!(saved.shift_check_due(), shift_due);
+                assert_eq!(saved.area_check_due(), !shift_due);
+            });
+            assert_eq!(session.clock.finish_tick(9), game_started);
             (session.effect_random.random(), session.effect_random.jitter().generate())
         };
-        assert_eq!(tick(&live), tick(&other));
-        assert_eq!(other.checkpoint_clock().unwrap(), live.checkpoint_clock().unwrap());
+        assert_eq!(tick(&live.shared), tick(&other.shared));
+        let restored = other.checkpoint_clock().unwrap();
+        assert_eq!(restored[image.len() - 8], 0);
+        assert_eq!(restored, live.checkpoint_clock().unwrap());
     }
-    assert!(PhysicsTick::begin(&other, 0).is_none());
-    live.clock.update(|s| s.mGameOver = true);
-    assert!(!other.clock.saved().mGameOver);
+    assert!(PhysicsTick::begin(&other.shared, 0).is_none());
+    live.shared.clock.update(|s| s.mGameOver = true);
+    assert!(!other.shared.clock.saved().mGameOver);
     other.restore_clock(&live.checkpoint_clock().unwrap()).unwrap();
-    assert!(other.clock.saved().mGameOver);
+    assert!(other.shared.clock.saved().mGameOver);
 }
 
 #[test]
 fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
-    let source = SharedWorld::default();
+    let source = World::new();
     assert!(source.checkpoint_clock().is_err());
-    source.clock.set_standalone_rate(16, 1.);
-    source.random.set_seed(9);
-    source.effect_random.set_random_seed(10);
-    source.effect_random.jitter().seed = 11;
+    source.shared.clock.set_standalone_rate(16, 1.);
+    source.shared.random.set_seed(9);
+    source.shared.effect_random.set_random_seed(10);
+    source.shared.effect_random.jitter().seed = 11;
     let bytes = source.checkpoint_clock().unwrap();
-    let target = SharedWorld::default();
-    target.clock.set_standalone_rate(2, 0.75);
+    let mut target = World::new();
+    target.shared.clock.set_standalone_rate(2, 0.75);
     let before = target.checkpoint_clock().unwrap();
     for len in 0..bytes.len() {
         assert!(target.restore_clock(&bytes[..len]).is_err());
@@ -84,23 +93,26 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     long.push(0);
     assert!(target.restore_clock(&long).is_err());
     assert_eq!(target.checkpoint_clock().unwrap(), before);
-    let rejected = || {
+    let rejected = |target: &mut World| {
         assert!(target.checkpoint_clock().is_err());
         assert!(target.restore_clock(&bytes).is_err());
     };
-    target.clock.publish();
-    rejected();
-    target.clock.retire();
-    target.set_loaded_seed(Some(27));
-    rejected();
+    target.shared.clock.publish();
+    rejected(&mut target);
+    target.set_loaded_seed(Some(19));
+    target.retire_clock();
     target.restore_loaded_seed();
-    assert_eq!(target.random.seed(), 27);
-    target.random.set_seed(1);
+    assert_eq!(target.checkpoint_clock().unwrap(), before);
+    target.set_loaded_seed(Some(27));
+    rejected(&mut target);
+    target.restore_loaded_seed();
+    assert_eq!(target.shared.random.seed(), 27);
+    target.shared.random.set_seed(1);
     target.fixups.restore_tick(100, 200);
-    rejected();
+    rejected(&mut target);
     target.abandon_load();
     target.restorables.push(Restorable::Effects(7));
-    rejected();
+    rejected(&mut target);
     target.abandon_load();
     assert_eq!(target.checkpoint_clock().unwrap(), before);
 }

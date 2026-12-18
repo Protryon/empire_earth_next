@@ -12,11 +12,7 @@ use crate::units::{
 #[cfg(not(test))]
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
 use crate::world::effects::{EffectPlace, EffectRequest};
-use crate::world::{
-    game_hooks::GameWorld,
-    goal::GoalKind,
-    view::{UnitView, WorldView},
-};
+use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
 
 pub(super) struct Shot<'a> {
     pub owner: &'a dyn GameWorld,
@@ -356,10 +352,7 @@ impl Shot<'_> {
             }) {
                 crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.unit);
             }
-            let clock = match WorldView::from_world(w) {
-                Some(view) => view.physics(),
-                None => w.shared.clock.standalone_snapshot(),
-            };
+            let clock = w.unit_clock();
             let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
             let (time, cloak) = timer.changes(flight, elapsed);
             let unit = w.units_mut().get_mut(id)?;
@@ -661,6 +654,30 @@ mod tests {
         assert_eq!((shot.flight().flight_time, shot.flight().cloak), (16, 0));
         assert!(shot.finish_motion(FlightTimer::Torpedo).is_some());
         assert_eq!(shot.flight().flight_time, 0);
+    }
+
+    #[test]
+    fn a_staged_header_does_not_borrow_the_standalone_shot_clock() {
+        let header = crate::world::view_tests::FakeWorld::default();
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let live = crate::world::game_hooks::SharedWorld::default();
+        let records = crate::world::WorldView::fixture(&header).fixture_records().records;
+        let published = crate::world::view::PublishedWorld::new(records, &live);
+        owner.update(|w| {
+            w.shared.clock.set_standalone_rate(20, 1.);
+            crate::world::game_hooks::GameSession::publish(w, published);
+        });
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 16);
+        live.clock.set_rate(10, 1.);
+        live.clock.publish();
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 116);
+        live.clock.retire();
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 117);
     }
 
     #[test]

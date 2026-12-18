@@ -122,7 +122,7 @@ pub(crate) fn native(
             0
         }
         SEA_MM_RECT => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect(l(0), l(1), l(2), l(3));
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([l(0), l(1), l(2), l(3)]);
             0
         }
         SEA_MM_REFRESH | EE_SCREENS_SEAX_MINIMAP_REFRESH => {

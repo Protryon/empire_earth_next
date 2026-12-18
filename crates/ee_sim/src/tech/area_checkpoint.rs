@@ -85,10 +85,10 @@ impl From<ee_base::fs::Error> for Error {
 
 impl AreaCheckpoint {
     pub fn capture(world: &World) -> Result<Self, Error> {
-        if !world.shared.fixups.is_empty() {
+        if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
-        let records = &world.shared.areas;
+        let records = &world.area_effects;
         let ids = UnitsById::read(world);
         let mut units = BTreeMap::new();
         for (_, unit) in world.units().iter() {
@@ -142,7 +142,7 @@ impl AreaCheckpoint {
             );
         }
         checkpoint.active = collect(world.active_area_effects.items())?;
-        if slots.len() != records.effects.objects.lock().unwrap().len() {
+        if slots.len() != records.effects.objects.len() {
             return Err(Error::InvalidReference);
         }
         let refs = checkpoint.references()?;
@@ -199,11 +199,11 @@ impl AreaCheckpoint {
     /// media loads after releasing the borrow so later retirement is balanced.
     pub fn restore(&self, world: &mut World) -> Result<AreaLoads, Error> {
         let refs = self.references()?;
-        if !world.shared.fixups.is_empty() {
+        if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
         let records = world.shared.areas.clone();
-        let occupied = !records.effects.objects.lock().unwrap().is_empty();
+        let occupied = !world.area_effects.effects.objects.is_empty();
         if occupied
             || !world.active_area_effects.is_empty()
             || world
@@ -245,14 +245,17 @@ impl AreaCheckpoint {
         let mut media = Vec::new();
         let mut handles = Vec::new();
         for ((e, owner), count) in self.effects.iter().zip(owners).zip(refs) {
-            let handle = records
-                .construct(world.area_template(e.template).cloned(), || 0, |asset| media.push(asset))
+            let template = world.area_template(e.template).cloned();
+            let handle = world
+                .area_effects
+                .construct(template, || 0, |asset| media.push(asset))
                 .expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
-            records.effects.update(handle.raw(), |r| {
+            let unit = AreaOwnerHandle::from_u64(world.units().handle_of(owner).unwrap());
+            world.area_effects.effects.update(handle.raw(), |r| {
                 r.count.mReferenceCount = count;
                 let f = &mut r.fields;
-                f.mUnit = AreaOwnerHandle::from_u64(world.units().handle_of(owner).unwrap());
+                f.mUnit = unit;
                 f.mPlayer = e.player;
                 f.mMax = e.max;
                 f.mLocation.x = e.state.mX;
@@ -268,8 +271,7 @@ impl AreaCheckpoint {
             c.mAreaEffects.items = bind(&links.generated);
             c.mAffectingAreaEffects.items = bind(&links.affecting);
         }
-        world.active_area_effects.items = bind(&self.active);
-        world.shared.clock.update(|c| c.mAreaEffectsClock = self.elapsed_ms);
+        world.restore_area_pass(bind(&self.active), self.elapsed_ms);
         Ok(AreaLoads { records, media })
     }
 }

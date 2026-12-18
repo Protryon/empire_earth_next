@@ -409,7 +409,8 @@ pub fn ee_gamecpp_capture_contagion_save(
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
-    let m = owner.inspect(|world| world.contagions.archive(world.units()));
+    let (m, casts) =
+        owner.inspect(|world| (world.contagions.archive(world.units()), world.active_casts.active_handles()));
     let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();
     r.u32(1);
@@ -420,7 +421,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
-    r.i32(m.save(&mut io, file, true, &db.active_handles()) as i32);
+    r.i32(m.save(&mut io, file, true, &casts) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
@@ -467,7 +468,7 @@ pub fn ee_gamecpp_capture_calamity_saves(
     if !db.loaded() {
         return;
     }
-    let list = db.active_handles();
+    let list = owner.inspect(|world| world.active_casts.active_handles());
     for (i, c) in list.into_iter().enumerate() {
         ee_gamecpp_capture_calamity_save(owner, db, c, i as u32);
     }
@@ -858,7 +859,7 @@ pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::te
     let shared = owner.shared();
     let env = &shared.environment;
     let db = &env.calamities;
-    if let Some((k, slot)) = cast.active(db) {
+    if let Some((k, slot)) = owner.inspect(std::panic::Location::caller(), |world| cast.active(world)) {
         let class = crate::gamecpp::records::calamity_links(k).mClass;
         let record = begin_start(owner, env, class, k, false);
         finish_start(owner, env, k, record, true);

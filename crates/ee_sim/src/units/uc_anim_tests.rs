@@ -484,15 +484,15 @@ fn only_a_due_idle_loop_draws_from_its_animation_stream() {
     h.animation_paused = true;
     h.animation_state = 7;
     h.animation_models.insert(7, EeUnitsAnimateIn { loops: true, hold_time: 101, ..Default::default() });
-    h.animation_random.set_seed(0x1234);
+    h.animation_random.seed = 0x1234;
     animate(&mut h, 1, 2);
-    assert_eq!(h.animation_random.seed(), 0x1234);
+    assert_eq!(h.animation_random.seed, 0x1234);
     h.animation_models.get_mut(&7).unwrap().hold_time = 100;
     let mut expected = ee_base::random::URandom::new(0x1234);
     let index = if expected.generate() < 0.5 { 7 } else { 8 };
     animate(&mut h, 1, 2);
     assert_eq!(h.animations, [(2, index)]);
-    assert_eq!(h.animation_random.seed(), expected.seed);
+    assert_eq!(h.animation_random.seed, expected.seed);
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     let mut reads = 0;
-    let (input, stream) = AnimationSnapshot::for_tick(|| {
+    let input = AnimationSnapshot::for_tick(|| {
         reads += 1;
         unit.complex.mAnimation = reads;
         unit.physical_model.frame = reads + 5;
@@ -532,5 +532,4 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     });
     assert_eq!(reads, 3);
     assert_eq!((input.state, input.frame, input.tick_ms), (2, 8, 30));
-    assert!(std::sync::Arc::ptr_eq(&stream, &world.shared.random));
 }

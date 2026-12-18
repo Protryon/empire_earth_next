@@ -17,6 +17,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
@@ -29,10 +30,10 @@ use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFF
 use ee_base::math::um::lrintf;
 
 /// `kEffect3DLinearProjectile`.
-pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: i32 = 0x25;
+pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x25);
 /// `kEffect3DDisease`, `kEffect3DVirus`.
-pub const EE_GFX_EFFECT_KIND_DISEASE: i32 = 0x23;
-pub const EE_GFX_EFFECT_KIND_VIRUS: i32 = 0x42;
+pub const EE_GFX_EFFECT_KIND_DISEASE: EffectKind = EffectKind(0x23);
+pub const EE_GFX_EFFECT_KIND_VIRUS: EffectKind = EffectKind(0x42);
 
 /// The graphic object's animation 13 (`mStartFrames[13]`, `mFrameTimes[13]` in ms, `mFrameCounts[13]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

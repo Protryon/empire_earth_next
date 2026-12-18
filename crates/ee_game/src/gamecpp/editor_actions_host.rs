@@ -180,9 +180,9 @@ pub(crate) fn seax(
             let old = rec::world_fields().mEnvironmentManager as P;
             let manager = super::weather::new_manager(environment);
             rec::with_world_fields_mut(|f| f.mEnvironmentManager = manager as *mut _);
-            super::weather::install_manager(manager as P);
+            super::weather::install_manager(cell, manager as P);
             if old != 0 {
-                crate::gamecpp::delete_environment(old);
+                crate::gamecpp::delete_environment(cell, old);
             }
             0
         }
@@ -400,8 +400,8 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]
             {
-                let terrain = ee_data::db_tables::terrains().at(iv(0) as usize) as usize;
-                let color_type = if terrain == 0 { 0 } else { rec::terrain(terrain).mColorType };
+                let terrain = crate::gamecpp::db_media::terrain_slot(iv(0) as usize);
+                let color_type = terrain.map_or(0, |terrain| rec::terrain_record(terrain).mColorType);
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                     |action| {

@@ -91,7 +91,9 @@ impl Change {
     fn apply(self, world: &mut crate::World, player: u64) -> Option<(Power, i32)> {
         if !self.loading {
             let time = if self.add {
-                crate::world::WorldView::from_world(world).map(|v| v.game_time() as u32)
+                crate::world::WorldView::from_world(world)
+                    .map(|v| v.game_time() as u32)
+                    .or_else(|| world.shared.clock.standalone_time_and_speed().map(|(time, _)| time))
             } else {
                 Some(0)
             };

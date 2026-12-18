@@ -3,7 +3,11 @@ use crate::ids::PlayerId;
 use crate::tech::area_effect as ae;
 use crate::tech::area_effect_save::{EeAreaEffectSavedOwn, SavedUnit};
 use crate::tech::area_records::AreaVariant;
-use crate::world::{game_hooks::WorldStore, heads::AreaEffectHead, Player, Unit};
+use crate::world::{
+    game_hooks::{LoadQueue, WorldStore},
+    heads::AreaEffectHead,
+    Player, Unit,
+};
 
 const ID: u32 = 0x0100_0007;
 
@@ -23,7 +27,7 @@ fn fixture() -> (World, UnitId, u64) {
 }
 
 fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
-    let handle = world.shared.areas.effects.insert(AreaEffectHead {
+    let handle = world.area_effects.effects.insert(AreaEffectHead {
         template: None,
         count: ae::EeAreaEffectCount { mReferenceCount: 1 },
         fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
@@ -43,7 +47,6 @@ fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
     let morale = generated_effect(&mut world, key, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
     let healing = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
     let store = WorldStore::new(world);
-    let shared = store.shared();
     let first = EeAreaEffectSavedOwn { mX: 1.5, mY: -2., mIsMorale: true, mDirty: true, mCount: 4 };
     let state = EeAreaEffectRunning {
         units: vec![SavedUnit {
@@ -53,24 +56,28 @@ fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
         }],
         active: vec![saved(0), saved(0), saved(1)],
     };
-    shared.fixups.restore_areas(state.clone());
-    shared.fixups.discard();
-    assert!(shared.fixups.records_for(&store).next().is_none());
-    assert_eq!(shared.areas.fields(morale.raw()).mCount, 0);
+    store.update(|world| {
+        world.fixups.restore_areas(state.clone());
+        assert!(!world.fixups.is_empty());
+        world.fixups.discard();
+        assert!(world.fixups.is_empty());
+    });
+    assert!(LoadQueue::records_for(&store).next().is_none());
+    assert_eq!(store.inspect(|w| w.area_effects.fields(morale.raw()).mCount), 0);
     for _ in 0..2 {
-        shared.fixups.restore_areas(state.clone());
-        assert!(shared.fixups.records_for(&store).next().is_none());
-        let f = shared.areas.fields(morale.raw());
-        assert_eq!((f.mLocation.x, f.mLocation.y, f.mDirty, f.mCount), (1.5, -2., true, 4));
-        let f = shared.areas.fields(healing.raw());
-        assert_eq!((f.mLocation.x, f.mDirty, f.mCount), (3., false, 0));
+        store.update(|world| world.fixups.restore_areas(state.clone()));
+        assert!(LoadQueue::records_for(&store).next().is_none());
         store.inspect(|world| {
+            let f = world.area_effects.fields(morale.raw());
+            assert_eq!((f.mLocation.x, f.mLocation.y, f.mDirty, f.mCount), (1.5, -2., true, 4));
+            let f = world.area_effects.fields(healing.raw());
+            assert_eq!((f.mLocation.x, f.mDirty, f.mCount), (3., false, 0));
             assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [healing, morale, healing]);
             assert_eq!(world.active_area_effects.items, [morale, morale, healing]);
+            for effect in [morale, healing] {
+                assert_eq!(world.area_effects.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
+            }
         });
-        for effect in [morale, healing] {
-            assert_eq!(shared.areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
-        }
     }
 }
 
@@ -91,7 +98,7 @@ fn mismatch_skips_locations_but_resolves_valid_references() {
     });
     assert!(restore.advance(&mut world).is_none());
     assert_eq!(restore.lost, 5);
-    assert_eq!(world.shared.areas.fields(effect.raw()).mLocation.x, 0.);
+    assert_eq!(world.area_effects.fields(effect.raw()).mLocation.x, 0.);
     assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [effect]);
     assert_eq!(world.active_area_effects.items, [effect]);
 }
@@ -113,9 +120,9 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(effect));
         world.active_area_effects.items.push(effect);
+        world.fixups.restore_areas(Default::default());
     });
-    shared.fixups.restore_areas(Default::default());
-    assert!(shared.fixups.records_for(&store).next().is_none());
+    assert!(LoadQueue::records_for(&store).next().is_none());
     assert!(store.inspect(|w| w.active_area_effects.is_empty()));
     assert_eq!(store.inspect(|world| world.units().holders(key)), Some(1));
 }
@@ -125,17 +132,16 @@ fn active_release_stops_at_first_destructor_and_keeps_old_order_visible() {
     let (mut world, key, _) = fixture();
     let first = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
     let last = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
-    let records = world.shared.areas.clone();
     // Move the second generated reference into the active list. Its last
     // release must happen before consuming the trailing duplicate of first.
     assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(last));
     for _ in 0..2 {
-        records.effects.retain(first.raw());
+        world.area_effects.effects.retain(first.raw());
     }
     world.active_area_effects.items.extend([first, last, first]);
     let pending = AreaLinks::release_active(&mut world).unwrap();
     assert_eq!(pending.items, [last, first]);
     assert_eq!(world.active_area_effects.items, [first, last, first]);
-    assert_eq!(records.effects.read(first.raw(), |r| r.count.mReferenceCount), 2);
-    assert_eq!(records.effects.read(last.raw(), |r| r.count.mReferenceCount), 1);
+    assert_eq!(world.area_effects.effects.read(first.raw(), |r| r.count.mReferenceCount), 2);
+    assert_eq!(world.area_effects.effects.read(last.raw(), |r| r.count.mReferenceCount), 1);
 }

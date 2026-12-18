@@ -1,4 +1,5 @@
 use super::*;
+use crate::scenario::lists::ScenarioElementKind::Triggers;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{game_hooks::WorldStore, unit_arrays::VecMember, Player};
 
@@ -240,7 +241,7 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
     let mut rng = ee_base::random::URandom::new(41);
     for slot in [1, 5] {
         let resource = [4, 5, 3, 2, 6][rng.generate_int(2, 6) as usize - 2];
-        let effect = call.run(&owner, inputs).unwrap();
+        let effect = call.run(&owner, &owner.shared(), inputs).unwrap();
         assert_eq!(random.seed(), rng.seed);
         let next = owner.update(|world| {
             let next = effect.advance(world, &mut victory, &mut day, inputs, None).unwrap();
