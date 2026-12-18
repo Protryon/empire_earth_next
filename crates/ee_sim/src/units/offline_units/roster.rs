@@ -21,6 +21,7 @@ impl UnitArchive {
             && !r.mIsValid
             && !r.mIsQueuedForDelete
             && r.mPrevious.is_none()
+            && u.complex.mCitizenBuildQueue.is_empty()
             && u.complex.mPreviousPart.is_none()
             && u.complex.mNextPart.is_none()
             && r.mNext.is_none()
