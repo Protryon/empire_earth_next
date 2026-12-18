@@ -40,7 +40,7 @@ Excluding the accepted Lua boundary leaves 2,795 matches and 44 unsafe blocks. T
 
 ### Next work
 
-1. Remove [unbounded record references](../../crates/ee_game/src/gamecpp/records.rs). The starting inventory is 39 calls to `at_head_mut`, 20 to `ref_of` and 12 to `ref_mut`. Classify by allocation owner, starting with the unit and class adapters. Return values for reads and scope mutations to a borrow of the relevant store. Check replacement, save and teardown. Finish when all three helpers and their forwarding methods are gone.
+1. Completed in the [record ownership report](record-ownership.md). All 71 calls to the three unbounded reference helpers and the helpers themselves were removed. The report covers residual address-based operations and validation.
 2. Replace [global record storage](../../crates/ee_game/src/gamecpp/global_objects.rs) by family. The seven blocks cover settings, world members, other records and network names. Preserve callback lock ordering and isolate two sessions in tests. Verify that releasing an old session cannot modify the new one.
 3. Start with [editor effects](../../crates/ee_game/src/editor/editor_effects.rs) for numeric dispatch. The census finds 175 signatures under editor, 106 under menu and 91 under HUD. Inventory emitted operations and retire each entire producer-to-handler path. Verify editor replay and live input before deleting its numeric fallback.
 4. For simulation, trace [unit operations](../../crates/ee_sim/src/units) first. The 74 unit, 31 scenario and 29 pathfinding matches include legitimate data fields. Separate persisted codes and protocol values from internal dispatch. Require an actual interface deletion and matching save bytes for each change.
