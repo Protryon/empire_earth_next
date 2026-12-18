@@ -184,7 +184,7 @@ fn admission(world: &World, input: &mut NativeFields<'_>, saved: SavedEffect) ->
             let duration = world
                 .shared
                 .graphic_effects
-                .read(graphic, |row| row.fields.mDuration)
+                .read(graphic.handle(), |row| row.fields.mDuration)
                 .ok_or("missing native particle definition")?;
             binding.attachment = Some(Attachment::Particle { age, last_time, duration });
         }
