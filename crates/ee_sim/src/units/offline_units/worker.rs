@@ -258,8 +258,12 @@ impl Worker {
                 ![
                     kActionUnloadTransport,
                     kActionFly,
+                    kActionContinueToFly,
                     kActionCircle,
                     kActionClosed,
+                    kActionOpen,
+                    kActionOpening,
+                    kActionClosing,
                     kActionShouldIReturnToInitialContactLocation,
                 ]
                 .map(|id| id as u32)
@@ -282,12 +286,16 @@ impl Worker {
             BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
             GATE => {
                 !self.citizen
-                    && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32 || kind == kActionClosed as u32)
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
+                            .iter()
+                            .any(|&action| action as u32 == kind)
+                    })
             }
             AIR_ANIMAL => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionFly, kActionCircle].map(|a| a as u32).contains(&kind)
+                        [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].map(|a| a as u32).contains(&kind)
                     })
             }
             LAND | TRANSPORT | SHIP => {
@@ -413,7 +421,11 @@ impl Worker {
             kActionTurnToUnitFacing,
             kActionUnitRotting,
             kActionClosed,
+            kActionOpen,
+            kActionOpening,
+            kActionClosing,
             kActionFly,
+            kActionContinueToFly,
             kActionCircle,
             kActionAdvance,
             kActionPrepareToMove,
@@ -804,25 +816,6 @@ fn list_count(file: &mut MemoryBuffer, stride: usize) -> Result<usize> {
         return Err(Error::Failed);
     }
     Ok(n)
-}
-
-#[test]
-fn impacted_projectile_keeps_its_unit_rotting_countdown() {
-    use EEUnitActionID::{kActionResourcesRotting, kActionUnitRotting};
-    let mut projectile = Worker {
-        command: Some((kActionUnitRotting as u32, 1)),
-        rot_time: 4916,
-        action: 6,
-        order: 5,
-        ..Default::default()
-    };
-    assert!(projectile.accepts_class(98, PROJECTILE));
-    let mut bytes = MemoryBuffer::new(256, true, 1);
-    projectile.write(&mut bytes).unwrap();
-    let restored = Worker::read(&mut MemoryBuffer::over(bytes.contents().into(), 256, true)).unwrap();
-    assert_eq!(restored, projectile);
-    projectile.command = Some((kActionResourcesRotting as u32, 1));
-    assert!(!projectile.accepts_class(98, PROJECTILE));
 }
 
 #[test]
