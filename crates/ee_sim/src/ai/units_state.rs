@@ -471,6 +471,22 @@ impl PlayerMutation for BindingEntry<'_> {
     }
 }
 
+/// Opening an admitted query and evaluating it share one world. Invalid
+/// arguments and budget refusal still register the attempted binding.
+pub(super) struct BindingQuery<Q> {
+    pub player: super::CpHandle,
+    pub query: Option<Q>,
+}
+
+impl<Q: PlayerMutation> PlayerMutation for BindingQuery<Q> {
+    type Output = Option<Q::Output>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        BindingEntry { player: self.player, input: BindingInput::Call }.apply_in(world);
+        self.query.map(|query| query.apply_in(world))
+    }
+}
+
 #[cfg(not(test))]
 pub(super) struct LoadUnits<'a>(pub super::CpHandle, pub &'a [u8]);
 
@@ -1456,6 +1472,23 @@ mod tests {
             assert_eq!(map, Some(handle));
             assert!(!player.units_in(&world).unwrap().used);
         }
+    }
+
+    #[test]
+    fn refused_binding_marks_usage_without_consuming_the_next_chat_line() {
+        use crate::ai::chat::{push, Poll};
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        push(&mut world, 4, b"hold");
+        let refused = BindingQuery::<Poll> { player, query: None };
+        assert_eq!(refused.apply_in(&mut world), None);
+        let state = player.units_in(&world).unwrap();
+        assert!(state.used);
+        assert_eq!(state.orders_this_step, 0);
+        let admitted = BindingQuery { player, query: Some(Poll) };
+        assert_eq!(admitted.apply_in(&mut world), Some(Some((4, b"hold".to_vec()))));
+        assert_eq!(Poll.apply_in(&mut world), None);
     }
 
     #[test]

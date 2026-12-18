@@ -918,7 +918,7 @@ unsafe extern "C-unwind" fn lua_hook(l: *mut lua_State, _ar: *mut lua_Debug) {
 }
 
 /// Over the budget: raises, and keeps raising at every instruction, so that a script's pcall cannot swallow it.
-fn over_budget(l: LuaCtx<'_>) {
+pub(super) fn over_budget(l: LuaCtx<'_>) {
     let action = with_host(l, |h| {
         if h.over_budget || h.used > h.config.budget {
             let arm = !h.over_budget;
@@ -944,13 +944,20 @@ pub(crate) fn used_binding(l: LuaCtx<'_>) -> i32 {
     2
 }
 
-/// A C function's cost in instruction equivalents (`EECPLuaState::Charge`): added to the call's count, which the
-/// budget bounds; over the budget it raises as the hook does.
+/// Debit the call without raising through a world edit. A denied binding
+/// still has to mark its player as used before reporting the Lua error.
+pub(super) fn debit(l: LuaCtx<'_>, amount: i64) -> bool {
+    with_host(l, |h| {
+        h.used += amount.max(0);
+        !h.over_budget && h.used <= h.config.budget
+    })
+}
+
+/// A C function's cost in instruction equivalents.
 pub(crate) fn charge(l: LuaCtx<'_>, amount: i64) {
-    if amount > 0 {
-        with_host(l, |h| h.used += amount);
+    if !debit(l, amount) {
+        over_budget(l);
     }
-    over_budget(l);
 }
 
 unsafe extern "C" fn lua_allocate(ud: *mut c_void, block: *mut c_void, old: usize, new: usize) -> *mut c_void {
@@ -1680,6 +1687,25 @@ mod tests {
             open: Some(open_test),
             open_context: ptr::null_mut(),
         }
+    }
+
+    #[test]
+    fn binding_debit_admits_the_limit_but_never_an_already_revoked_call() {
+        let script = LuaHost::new(config(7));
+        let l = script.ctx();
+        with_host(l, |h| {
+            h.used = h.config.budget - 4;
+            h.over_budget = false;
+        });
+        assert!(debit(l, 4));
+        assert!(debit(l, -1));
+        assert!(!debit(l, 1));
+        with_host(l, |h| {
+            assert_eq!(h.used, h.config.budget + 1);
+            h.used = 0;
+            h.over_budget = true;
+        });
+        assert!(!debit(l, 0));
     }
 
     #[test]

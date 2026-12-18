@@ -898,8 +898,7 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let line = state.command().state().notify(crate::ai::chat::Poll);
+    let line = StateRef::charged_query(l, me_ptr, COST_CALL, || Some(crate::ai::chat::Poll)).flatten();
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -1384,18 +1383,11 @@ pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.enemy_near(x, y)` -> whether armed enemy units stand near the tile: the seat's threat memory, or with
 /// "sees_all" the classic's influence regions through the fog
 pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let me_ptr = input.player;
-    let state = StateRef::charged(l, me_ptr, COST_CALL + 20 * COST_SCAN);
-    let Some(g) = input.command_seat(l) else {
-        l.push_boolean(false);
-        return 1;
-    };
-    if !is_int(l, 1) || !is_int(l, 2) {
-        l.push_boolean(false);
-        return 1;
-    }
-    let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = state.command().state().notify(crate::ai::next_game::NearbyEnemy(&g, [x, y]));
+    let near = StateRef::charged_query(l, input.player, COST_CALL + 20 * COST_SCAN, || {
+        let g = input.command_seat(l)?;
+        (is_int(l, 1) && is_int(l, 2)).then(|| crate::ai::next_game::NearbyEnemy(g, [int_at(l, 1), int_at(l, 2)]))
+    })
+    .unwrap_or(false);
     l.push_boolean(near);
     1
 }
@@ -1403,12 +1395,13 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.site_blocked(resource)` -> nil when gatherers may go to the resource, else why not
 pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
-    let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.command_seat(l) else {
+    let Some(kind) = StateRef::charged_query(l, input.player, COST_CALL + 400, || {
+        let g = input.command_seat(l)?;
+        let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
+        Some(SiteCheck(g, SiteTarget::Resource(id)))
+    }) else {
         return 0;
     };
-    let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
-    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Resource(id)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1419,15 +1412,12 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.build_unsafe(x, y)` -> nil when builders may go to the tile, else why not
 pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
-    let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.command_seat(l) else {
+    let Some(kind) = StateRef::charged_query(l, input.player, COST_CALL + 400, || {
+        let g = input.command_seat(l)?;
+        (is_int(l, 1) && is_int(l, 2)).then(|| SiteCheck(g, SiteTarget::Building([int_at(l, 1), int_at(l, 2)])))
+    }) else {
         return 0;
     };
-    if !is_int(l, 1) || !is_int(l, 2) {
-        return 0;
-    }
-    let tile = [int_at(l, 1), int_at(l, 2)];
-    let kind = state.command().state().notify(SiteCheck(&g, SiteTarget::Building(tile)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
