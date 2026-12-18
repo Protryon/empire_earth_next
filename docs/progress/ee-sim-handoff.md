@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 254, 2026-12-18. Simulation checkpoint `3787f34084`. Fetch `origin/rust`
+Round 256, 2026-12-18. Simulation checkpoint `c429923b13`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -183,6 +183,7 @@ removed from the count before measuring round 65.
 | 241–242 (`c92c54f836`) | 0 | 0 | 0 | 0 | 0 |
 | 243–244 (`30498bbc92`) | 0 | 0 | 0 | 0 | 0 |
 | 245–254 (`3787f34084`) | 0 | 0 | 0 | 0 | 0 |
+| 255–256 (`c429923b13`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -664,6 +665,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 241–242 | 18 | 44 | 62 | 1,113 |
 | 243–244 | 18 | 44 | 62 | 1,117 |
 | 245–254 | 16 | 43 | 59 | 1,115 |
+| 255–256 | 17 | 44 | 61 | 1,119 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1834,6 +1836,30 @@ batch, including pauses, on the session's private World. Compare connected
 reloads starting at CT 1. Compare the initial standalone sample with the
 original save tick after resetting the input contribution to the checksum.
 
+## Rounds 255–256
+
+The continent manager belongs to World. A flood repair borrows the
+installed grid and picks the map by session, including while the grid
+is checked out. The live game and standalone repair both test a blocking
+building being placed and removed. Path capture nesting belongs to the
+manager. The transport no longer keeps a separate random stream handle.
+The canonical stream is still shared. An observer may reseed it between
+draws, and pending outputs must run before the following draw.
+
+The UI set lookup and the post-delivery random draw each account for
+one additional direct owner call. There are 17 inspections, 42 updates
+and two prepared updates. The wider census increased by four. UnitStep
+callers declined from 168 to 161 and combat target reads from 53 to 47.
+Game session lookups dropped from 14 direct and 29 wrapped to 9 and 25.
+
+Portable saves now distinguish Gaia from absent players and the server
+slot from a lobby seat. Occupied tiles, the spatial chain, and contact
+lists are independent. Some retained dead units are still reachable
+by a last attacker or attack reference. Keep them out of the live player
+list. The native loader releases staged link IDs after successful repair.
+Do not claim full second-save support. Physical models, herd records,
+script commands and additional active unit state still require work.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1895,14 +1921,27 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 255–256 evidence.** At `c429923b13` the Linux Rust gate passed
+10,021 tests with eight ignored. The simulation suite passed 5,614 with
+one ignored. Windows x64 cross-target Clippy and the unsafe ratchet passed.
+The release passed the editor, 28 scenarios, UI tour, two-AI game, LAN,
+the 2,100-second restore and ten of ten save/load comparisons. All 12
+seed-2 profiles matched 662 C++ digests and the 451 comparable unbaselined
+rows from round 159. All eight archived matches with required tapes ran
+through the reported end in the standalone terrain test, matching 11,428
+communications ticks. Native Windows execution remains a merge check.
+
 **Rounds 245–254 evidence.** The Linux Rust gate passed at `a669a35965`
 with 9,982 passed and eight ignored. Windows x64 cross-target Clippy passed.
 The simulation code at `3787f34084` is identical. Its simulation tests
 passed 5,581 with one ignored. Its release passed the tour, two-AI and LAN
 games, editor, 28 scenarios and 686 ticks following the 2,100-second save.
 The standalone terrain test at `907d0a7aee` matched the end reports on all
-eight recorded saves, covering 11,428 communications ticks. The extended
-capture matrix is separate. Rerun the full merge checks on the final tip.
+eight recorded saves, covering 11,428 communications ticks. All 12 seed-2 capture profiles matched
+662 C++ golden digests and 451 shared rows without a golden. All ten
+save/load checks passed across five settings. The native_match output
+matched 11,428 continued and connected reload ticks across eight saves
+with native-trace. Three runs logged skipped removed PathPoint entries. Rerun the full merge checks on the final tip.
 
 **Rounds 243–244 evidence.** At `30498bbc92` the Linux Rust gate passed
 9,853 tests with 8 ignored. The simulation suite passed 5,463 with 1 ignored.
