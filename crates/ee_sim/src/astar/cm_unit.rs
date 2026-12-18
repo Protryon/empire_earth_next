@@ -326,7 +326,7 @@ pub(super) fn schedule_wall(
 mod game {
     use super::*;
     use crate::astar::cm_capture::{Kind, Query};
-    use crate::units::{step::UnitStep, uu_ffi::footprint_note};
+    use crate::units::uu_ffi::footprint_note;
     use crate::world::{game_hooks::GameWorld, UnitView};
 
     /// End the outer CNTQ only after any footprint and planet edits finish.
@@ -350,8 +350,8 @@ mod game {
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
-    pub fn can_get_to_unit(owner: &dyn GameWorld, unit: u64, x: i32, y: i32) -> bool {
-        UnitStep::with_world(owner, unit, |step| can_get_to_in(step.world, unit, (x, y)))
+    pub fn can_get_to_unit(world: &mut crate::World, unit: u64, x: i32, y: i32) -> bool {
+        can_get_to_in(world, unit, (x, y))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the

@@ -87,7 +87,7 @@ fn trim_at(
     if let Some(cut) = trim_index(path, waypoints, x, y) {
         result = true;
         path.truncate(cut);
-        host.drop_path(unit);
+        host.deliver_path(unit, PathDelivery::Discard);
     }
     if rec.on {
         rec.u32(result as u32);
@@ -124,7 +124,7 @@ pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<
     }
     rec.commit(host);
     if !path.is_empty() {
-        host.drop_path(unit);
+        host.deliver_path(unit, PathDelivery::Discard);
     }
 }
 
