@@ -1012,14 +1012,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
     }
+    #[cfg(test)]
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
-        #[cfg(not(test))]
-        crate::world::outputs::MediaRequest::effect(EffectRequest {
-            graphic_effect,
-            place: EffectPlace::Transformation(*at),
-        })
-        .submit(self.action_owner());
-        #[cfg(test)]
         panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
     #[cfg(test)]
@@ -1486,22 +1480,15 @@ pub trait UnitActionHost: UcHost {
     fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
         panic!("unexpected ripple points for {unit}")
     }
+    #[cfg(test)]
     fn ripple_sample(
         &mut self,
-        class: u64,
+        _class: u64,
         unit: u64,
-        model: &ee_base::math::types::GeTransformation,
-        tag: crate::geom::graphic::Tag,
+        _model: &ee_base::math::types::GeTransformation,
+        _tag: crate::geom::graphic::Tag,
     ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
-        use ee_base::math::um::floor;
-        self.map_records(|world| {
-            let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
-            let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
-            let xy = [floor(location.x) as i32, floor(location.y) as i32];
-            let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
-            let graphic = world.unit_classes().by_handle(class)?.links.mRippleEffect.raw() as u64;
-            Some((location, ground, graphic))
-        })
+        panic!("unexpected ripple sample for {unit}")
     }
     #[cfg(test)]
     fn start_heal_effect(&mut self, unit: u64, goal: u64) {

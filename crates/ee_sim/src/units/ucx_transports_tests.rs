@@ -43,10 +43,6 @@ impl UcxRust for Mock {
             self.transport.released.push((unit, cargo));
         }
     }
-    fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
-        self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
-        self.transport.height
-    }
     fn clear_built(&mut self, unit: u64) {
         self.transport.cleared = Some((unit, self.log.len()))
     }
@@ -142,7 +138,12 @@ fn a_badly_hurt_transport_unloads_everyone() {
 fn a_transport_helicopter_lifts_off_after_its_set_up() {
     let mut h = Mock::default();
     h.transport.height = 6.0;
-    helicopter_created(&mut h, 1, 2);
+    let mut pose = GeTransformation::IDENTITY;
+    h.read_transform(2, &mut pose.m);
+    Lift::HelicopterTransport.create(&mut h, 1, 2, pose, |host| {
+        host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(1));
+        host.transport.height
+    });
     let (unit, _, completed) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
@@ -150,7 +151,12 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     assert_eq!(h.transform_writes[0].2, 6.0);
     assert!(h.edited(2, UnitEdit::Height(6.0)));
     let mut h = Mock::default();
-    space_created(&mut h, 1, 2);
+    let mut pose = GeTransformation::IDENTITY;
+    h.read_transform(2, &mut pose.m);
+    Lift::SpaceTransport.create(&mut h, 1, 2, pose, |host| {
+        host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(1));
+        host.transport.height
+    });
     assert!(!h.transport.resource_at_lift);
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert_eq!(h.transform_writes, [(h.edit_at(UnitEdit::ResourceFrom(1)), 2, 0.0)]);

@@ -586,15 +586,47 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
     unit: u64,
     RippleSource { model, tags }: RippleSource,
 ) {
-    let mut effect = GeTransformation::IDENTITY;
+    let ripple = |location: ee_base::math::types::Ge3DPoint, ground: f32| {
+        if !(ground < 0. && location.z < 0.) {
+            return None;
+        }
+        let mut effect = GeTransformation::IDENTITY;
+        effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
+        effect.m[0][3] = location.x;
+        effect.m[1][3] = location.y;
+        effect.m[2][3] = location.z;
+        Some(effect)
+    };
+    #[cfg(test)]
     for tag in tags {
         let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
-        if ground < 0. && location.z < 0. {
-            effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
-            effect.m[0][3] = location.x;
-            effect.m[1][3] = location.y;
-            effect.m[2][3] = location.z;
-            h.emit_ripple(graphic, &effect);
+        if let Some(at) = ripple(location, ground) {
+            h.emit_ripple(graphic, &at);
+        }
+    }
+    #[cfg(not(test))]
+    {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use ee_base::math::um::floor;
+        let mut remaining = tags.into_iter();
+        // Only an emitted effect can change the live frame. Batch dry tags
+        // and queue one effect per borrow, then let its consumer run.
+        while !remaining.as_slice().is_empty() {
+            h.action_owner().update(|world| {
+                let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+                for tag in remaining.by_ref() {
+                    let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+                    let xy = [floor(location.x) as i32, floor(location.y) as i32];
+                    let ground = super::uc_body::placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
+                    let Some(at) = ripple(location, ground) else { continue };
+                    let Some(row) = world.unit_classes().by_handle(class) else { continue };
+                    world.emit_effect(EffectRequest {
+                        graphic_effect: row.links.mRippleEffect.raw() as u64,
+                        place: EffectPlace::Transformation(at),
+                    });
+                    break;
+                }
+            });
         }
     }
 }
