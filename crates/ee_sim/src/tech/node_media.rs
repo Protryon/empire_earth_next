@@ -12,12 +12,12 @@ use std::ops::ControlFlow;
 
 use crate::ids::TechNodeId;
 use crate::tech::store::TechStore;
-use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
+use crate::units::upgrade_media::{ButtonAsset, Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
 use crate::world::unit_class_fields::ButtonHandle;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Media {
-    Button { handle: ButtonHandle, load: bool },
+    Button { asset: ButtonAsset, load: bool },
     Sleep,
 }
 
@@ -28,7 +28,8 @@ fn publish_asset(world: &mut crate::World, e: &crate::scenario::event::EeScenari
         1 => {
             let handle = ButtonHandle::from_index(world.data(), e.mButton);
             if !handle.is_null() {
-                world.tech_media(Media::Button { handle, load });
+                let asset = ButtonAsset::read(world.data(), handle);
+                world.tech_media(Media::Button { asset, load });
             }
         }
         6 => {
@@ -510,7 +511,10 @@ mod tests {
             Output::GraphicMedia(crate::geom::graphic_store::GraphicRequest { row: row.clone(), load })
         };
         let sleep = || Output::TechMedia(Media::Sleep);
-        let button = |load| Output::TechMedia(Media::Button { handle: ButtonHandle::from_raw(34), load });
+        let button = |load| {
+            let asset = owner.inspect(|world| ButtonAsset::read(world.data(), ButtonHandle::from_raw(34)));
+            Output::TechMedia(Media::Button { asset, load })
+        };
         let sample = |load| Output::SoundMedia { handle: 87, load };
         let upgrade = |slot, request| Output::UpgradeMedia(UpgradeRequest::slot(7, slot, request));
         assert_eq!(

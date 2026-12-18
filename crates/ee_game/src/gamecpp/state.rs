@@ -279,7 +279,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell) 
                 super::persist_parts::pch_repair(owner, &shared, helper);
             }
             Restorable::Doppelganger(r) => {
-                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), &shared) {
+                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw()) {
                     let handle = repair.handle();
                     let frames = shared.graphics.lookup(handle).and_then(|row| {
                         let status = crate::preload_media::graphic_request(&shared.graphics, row, true);

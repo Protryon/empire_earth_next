@@ -285,7 +285,7 @@ mod tests {
                 Some(Release::Class { player, class }) => {
                     assert_eq!((player, class), (expected_player, expected_class))
                 }
-                Some(Release::Button(swap)) => panic!("unexpected button release {:?}", swap.old),
+                Some(Release::Button(swap)) => panic!("unexpected button release {:?}", swap.asset),
                 None => panic!("missing media release"),
             }
             // A media callback can alter the owner before the next child.

@@ -766,8 +766,8 @@ impl WorldCell {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia(ee_sim::tech::node_media::Media::Button { handle, load }) => {
-                    handle.load_media(&self.shared().data(), load);
+                Output::TechMedia(ee_sim::tech::node_media::Media::Button { asset, load }) => {
+                    asset.apply(load);
                 }
                 Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {

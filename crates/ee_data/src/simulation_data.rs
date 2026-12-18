@@ -251,8 +251,11 @@ impl SimulationData {
     pub fn button_handle(&self, index: usize) -> usize {
         self.buttons.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
+    pub fn button_ref(&self, handle: usize) -> Option<&Weak<dyn Button>> {
+        Some(&self.buttons.iter().flatten().find(|r| r.0 == handle)?.1)
+    }
     pub fn button(&self, handle: usize) -> Option<Arc<dyn Button>> {
-        self.buttons.iter().flatten().find(|r| r.0 == handle)?.1.upgrade()
+        self.button_ref(handle)?.upgrade()
     }
 }
 

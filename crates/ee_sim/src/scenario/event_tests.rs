@@ -101,9 +101,6 @@ impl EventEffects for Fake {
         self.groups.push(group)
     }
     fn background(&mut self) {}
-    fn model(&mut self, _index: u32) -> Option<NonZeroUsize> {
-        None
-    }
     fn swap_graphic(&mut self, _progress: AnimationProgress, _old: u64, _model: NonZeroUsize) {}
     fn obsolete(&mut self, _target: TreeTarget<i32>) {}
     fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
@@ -1091,7 +1088,11 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert!(target().read(&world, handle).is_none());
     let tree = world.tech_mut().new_tree();
     world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![171], ..Default::default() }));
     let media = target().read(&world, handle).unwrap();
+    world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![191], ..Default::default() }));
+    assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
+    assert_eq!(target().read(&world, handle).unwrap().model.map(NonZeroUsize::get), Some(191));
     assert_eq!(media.target.class.handle, class_handle);
     assert_eq!(Some(media.upgrade), StatsHandle::from_u64(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
@@ -1205,6 +1206,17 @@ fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_
     let mut event = EventButton { node, player, index: 1, classes: Default::default() };
     let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first class") };
     swap.apply();
+    assert_eq!(*log.lock().unwrap(), [(10, false)]);
+    // The old button's callback replaces the object behind the already
+    // selected handle. Only the replacement should receive the load.
+    let replacement: Arc<dyn Button> = Arc::new(Asset(21, log.clone()));
+    owner.update(|world| {
+        let mut data = world.data().as_ref().clone();
+        data.buttons[1] = Some((20, Arc::downgrade(&replacement)));
+        world.install_data(Arc::new(data));
+    });
+    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first load") };
+    load.apply();
     owner.update(|world| {
         let store = world.tech_mut();
         let tree = store.fields(node).mTree.unwrap();
@@ -1216,12 +1228,14 @@ fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_
     });
     let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second class") };
     swap.apply();
+    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second load") };
+    load.apply();
     let ButtonStep::Complete(Some(media)) = owner.update(|world| world.advance_button(&mut event)) else {
         panic!("finished button")
     };
     assert_eq!(media.active, StatsHandle::from_u64(second_upgrade));
     assert_eq!(owner.inspect(|w| w.tech().fields(node).mButton.raw()), 20);
-    assert_eq!(*log.lock().unwrap(), [(10, false), (20, true), (30, false), (20, true)]);
+    assert_eq!(*log.lock().unwrap(), [(10, false), (21, true), (30, false), (21, true)]);
 }
 
 #[test]

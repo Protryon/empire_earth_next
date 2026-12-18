@@ -15,8 +15,6 @@ use std::sync::Arc;
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    /// AI and presentation callbacks can read loaded inputs outside an arena borrow.
-    pub(super) data: std::sync::RwLock<Arc<ee_data::tables::SimulationData>>,
     pub(crate) shutdown: std::sync::atomic::AtomicBool,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
@@ -86,10 +84,6 @@ impl SharedWorld {
         Self { recording, ..Default::default() }
     }
 
-    pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
-        self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
     /// The diagnostic holds a weak clock reference and never keeps the session alive.
     pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
         let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time());
@@ -114,7 +108,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            data: Default::default(),
             shutdown: Default::default(),
             random: Default::default(),
             recording: environment.calamities.recording.clone(),
@@ -698,12 +691,13 @@ impl GameSession {
 }
 
 #[test]
-fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
+fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
     use std::{sync::mpsc, time::Duration};
     let store = WorldStore::default();
     let other = WorldStore::default();
     let data = Arc::new(ee_data::tables::SimulationData::default());
     store.update(|world| world.install_data(data.clone()));
+    assert_eq!(Arc::strong_count(&data), 2);
     let owner: &dyn GameWorld = &store;
     std::thread::scope(|scope| {
         let (send, receive) = mpsc::channel();
@@ -712,7 +706,8 @@ fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
         let session = receive.recv_timeout(Duration::from_secs(5));
         drop(guard);
         let session = session.expect("session lookup blocked on the world");
-        assert!(Arc::ptr_eq(&data, &session.data()));
+        store.update(|world| world.install_data(Default::default()));
+        assert_eq!(Arc::strong_count(&data), 1);
         assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
 }
