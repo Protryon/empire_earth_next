@@ -236,6 +236,7 @@ pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
 pub struct UploadStats {
     pub bytes: u64,
     pub staging_growths: u64,
+    pub gpu_buffer_creations: u64,
     pub mesh_uploads: u64,
     pub resident_meshes: usize,
     pub resident_bytes: u64,
@@ -534,6 +535,7 @@ impl ModelPass {
         let buffer = |label, contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
+        self.uploads.gpu_buffer_creations += 3;
         let frame = buffer("renderer models frame", frame_bytes.as_flattened(), wgpu::BufferUsages::UNIFORM);
         let pieces = buffer("renderer models pieces", &self.piece_bytes, wgpu::BufferUsages::STORAGE);
         let states = buffer("renderer models states", &self.state_bytes, wgpu::BufferUsages::STORAGE);
