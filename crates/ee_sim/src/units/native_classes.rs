@@ -25,7 +25,7 @@ fn rows(bytes: &[u8], size: usize) -> Result<std::slice::ChunksExact<'_, u8>, &'
 
 impl World {
     /// Read combat timing from the graphic effect records, without loading
-    /// graphics or sounds. Keep empty slots in both tables just like startup.
+    /// textures or sounds. Resolve installed graphics and keep empty slots.
     pub fn install_native_calamity_templates(&mut self, classes: &[u8], effects: &[u8]) -> Result<(), &'static str> {
         use crate::{tech::calamity_class as cc, world::graphic_effects::EffectRow};
         use ee_data::tables::{graphic_effect_fields, DbGraphicEffect};
@@ -41,7 +41,7 @@ impl World {
                 graphic_effect_fields(&DbGraphicEffect::from_bytes(record)).map(|(fields, links)| EffectRow {
                     fields,
                     linked: links.linked,
-                    object: 0,
+                    object: self.data().media_handle(links.media as usize),
                 })
             })
             .collect();
@@ -115,17 +115,35 @@ impl NativeCatalog {
         unit_sets: &[u8],
         scripts: &UnitScripts,
     ) -> Result<World, &'static str> {
-        let scale = data
+        let mut world = World::new();
+        world.install_data(data);
+        self.build_world_from_templates(world, technology, families, unit_sets, scripts)
+    }
+
+    /// Link class models and effects against templates installed in the
+    /// candidate world. Keep their owning tables through all subsequent stages.
+    pub fn build_world_from_templates(
+        &self,
+        mut world: World,
+        technology: &NativeTechnologies,
+        families: &[u8],
+        unit_sets: &[u8],
+        scripts: &UnitScripts,
+    ) -> Result<World, &'static str> {
+        if !world.unit_classes().is_empty() {
+            return Err("occupied native class table");
+        }
+        let scale = world
+            .data()
             .world_entry(EEWorldConstant::kWorldDifficultyDamageScale as u32)
             .ok_or("missing difficulty damage scales")?;
         let damage: Vec<_> =
             rows(families, DbDamageTable::SIZE)?.map(|row| DbDamageTable::from_bytes(row).mDamage).collect();
         let sets: Vec<_> = rows(unit_sets, std::mem::size_of::<DbUnitSet>())?.map(DbUnitSet::from_le_bytes).collect();
         crate::app::unit_sets::check_native_sets(&sets)?;
-        let mut world = World::new();
-        world.install_data(data);
+        let damage = DamageTables::build(&damage, 0.01, scale.mFloatValue, scale.mFloatValue2);
         technology.install(&mut world)?;
-        DamageTables::build(&damage, 0.01, scale.mFloatValue, scale.mFloatValue2).apply_in(&mut world);
+        damage.apply_in(&mut world);
         ReplaceSets(&sets).apply_in(&mut world);
         let mut load = self.rows.begin();
         while let Some(pending) = load.apply_in(&mut world) {
