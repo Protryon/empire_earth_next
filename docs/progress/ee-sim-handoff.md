@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 244, 2026-12-18. Simulation checkpoint `30498bbc92`. Fetch `origin/rust`
+Round 254, 2026-12-18. Simulation checkpoint `3787f34084`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -182,6 +182,7 @@ removed from the count before measuring round 65.
 | 239–240 (`90d165a5ea`) | 0 | 0 | 0 | 0 | 0 |
 | 241–242 (`c92c54f836`) | 0 | 0 | 0 | 0 | 0 |
 | 243–244 (`30498bbc92`) | 0 | 0 | 0 | 0 | 0 |
+| 245–254 (`3787f34084`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -662,6 +663,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 239–240 | 17 | 43 | 60 | 1,111 |
 | 241–242 | 18 | 44 | 62 | 1,113 |
 | 243–244 | 18 | 44 | 62 | 1,117 |
+| 245–254 | 16 | 43 | 59 | 1,115 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1812,6 +1814,26 @@ The direct count remains 62. The compiler reports 175 UnitStep callers,
 31 controller selections and 55 utility reads. Scenario edits rose to 37.
 The store has three write_at callers after removing the weak VM edit.
 
+## Rounds 245–254
+
+World owns the clock. Readers outside the simulation receive a published
+copy. The shared data lock and the path goal mutex are gone. The random
+stream still has shared users. Preserve the ordering of reseeds, observed
+draws and trace writes during that migration.
+
+There are 16 direct inspections, 41 updates and two prepared updates.
+UnitStep callers dropped from 175 to 168 and controller selections from
+31 to 29. Scenario edits increased from 37 to 39. Count these families
+separately because one caller can reach several of them.
+
+The [native replay procedure](ee-sim-native-replay.md) covers standalone
+play from recorded saves through the final report. Saved local player
+selection and sight restoration both affect later AI and farming decisions.
+The new `native_match` executable independently drives each recorded
+batch, including pauses, on the session's private World. Compare connected
+reloads starting at CT 1. Compare the initial standalone sample with the
+original save tick after resetting the input contribution to the checksum.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1872,6 +1894,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 245–254 evidence.** The Linux Rust gate passed at `a669a35965`
+with 9,982 passed and eight ignored. Windows x64 cross-target Clippy passed.
+The simulation code at `3787f34084` is identical. Its simulation tests
+passed 5,581 with one ignored. Its release passed the tour, two-AI and LAN
+games, editor, 28 scenarios and 686 ticks following the 2,100-second save.
+The standalone terrain test at `907d0a7aee` matched the end reports on all
+eight recorded saves, covering 11,428 communications ticks. The extended
+capture matrix is separate. Rerun the full merge checks on the final tip.
 
 **Rounds 243–244 evidence.** At `30498bbc92` the Linux Rust gate passed
 9,853 tests with 8 ignored. The simulation suite passed 5,463 with 1 ignored.
