@@ -1022,22 +1022,22 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
-        let installed = self.owner.gameplay_random();
-        let Some((rings, recording, pinned)) = read_unit_for(self.owner, unit, |w, u| {
+        let Some((rings, recording, shuffle)) = read_unit_for(self.owner, unit, |w, u| {
             let rings = search.rings_in(w, u)?;
-            Some((rings, w.shared.recording.clone(), installed.is_none().then(|| w.shared.random.clone())))
+            Some((rings, w.shared.recording.clone(), w.gameplay_shuffle()))
         }) else {
             return super::explore::RingOutcome::Fallback;
         };
-        let random = installed.or(pinned.as_deref()).expect("ring search stream");
-        rings.scan(self, unit, search, |_, (x, y), ring| {
+        rings.scan(self, unit, search, |host, (x, y), ring| {
             // Capture the ring before shuffling. Later rings retain the initial
             // session even if a path check or draw observer reenters.
             let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
                 .into_iter()
                 .map(|t| (t[0], t[1]))
                 .collect();
-            crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
+            if !shuffle.apply(host.owner, &mut tiles) {
+                tiles.clear();
+            }
             tiles
         })
     }

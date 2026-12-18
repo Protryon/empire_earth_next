@@ -1349,14 +1349,11 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     #[cfg(not(test))]
-    let installed = h.world_owner().gameplay_random();
-    #[cfg(not(test))]
-    let (plan, pinned) =
+    let (plan, shuffle) =
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |mut target| {
             let plan = target.plan(player, class, force);
-            let pinned = (installed.is_none() && matches!(plan, Some(Aside::Move { .. })))
-                .then(|| target.world.shared.random.clone());
-            (plan, pinned)
+            let shuffle = matches!(plan, Some(Aside::Move { .. })).then(|| target.world.gameplay_shuffle());
+            (plan, shuffle)
         });
     #[cfg(test)]
     let plan = S { h, unit }.plan(player, class, force);
@@ -1392,8 +1389,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
     #[cfg(not(test))]
     let goal = {
         use super::goal_obj::GoalMutation;
-        let random = installed.or(pinned.as_deref()).expect("step aside stream");
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+        if !shuffle.expect("move candidates").apply(h.world_owner(), &mut tiles) {
+            return false;
+        }
         let Some(goal) = (AsideTiles { unit, tiles: &tiles }).commit_for(h.world_owner()) else { return false };
         goal
     };

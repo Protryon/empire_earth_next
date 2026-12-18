@@ -393,6 +393,13 @@ capture or facing change has to run first. Committing this draw dispatches
 no additional outputs. Existing notices keep their original delivery point.
 A reentrant observer requires a session check before resuming.
 
+Heading resets, idle animation and eruption draws use the same ordering.
+`GameplayShuffle` keeps only the candidate session's weak identity. Step
+aside, resource and exploration searches, and conversion upgrades commit
+consecutive quiet swaps in one World edit. A trace splits the sequence
+at the observed draw so a seed reset takes effect before the next swap.
+The rejected-mine fallback tracks only the first shuffled slot.
+
 Remaining ownership work
 
 1. Move gameplay draws into the phases that use their results. Where an
