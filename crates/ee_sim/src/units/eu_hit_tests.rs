@@ -44,6 +44,24 @@ impl Combatant for Mock {
     fn forward(&mut self, previous: u64, hit: Hit) {
         self.events.push(Forward(previous, hit))
     }
+    fn respond(&mut self, hit: Hit, defense: Defense, damage: i32) {
+        let source = match defense.entry(hit) {
+            Entry::Visual => return self.impact(true),
+            Entry::Enemy => self.remember_enemy(hit.attacker),
+            Entry::Health => None,
+        };
+        let (outcome, tracers) =
+            self.resolve_hit(hit, HealthChange { hit_points: defense.points, damage, source }, defense.complex);
+        match outcome.reaction(tracers) {
+            Reaction::Surface(sparks) => self.impact(sparks),
+            Reaction::Kill => self.kill(),
+            Reaction::None => {}
+        }
+        self.finish_damage(outcome, defense.complex);
+    }
+}
+
+impl Mock {
     fn remember_enemy(&mut self, attacker: u64) -> Option<u64> {
         if attacker != 8 {
             return None;
