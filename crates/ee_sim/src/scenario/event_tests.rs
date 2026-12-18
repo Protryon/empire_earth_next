@@ -77,8 +77,8 @@ impl EventEffects for Fake {
     fn loading(&mut self) -> bool {
         false
     }
-    fn player(&mut self, _index: i32) -> u64 {
-        PLAYER
+    fn published_player(&self, _index: i32) -> Option<u64> {
+        Some(PLAYER)
     }
     fn current_player(&mut self) -> u64 {
         PLAYER
@@ -158,6 +158,9 @@ impl Fake {
     }
 }
 impl EventRoster for Fake {
+    fn conversion_owner(&self, _: i32, _: u64, published: Option<u64>) -> Option<u64> {
+        published
+    }
     fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
@@ -526,6 +529,38 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);
+}
+
+#[test]
+fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_publications() {
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    world.set_standalone_rate(16, 1.);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 203;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mTechnologies = Some(tree);
+    player.objects.upgrades = vec![upgrade, upgrade];
+    world.set_player(slot, player);
+    let actor = EventActor::from_tree(&world, tree, None);
+    let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
+    let plan = |w: &mut crate::World, published| EventMutation::new(w).conversion(&change, &actor, published, 0);
+    let target = plan(&mut world, None).unwrap();
+    assert_eq!(target.player, world.player_handle(slot));
+    assert_eq!(target.queued, Some((class_handle, 203)));
+    let published = world.register_unplaced_player(Box::new(Player::new()));
+    assert_eq!(plan(&mut world, Some(published)).unwrap().player, published);
+    assert_eq!(plan(&mut world, Some(0)).unwrap().player, 0);
+    let _old = world.set_player(slot, Box::new(Player::new()));
+    assert!(plan(&mut world, None).is_none());
+    assert_eq!(world.conversion_owner(1, 0, None), None);
 }
 
 #[test]
