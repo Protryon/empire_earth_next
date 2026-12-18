@@ -215,13 +215,7 @@ fn heading(
     to: [f32; 3],
 ) -> Option<f32> {
     use super::uu_note::{Note, Session};
-    let angle = {
-        let note = Note::for_session(57, Some(Session::borrowed(recording)));
-        note.p(from).p(to);
-        let result = super::uu_world::heading_between(from, to);
-        note.f(result);
-        result
-    };
+    let angle = super::uu_note::heading_between(recording, from, to);
     let note = Note::for_session(48, Some(Session::borrowed(recording)));
     note.f(angle).f(-20.).f(20.);
     let angle = super::uu::jitter(owner, wait, angle, -20., 20.)?;
