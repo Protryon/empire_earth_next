@@ -5,6 +5,48 @@ use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
+/// Lua worker facts use the current goal, which can differ from the active
+/// goal. Keep the site query lazy so it only runs for stalled builders.
+#[derive(Default)]
+pub(crate) struct WorkerTarget {
+    pub(crate) unit: u64,
+    pub(crate) gather_waiting: Option<bool>,
+    site: Option<(u64, i32)>,
+}
+
+impl WorkerTarget {
+    pub(crate) fn read(world: &crate::World, goal: u64) -> Self {
+        use crate::world::GoalKind;
+        let Some(record) = world.goals().get_raw(goal) else { return Self::default() };
+        match (record.kind, &record.state) {
+            (super::gather::GOAL_GATHER, state) => {
+                let (unit, waiting) = match state {
+                    GoalKind::Gather(g) => (g.handles().0, g.waiting),
+                    _ => (0, false),
+                };
+                Self { unit, gather_waiting: Some(waiting), site: None }
+            }
+            (super::build::GOAL_BUILD_REPAIR, GoalKind::Build(b)) => {
+                Self { unit: b.target(), site: Some((b.player, b.target_type)), gather_waiting: None }
+            }
+            (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, GoalKind::AttackUnit(a)) => {
+                Self { unit: a.target, ..Self::default() }
+            }
+            _ => Self::default(),
+        }
+    }
+
+    pub(crate) fn is_build(&self) -> bool {
+        self.site.is_some()
+    }
+
+    pub(crate) fn site_taken(&self, world: &crate::World) -> bool {
+        self.site.is_some_and(|(player, ty)| {
+            super::world::site_taken(&mut super::uu_cases::View(world), self.unit, player, ty)
+        })
+    }
+}
+
 /// An answer block with `i[0..3]` set.
 fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
     let mut io = EeUnitsGoalIo::default();
@@ -389,6 +431,29 @@ pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_targets_only_resolve_live_handles_in_the_supplied_world() {
+        use crate::units::{
+            gather::{Gather, GOAL_GATHER},
+            rust_goal::Held,
+        };
+        use crate::world::GoalKind;
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        for (resource, expected) in [(Held::Saved(27), 0), (Held::Object(27), 27)] {
+            world
+                .goals_mut()
+                .set_kind_state(goal, GoalKind::Gather(Gather { resource, waiting: true, ..Gather::empty() }));
+            let facts = WorkerTarget::read(&world, goal);
+            assert_eq!((facts.unit, facts.gather_waiting), (expected, Some(true)));
+            assert!(!facts.is_build());
+            assert!(!facts.site_taken(&world));
+        }
+        assert_eq!(WorkerTarget::read(&crate::World::new(), goal).gather_waiting, None);
+        world.goals_mut().remove_raw(goal);
+        assert_eq!(WorkerTarget::read(&world, goal).unit, 0);
+    }
 
     #[test]
     fn loading_a_goal_preserves_the_next_id_across_wraparound() {

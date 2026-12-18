@@ -13,9 +13,6 @@ use crate::world::UnitView;
 
 /// cbindgen:ignore
 mod k {
-    pub(super) const GOAL_ATTACK_UNIT: u8 = 2;
-    pub(super) const GOAL_BUILD_REPAIR: u8 = 4;
-
     pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
     pub(super) const CATEGORY_WATER: i32 = 2;
     pub(super) const CATEGORY_GATE: u64 = 0x19;
@@ -83,39 +80,23 @@ pub(super) fn facts(
     // before the caller resumes pushing fields onto the Lua stack.
     let command = (g != 0).then(|| state.command());
     let owner = command.as_ref().map_or(state.owner, |cmd| cmd.state().owner);
-    let call = |op: GoalAction| {
-        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        let r = crate::units::goal_obj::invoke_io_in(owner, g, op, (0, 0), &mut io);
-        (r, io)
-    };
-    let mut target = 0u64;
-    let mut check_stalled = false;
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
         crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
-        target = match u.goal().map(|k| k.0) {
-            Some(GOAL_GATHER) => {
-                let target = call(GoalAction::GatherFields).0 as u64;
-                let r = u.resource_type() as i32 - 2;
-                if (0..5).contains(&r) {
-                    f.gathers = r;
-                }
-                f.waiting = call(GoalAction::GatherFields).1.i[2] != 0 && u.complex_fields().mCurrentPhysicsAction != 0;
-                target
-            }
-            Some(k::GOAL_BUILD_REPAIR) => {
-                let target = call(GoalAction::BuildFields).0 as u64;
-                check_stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE && target != 0;
-                target
-            }
-            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of_for(owner, g).target,
-            _ => 0,
-        };
     }
-    let (unbuilt, target_id, home_base_id, moving_class) = state.read(|w, st| {
+    state.read(|w, st| {
+        let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
+        if let Some(waiting) = goal.gather_waiting {
+            let r = u.resource_type() as i32 - 2;
+            if (0..5).contains(&r) {
+                f.gathers = r;
+            }
+            f.waiting = waiting && u.complex_fields().mCurrentPhysicsAction != 0;
+        }
+        let target = goal.unit;
         let units = w.units();
         let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
         if let Some(index) = w.data.behavior_index(behavior as usize) {
@@ -124,7 +105,8 @@ pub(super) fn facts(
         f.held = own_id.is_some_and(|id| st.held.contains(&id));
         f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
         let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
-        let unbuilt = check_stalled
+        let unbuilt = goal.is_build()
+            && u.command_type() == k::ACTION_WAIT_FOR_SITE
             && target_u
                 .and_then(|v| v.unit.mComplexUnit)
                 .and_then(|cid| units.get(cid))
@@ -134,32 +116,23 @@ pub(super) fn facts(
             u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
         let moving_class =
             u.class_in(w).filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0).map(|k| k.handle());
-        (unbuilt, target_id, home_base_id, moving_class)
-    });
-    if unbuilt {
-        f.stalled = call(GoalAction::BuildSiteTaken).0 != 0;
-    }
-    if let Some(id) = target_id {
-        f.target = id;
-    }
-    if let Some(id) = home_base_id {
-        f.home_base = id;
-    }
-    f.garrisoned = u.complex_fields().mGarrisonCount as i32;
-    // BuildSiteTaken may reenter. Keep the dispatch class chosen before
-    // the callback but resolve current stats and attacker visibility after it.
-    let attacker = own_id.and_then(|_| u.last_attacker_id());
-    if moving_class.is_none() && attacker.is_none() {
-        return None;
-    }
-    state.read(|world, _| {
+        if unbuilt {
+            f.stalled = goal.site_taken(w);
+        }
+        if let Some(id) = target_id {
+            f.target = id;
+        }
+        if let Some(id) = home_base_id {
+            f.home_base = id;
+        }
+        f.garrisoned = u.complex_fields().mGarrisonCount as i32;
         if let Some(class) = moving_class {
             f.moves = true;
-            let crosses = crate::units::gather_spot::class_terrain_flags_in(world, class, u.handle());
+            let crosses = crate::units::gather_spot::class_terrain_flags_in(w, class, u.handle());
             f.crosses_forest = crosses[k::TILE_FOREST];
             f.crosses_cliff = crosses[k::TILE_CLIFF];
         }
-        seat.visible_attacker_in(world, attacker?, gaia)
+        seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
     })
 }
 

@@ -4,20 +4,12 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::units::goals::CombatOrder;
-use crate::units::rust_goal::GoalAction;
 
 use crate::astar::cm::EeAStarCmTable;
 use crate::cp::player_world as pw;
 
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-
-/// Which unit handle to read from a goal.
-#[derive(Clone, Copy)]
-pub(super) enum GoalTargetKind {
-    Gather,
-    Attack,
-}
 
 pub(super) fn area_hull(world: &crate::World, player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
@@ -78,18 +70,6 @@ impl<'w> Forests<'w> {
             (q.x, q.y)
         }
     }
-}
-
-pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, target: GoalTargetKind) -> u64 {
-    if matches!(target, GoalTargetKind::Attack) {
-        return crate::combat::goal_attack::attack_of_for(owner, goal).target;
-    }
-    let what = match target {
-        GoalTargetKind::Gather => GoalAction::GatherFields,
-        GoalTargetKind::Attack => unreachable!(),
-    };
-    let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io_in(owner, goal, what, (0, 0), &mut io) as u64
 }
 
 fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, order: CombatOrder) {
