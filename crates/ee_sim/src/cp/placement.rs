@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, CandidateAreas, PlaceHost, Rect, SiteAccess, SiteSafety, SiteShore,
-    Tile, CP_NO_TILE,
+    distance_squared, shuffle, sort_by_key, within, Block, CandidateAreas, PlaceHost, Rect, SiteAccess, SiteSafety,
+    SiteShore, Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
 
@@ -364,11 +364,8 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     from: Tile,
 ) -> bool {
     let (x, y) = (t[0], t[1]);
-    let mut result = if margin {
-        h.block_takes(class, x - 1, y - 1, size + 2, size + 2)
-    } else {
-        h.block_takes(class, x, y, size, size)
-    };
+    let (origin, width) = if margin { ([x - 1, y - 1], size + 2) } else { (t, size) };
+    let mut result = h.next_open_block(class, width, Block::Square, &mut [origin].iter()).is_some();
     if !result {
         return false;
     }
@@ -547,7 +544,6 @@ impl BuilderSite {
 /// `FindAirportSite`: room for 4 (else 3) runway pieces facing away from the town centre, rings 5..99 round it,
 /// reachable and with no enemies near.
 pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let mut result = false;
     let center = h.layout().town();
     if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return false;
@@ -555,41 +551,21 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
     let size = h.building(CP_TYPE_AIRPORT).size.unwrap_or_default();
     let wall = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
     let mut length = size + wall * 4 + 2;
-    let offset = -2 - size;
-    let mut k = 4;
-    while k >= 3 && !result {
-        let mut r = 5;
-        while r < 100 && !result {
-            let tiles = h.square_ring_tiles(center, r);
-            for &t in &tiles {
-                if result {
-                    break;
-                }
-                let (x, y) = (t[0], t[1]);
-                let Some(direction) = h.airport_facing(center, t) else {
-                    continue;
-                };
-                match direction {
-                    0 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, size + 2, length),
-                    1 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - offset - length - 1, size + 2, length),
-                    2 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, length, size + 2),
-                    3 => result = h.block_takes(CP_TYPE_AIRPORT, x - offset - length - 1, y - 1, length, size + 2),
-                    _ => {}
-                }
-                if !result {
-                    continue;
-                }
-                result = !has_enemy_near(h, t);
-                if result {
-                    *out = t;
+    for _ in 0..2 {
+        let block = Block::Runway { center, length };
+        for radius in 5..100 {
+            let ring = h.square_ring_tiles(center, radius);
+            let mut tiles = ring.iter();
+            while let Some(tile) = h.next_open_block(CP_TYPE_AIRPORT, size, block, &mut tiles) {
+                if !has_enemy_near(h, tile) {
+                    *out = tile;
+                    return true;
                 }
             }
-            r += 1;
         }
         length -= wall;
-        k -= 1;
     }
-    result
+    false
 }
 
 /// `FindAntiAirSiteNear`: round a building (its tile and size).
@@ -1043,15 +1019,11 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
                 let mut ring_r = 1;
                 while ring_r <= 2 && !result {
                     let ring = h.square_ring_tiles(center, ring_r);
-                    let mut k = 0;
-                    while k < ring.len() && !result {
-                        result = class_exists
-                            && h.can_stand(class, ring[k])
-                            && h.block_takes(class, ring[k][0], ring[k][1], size, size);
-                        if result {
-                            *out = ring[k];
+                    if class_exists {
+                        if let Some(tile) = h.next_open_block(class, size, Block::Walkable, &mut ring.iter()) {
+                            *out = tile;
+                            result = true;
                         }
-                        k += 1;
                     }
                     ring_r += 1;
                 }
@@ -1124,14 +1096,9 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
             }
             radius_tiles = kept;
             shuffle(h, &mut radius_tiles);
-            let mut k = 0;
-            while k < radius_tiles.len() && !result {
-                let t = radius_tiles[k];
-                k += 1;
-                result = h.block_takes(class, t[0], t[1], size, size);
-                if result {
-                    *out = t;
-                }
+            if let Some(tile) = h.next_open_block(class, size, Block::Square, &mut radius_tiles.iter()) {
+                *out = tile;
+                result = true;
             }
         }
     }
@@ -1140,11 +1107,9 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
         let mut chokes = CandidateAreas::new(town);
         while let Some(mut ring) = h.next_open_choke(&mut chokes, class, &mut units) {
             sort_by_key(h, &mut ring, |t| distance_squared(town, *t));
-            for tile in ring {
-                if h.block_takes(class, tile[0], tile[1], size, size) {
-                    *out = tile;
-                    return true;
-                }
+            if let Some(tile) = h.next_open_block(class, size, Block::Square, &mut ring.iter()) {
+                *out = tile;
+                return true;
             }
         }
     }
