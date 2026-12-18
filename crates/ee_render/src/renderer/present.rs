@@ -407,7 +407,7 @@ impl Presenter {
         let (width, height) = (image.texture.width(), image.texture.height());
         let linear = (width, height) != present.frame_size;
         let copy = self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device));
-        gpu.queue.write_buffer(&copy.uniform, 0, &[present.gamma.to_ne_bytes(), [0; 4], [0; 4], [0; 4]].concat());
+        gpu.queue.write_buffer(&copy.uniform, 0, [present.gamma.to_ne_bytes(), [0; 4], [0; 4], [0; 4]].as_flattened());
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &copy.layout,
