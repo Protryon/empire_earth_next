@@ -16,6 +16,8 @@ use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
 
 pub(super) struct Shot<'a> {
     pub owner: &'a dyn GameWorld,
+    #[cfg(not(test))]
+    pub action: Option<&'a crate::units::upd_entry::ActionEntry>,
     #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
     pub unit: u64,
@@ -118,10 +120,10 @@ impl Shot<'_> {
         crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u))
             .unwrap_or_default()
     }
-    pub(super) fn impact(&self, source: &Target<'_>) -> Impact {
+    pub(super) fn impact(source: &Target<'_>) -> Impact {
         let w = source.world;
         let u = source.view();
-        let links = w.unit_classes().by_handle(self.class).map(|c| &c.links);
+        let links = source.dispatch_class().map(|c| &c.links);
         Impact {
             tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
             position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
@@ -420,12 +422,7 @@ impl Shot<'_> {
         crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit);
     }
     pub(super) fn base_action(&self) {
-        crate::units::upd_entry::UpdateTarget::action_changed(
-            self.owner,
-            self.unit,
-            self.class,
-            crate::units::actions::ActionSequence::Base,
-        );
+        self.action.expect("shot action").run(self.owner, self.class, crate::units::actions::ActionSequence::Base);
     }
     pub(super) fn step_physics(&self) {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
@@ -797,8 +794,8 @@ mod tests {
         assert_eq!(shot_b.flight().flight_time, 35);
         assert_eq!(shot_a.flight().location[2], 9.0);
         assert_eq!(shot_b.flight().location[2], 29.0);
-        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
-        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
+        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::impact(&source)).splash, 100);
+        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| Shot::impact(&source)).splash, 120);
         assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);

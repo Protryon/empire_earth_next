@@ -9,11 +9,15 @@ enum Action {
 }
 /// An action notification resolved after the command changed. Gameplay code
 /// runs only after the caller releases the unit and class tables.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug, Copy, Clone, PartialEq, Eq))]
 pub(crate) struct ActionChange {
     class: u64,
     unit: u64,
     action: Action,
+    #[cfg(not(test))]
+    entry: super::upd_entry::ActionEntry,
+    #[cfg(not(test))]
+    shot: Option<crate::combat::shots::ShotAction>,
 }
 
 impl ActionChange {
@@ -22,9 +26,24 @@ impl ActionChange {
     }
 
     pub(crate) fn for_unit(world: &crate::World, unit: u64) -> Self {
-        let class = crate::units::rec::unit_and_class_in(world, unit).and_then(|(_, class)| class);
-        let flags = class.map_or(0, |c| class_kinds_of(c.fields.mCategory));
-        Self { class: class.map_or(0, crate::world::UnitClass::as_handle), unit, action: action_for(flags) }
+        Self::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world).current_class())
+    }
+
+    fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let class = target.class_handle();
+        let action = action_for(target.dispatch_class().map_or(0, |c| class_kinds_of(c.fields.mCategory)));
+        #[cfg(not(test))]
+        let entry = super::upd_entry::ActionEntry::read(&target);
+        Self {
+            class,
+            unit: target.handle,
+            action,
+            #[cfg(not(test))]
+            shot: matches!(action, Action::Missile | Action::Projectile)
+                .then(|| crate::combat::shots::ShotAction::read(&target, entry.capture.is_some())),
+            #[cfg(not(test))]
+            entry,
+        }
     }
 }
 
@@ -168,6 +187,7 @@ pub(super) struct ClassUpdate {
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
     update: Update,
+    shot: Option<crate::combat::shots::ShotTick>,
 }
 
 impl ClassUpdate {
@@ -184,14 +204,15 @@ impl ClassUpdate {
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
-        #[cfg(test)]
-        let _ = world;
+        let update = update_for(class_kinds_of(class.fields.mCategory));
         Self {
             #[cfg(not(test))]
             capture: world.shared.recording.active().then(|| world.shared.recording.clone()),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
-            update: match update_for(class_kinds_of(class.fields.mCategory)) {
+            shot: matches!(update, Update::Bomb | Update::Projectile | Update::Missile | Update::Torpedo)
+                .then(|| crate::combat::shots::ShotTick::read(world, unit)),
+            update: match update {
                 Update::Priest
                     if unit.complex.mIsFoundation
                         && unit.unit.mHitPoints > 0
@@ -348,7 +369,7 @@ impl Room {
 pub mod game {
     use super::*;
     use crate::combat::{cg_query::*, shots::game as shots};
-    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, upd_entry};
+    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots};
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
@@ -375,17 +396,21 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        let action = crate::units::unit_queries::UnitQueries { class, unit }.inspect_target_for(owner, |target| {
-            action_for(target.dispatch().map_or(0, |c| class_kinds_of(c.class.fields.mCategory)))
-        });
-        dispatch_action(scope, owner, class, unit, action);
+        change_for(owner, unit, Some(class)).deliver_in(owner, scope);
+    }
+
+    /// A supplied dispatch class may differ from the unit's current class.
+    fn change_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, class: Option<u64>) -> ActionChange {
+        crate::units::unit_queries::UnitQueries { unit, class: class.unwrap_or(0) }
+            .inspect_target_for(owner, |target| {
+                ActionChange::read(if class.is_some() { target } else { target.current_class() })
+            })
     }
 
     /// Re-read the current action after a unit callback. Rerouted planes
     /// still dispatch the base action when their class has disappeared.
     pub(crate) fn current_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, require_class: bool) {
-        let change = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_target_for(owner, |target| ActionChange::for_unit(target.world, unit));
+        let change = change_for(owner, unit, None);
         if !require_class || change.class != 0 {
             change.deliver(owner);
         }
@@ -393,26 +418,20 @@ pub mod game {
 
     impl ActionChange {
         pub(crate) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-            dispatch_action(CaptureScope::default(), owner, self.class, self.unit, self.action);
+            self.deliver_in(owner, CaptureScope::default());
+        }
+        fn deliver_in(self, owner: &dyn crate::world::game_hooks::GameWorld, scope: CaptureScope) {
+            let kind = match self.action {
+                Action::Sequence(sequence) => return self.entry.run(owner, self.class, sequence),
+                Action::Missile => shots::Action::Missile,
+                Action::Projectile => shots::Action::Projectile,
+            };
+            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind);
         }
     }
 
     pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         action_changed_in(owner, class, unit);
-    }
-
-    fn dispatch_action(
-        scope: CaptureScope,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-        action: Action,
-    ) {
-        match action {
-            Action::Missile => shots::missile_action_for_owner(owner, scope, class, unit),
-            Action::Projectile => shots::projectile_action_for_owner(owner, scope, class, unit),
-            Action::Sequence(sequence) => upd_entry::UpdateTarget::action_changed(owner, unit, class, sequence),
-        }
     }
 
     /// The tick already selected the update in the last AI phase, or at slot
@@ -437,10 +456,13 @@ pub mod game {
                     crate::units::ucp_people::game::convert_due(owner, class, unit);
                 }
             }
-            Update::Torpedo => shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Missile => shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Bomb | Update::Projectile => {
-                shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
+            kind @ (Update::Torpedo | Update::Missile | Update::Bomb | Update::Projectile) => {
+                let tick = match kind {
+                    Update::Torpedo => crate::combat::shots::FlightTimer::Torpedo,
+                    Update::Missile => crate::combat::shots::FlightTimer::Missile,
+                    _ => crate::combat::shots::FlightTimer::Projectile,
+                };
+                update.shot.expect("shot update").run(owner, class, unit, update.capture.as_deref(), tick);
             }
             Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit),
             Update::None => {}

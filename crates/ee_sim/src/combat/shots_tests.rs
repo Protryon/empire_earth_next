@@ -75,6 +75,10 @@ impl Shot<'_> {
         let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
         execute(self, start);
     }
+    fn tick_shot(&mut self, timer: FlightTimer) {
+        let tile_x = self.state.tile_x;
+        advance(self, tile_x, timer);
+    }
     pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
         match effect {
             Some(ImpactEffect::Splash { graphic, at }) => self.events.push(Splash(graphic, at)),
@@ -366,13 +370,13 @@ fn a_physics_step_can_change_the_order_and_flight_timer() {
     m.physics = true;
     m.tick = 50;
     m.after_step = Some(Flight { command: A_UNIT_ROTTING, flight_time: 100, ..Default::default() });
-    m.run(projectile_update);
+    m.tick_shot(FlightTimer::Projectile);
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(A_FADING_OUT_IN_SPACE);
     m.physics = true;
     m.state.tile_x = OFF_MAP;
     m.position_z = -3.;
-    m.run(projectile_update);
+    m.tick_shot(FlightTimer::Projectile);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
 }
 
@@ -393,11 +397,11 @@ fn the_missile_and_torpedo_ticks() {
     m.state.cloak = 1000;
     m.state.location[2] = 0.25;
     m.tick = 40;
-    m.run(torpedo_update);
+    m.tick_shot(FlightTimer::Torpedo);
     assert_eq!(m.events, [Effects, SoundRefresh, FlightTime(0), Cloak(960), WaterPlane]);
     let mut m = Shot::new(0);
     m.state.cloak = i32::MIN;
-    m.run(missile_update);
+    m.tick_shot(FlightTimer::Missile);
     assert_eq!(m.events, [Effects, SoundRefresh]);
 }
 #[test]
@@ -453,4 +457,24 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     assert_eq!((record.goal, record.unit_type, record.health), (-1, 0x2d5, 12));
     assert_eq!((record.tile_x, record.flight_time, record.cloak), (-10000, 77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, 0x701).command, 0);
+}
+
+#[test]
+fn shot_entries_freeze_only_the_initial_state_before_physics() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileX = OFF_MAP;
+    unit.unit.mHitPoints = 91;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let action = ShotAction::read(&query.resolve(&world), true);
+    let tick = ShotTick::read(&world, world.units().get(id).unwrap());
+    let unit = world.units_mut().get_mut(id).unwrap();
+    unit.rts.mTileX = 32;
+    unit.unit.mHitPoints = 0;
+    assert_eq!((action.start.flight.health, action.before), (91, 0));
+    assert_eq!((tick.tile_x, tick.before), (OFF_MAP, 0));
+    let live = ShotAction::read(&query.resolve(&world), false);
+    assert_eq!((live.start.flight.tile_x, live.start.flight.health), (32, 0));
 }
