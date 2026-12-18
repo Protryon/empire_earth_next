@@ -120,9 +120,13 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
     for (category, domain, model, action) in [
         (kUnitCategoryAmbient, 0, None, kActionIdle),
         (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionFly),
+        (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionContinueToFly),
         (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionCircle),
         (kUnitCategoryBuilding, 0, Some(Kind::Building), kActionIdle),
         (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosed),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpen),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpening),
+        (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosing),
         (kUnitCategoryLandPriest, EE_MOVEMENT_LAND, Some(Kind::Land), kActionIdle),
         (kUnitCategoryNavalCitizen, EE_MOVEMENT_SEA, Some(Kind::Naval), kActionAdvance),
         (kUnitCategoryLand, EE_MOVEMENT_LAND, Some(Kind::Land), kActionUnitRotting),

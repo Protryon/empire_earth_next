@@ -258,8 +258,12 @@ impl Worker {
                 ![
                     kActionUnloadTransport,
                     kActionFly,
+                    kActionContinueToFly,
                     kActionCircle,
                     kActionClosed,
+                    kActionOpen,
+                    kActionOpening,
+                    kActionClosing,
                     kActionShouldIReturnToInitialContactLocation,
                 ]
                 .map(|id| id as u32)
@@ -282,12 +286,16 @@ impl Worker {
             BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
             GATE => {
                 !self.citizen
-                    && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32 || kind == kActionClosed as u32)
+                    && self.command.is_none_or(|(kind, _)| {
+                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
+                            .iter()
+                            .any(|&action| action as u32 == kind)
+                    })
             }
             AIR_ANIMAL => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionFly, kActionCircle].map(|a| a as u32).contains(&kind)
+                        [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].map(|a| a as u32).contains(&kind)
                     })
             }
             LAND | TRANSPORT | SHIP => {
@@ -413,7 +421,11 @@ impl Worker {
             kActionTurnToUnitFacing,
             kActionUnitRotting,
             kActionClosed,
+            kActionOpen,
+            kActionOpening,
+            kActionClosing,
             kActionFly,
+            kActionContinueToFly,
             kActionCircle,
             kActionAdvance,
             kActionPrepareToMove,
