@@ -95,6 +95,79 @@ pub trait TagModels {
     fn dereference(&self, model: ModelHandle);
 }
 
+/// A tag scan reads the same model facts in a renderer and an installed
+/// simulation. Only the renderer manages cached lifetimes and draw colors.
+pub trait RegistryTags {
+    fn registry(&self) -> &super::model_library::ModelReader;
+    fn color_material(&self, model: ModelHandle, i: usize, color: [f32; 3]);
+    fn retain_tag(&self, model: ModelHandle);
+    fn release_tag(&self, model: ModelHandle);
+
+    fn tag_info(&self, model: ModelHandle) -> std::sync::Arc<super::model_info::ModelInfo> {
+        self.registry().info(model).unwrap_or_else(super::model_info::ModelInfo::constructed)
+    }
+}
+
+/// Installed handles are pinned for the lifetime of their native registry.
+/// They have no draw state or separate cache leases.
+pub(super) struct InstalledModels<'a>(pub &'a super::model_library::ModelReader);
+
+impl RegistryTags for InstalledModels<'_> {
+    fn registry(&self) -> &super::model_library::ModelReader {
+        self.0
+    }
+    fn color_material(&self, _: ModelHandle, _: usize, _: [f32; 3]) {}
+    fn retain_tag(&self, _: ModelHandle) {}
+    fn release_tag(&self, _: ModelHandle) {}
+}
+
+impl<T: RegistryTags> TagModels for T {
+    fn tag_count(&self, model: ModelHandle) -> usize {
+        self.tag_info(model).tag_count()
+    }
+    fn tag_name(&self, model: ModelHandle, i: usize) -> Vec<u8> {
+        self.tag_info(model).tag_point_names.get(i).cloned().unwrap_or_default()
+    }
+    fn tag_point(&self, model: ModelHandle, i: usize, frame: usize) -> Ge3DPoint {
+        self.tag_info(model).tag_point(i, frame).unwrap_or_default()
+    }
+    fn internal(&self, model: ModelHandle, frame: usize) -> GeTransformation {
+        self.tag_info(model).internal(frame).unwrap_or(GeTransformation::IDENTITY)
+    }
+    /// The record's chain (R4.5b step 6: the record's parents, not the model links).
+    fn chain(&self, model: ModelHandle, frame: usize) -> Vec<GeTransformation> {
+        self.tag_info(model).chain_at(frame)
+    }
+    fn root(&self, model: ModelHandle) -> ModelHandle {
+        let mut root = model;
+        while let Some(parent) = self.registry().parent(root) {
+            root = parent;
+        }
+        root
+    }
+    fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle> {
+        self.registry().sub_models(model).into_iter().flatten().collect()
+    }
+    fn frame_count(&self, model: ModelHandle) -> u32 {
+        self.tag_info(model).frame_count()
+    }
+    fn bounding_box(&self, model: ModelHandle) -> GeBoundingBox {
+        self.tag_info(model).bounding_box(0).unwrap_or_default()
+    }
+    fn material_names(&self, model: ModelHandle) -> Vec<Vec<u8>> {
+        self.tag_info(model).materials.iter().map(|m| m.name.clone()).collect()
+    }
+    fn set_material_color(&self, model: ModelHandle, i: usize, color: [f32; 3]) {
+        self.color_material(model, i, color)
+    }
+    fn reference(&self, model: ModelHandle) {
+        self.retain_tag(model)
+    }
+    fn dereference(&self, model: ModelHandle) {
+        self.release_tag(model)
+    }
+}
+
 /// One part's materials that take the player colour (`EEColorGroup`).
 struct ColorGroup {
     model: ModelHandle,
