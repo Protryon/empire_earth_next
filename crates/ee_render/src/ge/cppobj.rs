@@ -510,20 +510,12 @@ pub mod testing {
         ScreenShell(NonNull::from(Box::leak(Box::new(GameScreen { rasterizer_index: 0, dx7: None }))))
     }
 
-    /// A texture for a test's fake host: a real counted texture around `texture` (the fake world counts its
-    /// references itself), kept for the test process until [`take_texture`].
+    /// A texture for a test's fake host: a real counted texture around `texture`, one reference (the fake world
+    /// counts the texture's references itself; its last one releases the shell's, destroying the texture).
     pub fn texture(texture: Box<crate::ge::texobj_tex::EeGeTexture>) -> TextureShell {
         TextureShell(CppCounted::make(CountedKind::Texture, |_| {
             CountedObject::Texture(NonNull::from(Box::leak(texture)))
         }))
-    }
-
-    /// The test's texture object taken back out of its shell (left unmade), for its destructor.
-    pub fn take_texture(texture: TextureShell) -> Box<crate::ge::texobj_tex::EeGeTexture> {
-        let object = texture.object();
-        texture.0.header().object.set(CountedObject::Unmade(CountedKind::Texture));
-        // SAFETY: the box `texture` leaked, taken back once (the shell no longer names it)
-        unsafe { Box::from_raw(object.as_ptr()) }
     }
 }
 

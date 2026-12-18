@@ -235,7 +235,7 @@ fn base_dereference(t: usize) {
         with(|w| w.side += 1);
         // a live texture of the world at its last reference
         let shell = with(|w| w.objects[&t].tex).expect("a live texture");
-        testing::take_texture(shell).destroy(&mut crate::ge::cppobj::outer_gx());
+        shell.shared().release(&mut crate::ge::cppobj::outer_gx());
         with(|w| {
             let o = w.objects.get_mut(&t).unwrap();
             o.alive = false;
