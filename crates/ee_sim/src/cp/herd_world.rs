@@ -326,14 +326,14 @@ pub(super) fn member_edit(
     crate::astar::objects::AreaEdit::Update(super::read_unit_in(world, unit, |_, u| u.herd_handle()).unwrap_or(0))
 }
 
-/// Capture tile occupants in traversal order. The caller runs IsPassableBy after
-/// this borrow ends, before considering whether the corresponding owner blocks us.
-fn stand_nodes(
-    w: &crate::World,
+/// Check occupants in tile order. Passability and herd ownership are pure
+/// record queries, so neither needs to release the tile or copy its unit list.
+fn stand_nodes<'a>(
+    w: &'a crate::World,
     mover: &crate::world::Unit,
     pos: crate::ids::TilePos,
     members: &[u32],
-) -> Option<Vec<(u64, bool)>> {
+) -> Option<impl Iterator<Item = (u64, bool)> + 'a> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
     let handle = mover.as_handle();
@@ -344,21 +344,16 @@ fn stand_nodes(
     }
     let holder = units.handle_of_opt(mover.complex.mHolder);
     let members = HerdMembers(members).select_in(w)?;
-    Some(
-        tile.units()
-            .iter()
-            .map(|&node| {
-                let Some(unit) = units.get_by_handle(node) else { return (0, false) };
-                let owner = unit.unit.mComplexUnit.and_then(|id| units.get(id));
-                let blocked = owner.is_some_and(|o| {
-                    holder != o.as_handle()
-                        && members.contains(&o.as_handle())
-                        && units.handle_of_opt(o.complex.mHolder) != handle
-                });
-                (node, blocked)
-            })
-            .collect(),
-    )
+    Some(tile.units().iter().map(move |&node| {
+        let Some(unit) = units.get_by_handle(node) else { return (0, false) };
+        let owner = unit.unit.mComplexUnit.and_then(|id| units.get(id));
+        let blocked = owner.is_some_and(|o| {
+            holder != o.as_handle()
+                && members.contains(&o.as_handle())
+                && units.handle_of_opt(o.complex.mHolder) != handle
+        });
+        (node, blocked)
+    }))
 }
 
 /// Resolve all linked records through the same owner, including model and waypoints.
@@ -788,10 +783,14 @@ struct Circle {
     members: Vec<u64>,
 }
 
-/// Move orders carry their radius. Other orders must yield for a physics
-/// draw after publishing the initial centre but before calculating slots.
+fn circle_radius(draw: f32) -> f32 {
+    draw * (2.75 - 1.25) + 1.25
+}
+
+/// Publish the centre before choosing a radius. Draw in this edit only
+/// when the original session is still active and no callback must run.
 enum CirclePlacement<'a> {
-    Start(super::herd::Formation, &'a [u32]),
+    Start(super::herd::Formation, &'a [u32], &'a SharedWorld),
     Resume(Circle, f32),
 }
 
@@ -804,7 +803,7 @@ impl PlayerMutation for CirclePlacement<'_> {
         use ee_base::math::types::Ge3DPoint;
         use std::ops::ControlFlow::{Break, Continue};
         let (circle, radius) = match self {
-            Self::Start(plan, ids) => {
+            Self::Start(plan, ids, session) => {
                 let members = || HerdMembers(ids).select_in(w).expect("herd roster");
                 let position = |target| {
                     w.units().get_by_handle(target).map_or([0.0; 3], |u| {
@@ -843,7 +842,11 @@ impl PlayerMutation for CirclePlacement<'_> {
                 let circle = Circle { handle, retain: matches!(plan, Formation::Chase { .. }), members: units };
                 match plan {
                     Formation::MoveTo { radius, .. } => (circle, radius),
-                    _ => return Continue(circle),
+                    _ if !std::ptr::eq(w.shared.as_ref(), session) => return Continue(circle),
+                    _ => match w.draw_before_delivery() {
+                        Some(draw) => (circle, circle_radius(draw)),
+                        None => return Continue(circle),
+                    },
                 }
             }
             Self::Resume(circle, radius) => (circle, radius),
@@ -873,9 +876,11 @@ fn herd_draw(owner: &dyn GameWorld, session: &SharedWorld) -> f32 {
     owner.draw_for_reselection(session).unwrap_or_default()
 }
 
-struct HerdSample {
-    draw: PointDraw,
-    alternate: Option<std::sync::Arc<SharedWorld>>,
+/// A new attempt starts with a read. Grazing and exit scans already have
+/// the first draw, so they enter after that read. Retry in the same loop.
+enum HerdSample {
+    Read(AreaSample),
+    Draw { draw: PointDraw, alternate: Option<std::sync::Arc<SharedWorld>> },
 }
 
 impl HerdSample {
@@ -886,22 +891,25 @@ impl HerdSample {
         let draw = sample.read(world);
         let alternate =
             (draw.starts_point() && !std::ptr::eq(initial, world.shared.as_ref())).then(|| world.shared.clone());
-        Self { draw, alternate }
+        Self::Draw { draw, alternate }
     }
 
-    fn finish(self, owner: &dyn GameWorld, initial: &SharedWorld) -> Option<super::herd::EeHerdPoint> {
-        let Self { mut draw, mut alternate } = self;
+    fn finish(mut self, owner: &dyn GameWorld, initial: &SharedWorld) -> Option<super::herd::EeHerdPoint> {
+        let mut bound = None;
         loop {
-            let session = alternate.as_deref().unwrap_or(initial);
-            let next = match draw.try_draw(|| owner.draw_for_reselection(session))? {
-                std::ops::ControlFlow::Break(point) => return point,
-                std::ops::ControlFlow::Continue(next) => next,
+            self = match self {
+                Self::Read(next) => owner.inspect(|world| Self::read(world, initial, next)),
+                Self::Draw { draw, alternate } => {
+                    if draw.starts_point() {
+                        bound = alternate;
+                    }
+                    let session = bound.as_deref().unwrap_or(initial);
+                    match draw.try_draw(|| owner.draw_for_reselection(session))? {
+                        std::ops::ControlFlow::Break(point) => return point,
+                        std::ops::ControlFlow::Continue(next) => Self::Read(next),
+                    }
+                }
             };
-            let step = owner.inspect(|world| Self::read(world, initial, next));
-            if step.draw.starts_point() {
-                alternate = step.alternate;
-            }
-            draw = step.draw;
         }
     }
 }
@@ -1094,12 +1102,14 @@ pub mod game {
         fn stand(&self, handle: u64, tile: EeHerdPoint, members: &[u32]) -> bool {
             let (Ok(x), Ok(y)) = (u16::try_from(tile.mX), u16::try_from(tile.mY)) else { return false };
             let pos = crate::ids::TilePos::new(x, y);
-            let Some(nodes) = self.with_unit(handle, |w, mover| stand_nodes(w, mover, pos, members)).flatten() else {
-                return false;
-            };
-            nodes.into_iter().all(|(unit, blocked)| {
-                crate::units::unit_calls::game::is_passable_by(self.owner, unit, handle) && !blocked
+            self.with_unit(handle, |world, mover| {
+                stand_nodes(world, mover, pos, members).is_some_and(|mut nodes| {
+                    nodes.all(|(unit, blocked)| {
+                        crate::units::unit_calls::game::is_passable_by_in(world, unit, handle) && !blocked
+                    })
+                })
             })
+            .unwrap_or(false)
         }
 
         /// `GiveGoal` (0xa31b4): a live, enabled, placed animal takes the goal and starts the action; else the goal is
@@ -1259,7 +1269,7 @@ pub mod game {
                 match next {
                     Break(result) => return result,
                     Continue((unit, draw)) => {
-                        let sample = HerdSample { draw, alternate: None };
+                        let sample = HerdSample::Draw { draw, alternate: None };
                         let Some(point) = sample.finish(self.owner, &self.ctx.assets) else {
                             return Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP)));
                         };
@@ -1343,18 +1353,15 @@ pub mod game {
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
             let session = &self.ctx.assets;
-            self.owner
-                .inspect(|world| HerdSample::read(world, session, AreaSample::at(area)))
-                .finish(self.owner, session)
-                .unwrap_or_default()
+            HerdSample::Read(AreaSample::at(area)).finish(self.owner, session).unwrap_or_default()
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-            let mut next = CirclePlacement::Start(plan, ids);
+            let mut next = CirclePlacement::Start(plan, ids, &self.ctx.assets);
             loop {
                 match self.notify(next) {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
-                        let radius = self.draw() * (2.75 - 1.25) + 1.25;
+                        let radius = circle_radius(herd_draw(self.owner, &self.ctx.assets));
                         next = CirclePlacement::Resume(circle, radius);
                     }
                 }
@@ -1441,7 +1448,7 @@ mod tests {
             (town, world.shared.clone())
         });
         let sample = || game.inspect(|world| HerdSample::read(world, &initial, AreaSample::at(area)));
-        let point = sample().finish(game, &initial).unwrap();
+        let point = HerdSample::Read(AreaSample::at(area)).finish(game, &initial).unwrap();
         assert_eq!([point.mX, point.mY], [4, 6]);
         let expected = ee_base::random::RandomStream::default();
         assert_eq!(initial.random.seed(), expected.seed());
@@ -1753,8 +1760,10 @@ mod tests {
         use crate::formations::units::{formation_dereference_in, formation_fields_in};
         let mut w = crate::World::new();
         let center = ee_base::math::types::Ge3DPoint { x: 5.0, y: 7.0, z: 9.0 };
+        let session = w.shared.clone();
+        let seed = w.gameplay_seed();
         for tile in [[-1, -1], [5, 7]] {
-            let movement = CirclePlacement::Start(Formation::MoveTo { tile, continent: 0, radius: 2.0 }, &[]);
+            let movement = CirclePlacement::Start(Formation::MoveTo { tile, continent: 0, radius: 2.0 }, &[], &session);
             assert!(movement.apply_in(&mut w).is_break());
             assert!(w.formations.is_empty());
         }
@@ -1774,9 +1783,25 @@ mod tests {
         assert_eq!(JoinHerd { unit: target, herd: 42 }.apply_in(&mut w), (false, 37));
         assert_eq!(w.units().holders(id), Some(holders + 1));
         assert_eq!(w.units().get(id).unwrap().complex.mHerd, crate::ids::HerdHandle::from_u64(42));
+        assert_eq!(w.gameplay_seed(), seed);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
+        let quiet = CirclePlacement::Start(Formation::Surround { target }, &[7], &session);
+        let (members, slots) = quiet.apply_in(&mut w).break_value().unwrap();
+        assert_eq!(members, vec![target]);
+        assert_eq!(slots.len(), 1);
+        let expected = ee_base::random::RandomStream::default();
+        expected.set_seed(seed);
+        expected.generate();
+        assert_eq!(w.gameplay_seed(), expected.seed());
+        let foreign = crate::World::new().shared.clone();
+        let stale = CirclePlacement::Start(Formation::Surround { target }, &[7], &foreign);
+        let deferred = stale.apply_in(&mut w).continue_value().unwrap();
+        assert_eq!(w.gameplay_seed(), expected.seed());
+        formation_dereference_in(&mut w, deferred.handle);
+        session.random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("draw inside placement"))));
         for (plan, keep) in [(Formation::Surround { target }, false), (Formation::Chase { target_id: 7 }, true)] {
             w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
-            let start = CirclePlacement::Start(plan, &[7]);
+            let start = CirclePlacement::Start(plan, &[7], &session);
             let pending = start.apply_in(&mut w).continue_value().unwrap();
             let circle = pending.handle;
             assert_eq!(pending.retain, keep);
@@ -1931,11 +1956,20 @@ mod tests {
         w.install_map(map);
         let pos = crate::ids::TilePos::new(0, 0);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member)], false);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, true), (0, false)]));
+        assert_eq!(
+            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
+            Some(vec![(member, true), (0, false)])
+        );
         w.units_mut().get_mut(other).unwrap().complex.mHolder = Some(id);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, false), (0, false)]));
+        assert_eq!(
+            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
+            Some(vec![(member, false), (0, false)])
+        );
         w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), None);
+        assert_eq!(
+            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
+            None
+        );
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(other);
         let mut info = crate::cp::herd::EeHerdUnit::default();
         unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);
