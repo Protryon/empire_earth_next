@@ -922,37 +922,6 @@ pub mod game {
         }
     }
     // -------------------------------------------------------------------------------------------- the area
-    fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
-        if let (Some(sink), Some(record)) = (scene.recording, record) {
-            sink.commit(record.tag, &record.data);
-        }
-    }
-
-    /// Missing areas suppress capture. A missing unit still records a miss.
-    fn contains(scene: v::ScenarioContext<'_>, index: u32, point: area::AreaPoint) -> Option<bool> {
-        let (hit, record) = scene.records(|records| {
-            let mut geography = records.geography();
-            geography.continents = scene.inputs.continents;
-            let (id, hit, result) = geography.query(&records.current_lists(), index, point)?;
-            let record = if scene.capturing() {
-                sm_capture::area(scene.capture_scope, &records.lists(), id, result)
-            } else {
-                None
-            };
-            Some((hit, record))
-        })?;
-        deliver_area(scene, record);
-        Some(hit)
-    }
-
-    pub(crate) fn area_contains_unit(scene: v::ScenarioContext<'_>, index: u32, unit: i32) -> Option<bool> {
-        contains(scene, index, area::AreaPoint::Unit(unit))
-    }
-
-    pub(crate) fn area_contains_tile(scene: v::ScenarioContext<'_>, index: u32, tile: (i32, i32)) -> bool {
-        contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
-    }
-
     pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> Option<area::AreaCenter> {
         let (center, record) = scene.edit(|edit| {
             let mut area = edit.area(index)?;
@@ -962,7 +931,7 @@ pub mod game {
                 if scene.capturing() { area.capture(scene.capture_scope, AreaResult::Center(x, y)) } else { None };
             Some((center, record))
         })?;
-        deliver_area(scene, record);
+        scene.deliver_area(record);
         Some(center)
     }
 
@@ -973,7 +942,7 @@ pub mod game {
     ) -> Option<crate::scenario::host::AreaTarget> {
         let scope = scene.capturing().then_some(scene.capture_scope);
         let (target, record) = scene.edit(|edit| edit.area_target(index, request, scope))?;
-        deliver_area(scene, record);
+        scene.deliver_area(record);
         Some(target)
     }
 }

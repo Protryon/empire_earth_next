@@ -58,7 +58,6 @@ impl MemberTarget {
 pub trait CalamityEffects {
     fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32>;
     fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast);
-    fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex);
     fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32>;
     fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget);
 }
@@ -227,7 +226,7 @@ impl<'a> CalamityChoices<'a> {
         crate::tech::nodes::PlayerTechnology(id).read(self.world, self.player).expect("the tree's tech node")
     }
 
-    fn collect(&self, state: &mut EeScenarioRunState, kind: CalamityIndex) {
+    pub(super) fn collect(&self, state: &mut EeScenarioRunState, kind: CalamityIndex) {
         let w = self.world;
         let player = self.player;
         let store = w.tech();
@@ -293,11 +292,6 @@ mod live {
                     break;
                 }
             }
-        }
-
-        fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex) {
-            let Some(state) = self.ctx.run_state_mut() else { return };
-            self.scene.records(|records| records.calamities(player).collect(state, kind));
         }
 
         fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
@@ -374,9 +368,6 @@ impl<T: super::host::Host> CalamityEffects for T {
                 }
             }
         }
-    }
-    fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex) {
-        self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.0)]);
     }
     fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
         self.record(Trace::CalTargetKind, &[i64::from(kind.0)]).try_into().ok()

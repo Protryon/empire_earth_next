@@ -221,7 +221,7 @@ mod live {
     use super::*;
     use crate::scenario::{
         group_orders::{GroupOrders, GroupTask},
-        host::EeScenarioHost,
+        host::{EeScenarioHost, Host},
         unit_effects::UnitEffects,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
@@ -382,9 +382,7 @@ mod live {
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             self.clear_goals(unit, 0);
             self.apply_unit_goal(unit);
-            if !skip_carried
-                || self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default().container.is_none()
-            {
+            if !skip_carried || self.effect_unit(unit).unwrap_or_default().container.is_none() {
                 self.unit_action(unit, kActionTakeoff as i32);
             }
         }
@@ -392,7 +390,7 @@ mod live {
             let owner = self.scene.owner();
             let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
-            let target = self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default();
+            let target = self.effect_unit(unit).unwrap_or_default();
             let destination = unload_destination(
                 &target,
                 goal,

@@ -630,10 +630,29 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     }
     let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
-    let e = r.serialize(version, |archive| archive.effect(effect));
-    // Reacquire after serialization, which may have delivered outputs.
-    let (scene, _) = r.w.source();
-    let clock = scene.records(|records| records.capture_effect(m, &mut r.r, &e, scene));
+    let (scene, files) = r.w.source();
+    let mut saved = None;
+    let clock = loop {
+        let result = scene.edit(|mut edit| {
+            let fields = match saved.take() {
+                Some(fields) => fields,
+                None => {
+                    let archive = &mut edit.archive(files, version, &mut r.r);
+                    let fields = archive.effect(effect);
+                    // A queued output may change the world before the checksum.
+                    if archive.world.has_outputs() {
+                        saved = Some(fields);
+                        return None;
+                    }
+                    fields
+                }
+            };
+            Some(edit.snapshot().capture_effect(m, &mut r.r, &fields, scene))
+        });
+        if let Some(clock) = result {
+            break clock;
+        }
+    };
     r.f32(clock.time);
     r.f32(clock.speed);
     r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));

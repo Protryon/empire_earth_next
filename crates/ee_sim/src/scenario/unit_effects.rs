@@ -417,7 +417,7 @@ mod live {
 
     fn stance_group(host: &mut EeScenarioHost<'_>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
-        assemble_group(host.scene, state, Members::Stance(id));
+        let _ = assemble_group(host.scene, state, Members::Stance(id), |_, _| Some(()));
         host.group_keep_mobile();
     }
 
@@ -532,13 +532,13 @@ mod live {
             self.scene.edit(|edit| edit.set_member_stance(object, stance));
         }
         fn patrol_town(&mut self, id: u32) {
-            let Some((patrol, target)) = self.scene.records(|records| records.saved(id).town_patrol()) else {
+            let state = self.ctx.run_state_mut().expect("effect run");
+            let Some((patrol, target)) = assemble_group(self.scene, state, Members::Stance(id), |records, _| {
+                records.saved(id).town_patrol().filter(|(_, target)| *target != 0)
+            }) else {
                 return;
             };
-            if target == 0 {
-                return;
-            }
-            stance_group(self, id);
+            self.group_keep_mobile();
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target);
             self.plan_group(GroupTask::Patrol);
@@ -990,7 +990,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);
     let mut icons = 0;
-    assert!(scene.edit(|edit| edit.place_next_icon(0, graphic, &mut icons)));
+    let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::AreaIcon };
+    assert!(matches!(
+        scene.edit(|edit| edit.place_graphic(placement, graphic, &mut icons)),
+        Some(GraphicTarget::IconQueued)
+    ));
     let outputs = owner.update(crate::World::take_outputs).unwrap();
     assert!(matches!(outputs.as_slice(), [crate::world::outputs::Output::AreaIcon(icon)]
         if icon.source == id && icon.unit == first && icon.reserved.is_none()));
@@ -999,7 +1003,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
     });
-    assert!(!scene.edit(|edit| edit.place_next_icon(0, graphic, &mut icons)));
+    assert!(scene.edit(|edit| edit.place_graphic(placement, graphic, &mut icons)).is_none());
     assert!(cast().is_none());
     assert!(next().is_none());
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::EmptySelection);

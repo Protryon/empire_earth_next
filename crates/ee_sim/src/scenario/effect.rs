@@ -107,6 +107,7 @@ pub enum GraphicPlacement {
 }
 
 pub(super) enum GraphicTarget {
+    IconQueued,
     Point(ee_base::math::types::Ge3DPoint),
     Unit(u64),
     Between([u64; 2]),
