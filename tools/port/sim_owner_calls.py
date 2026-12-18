@@ -40,7 +40,7 @@ BOUNDARIES = (
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
                                    "with_unit_class_in", "read")),
     ("world/outputs.rs", None, "media", ("submit",)),
-    ("scenario/world_views.rs", None, "scenario", ("records", "edit")),
+    ("scenario/world_views.rs", None, "scenario", ("records", "edit", "edit_unit")),
     ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
     ("cp/player_game.rs", None, "cp", ("select", "notify")),
     ("units/player.rs", None, "player", ("read",)),
@@ -56,6 +56,11 @@ BOUNDARIES = (
     ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
     ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
 )
+
+
+# These declarations were deleted during the compiler trial. Probe older
+# revisions too. A partial deletion or changed visibility must still fail.
+RETIRED = {"tech.with_in", "tech.edit_in", "cp.select", "group.inspect"}
 
 
 def step_methods(source):
@@ -75,6 +80,8 @@ def instrument(root, probes):
         if group == "step":
             methods = step_methods(source)
         prefix, body, suffix = "", source, ""
+        if group == "group" and "trait GroupHost: super::group_host::GroupWorld {" in source:
+            header = "trait GroupHost: super::group_host::GroupWorld {"
         if header:
             before, start, rest = source.partition(header)
             body, end, after = rest.partition("\n}")
@@ -83,6 +90,8 @@ def instrument(root, probes):
             prefix, suffix = before + start, end + after
         for method in methods:
             label = f"{group}.{method}" if group else method
+            if label in RETIRED and not re.search(rf"\bfn {method}\b", body):
+                continue
             # Keep positions on the same lines as the original source.
             # Trait methods inherit visibility from their trait. Annotate
             # only the declaration, since impl annotations do not mark calls.
