@@ -278,9 +278,16 @@ impl Worker {
                         .is_none_or(|(kind, _)| kind == kActionAdvance as u32 || kind == kActionUnitRotting as u32)
             }
             FISHER => self.command.is_none_or(|(kind, _)| {
-                [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint, kActionReacquireGoal]
-                    .map(|id| id as u32)
-                    .contains(&kind)
+                [
+                    kActionIdle,
+                    kActionAdvance,
+                    kActionPrepareToMove,
+                    kActionGetNextMoveWaypoint,
+                    kActionReacquireGoal,
+                    kActionLookForEnemies,
+                ]
+                .map(|id| id as u32)
+                .contains(&kind)
                     || Self::gather_action(kind)
             }),
             BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
