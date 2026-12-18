@@ -9,6 +9,7 @@ use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
     units::{
+        cu_life,
         dop_records::{RecordEdit, RecordUpdate},
         eu_more,
         player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
@@ -168,6 +169,8 @@ fn allocate(
             None => return Err("unknown saved unit action"),
         }
     }
+    let collision = cu_life::CollisionFlags::read(&class.fields);
+    let citizen = cu_life::citizen_category(class.fields.mCategory);
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
@@ -194,6 +197,11 @@ fn allocate(
     unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);
+        // Live loading constructs the unit before reading its fields.
+        // Restore only the omitted flags, never class defaults for saved
+        // capacity, radius, or deletability.
+        collision.apply(&mut unit.complex);
+        unit.complex.mIsCitizen = citizen;
         unit.complex.mCommand = command;
         unit.physical_model.location = cx.location;
         unit.physical_model.frame = cx.frame;
