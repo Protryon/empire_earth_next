@@ -90,11 +90,7 @@ impl<G: crate::dx7::api::Gx> SurfTarget for GxSurfaceTarget<'_, G> {
     fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
         use crate::dx7::gx::RawHost;
         status(self.surface.lock(self.gx, &mut RawHost))?;
-        let pitch = self.surface.bytes_per_row;
-        let bytes = self.surface.locked_bytes();
-        if !bytes.is_empty() {
-            access(bytes, pitch);
-        }
+        self.surface.with_locked_bytes(self.gx, access);
         status(self.surface.unlock(self.gx, &mut RawHost))
     }
 }

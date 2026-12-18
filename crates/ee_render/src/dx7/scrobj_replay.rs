@@ -409,6 +409,17 @@ impl Gx for ReplayGx {
         trace(format!("gx surface lock {} -> {:08x}", s.get(), res as u32));
         GxError::check(res).map(|()| lock.expect("a locked surface"))
     }
+    fn with_locked_pixels(&mut self, s: GxSurface, other: Option<GxSurface>, access: &mut PixelAccess<'_>) {
+        w(|w| {
+            let index = s.get() - 1;
+            if let Some(other) = other.filter(|&o| o != s) {
+                let [a, b] = w.gx.get_disjoint_mut([index, other.get() - 1]).expect("two live surfaces");
+                access(&mut a.pixels, Some(&mut b.pixels));
+            } else {
+                access(&mut w.gx[index].pixels, None);
+            }
+        });
+    }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
         let res = match r() % 8 {
             0 => GXERR_NOTLOCKED,

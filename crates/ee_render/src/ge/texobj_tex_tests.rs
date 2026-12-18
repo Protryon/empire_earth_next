@@ -344,7 +344,7 @@ impl TextureHost for Fake {
         emit(format!("Unlock {} = {r}", name(surface)));
         r
     }
-    fn with_locked_bytes(&self, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
+    fn with_locked_bytes(&self, _gx: &mut dyn Gx, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
         let surface = num(Some(surface));
         // a scratch image of the locked surface's size: the stored frames are empty
         let desc = surf(surface).desc;
@@ -615,7 +615,7 @@ fn act(line: &str) {
             let r = change(t, |x| x.lock(&mut crate::ge::cppobj::outer_gx()));
             let mut bpr = 0;
             if r == OK {
-                change(t, |x| x.with_locked_bytes(&mut |_, b| bpr = b));
+                change(t, |x| x.with_locked_bytes(&mut crate::ge::cppobj::outer_gx(), &mut |_, b| bpr = b));
             }
             let surface = view(t, |x| num(x.surface()));
             emit(format!("= {r} {} {bpr}", (with(|w| w.locked) == Some(surface)) as u8));
