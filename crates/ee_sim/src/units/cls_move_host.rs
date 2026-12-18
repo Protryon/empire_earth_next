@@ -36,7 +36,7 @@ impl RoutePlan {
         enum FollowUp {
             Dock(super::ucbd_note::Note),
             Holding(u64, super::cls_carrier_host::HoldingPause),
-            CircleDraw(std::sync::Arc<ee_base::random::RandomStream>),
+            CircleDraw(crate::world::game_hooks::PendingDraw),
             NewGoal(Ge3DPoint),
             Fly(u64, Ge3DPoint),
         }
@@ -52,8 +52,15 @@ impl RoutePlan {
                         return None;
                     }
                     Self::Circle => {
-                        return (!step.circle_if_reachable())
-                            .then(|| FollowUp::CircleDraw(step.world.shared.random.clone()));
+                        if !step.circle_if_reachable() {
+                            let draw = match step.world.try_gameplay_draw() {
+                                Ok(draw) => draw,
+                                Err(wait) => return Some(FollowUp::CircleDraw(wait)),
+                            };
+                            let plane = step.world.units_mut().get_mut(step.key?)?;
+                            super::cls_carrier::CircleSide::from_draw(draw).apply(&mut plane.complex);
+                        }
+                        return None;
                     }
                     Self::Height(class, mode) => {
                         step.update_route_height(class, mode);
@@ -86,11 +93,14 @@ impl RoutePlan {
             });
             match follow_up {
                 Some(FollowUp::Holding(class, pause)) => {
-                    plan = super::cls_carrier_host::Holding::resume(class, pause, owner, unit);
+                    let Some(next) = super::cls_carrier_host::Holding::resume(class, pause, owner, unit) else {
+                        return;
+                    };
+                    plan = next;
                     continue;
                 }
-                Some(FollowUp::CircleDraw(pinned)) => {
-                    let draw = owner.gameplay_random().unwrap_or(&pinned).generate();
+                Some(FollowUp::CircleDraw(wait)) => {
+                    let Some(draw) = wait.finish(owner) else { return };
                     let side = super::cls_carrier::CircleSide::from_draw(draw);
                     ClsGame::new(owner).edit_cx(unit, |cx| side.apply(cx));
                 }

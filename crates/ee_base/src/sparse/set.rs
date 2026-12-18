@@ -74,9 +74,8 @@ struct Column {
 
 /// `(long)(Generate() * (max + 1 - min) + min)`, `max` when that reaches `max + 1`: the C++'s
 /// `GetRandomIntegerBetween`/`GetRandomNumberBetween` (one body), in float as the C++ evaluates it.
-fn random_between(random: &mut dyn FnMut() -> f32, min: i32, max: i32) -> i32 {
+fn random_between(r: f32, min: i32, max: i32) -> i32 {
     let limit = max.wrapping_add(1);
-    let r = random();
     let result = (r * (limit.wrapping_sub(min) as f32) + min as f32) as i32;
     if result == limit {
         max
@@ -163,11 +162,11 @@ impl Column {
         TilePoint::default()
     }
 
-    fn random_point(&self, x: i32, random: &mut dyn FnMut() -> f32) -> TilePoint {
-        let index = random_between(random, 0, (self.runs.len() as i32).wrapping_sub(1));
+    fn random_point(&self, x: i32, random: &mut dyn FnMut() -> Option<f32>) -> Option<TilePoint> {
+        let index = random_between(random()?, 0, (self.runs.len() as i32).wrapping_sub(1));
         // the C++ walks min(index, count) nodes from the head; a column is never empty
         let run = self.runs[(index.max(0) as usize).min(self.runs.len() - 1)];
-        TilePoint { x, y: random_between(random, run.start, run.end) }
+        Some(TilePoint { x, y: random_between(random()?, run.start, run.end) })
     }
 }
 
@@ -463,18 +462,23 @@ impl SparseArray {
     /// `GetRandomPoint`: up to 16 random columns until one exists, then a random run and y in it; after 16 misses
     /// the first point; (0, 0) for no columns.
     pub fn random_point(&self, random: &mut dyn FnMut() -> f32) -> TilePoint {
+        self.try_random_point(&mut || Some(random())).expect("infallible point draw")
+    }
+
+    /// Stop sampling if a draw invalidates the caller's point selection.
+    pub fn try_random_point(&self, random: &mut dyn FnMut() -> Option<f32>) -> Option<TilePoint> {
         if self.columns.is_empty() {
-            return TilePoint::default();
+            return Some(TilePoint::default());
         }
         for _ in 0..16 {
-            let index = random_between(random, 0, (self.columns.len() as i32).wrapping_sub(1));
+            let index = random_between(random()?, 0, (self.columns.len() as i32).wrapping_sub(1));
             if index >= 0 && (index as usize) < self.columns.len() {
                 if let Some(column) = &self.columns[index as usize] {
                     return column.random_point(self.offset.wrapping_add(index), random);
                 }
             }
         }
-        self.get(0)
+        Some(self.get(0))
     }
 }
 
@@ -619,6 +623,11 @@ mod tests {
         let mut draws = vec![0.1f32, 0.6, 0.2].into_iter();
         let mut next = || draws.next().unwrap();
         assert_eq!(s.random_point(&mut next), pt(2, 6));
+        // A draw observer can cancel before the column, run or y is resolved.
+        for available in 0..3 {
+            let mut draws = std::iter::repeat_n(0.0, available);
+            assert_eq!(s.try_random_point(&mut || draws.next()), None);
+        }
         // all misses: 16 draws, then the first point
         let mut gaps = SparseArray::new();
         gaps.create(&[pt(1, 4), pt(9, 2)]);
@@ -630,8 +639,8 @@ mod tests {
         assert_eq!(gaps.random_point(&mut miss), pt(1, 4));
         assert_eq!(n, 16);
         // r near 1 reaching max + 1 gives max
-        let mut top = || 0.999_999_9f32;
-        assert_eq!(random_between(&mut top, 0, 3), 3);
+        let top = || 0.999_999_9f32;
+        assert_eq!(random_between(top(), 0, 3), 3);
         let mut empty_draws = || panic!("no draw for an empty set");
         assert_eq!(SparseArray::new().random_point(&mut empty_draws), pt(0, 0));
     }

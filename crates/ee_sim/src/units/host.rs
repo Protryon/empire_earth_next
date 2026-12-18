@@ -157,14 +157,15 @@ impl GroupRead<'_> {
         self,
         host: &mut H,
         ids: &[u32],
-        choose: impl FnOnce(&mut H, usize) -> usize,
+        choose: impl FnOnce(&mut H, usize) -> Option<usize>,
     ) -> Option<u32> {
         match self {
             Self::Ids => None,
-            Self::Pick => (!ids.is_empty()).then(|| ids[choose(host, ids.len())]),
+            Self::Pick if ids.is_empty() => None,
+            Self::Pick => ids.get(choose(host, ids.len())?).copied(),
             Self::Build(job) => {
                 let worker = *ids.get(job.index)?;
-                job.issue(host, worker, choose);
+                job.issue(host, worker, choose)?;
                 Some(worker)
             }
         }
@@ -590,13 +591,14 @@ pub mod game {
             goal_from_u64(finish(self.owner, prepared))
         }
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
-            let installed = self.owner.gameplay_random();
-            let pinned = GameGroups::for_owner(self.owner).inspect(|world, _| {
+            let pending = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
-                (request.needs_draw(out) && installed.is_none()).then(|| world.shared.random.clone())
+                request.needs_draw(out).then(|| world.defer_gameplay_draw())
             });
-            let random = installed.or(pinned.as_deref());
-            request.finish(self, out, |_, len| random.expect("group draw").generate_int(0, len as i32 - 1) as usize)
+            request.finish(self, out, |host, len| {
+                let draw = pending?.finish(host.owner)?;
+                Some(ee_base::random::RandomStream::integer_from_draw(draw, 0, len as i32 - 1) as usize)
+            })
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
@@ -648,12 +650,7 @@ pub mod game {
             game.issue(group.0 as u64, goal, queued, action, start);
         }
         fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
-            crate::units::selection::acknowledge_group(
-                &mut GameGroups::for_owner(self.owner),
-                player.0 as u64,
-                group.0 as u64,
-                self.owner.gameplay_random(),
-            );
+            crate::units::selection::acknowledge_group(self.owner, player.0 as u64, group.0 as u64);
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -1426,7 +1423,7 @@ pub(crate) mod tests {
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
             out.clear();
             out.extend(self.groups.get(&(group.0 as usize)).into_iter().flatten());
-            request.finish(self, out, |host, len| host.random(0, len as i32 - 1) as usize)
+            request.finish(self, out, |host, len| Some(host.random(0, len as i32 - 1) as usize))
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             let trace = crate::units::dry::goal_trace(*spec);

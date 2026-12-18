@@ -402,28 +402,28 @@ impl dyn GameWorld + '_ {
     /// the receiving World, then release it before tracing the result.
     #[track_caller]
     pub(crate) fn draw_after_delivery(&self, recipient: &SharedWorld) -> Option<f32> {
-        // This edit emits nothing. Leave any outputs queued by a preceding
-        // callback for its next normal dispatch boundary.
-        let (draw, notice) = self.edit_phase(|world| (world.begin_gameplay_draw(recipient), false))?;
-        let reentrant = notice.may_reenter();
-        notice.deliver();
+        let (draw, reentrant) = self.commit_draw(recipient)?;
         if reentrant && !self.inspect(|world| std::ptr::eq(world.shared.as_ref(), recipient)) {
             return None;
         }
         Some(draw)
     }
 
-    /// Unit and combat orders may draw after the selection borrow ends. Only an
-    /// active command or driver can lend the stream across that boundary.
+    /// A choice of area is followed by a fresh lookup. Its result may be
+    /// used for that lookup even if the observer replaced the session.
     #[track_caller]
-    pub(crate) fn gameplay_random(&self) -> Option<&ee_base::random::RandomStream> {
-        match self.access(Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session.random),
-            Access::ScriptCommand(command) => Some(&command.resources().random),
-            Access::StandaloneVm(_) => None,
-            #[cfg(any(test, feature = "test-world"))]
-            Access::Fixture => None,
-        }
+    pub(crate) fn draw_for_reselection(&self, recipient: &SharedWorld) -> Option<f32> {
+        self.commit_draw(recipient).map(|(draw, _)| draw)
+    }
+
+    #[track_caller]
+    fn commit_draw(&self, recipient: &SharedWorld) -> Option<(f32, bool)> {
+        // This edit emits nothing. Leave any outputs queued by a preceding
+        // callback for its next normal dispatch boundary.
+        let (draw, notice) = self.edit_phase(|world| (world.begin_gameplay_draw(recipient), false))?;
+        let reentrant = notice.may_reenter();
+        notice.deliver();
+        Some((draw, reentrant))
     }
 
     #[track_caller]

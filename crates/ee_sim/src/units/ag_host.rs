@@ -412,12 +412,7 @@ impl AgHost for AgGame<'_> {
         plan.location = call.map(|call| call.location_for_owner(self.owner));
         ag::plan_from(self, plan);
         self.send_command(ng, target, command);
-        crate::units::selection::acknowledge_group(
-            &mut GameGroups::for_owner(self.owner),
-            player,
-            ng,
-            self.owner.gameplay_random(),
-        );
+        crate::units::selection::acknowledge_group(self.owner, player, ng);
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
         cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q));

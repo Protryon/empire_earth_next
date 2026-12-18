@@ -229,12 +229,12 @@ impl ActionReads<'_> {
             });
         }
     }
-    pub(super) fn random_animation_time(&mut self) -> u32 {
+    pub(super) fn random_animation_time(&mut self) -> Option<u32> {
         #[cfg(test)]
         {
             self.note(ActionNote::PauseAnimation, 0, 0);
             self.note(ActionNote::RandomAnimationTime, 0, 0);
-            0
+            Some(0)
         }
         #[cfg(not(test))]
         {
@@ -243,7 +243,7 @@ impl ActionReads<'_> {
             let (graphics, (model, anim)) =
                 self.host.step(|step| (step.world.shared.graphics.clone(), step.animation_source()));
             let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
-            self.random.generate_int(0, hold) as u32
+            Some(ee_base::random::RandomStream::integer_from_draw(self.random()?, 0, hold) as u32)
         }
     }
     pub(super) fn begin_space_fade(&mut self) {

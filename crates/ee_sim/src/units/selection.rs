@@ -465,21 +465,20 @@ impl Speaker {
 }
 
 /// Draw exactly once for each nonempty group, even during the acknowledgement delay.
-pub(super) fn acknowledge_group(
-    h: &mut impl SelectionHost,
-    player: u64,
-    group: u64,
-    installed: Option<&ee_base::random::RandomStream>,
-) {
-    let (count, pinned) = h.inspect(|world, _| {
+pub(super) fn acknowledgement_member(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) -> Option<Speaker> {
+    let (count, pending) = owner.inspect(|world| {
         let count = go::len(world, group as G);
-        let pinned = (count != 0 && installed.is_none()).then(|| world.shared.random.clone());
-        (count, pinned)
-    });
-    if count != 0 {
-        let random = installed.or(pinned.as_deref()).expect("acknowledgement stream");
-        let index = random.generate_int(0, (count - 1) as i32) as usize;
-        Speaker::Member { group, index }.play(h, player);
+        (count != 0).then(|| (count, world.defer_gameplay_draw()))
+    })?;
+    let draw = pending.finish(owner)?;
+    let index = ee_base::random::RandomStream::integer_from_draw(draw, 0, (count - 1) as i32) as usize;
+    Some(Speaker::Member { group, index })
+}
+
+#[cfg(not(test))]
+pub(super) fn acknowledge_group(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, group: u64) {
+    if let Some(speaker) = acknowledgement_member(owner, group) {
+        speaker.play(&mut super::group_host::GameGroups::for_owner(owner), player);
     }
 }
 

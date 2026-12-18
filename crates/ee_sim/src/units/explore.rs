@@ -114,10 +114,10 @@ pub(super) enum Fallback {
 }
 
 /// Draw both axes in order even for the zero limits of a missing map.
-pub(super) fn off_map([across, down]: [i32; 2], mut draw: impl FnMut(i32, i32) -> i32) -> (i32, i32) {
-    let rx = draw(0, across.wrapping_sub(1));
-    let ry = draw(0, down.wrapping_sub(1));
-    (ry.wrapping_add(rx), ry.wrapping_add(down.wrapping_sub(rx)))
+pub(super) fn off_map([across, down]: [i32; 2], mut draw: impl FnMut(i32, i32) -> Option<i32>) -> Option<(i32, i32)> {
+    let rx = draw(0, across.wrapping_sub(1))?;
+    let ry = draw(0, down.wrapping_sub(1))?;
+    Some((ry.wrapping_add(rx), ry.wrapping_add(down.wrapping_sub(rx))))
 }
 
 fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
@@ -599,7 +599,9 @@ mod tests {
         let Fallback::OnMap(Some(choice)) = Explore::default().fallback_in(&w, &u) else {
             panic!("expected a reachable continent");
         };
-        assert_eq!(choice.choose(|| 0.).break_value(), Some(Some((1, 1))));
+        let session = w.shared.clone();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+        assert_eq!(choice.point_for(&owner, &session), Some((1, 1)));
     }
 
     #[test]
@@ -764,10 +766,10 @@ mod tests {
                 self.log.push("continent".into());
                 self.continent
             } else {
-                Some(off_map([140, 140], |low, high| {
+                off_map([140, 140], |low, high| {
                     self.log.push(format!("random {low} {high}"));
-                    self.draws.remove(0)
-                }))
+                    Some(self.draws.remove(0))
+                })
             }
         }
         fn tile_screen(&mut self, _unit: u64, tile: (i32, i32), rejected: bool) -> bool {
